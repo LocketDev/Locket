@@ -112,6 +112,7 @@ impl Statics {
 
     pub fn item(&self, id: i64) -> &str { self.items.get().and_then(|m| m.get(&id)).map_or("Item", String::as_str) }
     pub fn champion(&self, id: i64) -> &str { self.champions.get(&id).map_or("", |c| &c.0) }
+    pub fn champion_id(&self, name: &str) -> Option<i64> { self.champions.iter().find(|c| c.1.0 == name).map(|c| *c.0) }
     pub fn champion_icon(&self, id: i64) -> Option<String> { self.champions.get(&id).map(|c| format!("cdn/{}/img/champion/{}", self.version, c.1)) }
     pub fn item_icon(&self, id: i64) -> String { format!("cdn/{}/img/item/{id}.png", self.version) }
     pub fn spell_icon(&self, id: i64) -> Option<String> { self.spells.get(&id).map(|s| format!("cdn/{}/img/spell/{}", self.version, s.1)) }

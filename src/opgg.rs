@@ -1,6 +1,7 @@
 //! Builds from OP.GG's public MCP endpoint. It answers in a compact constructor notation
 //! (`Runes(8010,8000,[..],..)` after a `class Runes: id,..` header), so one build is about 1 KB.
 
+use crate::matchup::Guide;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -66,14 +67,11 @@ impl OpGg {
         OpGg { agent, url: std::env::var("HEXLITE_OPGG_URL").unwrap_or_else(|_| URL.into()), limit: Duration::from_secs(5) }
     }
 
-    fn call(&self, champion: &str, mode: &str, position: &str, fields: &[&str], until: Instant) -> Result<String, Fail> {
+    fn call(&self, tool: &str, mut args: Value, until: Instant) -> Result<String, Fail> {
         let later = |e: String| Fail::Later(e, None);
         let left = until.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
-        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-            "name": "lol_get_champion_analysis",
-            "arguments": {"game_mode": mode, "champion": champion_key(champion), "position": position, "desired_output_fields": fields,
-                "client_app": concat!("hexlite/", env!("CARGO_PKG_VERSION"))},
-        }});
+        args["client_app"] = concat!("hexlite/", env!("CARGO_PKG_VERSION")).into();
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}});
         let mut res = self.agent.post(&self.url).config().timeout_global(Some(left)).timeout_connect(Some(left.min(Duration::from_millis(2500)))).http_status_as_error(false).build()
             .header("accept", "application/json, text/event-stream")
             .send_json(&body).map_err(|_| later("Couldn't reach OP.GG".into()))?;
@@ -89,9 +87,25 @@ impl OpGg {
         Ok(text.into())
     }
 
+    fn analysis(&self, champion: &str, mode: &str, position: &str, fields: &[&str], until: Instant) -> Result<String, Fail> {
+        self.call("lol_get_champion_analysis", json!({"game_mode": mode, "champion": champion_key(champion), "position": position, "desired_output_fields": fields}), until)
+    }
+
+    /// Games and wins of every champion in every lane, for `draft::Lanes`.
+    pub fn lanes(&self, until: Instant) -> Result<Value, Fail> {
+        let fields = crate::draft::LANES.map(|l| format!("data.positions.{l}[].{{champion,play,win}}"));
+        parse(&self.call("lol_list_lane_meta_champions", json!({"position": "all", "desired_output_fields": fields}), until)?).map_err(Fail::Never)
+    }
+
+    /// How a champion does against everyone in a lane, with advice for one of them.
+    pub fn guide(&self, champion: &str, enemy: &str, lane: &str, until: Instant) -> Result<Guide, Fail> {
+        let t = self.call("lol_get_lane_matchup_guide", json!({"my_champion": champion_key(champion), "opponent_champion": champion_key(enemy), "position": lane}), until)?;
+        Guide::read(&t).ok_or_else(|| Fail::Never(format!("OP.GG has no {lane} matchups for {champion}")))
+    }
+
     /// The lane a champion is played in most, for queues that don't assign one.
     pub fn main_position(&self, champion: &str, until: Instant) -> Result<String, Fail> {
-        let t = self.call(champion, "ranked", "mid", &["data.summary.positions[].name", "data.summary.positions[].stats.{role_rate}"], until)?;
+        let t = self.analysis(champion, "ranked", "mid", &["data.summary.positions[].name", "data.summary.positions[].stats.{role_rate}"], until)?;
         let v = parse(&t).map_err(Fail::Never)?;
         let list = v["data"]["summary"]["positions"].as_array().cloned().unwrap_or_default();
         list.iter()
@@ -102,7 +116,7 @@ impl OpGg {
 
     /// The build, and OP.GG's own text for `Build::read` to read again later.
     pub fn build(&self, champion: &str, mode: &str, position: &str, until: Instant) -> Result<(Build, String), Fail> {
-        let t = self.call(champion, mode, position, &[
+        let t = self.analysis(champion, mode, position, &[
             "champion", "position",
             "data.runes.{primary_page_id,primary_rune_ids[],secondary_page_id,secondary_rune_ids[],stat_mod_ids[],play,win}",
             "data.summoner_spells.{ids[],play}",

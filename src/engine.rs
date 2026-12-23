@@ -1,7 +1,9 @@
 //! Watches the League client and imports builds. The UI only shows the `View`s this sends.
 
+use crate::draft::{self, Laner, Lanes};
 use crate::lcu::{Lcu, Pick, TAG, install_dir};
 use crate::cache;
+use crate::matchup::{self, Matchup, Versus};
 use crate::opgg::{Build, Fail, OpGg};
 use crate::statics::{self, Statics};
 use serde_json::{Value, json};
@@ -11,6 +13,8 @@ use std::time::{Duration, Instant};
 
 /// Seconds a saved build is used without asking OP.GG again.
 const FRESH: u64 = 12 * 3600;
+/// The same for matchups and lanes, which move slower.
+const FRESH_LANES: u64 = 24 * 3600;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Phase { #[default] NoClient, Idle, Select, Game }
@@ -62,11 +66,22 @@ struct Inner {
     /// Set while the build shown is an old saved one: how old, in words.
     old: Option<String>,
     next_check: Option<Instant>,
+    enemies: Vec<i64>,
+    /// The lane opponent picked in the window, over the one worked out.
+    chosen_enemy: Option<i64>,
+    /// Where every champion is played, and whether that's recent.
+    lanes: Option<(Arc<Lanes>, bool)>,
+    versus: Option<Arc<Versus>>,
+    /// Something about the matchup is still to be asked for.
+    curious: bool,
 }
 
 impl Inner {
     fn lane(&self) -> String { self.chosen.clone().unwrap_or_else(|| self.view.pick.position.clone()) }
 }
+
+fn counters_key(champion: i64, lane: usize) -> String { format!("vs-{champion}-{}", draft::LANES[lane]) }
+fn tip_key(champion: i64, enemy: i64, lane: usize) -> String { format!("tip-{champion}-{enemy}-{}", draft::LANES[lane]) }
 
 struct Saved { lane: String, build: Build, fresh: bool, old: Option<String> }
 
@@ -82,13 +97,15 @@ pub struct Engine {
     web: ureq::Agent,
     opgg: OpGg,
     home: PathBuf,
+    /// Whether to look into the lane opponent at all.
+    matchups: bool,
     tell: Box<dyn Fn(View) + Send + Sync>,
 }
 
 impl Engine {
-    pub fn start(settings: Settings, tell: impl Fn(View) + Send + Sync + 'static) -> Arc<Engine> {
+    pub fn start(settings: Settings, matchups: bool, tell: impl Fn(View) + Send + Sync + 'static) -> Arc<Engine> {
         let web = statics::web();
-        let e = Arc::new(Engine::new(settings, OpGg::new(web.clone()), web, statics::dir(), Box::new(tell)));
+        let e = Arc::new(Engine::new(settings, OpGg::new(web.clone()), web, statics::dir(), matchups, Box::new(tell)));
         // Names and icons are ready before champ select, also on the first run and a new patch.
         let me = e.clone();
         std::thread::spawn(move || if let Ok(s) = me.statics() { s.load_items(&me.web); me.change(|_| {}) });
@@ -97,9 +114,10 @@ impl Engine {
         e
     }
 
-    fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
-        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, chosen: None, asked: 0, spelled: String::new(), working: false, old: None, next_check: None };
-        Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, tell }
+    fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, matchups: bool, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
+        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, chosen: None, asked: 0, spelled: String::new(), working: false, old: None, next_check: None,
+            enemies: vec![], chosen_enemy: None, lanes: None, versus: None, curious: false };
+        Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, matchups, tell }
     }
 
     pub fn web(&self) -> &ureq::Agent { &self.web }
@@ -121,7 +139,7 @@ impl Engine {
                 while let Some((uri, data)) = events.next() {
                     match uri.as_str() {
                         "/lol-gameflow/v1/gameflow-phase" => self.phase(&lcu, data.as_str().unwrap_or("")),
-                        "/lol-champ-select/v1/session" => if let Some(p) = Pick::from_session(&data) { self.picked(p) },
+                        "/lol-champ-select/v1/session" => self.session(&data),
                         _ => {}
                     }
                 }
@@ -137,7 +155,7 @@ impl Engine {
         if self.lock().view.phase == next { return }
         if next != Phase::Select {
             // Whatever was still being asked for is no use now, least of all in a game.
-            self.change(|i| { i.asked += 1; i.view.loading = false; i.view.phase = next });
+            self.change(|i| { i.asked += 1; i.view.loading = false; i.curious = false; i.view.phase = next });
             if next == Phase::Idle { self.check_patch() }
             return
         }
@@ -147,11 +165,19 @@ impl Engine {
             i.map = queue["mapId"].as_i64().unwrap_or(11);
             i.chosen = None;
             i.spelled.clear();
+            i.enemies.clear();
+            i.chosen_enemy = None;
+            i.versus = None;
+            i.curious = false;
             i.asked += 1;
             i.view = View { phase: next, mode: mode(queue["gameMode"].as_str().unwrap_or("CLASSIC")).into(), statics: i.view.statics.take(), ..View::default() };
         });
         // The session can predate the subscription.
-        if let Ok(s) = lcu.get("/lol-champ-select/v1/session") && let Some(p) = Pick::from_session(&s) { self.picked(p) }
+        if let Ok(s) = lcu.get("/lol-champ-select/v1/session") { self.session(&s) }
+    }
+
+    fn session(self: &Arc<Self>, s: &Value) {
+        if let Some(p) = Pick::from_session(s) { self.picked(p); self.drafted(draft::enemies(s)) }
     }
 
     /// Champ select sends its whole session about once a second; most of it changes nothing here.
@@ -165,13 +191,14 @@ impl Engine {
             if new { i.view.build = None }
             (new, p.locked && !old.locked)
         };
-        if new { self.fetch() } else if now_locked && self.lock().view.build.is_some() { self.import_later(false) } else { self.change(|_| {}) }
+        if new { self.fetch(); self.face(true) } else if now_locked && self.lock().view.build.is_some() { self.import_later(false) } else { self.change(|_| {}) }
     }
 
     /// Use another lane's build.
     pub fn set_position(self: &Arc<Self>, position: &str) {
         self.lock().chosen = Some(position.into());
         self.fetch();
+        self.face(true);
     }
 
     pub fn set_settings(&self, s: Settings) { self.lock().settings = s; s.save() }
@@ -202,7 +229,7 @@ impl Engine {
 
     /// One worker asks for one build at a time, always the newest one wanted. It ends when there is nothing left to ask.
     fn work(self: &Arc<Self>) {
-        { let mut i = self.lock(); if i.working || !i.view.loading { return } i.working = true }
+        { let mut i = self.lock(); if i.working || !i.view.loading && !i.curious { return } i.working = true }
         let me = self.clone();
         std::thread::spawn(move || loop {
             let asked = me.lock().asked;
@@ -210,8 +237,10 @@ impl Engine {
             std::thread::sleep(Duration::from_millis(250));
             let (champion, mode, lane) = {
                 let mut i = me.lock();
-                if !i.view.loading { i.working = false; return }
                 if i.asked != asked { continue }
+                // The build comes first; it's what gets imported.
+                if !i.view.loading && !std::mem::take(&mut i.curious) { i.working = false; return }
+                if !i.view.loading { drop(i); me.study(); continue }
                 (i.view.pick.champion, i.view.mode.clone(), i.lane())
             };
             let got = me.refresh(champion, &mode, &lane, &|| me.lock().asked == asked);
@@ -232,7 +261,95 @@ impl Engine {
                 }
             });
             if import { me.import(false) }
+            me.face(true); // The main lane may only be known now.
         });
+    }
+
+    /// Everything about the lane opponent, for the window.
+    #[allow(dead_code)] // The matchup screen will call these two.
+    pub fn versus(&self) -> Option<Arc<Versus>> { self.lock().versus.clone() }
+
+    /// The player says who they're up against.
+    #[allow(dead_code)]
+    pub fn set_enemy(self: &Arc<Self>, champion: i64) {
+        self.lock().chosen_enemy = Some(champion);
+        self.face(true);
+    }
+
+    fn drafted(self: &Arc<Self>, enemies: Vec<i64>) {
+        { let mut i = self.lock(); if i.enemies == enemies { return } i.enemies = enemies }
+        self.face(true);
+    }
+
+    /// Work out the lane opponent from what's saved, and with `ask` have the worker get the rest.
+    fn face(self: &Arc<Self>, ask: bool) {
+        if !self.matchups { return }
+        let (champion, lane, enemies, chosen, lanes, on, patch) = {
+            let i = self.lock();
+            (i.view.pick.champion, draft::lane(&i.view.position), i.enemies.clone(), i.chosen_enemy, i.lanes.clone(),
+                i.view.mode == "ranked" && i.view.phase == Phase::Select, i.view.statics.as_ref().map(|s| s.version.clone()))
+        };
+        let (Some(lane), true, false) = (lane, on, enemies.is_empty()) else {
+            return if self.lock().versus.take().is_some() { self.change(|_| {}) }
+        };
+        let lanes = lanes.or_else(|| {
+            let s = cache::load(&self.home, "lanes")?;
+            let l = (Arc::new(Lanes::load(&s.text)?), s.age < FRESH_LANES && Some(&s.patch) == patch.as_ref());
+            self.lock().lanes = Some(l.clone());
+            Some(l)
+        });
+        let mut missing = lanes.as_ref().is_none_or(|l| !l.1);
+        let versus = lanes.and_then(|(lanes, _)| {
+            let enemy = match chosen.filter(|c| enemies.contains(c)) { Some(champion) => Laner { champion, likely: true }, None => draft::laner(&enemies, lane, &lanes)? };
+            let partner = draft::partner_lane(lane).and_then(|l| draft::laner(&enemies, l, &lanes)).filter(|p| p.champion != enemy.champion);
+            let read = |key: &str| {
+                let s = cache::load(&self.home, key);
+                let fresh = s.as_ref().is_some_and(|s| s.age < FRESH_LANES && Some(&s.patch) == patch.as_ref());
+                (s.map(|s| s.text), fresh)
+            };
+            let (counters, tip) = if champion > 0 {
+                let (c, t) = (read(&counters_key(champion, lane)), read(&tip_key(champion, enemy.champion, lane)));
+                missing |= !c.1 || !t.1;
+                (c.0, t.0)
+            } else { (None, None) };
+            let matchup = counters.and_then(|t| matchup::load_counters(&t)).and_then(|c| c.into_iter().find(|c| c.0 == enemy.champion))
+                .map(|(_, games, wins)| Matchup::new(games, wins, lanes.win_rate(champion, lane), lanes.win_rate(enemy.champion, lane)));
+            Some(Arc::new(Versus { enemy, partner, matchup, tip: tip.filter(|t| !t.is_empty()) }))
+        });
+        let changed = {
+            let mut i = self.lock();
+            // Someone picked in the meantime; their own call has the answer.
+            if i.enemies != enemies || i.view.pick.champion != champion || i.chosen_enemy != chosen { return }
+            i.curious |= ask && missing;
+            std::mem::replace(&mut i.versus, versus.clone()) != versus
+        };
+        if changed { self.change(|_| {}) }
+        if ask { self.work() }
+    }
+
+    /// Ask OP.GG for whatever `face` was missing. A failure stays quiet: the build matters more, and the next pick tries again.
+    fn study(self: &Arc<Self>) {
+        let Ok(statics) = self.statics() else { return };
+        // Short, because a new pick's build has to wait for it.
+        let until = || Instant::now() + self.opgg.limit.min(Duration::from_secs(3));
+        if self.lock().lanes.as_ref().is_none_or(|l| !l.1) {
+            let Some(l) = self.opgg.lanes(until()).ok().and_then(|v| Lanes::read(&v, |n| statics.champion_id(n))) else { return };
+            cache::save(&self.home, "lanes", &statics.version, &l.save());
+            self.lock().lanes = Some((Arc::new(l), true));
+            // Now it's known who the opponent is; ask about them next, unless a build is waiting.
+            return self.face(true);
+        }
+        let (champion, enemy, lane) = {
+            let i = self.lock();
+            let (Some(v), Some(lane)) = (&i.versus, draft::lane(&i.view.position)) else { return };
+            (i.view.pick.champion, v.enemy.champion, lane)
+        };
+        let (me, them) = (statics.champion(champion), statics.champion(enemy));
+        if me.is_empty() || them.is_empty() { return }
+        let Ok(g) = self.opgg.guide(me, them, draft::LANES[lane], until()) else { return };
+        cache::save(&self.home, &counters_key(champion, lane), &statics.version, &matchup::save_counters(&g.counters));
+        cache::save(&self.home, &tip_key(champion, enemy, lane), &statics.version, &g.tip);
+        self.face(false);
     }
 
     fn saved(&self, champion: i64, mode: &str, lane: &str) -> Option<Saved> {
@@ -423,7 +540,7 @@ mod tests {
     fn engine(home: &std::path::Path, url: &str) -> Arc<Engine> {
         let off = Settings { runes: false, items: false, spells: false, popup: false };
         let web = statics::web();
-        let e = Engine::new(off, OpGg { agent: web.clone(), url: url.into(), limit: Duration::from_millis(1500) }, web, home.into(), Box::new(|_| {}));
+        let e = Engine::new(off, OpGg { agent: web.clone(), url: url.into(), limit: Duration::from_millis(1500) }, web, home.into(), true, Box::new(|_| {}));
         let champions = (266..276).map(|c| (c, (format!("Champ {c}"), String::new()))).collect();
         e.lock().view = View { phase: Phase::Select, mode: "ranked".into(), statics: Some(Arc::new(Statics { version: "16.24.1".into(), champions, ..Default::default() })), ..Default::default() };
         Arc::new(e)
@@ -541,6 +658,89 @@ mod tests {
         assert_eq!((count.load(SeqCst), e.lock().view.loading), (1, false));
     }
 
+    /// An OP.GG for champ select against Zed (238) and Ahri (103), counting what it's asked.
+    fn opponents() -> (String, Arc<Mutex<Vec<&'static str>>>) {
+        let log = Arc::new(Mutex::new(vec![]));
+        let seen = log.clone();
+        let url = serve(move |_, body| {
+            let (what, text) = if body.contains("lane_meta") {
+                let list = |c: &str| format!("[Top({c})]");
+                ("lanes", format!("class L: data\nclass Data: positions\nclass Positions: top,mid,jungle,adc,support\nclass Top: champion,play,win\n\nL(Data(Positions({},{},[],[],[])))",
+                    list("\"Champ 266\",1000,500"), "[Top(\"Zed\",9000,4410),Top(\"Ahri\",9000,4590)]"))
+            } else if body.contains("matchup_guide") {
+                ("guide", json!({"data": {"counters": [{"champion_id": 238, "play": 1000, "win": 600}, {"champion_id": 103, "play": 50, "win": 40}],
+                    "opponent_champion_tip": if body.contains("ZED") { json!("Save your dash") } else { Value::Null }}}).to_string())
+            } else { ("build", AATROX.into()) };
+            seen.lock().unwrap().push(what);
+            (200, "", json!({"result": {"content": [{"text": text}]}}).to_string())
+        });
+        (url, log)
+    }
+
+    fn against(home: &std::path::Path, url: &str) -> Arc<Engine> {
+        let e = engine(home, url);
+        let st = Statics { version: "16.24.1".into(), champions: [(266, "Champ 266"), (238, "Zed"), (103, "Ahri")].map(|(c, n)| (c, (n.to_string(), String::new()))).into(), ..Default::default() };
+        e.lock().view.statics = Some(Arc::new(st));
+        e
+    }
+
+    fn mid() -> Pick { Pick { position: "mid".into(), ..pick(266) } }
+
+    #[test]
+    fn the_lane_opponent_is_found_after_the_build_and_remembered() {
+        let d = home("versus");
+        let (url, log) = opponents();
+        let e = against(&d, &url);
+        e.picked(mid());
+        e.drafted(vec![238]);
+        settled(&e);
+        let v = e.versus().unwrap();
+        assert_eq!(*log.lock().unwrap(), ["build", "lanes", "guide"]);
+        assert_eq!((v.enemy.champion, v.tip.as_deref()), (238, Some("Save your dash")));
+        assert_eq!(v.matchup, Some(Matchup { games: 1000, wins: 600, verdict: Some(matchup::Verdict::Good) }));
+        // The next game needs no internet for any of it.
+        let e = against(&d, DEAD);
+        e.picked(mid());
+        e.drafted(vec![238]);
+        assert_eq!(e.versus(), Some(v));
+    }
+
+    #[test]
+    fn saying_who_you_face_wins_until_they_swap_away() {
+        let (url, _) = opponents();
+        let e = against(&home("chosen"), &url);
+        e.picked(mid());
+        e.drafted(vec![238, 103]);
+        settled(&e);
+        e.set_enemy(103);
+        settled(&e);
+        let v = e.versus().unwrap();
+        // 50 games are shown but never judged.
+        assert_eq!((v.enemy, v.tip.clone(), v.matchup.unwrap().verdict), (Laner { champion: 103, likely: true }, None, None));
+        e.drafted(vec![238]);
+        settled(&e);
+        assert_eq!(e.versus().unwrap().enemy.champion, 238);
+    }
+
+    #[test]
+    fn no_matchup_means_no_fuss() {
+        // OP.GG down: the build's note is all there is, and it doesn't keep asking.
+        let (url, count) = fake(|_| (500, "", String::new()));
+        let d = home("quiet");
+        save_old(&d, &key(266, "ranked", "mid"), "16.24.1", AATROX, 60);
+        let e = against(&d, &url);
+        e.picked(mid());
+        e.drafted(vec![238]);
+        let v = settled(&e);
+        assert_eq!((v.build.is_some(), v.note, e.versus()), (true, None, None));
+        assert_eq!(count.load(SeqCst), 1);
+        // ARAM has no lanes.
+        e.lock().view.mode = "aram".into();
+        e.drafted(vec![238, 103]);
+        settled(&e);
+        assert_eq!(count.load(SeqCst), 1);
+    }
+
     const TITLE: &str = "hexlite Champ 266 top";
     const AATROX_RUNES: [i64; 9] = [8010, 9111, 9105, 8299, 8453, 8473, 5008, 5008, 5001];
 
@@ -597,7 +797,7 @@ mod tests {
     #[test]
     #[ignore = "uses the network"]
     fn live_builds_are_importable() {
-        let e = Engine::start(Settings { runes: false, items: false, spells: false, popup: false }, |_| {});
+        let e = Engine::start(Settings { runes: false, items: false, spells: false, popup: false }, false, |_| {});
         let st = e.statics().unwrap();
         st.load_items(e.web());
         for (id, mode, lane) in [(266, "ranked", "top"), (145, "ranked", ""), (20, "ranked", "jungle"), (22, "aram", ""), (555, "ranked", "support")] {
@@ -608,6 +808,14 @@ mod tests {
             assert!(p[..6].iter().all(|r| st.runes.contains_key(r)));
             assert!(b.core.iter().chain(&b.starter).chain(&b.boots).all(|&i| st.item(i) != "Item"));
         }
+        // Both sides of a matchup count the same games, and each counts its own wins.
+        let until = || Instant::now() + Duration::from_secs(5);
+        let lanes = Lanes::read(&e.opgg.lanes(until()).unwrap(), |n| st.champion_id(n)).unwrap();
+        assert!(lanes.0.len() > 160 && lanes.win_rate(103, 1).is_some(), "{}", lanes.0.len());
+        let row = |me, them, id| *e.opgg.guide(me, them, "mid", until()).unwrap().counters.iter().find(|c| c.0 == id).unwrap();
+        let (ahri, zed) = (row("Ahri", "Zed", 238), row("Zed", "Ahri", 103));
+        println!("Ahri into Zed: {ahri:?}, Zed into Ahri: {zed:?}");
+        assert!((ahri.1 - zed.1).abs() <= ahri.1 / 50 && (ahri.2 + zed.2 - ahri.1).abs() <= ahri.1 / 50);
         assert!(statics::icon(e.web(), &st.item_icon(1055)).unwrap().starts_with(b"\x89PNG"));
     }
 }
