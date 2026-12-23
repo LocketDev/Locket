@@ -43,11 +43,66 @@ impl Lanes {
         let (games, wins) = self.0.get(&champion)?[lane];
         (games > 0).then(|| wins as f64 / games as f64)
     }
+
+    /// How often this champion is played in `lane`, among all games in that lane.
+    pub fn share(&self, champion: i64, lane: usize) -> f64 {
+        let all: i64 = self.0.values().filter_map(|l| l.get(lane)).map(|x| x.0).sum();
+        let games = self.0.get(&champion).and_then(|l| l.get(lane)).map_or(0, |x| x.0);
+        if all <= 0 { 0.0 } else { games as f64 / all as f64 }
+    }
 }
 
 /// The enemy champions shown so far in champ select.
 pub fn enemies(session: &Value) -> Vec<i64> {
     session["theirTeam"].as_array().into_iter().flatten().filter_map(|p| p["championId"].as_i64()).filter(|&c| c > 0).collect()
+}
+
+/// What champ select says about both teams, besides your own pick.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Board { pub banning: bool, pub banned: Vec<i64>, pub taken: Vec<i64>, pub wanted: Vec<i64>, /** ARAM: what you could swap to. */ pub bench: Vec<i64> }
+
+/// Read the session without trusting any field: missing or odd values are simply ignored.
+pub fn board(session: &Value) -> Board {
+    let local = session["localPlayerCellId"].as_i64();
+    let actions: Vec<&Value> = session["actions"].as_array().into_iter().flatten()
+        .flat_map(|r| r.as_array().into_iter().flatten()).collect();
+    let phase = session["timer"]["phase"].as_str().unwrap_or("");
+    let mine = |p: &Value| local.is_some() && p["cellId"].as_i64() == local;
+    let actor_mine = |a: &Value| local.is_some() && a["actorCellId"].as_i64() == local;
+    let mut b = Board::default();
+    let add = |list: &mut Vec<i64>, id: i64| if id > 0 && !list.contains(&id) { list.push(id) };
+    b.banning = matches!(phase, "PLANNING" | "BAN_PICK")
+        && actions.iter().copied().any(|a| a["type"] == "ban" && actor_mine(a) && a["completed"] != true);
+    for a in actions.iter().copied().filter(|a| a["type"] == "ban" && a["completed"] == true) {
+        if let Some(id) = a["championId"].as_i64() { add(&mut b.banned, id) }
+    }
+    for key in ["myTeamBans", "theirTeamBans"] {
+        for id in session["bans"][key].as_array().into_iter().flatten().filter_map(Value::as_i64) { add(&mut b.banned, id) }
+    }
+    for c in session["benchChampions"].as_array().into_iter().flatten() { if let Some(id) = c["championId"].as_i64() { add(&mut b.bench, id) } }
+    let empty: &[Value] = &[];
+    let their = session["theirTeam"].as_array().map_or(empty, Vec::as_slice);
+    let my = session["myTeam"].as_array().map_or(empty, Vec::as_slice);
+    for p in their { if let Some(id) = p["championId"].as_i64() { add(&mut b.taken, id) } }
+    let picks: Vec<&Value> = actions.iter().copied().filter(|a| a["type"] == "pick").collect();
+    for p in my.iter().filter(|p| !mine(p)) {
+        let cell = p["cellId"].as_i64();
+        let done: Vec<&&Value> = cell.map_or_else(Vec::new, |c| picks.iter()
+            .filter(|a| a["completed"] == true && a["actorCellId"].as_i64() == Some(c)).collect());
+        if picks.is_empty() || !done.is_empty() {
+            if let Some(id) = p["championId"].as_i64() { add(&mut b.taken, id) }
+            for a in done { if let Some(id) = a["championId"].as_i64() { add(&mut b.taken, id) } }
+        }
+        for id in [p["championPickIntent"].as_i64(), p["championId"].as_i64()].into_iter().flatten() {
+            if !b.taken.contains(&id) { add(&mut b.wanted, id) }
+        }
+        if let Some(c) = cell {
+            for a in picks.iter().filter(|a| a["completed"] != true && a["actorCellId"].as_i64() == Some(c)) {
+                if let Some(id) = a["championId"].as_i64().filter(|id| !b.taken.contains(id)) { add(&mut b.wanted, id) }
+            }
+        }
+    }
+    b
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -163,5 +218,154 @@ pub mod tests {
         let l = Lanes::load(&real().save()).unwrap();
         assert_eq!(l.0[&ZED], real().0[&ZED]);
         assert!(Lanes::load("[]").is_none() && Lanes::load("junk").is_none());
+    }
+
+    #[test]
+    fn a_champions_lane_share_is_against_the_whole_lane() {
+        let l = Lanes([(1i64, [(10, 5), (0, 0), (0, 0), (0, 0), (0, 0)]), (2, [(30, 15), (0, 0), (0, 0), (0, 0), (0, 0)]), (3, [(0, 0); 5])].into());
+        assert_eq!((l.share(1, 0), l.share(2, 0)), (0.25, 0.75));
+        assert_eq!((l.share(1, 1), l.share(3, 0), l.share(99, 0), l.share(1, 9)), (0.0, 0.0, 0.0, 0.0));
+        assert_eq!(Lanes::default().share(1, 0), 0.0);
+    }
+
+    #[test]
+    fn planning_shows_your_ban_and_teammates_hovers() {
+        let s = json!({
+            "localPlayerCellId": 1,
+            "timer": {"phase": "PLANNING"},
+            "myTeam": [
+                {"cellId": 1, "championId": 0, "championPickIntent": 266},
+                {"cellId": 2, "championId": 103, "championPickIntent": 103},
+                {"cellId": 3, "championId": 0, "championPickIntent": 0},
+            ],
+            "theirTeam": [{"cellId": 10, "championId": 238}, {"cellId": 11, "championId": 0}],
+            "actions": [
+                [{"actorCellId": 1, "type": "ban", "completed": false, "championId": 0, "isInProgress": true}],
+                [{"actorCellId": 2, "type": "pick", "completed": false, "championId": 0}],
+            ],
+            "bans": {"myTeamBans": [24, 0, -1], "theirTeamBans": [50, 50]},
+        });
+        let b = board(&s);
+        assert!(b.banning);
+        assert_eq!(b.banned, [24, 50]);
+        assert_eq!(b.taken, [238]);
+        assert_eq!(b.wanted, [103]);
+    }
+
+    #[test]
+    fn a_completed_ban_ends_your_banning_and_both_sides_count() {
+        let s = json!({
+            "localPlayerCellId": 0,
+            "timer": {"phase": "BAN_PICK"},
+            "myTeam": [
+                {"cellId": 0, "championId": 0},
+                {"cellId": 1, "championId": 266},
+                {"cellId": 2, "championId": 0, "championPickIntent": 222},
+            ],
+            "theirTeam": [],
+            "actions": [
+                [
+                    {"actorCellId": 0, "type": "ban", "completed": true, "championId": 50},
+                    {"actorCellId": 1, "type": "ban", "completed": false, "championId": 0},
+                    {"actorCellId": 2, "type": "ban", "completed": false, "championId": 0},
+                ],
+                [
+                    {"actorCellId": 1, "type": "pick", "completed": true, "championId": 266},
+                    {"actorCellId": 2, "type": "pick", "completed": false, "championId": 222},
+                ],
+            ],
+            "bans": {"myTeamBans": [50, 64], "theirTeamBans": [157]},
+        });
+        let b = board(&s);
+        assert!(!b.banning);
+        assert_eq!(b.banned, [50, 64, 157]);
+        assert_eq!(b.taken, [266]);
+        assert_eq!(b.wanted, [222]);
+    }
+
+    #[test]
+    fn picks_split_into_taken_and_wanted_without_your_own() {
+        let s = json!({
+            "localPlayerCellId": 0,
+            "timer": {"phase": "BAN_PICK"},
+            "myTeam": [
+                {"cellId": 0, "championId": 266},
+                {"cellId": 1, "championId": 103},
+                {"cellId": 2, "championId": 0, "championPickIntent": 157},
+            ],
+            "theirTeam": [
+                {"cellId": 10, "championId": 238},
+                {"cellId": 11, "championId": 0},
+                {"cellId": 12, "championId": -5},
+            ],
+            "actions": [
+                [{"actorCellId": 1, "type": "pick", "completed": true, "championId": 103}],
+                [{"actorCellId": 2, "type": "pick", "completed": false, "championId": 157}],
+                [{"actorCellId": 0, "type": "pick", "completed": true, "championId": 266}],
+            ],
+            "bans": {"myTeamBans": [], "theirTeamBans": []},
+        });
+        let b = board(&s);
+        assert!(!b.banning);
+        assert!(b.banned.is_empty());
+        assert_eq!(b.taken, [238, 103]);
+        assert_eq!(b.wanted, [157]);
+    }
+
+    #[test]
+    fn finalization_has_no_ban_left_even_with_an_unfinished_one() {
+        let s = json!({
+            "localPlayerCellId": 0,
+            "timer": {"phase": "FINALIZATION"},
+            "myTeam": [
+                {"cellId": 0, "championId": 266},
+                {"cellId": 1, "championId": 103},
+                {"cellId": 2, "championId": 157},
+            ],
+            "theirTeam": [{"cellId": 10, "championId": 238}],
+            "actions": [
+                [{"actorCellId": 0, "type": "ban", "completed": false, "championId": 0}],
+                [{"actorCellId": 1, "type": "pick", "completed": true, "championId": 103}],
+                [{"actorCellId": 2, "type": "pick", "completed": true, "championId": 157}],
+                [{"actorCellId": 0, "type": "pick", "completed": true, "championId": 266}],
+            ],
+            "bans": {"myTeamBans": [50], "theirTeamBans": [64]},
+        });
+        let b = board(&s);
+        assert!(!b.banning);
+        assert_eq!(b.banned, [50, 64]);
+        assert_eq!(b.taken, [238, 103, 157]);
+        assert!(b.wanted.is_empty());
+    }
+
+    #[test]
+    fn the_aram_bench_is_read() {
+        let s = json!({"localPlayerCellId": 0, "benchEnabled": true, "benchChampions": [{"championId": 103, "isPriority": false}, {"championId": 0}, {"championId": 22}, "odd"], "myTeam": [{"cellId": 0, "championId": 50}]});
+        assert_eq!(board(&s).bench, [103, 22]);
+    }
+
+    #[test]
+    fn aram_has_champions_without_any_actions() {
+        let s = json!({
+            "localPlayerCellId": 0,
+            "timer": {"phase": "FINALIZATION"},
+            "myTeam": [
+                {"cellId": 0, "championId": 22},
+                {"cellId": 1, "championId": 103},
+                {"cellId": 2, "championId": 0},
+            ],
+            "theirTeam": [{"cellId": 10, "championId": 238}, {"cellId": 11, "championId": 0}],
+            "actions": [],
+        });
+        let b = board(&s);
+        assert!(!b.banning && b.banned.is_empty() && b.wanted.is_empty());
+        assert_eq!(b.taken, [238, 103]);
+    }
+
+    #[test]
+    fn an_empty_or_odd_session_is_an_empty_board() {
+        assert_eq!(board(&json!({})), Board::default());
+        let odd = json!({"timer": "soon", "actions": "none", "bans": [], "myTeam": [{"cellId": "x"}], "theirTeam": [{}]});
+        assert_eq!(board(&odd), Board::default());
     }
 }

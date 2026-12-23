@@ -108,6 +108,27 @@ impl Lcu {
         self.send("PATCH", "/lol-champ-select/v1/session/my-selection", Some(&json!({"spell1Id": d, "spell2Id": f}))).map(|_| ())
     }
 
+    /// Champions the client says the player can pick. `None` when the list is missing or empty,
+    /// so a changed endpoint never leaves the player with nothing.
+    #[allow(dead_code)]
+    pub fn pickable(&self) -> Option<Vec<i64>> {
+        let list = ids(&self.get("/lol-champ-select/v1/pickable-champion-ids").ok()?);
+        (!list.is_empty()).then_some(list)
+    }
+
+    /// The player's solo queue rank in OP.GG's names; `None` when unranked or unknown.
+    #[allow(dead_code)]
+    pub fn tier(&self) -> Option<&'static str> {
+        let v = self.get("/lol-ranked/v1/current-ranked-stats").ok()?;
+        rank_name(v["queueMap"]["RANKED_SOLO_5x5"]["tier"].as_str()?)
+    }
+
+    /// The end-of-game stats block, when the client gives one as an object.
+    #[allow(dead_code)]
+    pub fn results(&self) -> Option<Value> {
+        self.get("/lol-end-of-game/v1/eog-stats-block").ok().filter(|v| v.is_object())
+    }
+
     /// Subscribe to champ select and game phase changes, and nothing else.
     pub fn listen(&self) -> Result<Events, String> {
         let e = |e: &dyn std::fmt::Display| format!("League client: {e}");
@@ -168,6 +189,16 @@ fn keep_flash((a, b): (i64, i64), current: (i64, i64)) -> (i64, i64) {
     if current.0 == FLASH { (FLASH, other) } else { (other, FLASH) }
 }
 
+/// League's rank name as OP.GG writes it; unranked and anything unknown give `None`.
+fn rank_name(tier: &str) -> Option<&'static str> {
+    Some(match tier {
+        "IRON" => "iron", "BRONZE" => "bronze", "SILVER" => "silver", "GOLD" => "gold",
+        "PLATINUM" => "platinum", "EMERALD" => "emerald", "DIAMOND" => "diamond",
+        "MASTER" => "master", "GRANDMASTER" => "grandmaster", "CHALLENGER" => "challenger",
+        _ => return None,
+    })
+}
+
 /// What champ select says about the local player.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pick { pub champion: i64, pub locked: bool, pub position: String, pub spells: (i64, i64) }
@@ -226,11 +257,11 @@ pub mod tests {
     }
 
     /// A League client with rune pages, item sets and spells.
-    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub log: Vec<String> }
+    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, pub log: Vec<String> }
 
     impl Client {
         pub fn start(pages: Vec<Value>, slots: usize) -> (Lcu, Arc<Mutex<Client>>) {
-            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, log: vec![] }));
+            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, log: vec![] }));
             let me = c.clone();
             let base = serve(move |what, body| { let (code, v) = me.lock().unwrap().answer(what, serde_json::from_str(body).unwrap_or_default()); (code, "", v.to_string()) });
             (Lcu { agent: ureq::Agent::config_builder().http_status_as_error(false).build().new_agent(), base, port: 0, auth: "x".into() }, c)
@@ -257,6 +288,9 @@ pub mod tests {
                 ("GET", "summoner/v1/current-summoner") => (200, json!({"summonerId": 42})),
                 ("GET", "item-sets/v1/item-sets/42/sets") => (200, self.sets.clone()),
                 ("PUT", "item-sets/v1/item-sets/42/sets") => { self.sets = body; (201, Value::Null) }
+                ("GET", "champ-select/v1/pickable-champion-ids") => (200, self.pickable.clone()),
+                ("GET", "ranked/v1/current-ranked-stats") => (200, self.ranked.clone()),
+                ("GET", "end-of-game/v1/eog-stats-block") => (200, self.eog.clone()),
                 ("PATCH", _) => { self.spells = body; (204, Value::Null) }
                 _ => (404, Value::Null),
             }
@@ -327,5 +361,52 @@ pub mod tests {
     fn aram_counts_as_locked() {
         let s = json!({"localPlayerCellId": 0, "myTeam": [{"cellId": 0, "championId": 22}], "actions": []});
         assert!(Pick::from_session(&s).unwrap().locked);
+    }
+
+    #[test]
+    fn pickable_champions_must_be_a_non_empty_list() {
+        let (lcu, c) = Client::start(vec![], 3);
+        assert_eq!(lcu.pickable(), None);
+        c.lock().unwrap().pickable = json!([266, 103, 64]);
+        assert_eq!(lcu.pickable(), Some(vec![266, 103, 64]));
+        c.lock().unwrap().pickable = json!([]);
+        assert_eq!(lcu.pickable(), None);
+        c.lock().unwrap().pickable = json!({"ids": [1]});
+        assert_eq!(lcu.pickable(), None);
+    }
+
+    #[test]
+    fn rank_tier_maps_to_opgg_names_and_ignores_unranked() {
+        for (raw, name) in [("IRON", "iron"), ("BRONZE", "bronze"), ("SILVER", "silver"), ("GOLD", "gold"),
+            ("PLATINUM", "platinum"), ("EMERALD", "emerald"), ("DIAMOND", "diamond"), ("MASTER", "master"),
+            ("GRANDMASTER", "grandmaster"), ("CHALLENGER", "challenger")] {
+            assert_eq!(rank_name(raw), Some(name));
+        }
+        for raw in ["", "NONE", "gold", "UNRANKED"] { assert_eq!(rank_name(raw), None) }
+        let (lcu, c) = Client::start(vec![], 3);
+        assert_eq!(lcu.tier(), None);
+        c.lock().unwrap().ranked = json!({"queueMap": {"RANKED_SOLO_5x5": {"tier": "GOLD"}}});
+        assert_eq!(lcu.tier(), Some("gold"));
+        c.lock().unwrap().ranked = json!({"queueMap": {"RANKED_SOLO_5x5": {"tier": "NONE"}}});
+        assert_eq!(lcu.tier(), None);
+        c.lock().unwrap().ranked = json!({"queueMap": {}});
+        assert_eq!(lcu.tier(), None);
+    }
+
+    #[test]
+    fn results_need_an_object() {
+        let (lcu, c) = Client::start(vec![], 3);
+        assert_eq!(lcu.results(), None);
+        c.lock().unwrap().eog = json!({"result": "Win"});
+        assert_eq!(lcu.results().unwrap()["result"], "Win");
+        c.lock().unwrap().eog = json!([1, 2]);
+        assert_eq!(lcu.results(), None);
+    }
+
+    #[test]
+    fn new_endpoints_give_nothing_when_the_client_refuses() {
+        let base = serve(|_, _| (500, "", "{}".into()));
+        let lcu = Lcu { agent: ureq::Agent::config_builder().http_status_as_error(false).build().new_agent(), base, port: 0, auth: "x".into() };
+        assert_eq!((lcu.pickable(), lcu.tier(), lcu.results()), (None, None, None));
     }
 }

@@ -7,6 +7,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 const URL: &str = "https://mcp-api.op.gg/mcp";
+/// The rank group OP.GG answers with when none is asked for.
+pub const TIER: &str = "emerald_plus";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Build {
@@ -25,6 +27,10 @@ pub struct Build {
     /// Popular fourth, fifth and sixth items, best first.
     pub late: [Vec<i64>; 3],
     pub skills: Vec<String>,
+    /// Games of this champion with any build, and the share won. Only asked for in ARAM.
+    pub overall: Option<(i64, f64)>,
+    /// Whose games these are, when that isn't the rank asked for or needs saying.
+    pub rank: String,
 }
 
 impl Build {
@@ -94,8 +100,11 @@ impl OpGg {
         Ok(text.into())
     }
 
-    fn analysis(&self, champion: &str, mode: &str, position: &str, fields: &[&str], until: Instant) -> Result<String, Fail> {
-        self.call("lol_get_champion_analysis", json!({"game_mode": mode, "champion": champion_key(champion), "position": position, "desired_output_fields": fields}), until)
+    fn analysis(&self, champion: &str, mode: &str, position: &str, tier: &str, fields: &[&str], until: Instant) -> Result<String, Fail> {
+        let mut args = json!({"game_mode": mode, "champion": champion_key(champion), "position": position, "desired_output_fields": fields});
+        // ARAM has no ranks: naming one leaves a twentieth of the games.
+        if mode == "ranked" { args["tier"] = tier.into() }
+        self.call("lol_get_champion_analysis", args, until)
     }
 
     /// Games and wins of every champion in every lane, for `draft::Lanes`.
@@ -104,15 +113,16 @@ impl OpGg {
         parse(&self.call("lol_list_lane_meta_champions", json!({"position": "all", "desired_output_fields": fields}), until)?).map_err(Fail::Never)
     }
 
-    /// How a champion does against everyone in a lane, with advice for one of them.
-    pub fn guide(&self, champion: &str, enemy: &str, lane: &str, until: Instant) -> Result<Guide, Fail> {
+    /// How a champion does against everyone in a lane, with advice for one of them, and OP.GG's own text.
+    pub fn guide(&self, champion: &str, enemy: &str, lane: &str, until: Instant) -> Result<(Guide, String), Fail> {
         let t = self.call("lol_get_lane_matchup_guide", json!({"my_champion": champion_key(champion), "opponent_champion": champion_key(enemy), "position": lane}), until)?;
-        Guide::read(&t).ok_or_else(|| Fail::Never(format!("OP.GG has no {lane} matchups for {champion}")))
+        let g = Guide::read(&t).ok_or_else(|| Fail::Never(format!("OP.GG has no {lane} matchups for {champion}")))?;
+        Ok((g, t))
     }
 
     /// The lane a champion is played in most, for queues that don't assign one.
     pub fn main_position(&self, champion: &str, until: Instant) -> Result<String, Fail> {
-        let t = self.analysis(champion, "ranked", "mid", &["data.summary.positions[].name", "data.summary.positions[].stats.{role_rate}"], until)?;
+        let t = self.analysis(champion, "ranked", "mid", TIER, &["data.summary.positions[].name", "data.summary.positions[].stats.{role_rate}"], until)?;
         let v = parse(&t).map_err(Fail::Never)?;
         let list = v["data"]["summary"]["positions"].as_array().cloned().unwrap_or_default();
         list.iter()
@@ -122,15 +132,17 @@ impl OpGg {
     }
 
     /// The build, and OP.GG's own text for `Build::read` to read again later.
-    pub fn build(&self, champion: &str, mode: &str, position: &str, until: Instant) -> Result<(Build, String), Fail> {
-        let t = self.analysis(champion, mode, position, &[
+    pub fn build(&self, champion: &str, mode: &str, position: &str, tier: &str, until: Instant) -> Result<(Build, String), Fail> {
+        let mut fields = vec![
             "champion", "position",
             "data.runes.{primary_page_id,primary_rune_ids[],secondary_page_id,secondary_rune_ids[],stat_mod_ids[],play,win}",
             "data.summoner_spells.{ids[],play}",
             "data.starter_items.{ids[],play}", "data.boots.{ids[],play}", "data.core_items.{ids[],play}",
             "data.fourth_items[].{ids[],play}", "data.fifth_items[].{ids[],play}", "data.sixth_items[].{ids[],play}",
             "data.skills.{order[],play}",
-        ], until)?;
+        ];
+        if mode == "aram" { fields.push("data.summary.average_stats.{play,win_rate}") }
+        let t = self.analysis(champion, mode, position, tier, &fields, until)?;
         let v = parse(&t).map_err(Fail::Never)?;
         let b = from_value(&v).ok_or_else(|| Fail::Never(format!("OP.GG has no {position} build for {champion}")))?;
         Ok((b, t))
@@ -164,6 +176,8 @@ fn from_value(v: &Value) -> Option<Build> {
         core: ids(&d["core_items"]["ids"]),
         late: [late("fourth_items"), late("fifth_items"), late("sixth_items")],
         skills: d["skills"]["order"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(Into::into)).collect(),
+        overall: { let a = &d["summary"]["average_stats"]; a["play"].as_i64().zip(a["win_rate"].as_f64()) },
+        rank: String::new(),
     };
     (b.primary.len() == 4 && b.secondary.len() == 2 && b.shards.len() == 3).then_some(b)
 }
@@ -247,6 +261,13 @@ pub mod tests {
         assert_eq!(b.late[0], [6333, 3053]);
         assert_eq!(b.spells, [4, 14]);
         assert_eq!(b.max_order(), "Q > E > W");
+    }
+
+    #[test]
+    fn aram_answers_say_how_often_the_champion_wins() {
+        let t = AATROX.replace("class Data: ", "class Summary: average_stats\nclass AverageStats: play,win_rate\nclass Data: summary,").replace("Data(CoreItems", "Data(Summary(AverageStats(66384,0.5)),CoreItems");
+        assert_eq!(Build::read(&t).unwrap().overall, Some((66384, 0.5)));
+        assert_eq!(Build::read(AATROX).unwrap().overall, None);
     }
 
     #[test]

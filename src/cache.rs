@@ -21,6 +21,12 @@ pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
 
 fn file(home: &Path, key: &str) -> PathBuf { home.join("builds").join(format!("{key}.txt")) }
 
+/// The keys of saved answers that start with `start`.
+pub fn keys(home: &Path, start: &str) -> Vec<String> {
+    std::fs::read_dir(home.join("builds")).into_iter().flatten().flatten()
+        .filter_map(|f| f.file_name().to_str()?.strip_suffix(".txt").filter(|k| k.starts_with(start)).map(Into::into)).collect()
+}
+
 pub fn save(home: &Path, key: &str, patch: &str, text: &str) {
     let _ = write(&file(home, key), &format!("{} {patch}\n{text}", now()));
     trim(&home.join("builds"), KEEP);

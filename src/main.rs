@@ -7,13 +7,22 @@
 #![windows_subsystem = "windows"]
 
 mod cache;
+mod cards;
+mod counter;
 mod draft;
 mod engine;
+mod history;
 mod lcu;
+mod live;
+mod panel;
 mod matchup;
 mod opgg;
+mod overlay;
+mod picks;
 mod pool;
+mod scene;
 mod statics;
+mod styles;
 mod ui;
 mod win;
 
@@ -55,8 +64,11 @@ fn watcher() {
     let settings = Settings::load();
     let icon = tray(move || show.set(), move || { QUIT.store(true, SeqCst); show.set() });
     // With the popup on, the window it opens does the importing.
-    let mine = if settings.popup { Settings { runes: false, items: false, spells: false, popup: true } } else { settings };
-    Engine::start(mine, false, move |v| if settings.popup && v.phase == Phase::Select { show.set() });
+    let mine = if settings.popup { Settings { runes: false, items: false, spells: false, popup: true, ..settings } } else { settings };
+    Engine::start(mine, true, move |v| {
+        overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), settings.live);
+        if settings.popup && v.phase == Phase::Select { show.set() }
+    });
     show.wait();
     drop(icon);
     if !QUIT.load(SeqCst) { start("--window") }
@@ -70,8 +82,7 @@ fn window() {
         let (open, quit, feed) = (handle.clone(), handle.clone(), handle.clone());
         let icon = tray(move || open.open(), move || { QUIT.store(true, SeqCst); quit.quit() });
         let last = std::sync::Mutex::new(Phase::NoClient);
-        // Matchups stay off until there's a screen for them: no point in downloading what nobody sees.
-        let engine = Engine::start(Settings::load(), false, move |v| {
+        let engine = Engine::start(Settings::load(), true, move |v| {
             let before = std::mem::replace(&mut *last.lock().unwrap_or_else(|p| p.into_inner()), v.phase);
             // A window opened during a game stays; one left over from champ select goes.
             if v.phase == Phase::Game && matches!(before, Phase::Select | Phase::Idle) { feed.close() }

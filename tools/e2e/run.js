@@ -17,7 +17,8 @@ let bad=0;const check=(n,ok,x)=>{console.log(ok?'PASS':'FAIL',n,ok?'':JSON.strin
 const until=async(f,ms=15000)=>{const t=Date.now();let s;while(Date.now()-t<ms){s=await step('state');if(f(s))return s;await sleep(200)}return s};
 const mine=s=>s.pages.filter(p=>p.name.startsWith('Hexlite'));
 (async()=>{
-  await sleep(800);spawn(exe,['--tray'],{env,detached:true,stdio:'ignore'}).unref();
+  await sleep(800);env.HEXLITE_GAME_URL='https://127.0.0.1:'+fs.readFileSync('port.txt','utf8').trim();
+  fs.writeFileSync('data/hexlite/settings.json','{"show":true}');spawn(exe,['--tray'],{env,detached:true,stdio:'ignore'}).unref();
   let s=await until(s=>s.clients==1);check('tray watcher connects',s.clients==1,s);
   let p=ps();check('one process, tray mode',p.length==1&&p[0].mode=='--tray',p);
   {const has=()=>{try{return fs.readdirSync('data/hexlite/builds').some(f=>f.startsWith('ranked-86-'))}catch{return false}};for(let i=0;i<75&&!has();i++)await sleep(200);check('idle: the mastery champion is ready before any pick',has())}
@@ -28,11 +29,16 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('Hexlite'));
   check('own page and set kept',s.pages.some(p=>p.id==1)&&s.sets.itemSets.some(x=>x.title=='My own set'),s);
   check('item set for champion',s.sets.itemSets.some(x=>x.title=='Hexlite: Aatrox Top'&&x.associatedChampions[0]==266&&x.blocks.length>=4),s.sets);
   check('flash stays on D',s.spells[0]==4,s.spells);
+  await step('foe?c=122');s=await until(s=>s.sets.itemSets.some(x=>x.blocks&&x.blocks.some(b=>/into Darius$/.test(b.type))),12000);
+  check('the enemy laner adds items for them, runes untouched',s.sets.itemSets.some(x=>x.title=='Hexlite: Aatrox Top'&&x.blocks.some(b=>/into Darius$/.test(b.type)&&b.items.length))&&s.log.filter(x=>x=='POST /lol-perks/v1/pages').length==1,{sets:s.sets,log:s.log});
   await step('clear');await step('spam');await sleep(800);s=await step('state');check('repeated events do nothing',s.log.length==0,s.log);
   {const a=ps()[0];await sleep(8000);const b=ps()[0];console.log('window',b,'startup+import cpu s:',a.cpu,'idle cpu s over 8 s:',(b.cpu-a.cpu).toFixed(3))}
   await step('game');await sleep(3500);p=ps();check('game start: back to tray only',p.length==1&&p[0].mode=='--tray',p);
   {let l=[];try{l=JSON.parse(fs.readFileSync('data/hexlite/picks.json'))}catch{}check('the game is remembered',l.length==1&&l[0][0]==266&&l[0][1]=='top',l)}
+  {let p={};try{p=JSON.parse(fs.readFileSync('data/hexlite/plan.json'))}catch{}check('the plan for the panel is saved',p.champion==266&&p.enemy==122&&p.items&&p.items.length>=3&&p.max.length==3,p)}
   await until(s=>s.clients==1);const a=ps()[0];await sleep(15000);const b=ps()[0];console.log('in game (tray)',b,'cpu seconds used over 15 s:',(b.cpu-a.cpu).toFixed(3));
+  await step('over');{const has=()=>{try{return JSON.parse(fs.readFileSync('data/hexlite/history.json'))}catch{return[]}};for(let i=0;i<40&&!has().length;i++)await sleep(200);const h=has(),t=JSON.stringify(h);
+   check('the result is kept: champion, lane, enemy, won, early killer; no names',h.length==1&&h[0].champion==266&&h[0].lane=='top'&&h[0].enemy==122&&h[0].won===true&&String(h[0].early)=='122'&&!/Someone|Me/.test(t),h)}
   await step('lobby');await step('select?mode=ARAM&pos=');await sleep(3500);await until(s=>s.clients==1);await step('hover?c=22');
   s=await until(s=>mine(s).some(p=>p.name=='Hexlite: Ashe ARAM'));check('ARAM imports without a lock; old page replaced',mine(s).length==1&&mine(s)[0].name=='Hexlite: Ashe ARAM',s.pages);
   await step('lobby');await step('full');await step('select');await sleep(800);await step('hover?c=145');await step('lock');await sleep(4000);s=await step('state');

@@ -1,0 +1,464 @@
+//! Which of your champions to pick, and what to ban (F6, F9). No network and no files here.
+
+use crate::history::Killer;
+use crate::draft::Lanes;
+use crate::matchup::{self, Matchup, Verdict};
+use std::collections::{HashMap, HashSet};
+
+/// Champion → its results in your lane: (enemy, games, wins), the wins being that champion's.
+pub type Tables = HashMap<i64, Vec<(i64, i64, i64)>>;
+
+/// Below this many games a table is too thin to rate how safe a blind pick is.
+const ENOUGH_BLIND: i64 = 30_000;
+/// An opponent needs this share of a lane's games to be named a common fear.
+const COMMON: f64 = 0.03;
+/// A spread this wide means the champion depends on its matchup.
+const LATE_SPREAD: f64 = 2.2;
+/// How much safer another champion must be before suggesting it instead.
+const SAFER: f64 = 0.10;
+/// F4's Hard cutoff.
+const HARD_BELOW: f64 = 0.48;
+/// F9 shows at most this many bans.
+const MAX_BANS: usize = 3;
+
+/// How a champion does when picked before the enemy laner is known.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Blind { /** Chance of a Hard lane, 0 to 1. */ pub chance: f64, /** How much its matchups differ, in points: 1.7 is typical. */ pub spread: f64, /** Common and Hard, the worst first; two at most. */ pub fears: Vec<i64> }
+
+/// One of your champions. `matchup` is set when the enemy laner is known, `blind` when not.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice { pub champion: i64, pub matchup: Option<Matchup>, pub blind: Option<Blind> }
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Why { /** Your lane opponent, killing you this often per game before 14 minutes, against your usual. */ KillsYou { deaths: f64, usual: f64 }, /** The same from outside your lane. */ GanksYou { deaths: f64, usual: f64 }, /** They beat you in `lost` of `games`. */ BeatYou { lost: u32, games: u32 }, /** Hard for this champion of yours, and common. */ HardFor(i64) }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ban { pub champion: i64, pub why: Why }
+
+fn erf(x: f64) -> f64 {
+    let t = 1.0 / (1.0 + 0.3275911 * x.abs());
+    let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t) * (-x * x).exp();
+    if x < 0.0 { -y } else { y }
+}
+
+fn normal_below(z: f64) -> f64 { 0.5 * (1.0 + erf(z / std::f64::consts::SQRT_2)) }
+
+fn lane_total(lanes: &Lanes, lane: usize) -> f64 { lanes.0.values().map(|l| l[lane].0).sum::<i64>() as f64 }
+
+fn share_of(enemy: i64, lane: usize, lanes: &Lanes, total: f64) -> f64 {
+    if total <= 0.0 { return 0.0 }
+    lanes.0.get(&enemy).map_or(0.0, |l| l[lane].0 as f64 / total)
+}
+
+/// How likely a Hard lane is when this champion is picked before the enemy is known (F6).
+pub fn blind(champion: i64, lane: usize, table: &[(i64, i64, i64)], lanes: &Lanes) -> Option<Blind> {
+    if table.iter().map(|x| x.1).sum::<i64>() < ENOUGH_BLIND { return None }
+    let mine = lanes.win_rate(champion, lane)?;
+    struct Row { enemy: i64, games: i64, wins: i64, theirs: f64, expected: f64, weight: f64, share: f64 }
+    let total = lane_total(lanes, lane);
+    let mut rows = Vec::new();
+    for &(enemy, games, wins) in table {
+        let Some(theirs) = lanes.win_rate(enemy, lane) else { continue };
+        let weight = lanes.0.get(&enemy).map_or(0, |l| l[lane].0);
+        if games <= 0 || weight <= 0 { continue }
+        let expected = matchup::expected(Some(mine), Some(theirs));
+        rows.push(Row { enemy, games, wins, theirs, expected, weight: weight as f64, share: weight as f64 / total });
+    }
+    let weight: f64 = rows.iter().map(|r| r.weight).sum();
+    if weight <= 0.0 { return None }
+    let rate = |r: &Row| r.wins as f64 / r.games as f64;
+    let mean = rows.iter().map(|r| r.weight * (rate(r) - r.expected)).sum::<f64>() / weight;
+    let off2 = rows.iter().map(|r| { let off = rate(r) - r.expected - mean; r.weight * off * off }).sum::<f64>() / weight;
+    let luck2 = rows.iter().map(|r| r.weight * r.expected * (1.0 - r.expected) / r.games as f64).sum::<f64>() / weight;
+    let spread = (off2 - luck2).max(0.0).sqrt() * 100.0;
+    let chance = if spread <= 0.0 { if mine < HARD_BELOW { 1.0 } else { 0.0 } } else { normal_below((HARD_BELOW - mine) / (spread / 100.0)) };
+    let mut fears: Vec<(i64, f64)> = rows.iter().filter(|r| r.share >= COMMON).filter_map(|r| {
+        let verdict = Matchup::new(r.games, r.wins, Some(mine), Some(r.theirs)).verdict;
+        let adjusted = matchup::adjusted(r.games, r.wins, Some(mine), Some(r.theirs));
+        (verdict == Some(Verdict::Hard)).then(|| (r.enemy, r.share * (0.5 - adjusted)))
+    }).collect();
+    fears.sort_by(|a, b| b.1.total_cmp(&a.1));
+    fears.truncate(2);
+    Some(Blind { chance, spread, fears: fears.into_iter().map(|f| f.0).collect() })
+}
+
+/// Your champions into a known enemy laner: best adjusted win rate first (F6).
+pub fn against(pool: &[i64], enemy: i64, lane: usize, tables: &Tables, lanes: &Lanes) -> Vec<Choice> {
+    let theirs = lanes.win_rate(enemy, lane);
+    let (mut rated, mut unrated) = (Vec::new(), Vec::new());
+    for &champion in pool {
+        let mine = lanes.win_rate(champion, lane);
+        let entry = tables.get(&champion).and_then(|t| t.iter().find(|x| x.0 == enemy)).copied();
+        let choice = Choice { champion, matchup: entry.map(|(_, games, wins)| Matchup::new(games, wins, mine, theirs)), blind: None };
+        match (entry, &choice.matchup) {
+            (Some((_, games, wins)), Some(m)) if m.verdict.is_some() => {
+                rated.push((choice, matchup::adjusted(games, wins, mine, theirs), games));
+            }
+            _ => unrated.push(choice),
+        }
+    }
+    rated.sort_by(|a, b| b.1.total_cmp(&a.1).then(b.2.cmp(&a.2)));
+    let mut out: Vec<Choice> = rated.into_iter().map(|x| x.0).collect();
+    out.extend(unrated);
+    out
+}
+
+/// Your champions before the enemy laner is known: lowest chance of a Hard lane first (F6).
+pub fn early(pool: &[i64], lane: usize, tables: &Tables, lanes: &Lanes) -> Vec<Choice> {
+    let (mut rated, mut unrated) = (Vec::new(), Vec::new());
+    for &champion in pool {
+        let blind = tables.get(&champion).and_then(|t| blind(champion, lane, t, lanes));
+        let choice = Choice { champion, matchup: None, blind };
+        if choice.blind.is_some() { rated.push(choice) } else { unrated.push(choice) }
+    }
+    rated.sort_by(|a, b| a.blind.as_ref().unwrap().chance.total_cmp(&b.blind.as_ref().unwrap().chance));
+    rated.extend(unrated);
+    rated
+}
+
+/// The safer champion to take later, if this one depends on its matchup (F6).
+pub fn late_pick(choice: &Choice, all: &[Choice]) -> Option<i64> {
+    let blind = choice.blind.as_ref()?;
+    if blind.spread < LATE_SPREAD { return None }
+    let safest = all.iter().filter(|c| c.champion != choice.champion)
+        .filter_map(|c| c.blind.as_ref().map(|b| (c.champion, b.chance)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    (blind.chance - safest.1 >= SAFER - 1e-12).then_some(safest.0)
+}
+
+/// What to ban, from your own losses first, then matchups (F9).
+pub fn bans(hovered: i64, pool: &[i64], lane: usize, tables: &Tables, lanes: &Lanes, beaten_by: &[(i64, u32, u32)], killers: &[Killer], skip: &[i64]) -> Vec<Ban> {
+    let total = lane_total(lanes, lane);
+    let blocked = |c: i64| skip.contains(&c) || (hovered != 0 && c == hovered);
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    // How a lane went says more about one enemy than who won with nine others playing.
+    for k in killers {
+        if out.len() == MAX_BANS { break }
+        if blocked(k.champion) || !seen.insert(k.champion) { continue }
+        let (deaths, usual) = (k.deaths, k.usual);
+        out.push(Ban { champion: k.champion, why: if k.laner { Why::KillsYou { deaths, usual } } else { Why::GanksYou { deaths, usual } } });
+    }
+    let mut yours: Vec<_> = beaten_by.iter().copied().filter(|&(_, lost, games)| lost >= 2 && lost as u64 * 2 > games as u64).collect();
+    yours.sort_by(|a, b| b.1.cmp(&a.1));
+    for (enemy, lost, games) in yours {
+        if out.len() == MAX_BANS { break }
+        if blocked(enemy) || !seen.insert(enemy) { continue }
+        out.push(Ban { champion: enemy, why: Why::BeatYou { lost, games } });
+    }
+    if out.len() == MAX_BANS { return out }
+    let share = |enemy: i64| share_of(enemy, lane, lanes, total);
+    let mut found: Vec<(i64, f64, i64, f64)> = Vec::new(); // enemy, score (avg later), worst champion, worst value
+    let mut at: HashMap<i64, usize> = HashMap::new();
+    if hovered != 0 {
+        let mine = lanes.win_rate(hovered, lane);
+        for &(enemy, games, wins) in tables.get(&hovered).into_iter().flatten() {
+            if blocked(enemy) || seen.contains(&enemy) { continue }
+            let theirs = lanes.win_rate(enemy, lane);
+            if Matchup::new(games, wins, mine, theirs).verdict != Some(Verdict::Hard) { continue }
+            let score = share(enemy) * (0.5 - matchup::adjusted(games, wins, mine, theirs));
+            match at.get(&enemy).copied() {
+                Some(i) if found[i].1 < score => found[i] = (enemy, score, hovered, 0.0),
+                Some(_) => {}
+                None => { at.insert(enemy, found.len()); found.push((enemy, score, hovered, 0.0)); }
+            }
+        }
+    } else {
+        let champs: Vec<i64> = pool.iter().copied().filter(|c| tables.get(c).is_some_and(|t| !t.is_empty())).collect();
+        if champs.is_empty() { return out }
+        for c in champs.iter().copied() {
+            let mine = lanes.win_rate(c, lane);
+            for &(enemy, games, wins) in tables.get(&c).into_iter().flatten() {
+                if blocked(enemy) || seen.contains(&enemy) { continue }
+                let theirs = lanes.win_rate(enemy, lane);
+                if Matchup::new(games, wins, mine, theirs).verdict != Some(Verdict::Hard) { continue }
+                let value = 0.5 - matchup::adjusted(games, wins, mine, theirs);
+                let score = share(enemy) * value;
+                match at.get(&enemy).copied() {
+                    Some(i) => {
+                        found[i].1 += score;
+                        if value > found[i].3 { found[i].2 = c; found[i].3 = value }
+                    }
+                    None => { at.insert(enemy, found.len()); found.push((enemy, score, c, value)); }
+                }
+            }
+        }
+        for f in &mut found { f.1 /= champs.len() as f64 }
+    }
+    found.retain(|f| f.1 > 0.0); // Nobody plays it here, so a ban would be wasted.
+    found.sort_by(|a, b| b.1.total_cmp(&a.1));
+    for (enemy, _, who, _) in found {
+        if out.len() == MAX_BANS { break }
+        if blocked(enemy) || !seen.insert(enemy) { continue }
+        out.push(Ban { champion: enemy, why: Why::HardFor(who) });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::draft::lane;
+
+    const MID: usize = 1;
+
+    fn lanes_mid(rows: &[(i64, i64, i64)]) -> Lanes {
+        Lanes(rows.iter().map(|&(c, g, w)| {
+            let mut a = [(0, 0); 5];
+            a[MID] = (g, w);
+            (c, a)
+        }).collect())
+    }
+
+    fn tables_mid(rows: &[(i64, Vec<(i64, i64, i64)>)]) -> Tables { rows.iter().cloned().collect() }
+
+    fn choice(champion: i64, chance: f64, spread: f64) -> Choice {
+        Choice { champion, matchup: None, blind: Some(Blind { chance, spread, fears: vec![] }) }
+    }
+
+    #[test]
+    fn blind_needs_enough_games_and_a_lane_win_rate() {
+        let lanes = lanes_mid(&[(1, 100_000, 50_000), (2, 100_000, 50_000)]);
+        assert!(blind(1, MID, &[(2, 29_999, 15_000)], &lanes).is_none());
+        let b = blind(1, MID, &[(2, 30_000, 15_000)], &lanes).unwrap();
+        assert_eq!((b.spread, b.chance), (0.0, 0.0));
+        assert!(blind(99, MID, &[(2, 30_000, 15_000)], &lanes).is_none());
+        // All opponents missing from the lane list leave no weights to average.
+        let empty = lanes_mid(&[(1, 100_000, 50_000)]);
+        assert!(blind(1, MID, &[(2, 30_000, 15_000)], &empty).is_none());
+        // A zero-game row is ignored rather than dividing by zero.
+        let both = lanes_mid(&[(1, 100_000, 50_000), (2, 100_000, 50_000), (3, 100_000, 50_000)]);
+        let b = blind(1, MID, &[(2, 0, 0), (3, 30_000, 15_000)], &both).unwrap();
+        assert!(b.spread.is_finite() && b.chance.is_finite());
+    }
+
+    #[test]
+    fn blind_weights_by_pick_share_and_centres_off() {
+        let lanes = lanes_mid(&[
+            (1, 100_000, 50_000), // mine 50%
+            (2, 30_000, 15_000), (3, 10_000, 5_000),
+        ]);
+        let table = [(2, 20_000, 12_000), (3, 10_000, 3_000), (4, 50_000, 0)];
+        let b = blind(1, MID, &table, &lanes).unwrap();
+        let (w2, w3): (f64, f64) = (0.75, 0.25);
+        let mean = w2 * 0.1 + w3 * (-0.2);
+        let off2 = w2 * (0.1 - mean).powi(2) + w3 * (-0.2 - mean).powi(2);
+        let luck2 = w2 * 0.25 / 20_000.0 + w3 * 0.25 / 10_000.0;
+        let spread = (off2 - luck2).sqrt() * 100.0;
+        assert!((b.spread - spread).abs() < 1e-9, "{b:?} vs {spread}");
+        assert!((spread - 12.984).abs() < 0.01);
+        assert!((b.chance - normal_below((0.48 - 0.5) / (b.spread / 100.0))).abs() < 1e-9);
+        assert!((b.chance - 0.4388).abs() < 0.001, "{b:?}");
+    }
+
+    #[test]
+    fn blind_chance_is_zero_without_spread_and_uses_the_normal_curve() {
+        assert!((normal_below(0.0) - 0.5).abs() < 1e-9);
+        assert!((normal_below(1.96) - 0.975).abs() < 1e-4);
+        assert!((normal_below(-1.96) - 0.025).abs() < 1e-4);
+        let lanes = lanes_mid(&[
+            (1, 100_000, 40_000), // 40%
+            (2, 100_000, 50_000), // 50%
+            (3, 100_000, 50_000),
+            (4, 100_000, 50_000),
+        ]);
+        // All offs are equal, so centring gives 0 spread: each is a point mass at its win rate.
+        let low = blind(1, MID, &[(2, 30_000, 12_000)], &lanes).unwrap();
+        assert_eq!((low.spread, low.chance), (0.0, 1.0));
+        let high = blind(3, MID, &[(4, 30_000, 15_000)], &lanes).unwrap();
+        assert_eq!((high.spread, high.chance), (0.0, 0.0));
+        let at = blind(2, MID, &[(3, 30_000, 15_000)], &lanes).unwrap();
+        assert_eq!((at.spread, at.chance), (0.0, 0.0));
+    }
+
+    #[test]
+    fn blind_names_common_hard_fears_worst_first_and_at_most_two() {
+        let lanes = lanes_mid(&[
+            (1, 133_000, 66_500), // 50%
+            (10, 20_000, 10_000), (11, 10_000, 5_000), (12, 12_000, 6_000),
+            (13, 5_000, 2_500), (14, 20_000, 10_000),
+        ]); // 200,000 games in mid
+        let table = [
+            (10, 20_000, 6_000), // common, very hard
+            (11, 10_000, 3_500), // less common, hard
+            (12, 12_000, 4_320), // commoner than 11 and hard: ranks above it
+            (13, 5_000, 500),    // hard but only 2.5%, not common
+            (14, 10_000, 5_000), // common but Even
+        ];
+        let b = blind(1, MID, &table, &lanes).unwrap();
+        assert_eq!(b.fears, vec![10, 12]);
+
+        let edge = lanes_mid(&[(1, 97_000, 48_500), (20, 3_000, 1_500)]);
+        let b = blind(1, MID, &[(20, 30_000, 0)], &edge).unwrap();
+        assert_eq!(b.fears, vec![20]); // exactly 3% is common
+    }
+
+    #[test]
+    fn against_sorts_by_adjusted_then_games_and_puts_unrated_last() {
+        let lanes = lanes_mid(&[
+            (99, 100_000, 50_000),
+            (1, 100_000, 50_000), (2, 100_000, 50_000), (3, 100_000, 50_000),
+            (4, 100_000, 50_000), (5, 100_000, 50_000),
+        ]);
+        let tables = tables_mid(&[
+            (1, vec![(99, 3_000, 1_500)]), // 50%, 3,000 games
+            (2, vec![(99, 1_000, 500)]),   // 50%, 1,000 games
+            (3, vec![(99, 1_000, 600)]),   // Good
+            (4, vec![(99, 90, 90)]),       // under 100 games: no verdict
+            // 5: no table at all
+            (6, vec![(99, 500, 200)]),     // Hard
+        ]);
+        let got = against(&[1, 2, 3, 4, 5, 6], 99, MID, &tables, &lanes);
+        assert_eq!(got.iter().map(|c| c.champion).collect::<Vec<_>>(), vec![3, 1, 2, 6, 4, 5]);
+        assert!(got.iter().all(|c| c.blind.is_none() && c.matchup.is_some() || c.champion == 5));
+        assert_eq!(got.iter().find(|c| c.champion == 4).unwrap().matchup.unwrap().verdict, None);
+        assert_eq!(got.iter().find(|c| c.champion == 5).unwrap().matchup, None);
+        assert_eq!(got.iter().find(|c| c.champion == 6).unwrap().matchup.unwrap().verdict, Some(Verdict::Hard));
+        assert!(against(&[], 99, MID, &tables, &lanes).is_empty());
+        let got = against(&[3, 2], 99, MID, &Tables::default(), &lanes);
+        assert_eq!(got.iter().map(|c| c.champion).collect::<Vec<_>>(), vec![3, 2]);
+        assert!(got.iter().all(|c| c.matchup.is_none()));
+    }
+
+    #[test]
+    fn early_puts_the_lowest_hard_chance_first_and_unrated_last_in_pool_order() {
+        let lanes = lanes_mid(&[
+            (1, 100_000, 40_000), // 40%: chance 1
+            (2, 100_000, 50_000), // 50%: chance 0
+            (3, 100_000, 45_000), // 45%: chance 1
+            (4, 100_000, 50_000),
+            (5, 100_000, 50_000),
+            (99, 100_000, 50_000),
+        ]);
+        let good = vec![(99, 30_000, 15_000)];
+        let tables = tables_mid(&[
+            (1, good.clone()),
+            (2, good.clone()),
+            (3, good),
+            (4, vec![(99, 29_999, 15_000)]), // under 30,000 games: unrated
+            // 5: no table: unrated
+            // 6: table but no lane win rate: unrated
+            (6, vec![(99, 30_000, 15_000)]),
+        ]);
+        let got = early(&[1, 2, 3, 4, 5, 6], MID, &tables, &lanes);
+        assert_eq!(got.iter().map(|c| c.champion).collect::<Vec<_>>(), vec![2, 1, 3, 4, 5, 6]);
+        assert_eq!(got[0].blind.as_ref().unwrap().chance, 0.0);
+        assert_eq!(got[1].blind.as_ref().unwrap().chance, 1.0);
+        assert_eq!(got[5].blind, None);
+        assert_eq!(got[0].matchup, None);
+        assert!(early(&[], MID, &tables, &lanes).is_empty());
+    }
+
+    #[test]
+    fn late_pick_suggests_the_safest_champion_when_this_one_depends_on_matchup() {
+        let risky = choice(10, 0.50, 2.2);
+        let all = vec![
+            risky.clone(),
+            choice(20, 0.45, 1.0),
+            choice(30, 0.40, 1.0),
+            choice(31, 0.30, 9.0),
+            Choice { champion: 40, matchup: None, blind: None },
+        ];
+        assert_eq!(late_pick(&risky, &all), Some(31));
+        let narrow = vec![risky.clone(), choice(20, 0.45, 1.0), choice(31, 0.41, 1.0)];
+        assert_eq!(late_pick(&risky, &narrow), None); // 0.09 safer is not clear enough
+        let only_self = vec![risky.clone()];
+        assert_eq!(late_pick(&risky, &only_self), None);
+        let steady = choice(10, 0.50, 2.19);
+        assert_eq!(late_pick(&steady, &all), None);
+        let no_rating = Choice { champion: 10, matchup: None, blind: None };
+        assert_eq!(late_pick(&no_rating, &all), None);
+        let all_risky = vec![risky.clone(), choice(20, 0.50, 1.0)];
+        assert_eq!(late_pick(&risky, &all_risky), None);
+    }
+
+    #[test]
+    fn bans_start_with_your_own_losses_filtered_sorted_and_capped() {
+        let beaten_by = [
+            (10, 3, 4), (11, 2, 3), (12, 2, 4), (13, 1, 3),
+            (14, 4, 5), (15, 2, 5), (10, 5, 6),
+        ];
+        let got = bans(0, &[], MID, &Tables::default(), &Lanes::default(), &beaten_by, &[], &[]);
+        assert_eq!(got, vec![
+            Ban { champion: 10, why: Why::BeatYou { lost: 5, games: 6 } },
+            Ban { champion: 14, why: Why::BeatYou { lost: 4, games: 5 } },
+            Ban { champion: 11, why: Why::BeatYou { lost: 2, games: 3 } },
+        ]);
+    }
+
+    #[test]
+    fn bans_respect_skip_hovered_and_never_duplicate() {
+        let lanes = lanes_mid(&[
+            (1, 100_000, 50_000), (20, 100_000, 50_000), (21, 20_000, 10_000),
+            (22, 20_000, 10_000), (23, 20_000, 10_000), (24, 20_000, 10_000),
+        ]);
+        let tables = tables_mid(&[(
+            1,
+            vec![
+                (20, 1_000, 300), // very common and Hard
+                (21, 1_000, 100), // Hard
+                (22, 1_000, 200), // Hard
+                (23, 1_000, 500), // Even
+                (24, 90, 0),      // too few games
+                (1, 1_000, 0),    // own hovered champion: never ban it
+                (25, 1_000, 0),   // nobody plays it here: never worth a ban
+            ],
+        )]);
+        let beaten_by = [(21, 3, 4), (30, 3, 4), (1, 2, 3)];
+        let got = bans(1, &[1], MID, &tables, &lanes, &beaten_by, &[], &[30, 22]);
+        assert_eq!(got, vec![
+            Ban { champion: 21, why: Why::BeatYou { lost: 3, games: 4 } },
+            Ban { champion: 20, why: Why::HardFor(1) },
+        ]);
+        // 22 is skipped, and 25 has no games in this lane.
+        let got = bans(1, &[1], MID, &tables, &lanes, &[], &[], &[30, 22]);
+        assert_eq!(got.iter().map(|b| b.champion).collect::<Vec<_>>(), vec![20, 21]);
+        // No table for the hovered champion leaves only personal bans.
+        let got = bans(99, &[], MID, &tables, &lanes, &beaten_by, &[], &[30]);
+        assert_eq!(got, vec![Ban { champion: 21, why: Why::BeatYou { lost: 3, games: 4 } }, Ban { champion: 1, why: Why::BeatYou { lost: 2, games: 3 } }]);
+    }
+
+    #[test]
+    fn bans_without_hover_average_the_pool_and_name_the_worst_champion() {
+        let lanes = lanes_mid(&[
+            (1, 100_000, 50_000), (2, 100_000, 50_000), (3, 100_000, 50_000), (4, 100_000, 50_000),
+            (10, 100_000, 50_000), (11, 60_000, 30_000), (12, 40_000, 20_000),
+        ]);
+        let tables = tables_mid(&[
+            (1, vec![(10, 1_000, 300), (11, 1_000, 100), (12, 1_000, 500)]),
+            (2, vec![(10, 1_000, 400), (11, 1_000, 500), (12, 1_000, 0)]),
+            (3, vec![(10, 1_000, 500), (11, 1_000, 350), (12, 1_000, 600)]),
+            // 4 has no table and is left out of the pool average.
+        ]);
+        let got = bans(0, &[1, 2, 3, 4], MID, &tables, &lanes, &[], &[], &[]);
+        assert_eq!(got, vec![
+            Ban { champion: 11, why: Why::HardFor(1) },
+            Ban { champion: 10, why: Why::HardFor(1) },
+            Ban { champion: 12, why: Why::HardFor(2) },
+        ]);
+        assert!(bans(0, &[], MID, &tables, &lanes, &[], &[], &[]).is_empty());
+        assert!(bans(0, &[4], MID, &tables, &lanes, &[], &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn real_guides_match_the_spec_spreads() {
+        let g: serde_json::Value = serde_json::from_str(include_str!("../tests/guides.json")).unwrap();
+        let d: serde_json::Value = serde_json::from_str(include_str!("../tests/drafts.json")).unwrap();
+        let lanes = Lanes::load(&d["lanes"].to_string()).unwrap();
+        let mid = lane("mid").unwrap();
+        let ahri = matchup::Guide::read(&g["ahri-zed"].to_string()).unwrap().counters;
+        let yasuo = matchup::Guide::read(&g["yasuo-ahri"].to_string()).unwrap().counters;
+        let a = blind(103, mid, &ahri, &lanes).unwrap();
+        let y = blind(157, mid, &yasuo, &lanes).unwrap();
+        assert!((a.spread - 1.2).abs() < 0.5, "{a:?}");
+        assert!((y.spread - 2.6).abs() < 0.5, "{y:?}");
+        assert!(y.chance > a.chance, "{y:?} {a:?}");
+    }
+
+    #[test]
+    fn who_kills_you_early_comes_first_and_only_once() {
+        let k = |champion, laner| Killer { champion, laner, deaths: 2.0, usual: 0.5, games: 3 };
+        let b = bans(0, &[], 0, &Tables::new(), &Lanes::default(), &[(122, 2, 2), (58, 2, 3)], &[k(122, true), k(254, false), k(24, true)], &[24]);
+        assert_eq!(b, [Ban { champion: 122, why: Why::KillsYou { deaths: 2.0, usual: 0.5 } }, Ban { champion: 254, why: Why::GanksYou { deaths: 2.0, usual: 0.5 } }, Ban { champion: 58, why: Why::BeatYou { lost: 2, games: 3 } }]);
+    }
+}
