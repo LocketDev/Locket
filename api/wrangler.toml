@@ -1,0 +1,12 @@
+name = "hexlite-api"
+main = "worker.mjs"
+compatibility_date = "2026-12-23"
+# Saved answers only work on our own domain, not on workers.dev.
+workers_dev = false
+
+# More specific than the website's route on the same host, so the app needs no extra DNS name.
+routes = [{ pattern = "hexlite.gspil.dev/v1/*", zone_id = "f051689931581d646536131a4d062b9b" }]
+
+# No request logs: they would hold players' IP addresses.
+[observability]
+enabled = false
