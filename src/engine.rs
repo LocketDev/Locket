@@ -978,7 +978,7 @@ mod tests {
     fn with(home: &std::path::Path, url: &str, matchups: bool) -> Arc<Engine> {
         let off = Settings { runes: false, items: false, spells: false, popup: false, rank: Rank::Emerald, show: false, live: false };
         let web = statics::web();
-        let e = Engine::new(off, OpGg { agent: web.clone(), url: url.into(), limit: Duration::from_millis(1500) }, web, home.into(), matchups, Box::new(|_| {}));
+        let e = Engine::new(off, OpGg { agent: web.clone(), url: url.into(), limit: Duration::from_millis(1500), shared: String::new(), resting: Default::default() }, web, home.into(), matchups, Box::new(|_| {}));
         let champions = (266..276).map(|c| (c, (format!("Champ {c}"), String::new()))).collect();
         e.lock().view = View { phase: Phase::Select, mode: "ranked".into(), statics: Some(Arc::new(Statics { version: "16.24.1".into(), champions, ..Default::default() })), ..Default::default() };
         Arc::new(e)
