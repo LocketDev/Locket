@@ -110,19 +110,19 @@ code{padding:2px 6px;border-radius:4px;background:#16181c;border:1px solid var(-
     <div class="grid">
       <article class="card">
         <h3>Stored on your PC</h3>
-        <p>Settings, downloaded icons and saved builds live in <code>%LOCALAPPDATA%\hexlite</code>. Delete that folder to remove them.</p>
+        <p>Settings, downloaded icons, saved builds, the champions you picked, your results and your notes live in <code>%LOCALAPPDATA%\hexlite</code>. Results hold champions, lanes and who won, never player names. Delete them in Settings, or delete that folder.</p>
       </article>
       <article class="card">
         <h3>What leaves your PC</h3>
-        <p>hexlite asks OP.GG's public endpoint for champion builds. Those requests include the champion, lane and game mode being looked up and identify the app as <code>hexlite/&lt;version&gt;</code>; OP.GG sees your IP address. hexlite also downloads game data and icons from Riot's Data Dragon CDN, which sees your IP address.</p>
+        <p>hexlite looks up champion builds in its own shared cache at <code>hexlite.gspil.dev</code>, which runs on Cloudflare. If the cache can't help, hexlite asks OP.GG's public endpoint. Those requests include the champion, the enemy champion, lane, game mode and rank group being looked up and identify the app as <code>hexlite/&lt;version&gt;</code>. Cloudflare, and OP.GG when asked, see your IP address. hexlite also downloads game data and icons from Riot's Data Dragon CDN, which sees your IP address.</p>
       </article>
       <article class="card">
         <h3>What stays local</h3>
-        <p>Your Riot ID, rank and other account details are not sent to OP.GG. hexlite talks to the League client only on your own computer and never sends your client credentials anywhere.</p>
+        <p>Your Riot ID and other account details are not sent to OP.GG or to the cache. If you choose builds from "My rank", the rank group, such as Silver, is part of the request. hexlite talks to the League client only on your own computer and never sends your client credentials anywhere.</p>
       </article>
       <article class="card">
         <h3>Who handles requests</h3>
-        <p>OP.GG and Riot's CDN handle those requests under their own privacy policies. hexlite has no servers of its own that collect player data.</p>
+        <p>OP.GG, Cloudflare and Riot's CDN handle those requests under their own privacy policies. The shared cache keeps OP.GG's answers, not who asked: it has request logs turned off and stores no IP addresses.</p>
       </article>
     </div>
   </section>
