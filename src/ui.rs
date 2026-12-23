@@ -22,7 +22,7 @@ const LATE_SPREAD: f64 = 2.2;
 const SAFE_CHANCE: f64 = 0.10;
 const RETRY_SECS: [f64; 3] = [5.0, 15.0, 60.0];
 /// How many times the lane scenes play before they stand still.
-const PLAY_LOOPS: f64 = 5.0;
+const PLAY_LOOPS: f64 = 3.0;
 const RETRY_WAKE: WakeKey = WakeKey::new(1);
 const SHARDS: [[i64; 3]; 3] = [[5008, 5005, 5007], [5008, 5010, 5001], [5011, 5013, 5001]];
 const LEGAL: &str = "hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.";
