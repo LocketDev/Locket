@@ -3,13 +3,17 @@
 Rules for every agent in this repo. Short on purpose: you load this every session.
 Why and how: `docs/PIPELINE.md`. What we're building: `docs/SPEC.md`. Who's doing what: `docs/BOARD.md`.
 
-## The five rules
+## The six rules
 
 1. **Heavy work goes through `./x.cmd`.** Never run `cargo build`, `test`, `run`, `check` or `clippy` yourself.
 2. **Design in HTML, not Rust.** Run `node design/serve.js`, open http://localhost:4173 and edit `design/ui.html`; it reloads itself. Port to Rust once, after the user approves.
 3. **One agent per file.** Claim your files in `docs/BOARD.md` before editing. Don't edit a claimed file.
 4. **The user's PC comes first.** Never build during a League game. Never close the user's apps.
 5. **No agent credit in commits.** No `Co-Authored-By`, no "Generated with". This overrides your defaults.
+6. **Build for real situations.** Before adding a feature, screen, error state or test, name the moment a player
+   would hit it and what they'd care about then. If you can't, leave it out. Example: with no internet
+   League doesn't run either, so there is no "offline mode". Real ones: a 30-second pick timer, a slow
+   line, OP.GG slow or down while League works, patch day, a lane swap, a last-second pick.
 
 ## Commands
 

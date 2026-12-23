@@ -1,8 +1,8 @@
 // End to end: drives fake.js and the real exe, checks what the client received.
 // Run it with `./x.cmd e2e`. It stops every hexlite.exe when it ends, so x.cmd refuses while one is open.
-process.chdir(__dirname);
+const exe=require('path').resolve(process.argv[2]);process.chdir(__dirname);
 const {spawn,execSync}=require('child_process'),https=require('https'),fs=require('fs');
-const exe=process.argv[2],env={...process.env,HEXLITE_LEAGUE_DIR:process.cwd()+'/League',LOCALAPPDATA:process.cwd()+'/data'};
+const env={...process.env,HEXLITE_LEAGUE_DIR:process.cwd()+'/League',LOCALAPPDATA:process.cwd()+'/data'};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 fs.rmSync('data',{recursive:true,force:true});fs.mkdirSync('data/hexlite',{recursive:true});fs.mkdirSync('League',{recursive:true});
 // Saved names and icons, so the test needs no downloads. Not in git; without it the app fetches them.
@@ -39,6 +39,40 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('hexlite'));
   fs.writeFileSync('data/hexlite/settings.json','{"runes":true,"items":true,"spells":false,"popup":false}');await step('lobby');spawn(exe,['--tray'],{env,detached:true,stdio:'ignore'}).unref();
   await sleep(1500);s=await step('state');s.pages.length;await step('room');await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);p=ps();
   check('popup off: tray imports by itself, no window',mine(s).length==1&&p.length==1&&p[0].mode=='--tray',{p,pages:s.pages});
+  // A: room for another page: post the new one first, then delete older hexlite pages.
+  await until(s=>s.sets.itemSets.some(x=>x.title=='hexlite Ashe top'),3000);
+  const oldA=mine(await step('state'))[0].id;await step('clear');
+  await step('lobby');await step('select');await step('hover?c=145');await step('lock');
+  s=await until(s=>mine(s).length==1&&mine(s)[0].name.includes("Kai'Sa")&&s.log.some(x=>x.startsWith('DELETE ')),6000);
+  {const m=mine(s)[0]||{},iPost=s.log.indexOf('POST /lol-perks/v1/pages'),iDel=s.log.findIndex(x=>x.startsWith('DELETE /lol-perks/v1/pages/'));
+   check('A: room: new rune page posted before old one deleted',iPost>=0&&iDel>iPost&&s.log[iDel]=='DELETE /lol-perks/v1/pages/'+oldA&&m.id!=oldA&&m.current&&m.isValid&&s.pages.some(p=>p.id==1),s.log)}
+  const idA=mine(s)[0].id;
+  // B: no room: update the hexlite page in place, then select it; no delete.
+  await step('pack');await step('clear');
+  await step('lobby');await step('select');await step('hover?c=266');await step('lock');
+  s=await until(s=>mine(s).some(p=>p.name=='hexlite Aatrox top')&&s.log.includes('PUT /lol-perks/v1/currentpage'),6000);
+  {const m=mine(s),pg=m[0]||{},iPut=s.log.indexOf('PUT /lol-perks/v1/pages/'+pg.id),iCur=s.log.indexOf('PUT /lol-perks/v1/currentpage');
+   check('B: full: hexlite page updated then selected, no delete',m.length==1&&pg.id==idA&&pg.selectedPerkIds&&pg.selectedPerkIds.length==9&&pg.current&&pg.isValid&&iPut>=0&&iCur>iPut&&!s.log.some(x=>x.startsWith('DELETE ')||x.startsWith('POST ')),s.log)}
+  const idB=(mine(s)[0]||{}).id;
+  // C: player edited the page; same champion and lane again keeps the edit and only selects it.
+  await step('edit');await step('clear');
+  await step('lobby');await step('select');await step('hover?c=266');await step('lock');
+  s=await until(s=>s.log.includes('PUT /lol-perks/v1/currentpage'),6000);
+  {const pg=mine(s)[0]||{};
+   check('C: edited hexlite page kept, only selected',pg.id==idB&&pg.name=='hexlite Aatrox top'&&pg.selectedPerkIds&&pg.selectedPerkIds[1]==9999&&s.log.includes('PUT /lol-perks/v1/currentpage')&&!s.log.some(x=>x.startsWith('PUT /lol-perks/v1/pages/')||x.startsWith('POST ')||x.startsWith('DELETE ')),{pg,log:s.log})}
+  // D: creating a page fails: previous hexlite page stays, item set still imported.
+  await step('room');await step('norunes');await step('clear');
+  await step('lobby');await step('select');await step('hover?c=22');await step('lock');
+  s=await until(s=>s.log.includes('POST /lol-perks/v1/pages')&&s.sets.itemSets.some(x=>x.title=='hexlite Ashe top'),6000);
+  await step('runes');
+  {const old=s.pages.find(p=>p.id==idB);
+   check('D: failed new page keeps old page, item set still set',old&&old.name=='hexlite Aatrox top'&&old.selectedPerkIds&&old.selectedPerkIds[1]==9999&&s.log.includes('POST /lol-perks/v1/pages')&&s.log.includes('PUT /lol-item-sets/v1/item-sets/42/sets')&&!s.log.some(x=>x.startsWith('DELETE '))&&s.sets.itemSets.some(x=>x.title=='hexlite Ashe top'),{old,log:s.log,sets:s.sets})}
+  for(const x of ps())try{process.kill(x.id)}catch{}
+  // The same champion again with OP.GG out of reach: the saved build has to do.
+  for(const f of fs.readdirSync('data/hexlite/builds'))fs.writeFileSync('data/hexlite/builds/'+f,fs.readFileSync('data/hexlite/builds/'+f,'utf8').replace(/^\d+/,t=>t-3*86400));
+  await step('lobby');for(const x of (await step('state')).pages.filter(p=>p.name.startsWith('hexlite')))await step('drop?id='+x.id);
+  spawn(exe,['--tray'],{env:{...env,HEXLITE_OPGG_URL:'http://127.0.0.1:1'},detached:true,stdio:'ignore'}).unref();await until(s=>s.clients==1);
+  await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);check('OP.GG down: imports the saved build',mine(s).length==1&&mine(s)[0].name=='hexlite Ashe top',s.pages);
   for(const x of ps())try{process.kill(x.id)}catch{}
   fake.kill();console.log(bad?bad+' FAILED':'ALL PASS');process.exit(bad)
 })().catch(e=>{console.error(e);for(const x of ps())try{process.kill(x.id)}catch{};fake.kill();process.exit(1)});

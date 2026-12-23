@@ -3,7 +3,7 @@ const https=require('https'),crypto=require('crypto'),fs=require('fs');
 const PASS='secret',AUTH='Basic '+Buffer.from('riot:'+PASS).toString('base64');
 let phase='None',socks=[],log=[],nextId=100;
 let pages=[{id:1,name:'My own page',isDeletable:true}],sets={accountId:7,timestamp:0,itemSets:[{title:'My own set',uid:'x'}]};
-let champ=0,done=false,pos='top',spells=[4,14],mode='CLASSIC',owned=3;
+let champ=0,done=false,pos='top',spells=[4,14],mode='CLASSIC',owned=3,norunes=false;
 const session=()=>({localPlayerCellId:1,myTeam:[{cellId:1,championId:champ,assignedPosition:pos,spell1Id:spells[0],spell2Id:spells[1]}],
   actions:mode=='ARAM'?[]:[[{actorCellId:1,type:'pick',completed:done,championId:champ}]]});
 function frame(s){const b=Buffer.from(s);let h;if(b.length<126)h=Buffer.from([0x81,b.length]);else{h=Buffer.alloc(4);h[0]=0x81;h[1]=126;h.writeUInt16BE(b.length,2)}return Buffer.concat([h,b])}
@@ -15,7 +15,10 @@ const steps={
   spam(){for(let i=0;i<50;i++)emit('/lol-champ-select/v1/session',session())},
   game(){phase='InProgress';emit('/lol-gameflow/v1/gameflow-phase',phase)},
   lobby(){phase='Lobby';emit('/lol-gameflow/v1/gameflow-phase',phase)},
-  room(){owned=3}, full(){owned=1;pages=pages.filter(p=>p.id==1)}, clear(){log=[]}, state(){} };
+  drop(q){pages=pages.filter(p=>p.id!=q.get('id'))},
+  room(){owned=3}, full(){owned=1;pages=pages.filter(p=>p.id==1)}, pack(){owned=pages.length},
+  edit(){const p=pages.find(x=>x.name.startsWith('hexlite'));if(p)p.selectedPerkIds[1]=9999},
+  norunes(){norunes=true}, runes(){norunes=false}, clear(){log=[]}, state(){} };
 const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSync('cert.pem')},(q,r)=>{
   let b='';q.on('data',d=>b+=d).on('end',()=>{
     const u=new URL(q.url,'https://x'),J=(o,c=200)=>{r.writeHead(c,{'content-type':'application/json'});r.end(o===undefined?'':JSON.stringify(o))};
@@ -28,7 +31,26 @@ const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSyn
     if(p=='/lol-summoner/v1/current-summoner')return J({summonerId:42});
     if(p=='/lol-perks/v1/inventory')return J({ownedPageCount:owned,canAddCustomPage:pages.length<owned});
     if(p=='/lol-perks/v1/pages'&&q.method=='GET')return J(pages);
-    if(p=='/lol-perks/v1/pages'&&q.method=='POST'){if(pages.length>=owned)return J({message:'Max pages reached'},400);body.id=nextId++;body.isDeletable=true;pages.push(body);return J(body)}
+    if(p=='/lol-perks/v1/pages'&&q.method=='POST'){
+      if(norunes)return J({message:'Perks service down'},500);
+      if(pages.length>=owned)return J({message:'Max pages reached'},400);
+      body.id=nextId++;body.isDeletable=true;body.isValid=true;if(body.current)pages.forEach(x=>x.current=false);
+      pages.push(body);return J(body);
+    }
+    if(p.startsWith('/lol-perks/v1/pages/')&&q.method=='PUT'){
+      if(norunes)return J({message:'Perks service down'},500);
+      const pg=pages.find(x=>x.id==+p.split('/').pop());
+      if(!pg)return J({message:'No such page'},404);
+      Object.assign(pg,body,{id:pg.id,isDeletable:pg.isDeletable,isValid:true});
+      if(body.current)pages.forEach(x=>{if(x!==pg)x.current=false});
+      return J(pg);
+    }
+    if(p=='/lol-perks/v1/currentpage'&&q.method=='PUT'){
+      const pg=pages.find(x=>x.id===body);
+      if(!pg)return J({message:'No such page'},404);
+      pages.forEach(x=>x.current=x===pg);
+      return J(undefined,201);
+    }
     if(q.method=='DELETE'){pages=pages.filter(x=>x.id!=+p.split('/').pop());return J(undefined,204)}
     if(p=='/lol-item-sets/v1/item-sets/42/sets'){if(q.method=='PUT'){sets=body;return J(undefined,201)}return J(sets)}
     if(p.endsWith('/my-selection')){spells=[body.spell1Id,body.spell2Id];emit('/lol-champ-select/v1/session',session());return J(undefined,204)}
