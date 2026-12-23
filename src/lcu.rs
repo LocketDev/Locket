@@ -8,7 +8,10 @@ use std::time::Duration;
 use tungstenite::{Message, WebSocket, client::IntoClientRequest};
 
 /// Marks the rune pages and item sets this app made, and so may replace.
-pub const TAG: &str = "hexlite";
+pub const TAG: &str = "Hexlite";
+
+/// Whether this app made it. Early versions wrote the name in lowercase.
+fn made_here(name: &Value) -> bool { name.as_str().and_then(|n| n.get(..TAG.len())).is_some_and(|n| n.eq_ignore_ascii_case(TAG)) }
 
 #[derive(Clone)]
 pub struct Lcu { agent: ureq::Agent, base: String, port: u16, auth: String }
@@ -67,7 +70,7 @@ impl Lcu {
     pub fn set_runes(&self, name: &str, primary: i64, sub: i64, perks: &[i64], ours: Option<&[i64]>) -> Result<Option<Vec<i64>>, String> {
         let pages = self.get("/lol-perks/v1/pages")?;
         let mine: Vec<(i64, &Value)> = pages.as_array().into_iter().flatten()
-            .filter(|p| p["name"].as_str().is_some_and(|n| n.starts_with(TAG)) && p["isDeletable"] != false)
+            .filter(|p| made_here(&p["name"]) && p["isDeletable"] != false)
             .filter_map(|p| Some((p["id"].as_i64()?, p))).collect();
         let tidy = |keep: i64| for (id, _) in &mine { if *id != keep { let _ = self.send("DELETE", &format!("/lol-perks/v1/pages/{id}"), None); } };
         let select = |id: i64| self.send("PUT", "/lol-perks/v1/currentpage", Some(&json!(id)));
@@ -152,7 +155,7 @@ fn same(a: &[i64], b: &[i64]) -> bool {
 /// list: writing it back would lose the player's own sets.
 fn with_set(mut all: Value, set: Value) -> Option<Value> {
     let sets = all.get_mut("itemSets")?.as_array_mut()?;
-    sets.retain(|s| !s["title"].as_str().is_some_and(|t| t.starts_with(TAG)));
+    sets.retain(|s| !made_here(&s["title"]));
     sets.push(set);
     Some(all)
 }
@@ -305,9 +308,9 @@ pub mod tests {
 
     #[test]
     fn the_players_own_item_sets_survive() {
-        let all = json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "hexlite Ashe"}]});
+        let all = json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "hexlite Ashe"}, {"title": "Hexlite: Ahri Mid"}, {"title": "Hex"}, {}]});
         let out = with_set(all, json!({"title": "hexlite Jinx"})).unwrap();
-        assert_eq!(out, json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "hexlite Jinx"}]}));
+        assert_eq!(out, json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "Hex"}, {}, {"title": "hexlite Jinx"}]}));
         assert!(with_set(Value::Null, json!({})).is_none());
     }
 

@@ -111,7 +111,7 @@ Zed figures and game counts are real (OP.GG, patch 16.24). The bans are placehol
 │ ▢ Zhonya's           armour · 2,224 games│
 │                                          │
 │ My note: "respect level 6"        [edit] │
-│ ✓ Imported runes, items, spells          │
+│ ✓ Runes, items and spells imported       │
 └──────────────────────────────────────────┘
 ```
 
@@ -173,7 +173,7 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 - If the player changed the `hexlite` page, an automatic import for the same champion and lane keeps their version.
   "Import again" replaces it.
 - A background refresh never resets spells the player picked after the import.
-- Say what worked and what didn't: "Imported items, spells. Couldn't import runes: …".
+- Say what worked and what didn't: "Items and spells imported. Couldn't import runes: …".
 - No Undo: the player's own pages are never changed, so going back is one click in the client.
 
 ### F3. Trust labels

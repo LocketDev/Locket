@@ -15,7 +15,7 @@ const step=s=>new Promise((ok,no)=>https.get({host:'127.0.0.1',port:+fs.readFile
 const ps=()=>{try{return JSON.parse('['+execSync(`powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"name='hexlite.exe'\\" | % { $p=Get-Process -Id $_.ProcessId; @{id=$_.ProcessId;mode=($_.CommandLine -split ' ')[-1];cpu=$p.CPU;mb=[math]::Round($p.PrivateMemorySize64/1MB,1);ws=[math]::Round($p.WorkingSet64/1MB,1);threads=$p.Threads.Count} | ConvertTo-Json -Compress }"`).toString().trim().split(/\r?\n/).filter(Boolean).join(',')+']')}catch(e){return []}};
 let bad=0;const check=(n,ok,x)=>{console.log(ok?'PASS':'FAIL',n,ok?'':JSON.stringify(x));if(!ok)bad++};
 const until=async(f,ms=15000)=>{const t=Date.now();let s;while(Date.now()-t<ms){s=await step('state');if(f(s))return s;await sleep(200)}return s};
-const mine=s=>s.pages.filter(p=>p.name.startsWith('hexlite'));
+const mine=s=>s.pages.filter(p=>p.name.startsWith('Hexlite'));
 (async()=>{
   await sleep(800);spawn(exe,['--tray'],{env,detached:true,stdio:'ignore'}).unref();
   let s=await until(s=>s.clients==1);check('tray watcher connects',s.clients==1,s);
@@ -26,7 +26,7 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('hexlite'));
   await step('lock');s=await until(s=>mine(s).length&&s.sets.itemSets.length==2&&s.spells[1]==4);
   check('runes: 9 perks, current',mine(s).length==1&&mine(s)[0].selectedPerkIds.length==9&&mine(s)[0].current,s.pages);
   check('own page and set kept',s.pages.some(p=>p.id==1)&&s.sets.itemSets.some(x=>x.title=='My own set'),s);
-  check('item set for champion',s.sets.itemSets.some(x=>x.title=='hexlite Aatrox top'&&x.associatedChampions[0]==266&&x.blocks.length>=4),s.sets);
+  check('item set for champion',s.sets.itemSets.some(x=>x.title=='Hexlite: Aatrox Top'&&x.associatedChampions[0]==266&&x.blocks.length>=4),s.sets);
   check('flash stays on D',s.spells[0]==4,s.spells);
   await step('clear');await step('spam');await sleep(800);s=await step('state');check('repeated events do nothing',s.log.length==0,s.log);
   {const a=ps()[0];await sleep(8000);const b=ps()[0];console.log('window',b,'startup+import cpu s:',a.cpu,'idle cpu s over 8 s:',(b.cpu-a.cpu).toFixed(3))}
@@ -34,7 +34,7 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('hexlite'));
   {let l=[];try{l=JSON.parse(fs.readFileSync('data/hexlite/picks.json'))}catch{}check('the game is remembered',l.length==1&&l[0][0]==266&&l[0][1]=='top',l)}
   await until(s=>s.clients==1);const a=ps()[0];await sleep(15000);const b=ps()[0];console.log('in game (tray)',b,'cpu seconds used over 15 s:',(b.cpu-a.cpu).toFixed(3));
   await step('lobby');await step('select?mode=ARAM&pos=');await sleep(3500);await until(s=>s.clients==1);await step('hover?c=22');
-  s=await until(s=>mine(s).some(p=>p.name=='hexlite Ashe aram'));check('ARAM imports without a lock; old page replaced',mine(s).length==1&&mine(s)[0].name=='hexlite Ashe aram',s.pages);
+  s=await until(s=>mine(s).some(p=>p.name=='Hexlite: Ashe ARAM'));check('ARAM imports without a lock; old page replaced',mine(s).length==1&&mine(s)[0].name=='Hexlite: Ashe ARAM',s.pages);
   await step('lobby');await step('full');await step('select');await sleep(800);await step('hover?c=145');await step('lock');await sleep(4000);s=await step('state');
   check('full rune pages: own page untouched, items still set',s.pages.length==1&&s.pages[0].id==1&&s.sets.itemSets.some(x=>x.title.includes("Kai'Sa")),s);
   for(const x of ps())try{process.kill(x.id)}catch{}
@@ -42,7 +42,7 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('hexlite'));
   await sleep(1500);s=await step('state');s.pages.length;await step('room');await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);p=ps();
   check('popup off: tray imports by itself, no window',mine(s).length==1&&p.length==1&&p[0].mode=='--tray',{p,pages:s.pages});
   // A: room for another page: post the new one first, then delete older hexlite pages.
-  await until(s=>s.sets.itemSets.some(x=>x.title=='hexlite Ashe top'),3000);
+  await until(s=>s.sets.itemSets.some(x=>x.title=='Hexlite: Ashe Top'),3000);
   const oldA=mine(await step('state'))[0].id;await step('clear');
   await step('lobby');await step('select');await step('hover?c=145');await step('lock');
   s=await until(s=>mine(s).length==1&&mine(s)[0].name.includes("Kai'Sa")&&s.log.some(x=>x.startsWith('DELETE ')),6000);
@@ -52,7 +52,7 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('hexlite'));
   // B: no room: update the hexlite page in place, then select it; no delete.
   await step('pack');await step('clear');
   await step('lobby');await step('select');await step('hover?c=266');await step('lock');
-  s=await until(s=>mine(s).some(p=>p.name=='hexlite Aatrox top')&&s.log.includes('PUT /lol-perks/v1/currentpage'),6000);
+  s=await until(s=>mine(s).some(p=>p.name=='Hexlite: Aatrox Top')&&s.log.includes('PUT /lol-perks/v1/currentpage'),6000);
   {const m=mine(s),pg=m[0]||{},iPut=s.log.indexOf('PUT /lol-perks/v1/pages/'+pg.id),iCur=s.log.indexOf('PUT /lol-perks/v1/currentpage');
    check('B: full: hexlite page updated then selected, no delete',m.length==1&&pg.id==idA&&pg.selectedPerkIds&&pg.selectedPerkIds.length==9&&pg.current&&pg.isValid&&iPut>=0&&iCur>iPut&&!s.log.some(x=>x.startsWith('DELETE ')||x.startsWith('POST ')),s.log)}
   const idB=(mine(s)[0]||{}).id;
@@ -61,20 +61,20 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('hexlite'));
   await step('lobby');await step('select');await step('hover?c=266');await step('lock');
   s=await until(s=>s.log.includes('PUT /lol-perks/v1/currentpage'),6000);
   {const pg=mine(s)[0]||{};
-   check('C: edited hexlite page kept, only selected',pg.id==idB&&pg.name=='hexlite Aatrox top'&&pg.selectedPerkIds&&pg.selectedPerkIds[1]==9999&&s.log.includes('PUT /lol-perks/v1/currentpage')&&!s.log.some(x=>x.startsWith('PUT /lol-perks/v1/pages/')||x.startsWith('POST ')||x.startsWith('DELETE ')),{pg,log:s.log})}
+   check('C: edited hexlite page kept, only selected',pg.id==idB&&pg.name=='Hexlite: Aatrox Top'&&pg.selectedPerkIds&&pg.selectedPerkIds[1]==9999&&s.log.includes('PUT /lol-perks/v1/currentpage')&&!s.log.some(x=>x.startsWith('PUT /lol-perks/v1/pages/')||x.startsWith('POST ')||x.startsWith('DELETE ')),{pg,log:s.log})}
   // D: creating a page fails: previous hexlite page stays, item set still imported.
   await step('room');await step('norunes');await step('clear');
   await step('lobby');await step('select');await step('hover?c=22');await step('lock');
-  s=await until(s=>s.log.includes('POST /lol-perks/v1/pages')&&s.sets.itemSets.some(x=>x.title=='hexlite Ashe top'),6000);
+  s=await until(s=>s.log.includes('POST /lol-perks/v1/pages')&&s.sets.itemSets.some(x=>x.title=='Hexlite: Ashe Top'),6000);
   await step('runes');
   {const old=s.pages.find(p=>p.id==idB);
-   check('D: failed new page keeps old page, item set still set',old&&old.name=='hexlite Aatrox top'&&old.selectedPerkIds&&old.selectedPerkIds[1]==9999&&s.log.includes('POST /lol-perks/v1/pages')&&s.log.includes('PUT /lol-item-sets/v1/item-sets/42/sets')&&!s.log.some(x=>x.startsWith('DELETE '))&&s.sets.itemSets.some(x=>x.title=='hexlite Ashe top'),{old,log:s.log,sets:s.sets})}
+   check('D: failed new page keeps old page, item set still set',old&&old.name=='Hexlite: Aatrox Top'&&old.selectedPerkIds&&old.selectedPerkIds[1]==9999&&s.log.includes('POST /lol-perks/v1/pages')&&s.log.includes('PUT /lol-item-sets/v1/item-sets/42/sets')&&!s.log.some(x=>x.startsWith('DELETE '))&&s.sets.itemSets.some(x=>x.title=='Hexlite: Ashe Top'),{old,log:s.log,sets:s.sets})}
   for(const x of ps())try{process.kill(x.id)}catch{}
   // The same champion again with OP.GG out of reach: the saved build has to do.
   for(const f of fs.readdirSync('data/hexlite/builds'))fs.writeFileSync('data/hexlite/builds/'+f,fs.readFileSync('data/hexlite/builds/'+f,'utf8').replace(/^\d+/,t=>t-3*86400));
-  await step('lobby');for(const x of (await step('state')).pages.filter(p=>p.name.startsWith('hexlite')))await step('drop?id='+x.id);
+  await step('lobby');for(const x of (await step('state')).pages.filter(p=>p.name.startsWith('Hexlite')))await step('drop?id='+x.id);
   spawn(exe,['--tray'],{env:{...env,HEXLITE_OPGG_URL:'http://127.0.0.1:1'},detached:true,stdio:'ignore'}).unref();await until(s=>s.clients==1);
-  await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);check('OP.GG down: imports the saved build',mine(s).length==1&&mine(s)[0].name=='hexlite Ashe top',s.pages);
+  await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);check('OP.GG down: imports the saved build',mine(s).length==1&&mine(s)[0].name=='Hexlite: Ashe Top',s.pages);
   for(const x of ps())try{process.kill(x.id)}catch{}
   fake.kill();console.log(bad?bad+' FAILED':'ALL PASS');process.exit(bad)
 })().catch(e=>{console.error(e);for(const x of ps())try{process.kill(x.id)}catch{};fake.kill();process.exit(1)});
