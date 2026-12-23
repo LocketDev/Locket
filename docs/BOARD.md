@@ -13,18 +13,16 @@ A claim whose thread is no longer running can be taken over: read the changes fi
 
 | # | Task | Files | Needs |
 |---|---|---|---|
-| 2 | `release` and `e2e` for the saved builds | – | hexlite closed |
-| 3 | Rune's own icon cache, retry failed icons (F1) | `ui.rs`, `statics.rs` | 2, and the UI claim cleared |
-| 4 | Safe import and undo (F2) | `lcu.rs`, `engine.rs` | 2 |
-| 5 | Enemy laner and matchup verdict, logic only (F4, F5) | `draft.rs`, `matchup.rs`, `opgg.rs` | 2 |
+| 3 | Rune's own icon cache, retry failed icons (F1) | `ui.rs`, `statics.rs` | UI claim cleared |
+| 5 | Enemy laner and matchup verdict, logic only (F4, F5) | `draft.rs`, `matchup.rs`, `opgg.rs` | – |
 | 6 | Pick screen and matchup screen, in HTML first | `design/`, then `ui.rs` | 5 for the Rust part |
-| 7 | GitHub checks | `.github/` | – |
-| 8 | Website: about, privacy, legal notice | `site/` | – |
 | 9 | Test on the real League client | – | User, with agents closed |
 
 ## Done
 
-- 23 Dec: saved builds and game data, one request at a time, one retry, 5 s limit (F1). Unit tests pass; `e2e` has a new "OP.GG down" step that has not run yet.
+- 23 Dec: GitHub checks (`ci.yml`, `smoke.yml`) and the website at https://hexlite.gspil.dev, deployed from `site/` by Actions to Cloudflare Worker `hexlite-site`.
+- 23 Dec: safe import (F2). Unit tests and the full `e2e` pass; not run on the real client.
+- 23 Dec: saved builds and game data, one request at a time, one retry, 5 s limit (F1). Unit tests and the full `e2e` pass; not run on the real client.
 - 23 Dec: first commit, private GitHub repo.
 - 23 Dec: UI redesign "named runes" in `ui.rs`. Unit tests pass; not run on the real client.
 - 23 Dec: `x.cmd`, build settings and agent rules. Debug folder from 11.3 GB to 1.5 GB.

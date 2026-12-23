@@ -72,7 +72,10 @@ Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on fre
 
 | Stage | Where | Does |
 |---|---|---|
-| Every push and PR | GitHub Actions `ci.yml` | One Windows job (clippy, test, release build) and a site check |
+| Every push and PR touching code or workflows | GitHub Actions `ci.yml` | Windows `cargo test --locked` and a site check |
+| Manual `CI` dispatch | GitHub Actions `ci.yml` lint job | `cargo clippy --features dev` on Windows |
+| Push of a `v*` tag, or manual | GitHub Actions `release.yml` | Clean release build, uploaded as a workflow artifact |
+| Every day | GitHub Actions `smoke.yml` | Fetches the live site, checks required text, headers and a 404 |
 | Push touching `site/` | GitHub Actions `deploy-site.yml` | Checks the site, then deploys `hexlite-site` |
 | Website | https://hexlite.gspil.dev | Static HTML from `site/public`, served by the `hexlite-site` Worker |
 | Game data and icons | Cloudflare, static files | Not set up yet; waits on the client's cache format |
@@ -84,9 +87,16 @@ Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on fre
   `CLOUDFLARE_API_TOKEN` secret holds a token scoped to this account's Workers Scripts and Account
   Settings and to `gspil.dev`'s Workers Routes, DNS and Zone Read. `CLOUDFLARE_ACCOUNT_ID` is an
   environment variable. The token has no expiry; rotate it if it leaks.
-- **Full lint and clean release builds belong on GitHub,** not on this PC.
+- **Full lint and clean release builds belong on GitHub,** not on this PC, but they don't run on every
+  push: the cold Windows build is slow, so push CI runs tests only. Clippy and release builds are manual
+  (or on tags). The Cargo cache only saves after a successful run; the first run is slow, later ones reuse it.
+- Docs, design and site-only changes skip the Windows job to save private-repo minutes; the site check
+  still runs before deploy and on PRs that touch code.
 - Standard runners are free for public repos. Private ones have a monthly allowance, and Windows uses it faster.
 - `cargo fmt --check` isn't included: it would rewrite the current compact style. Decide on a format first.
+- `cargo clippy` runs on manual dispatch only, without `-D warnings` for now: two existing lints
+  (`manual_is_multiple_of` in `ui.rs`, `manual_checked_division` in `main.rs`) hit files other agents
+  were editing. Add `-D warnings` once they're fixed.
 - Checks never call OP.GG. They use saved answers.
 - hexlite calls OP.GG directly. A server in between is a later option, only if measurements call for one.
 - Releases stay drafts until Riot has answered (`SHARING.md`). A release workflow and the site's

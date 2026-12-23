@@ -3,7 +3,21 @@ name: CI
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - "docs/**"
+      - "design/**"
+      - "site/**"
+      - "**.md"
+      - ".github/workflows/smoke.yml"
+      - ".github/workflows/release.yml"
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "design/**"
+      - "site/**"
+      - "**.md"
+      - ".github/workflows/smoke.yml"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
@@ -14,7 +28,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  rust:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo test --locked
+
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: node site/check.js
+
+  lint:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -23,12 +54,6 @@ jobs:
           toolchain: 1.99.1
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: lint
       - run: cargo clippy --locked --all-targets --features dev
-      - run: cargo test --locked --features dev
-      - run: cargo build --release --locked
-
-  site:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - run: node site/check.js
