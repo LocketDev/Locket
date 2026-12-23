@@ -182,6 +182,7 @@ pub fn team(enemies: &[i64]) -> Team {
 }
 
 impl Team {
+    #[cfg(test)]
     pub fn line(&self, name: &dyn Fn(i64) -> String) -> String {
         let mut parts = Vec::new();
         if self.physical > 0 { parts.push(format!("{} physical", self.physical)) }

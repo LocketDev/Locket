@@ -165,6 +165,7 @@ fn guide_key(champion: i64, enemy: i64, lane: usize) -> String { format!("guide-
 
 struct Saved { lane: String, build: Build, fresh: bool, old: Option<String> }
 
+#[cfg(test)]
 /// The rank is in the name so that a choice of rank won't mix them up.
 fn key(champion: i64, mode: &str, lane: &str) -> String { key_for(champion, mode, lane, TIER) }
 fn key_for(champion: i64, mode: &str, lane: &str, tier: &str) -> String { format!("{mode}-{champion}-{lane}-{tier}") }
