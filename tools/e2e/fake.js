@@ -17,7 +17,7 @@ const steps={
   lobby(){phase='Lobby';emit('/lol-gameflow/v1/gameflow-phase',phase)},
   drop(q){pages=pages.filter(p=>p.id!=q.get('id'))},
   room(){owned=3}, full(){owned=1;pages=pages.filter(p=>p.id==1)}, pack(){owned=pages.length},
-  edit(){const p=pages.find(x=>x.name.startsWith('hexlite'));if(p)p.selectedPerkIds[1]=9999},
+  edit(){const p=pages.find(x=>x.name.startsWith('Hexlite'));if(p)p.selectedPerkIds[1]=9999},
   norunes(){norunes=true}, runes(){norunes=false}, clear(){log=[]}, state(){} };
 const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSync('cert.pem')},(q,r)=>{
   let b='';q.on('data',d=>b+=d).on('end',()=>{

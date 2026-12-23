@@ -501,7 +501,7 @@ impl Engine {
         let (lcu, view, settings, map, spelled) = { let i = self.lock(); (i.lcu.clone(), i.view.clone(), i.settings, i.map, i.spelled.clone()) };
         let (Some(lcu), Some(b), Some(st)) = (lcu, view.build, view.statics) else { return };
         let lane = if view.mode == "ranked" { view.position.as_str() } else { view.mode.as_str() };
-        let title = format!("{TAG} {} {lane}", st.champion(view.pick.champion));
+        let title = title(st.champion(view.pick.champion), lane);
         let (mut done, mut failed, mut kept) = (vec![], vec![], false);
         let mut tally = |what: &'static str, r: Result<(), String>| { let ok = r.is_ok(); match r { Ok(()) => done.push(what), Err(e) => failed.push((what, e)) } ok };
         if settings.runes {
@@ -519,11 +519,11 @@ impl Engine {
         if settings.spells && !b.spells.is_empty() && (by_hand || spelled != title) && tally("spells", lcu.set_spells(&b.spells, view.pick.spells)) { self.lock().spelled = title }
         let fine = failed.is_empty();
         let mut said = vec![];
-        if !done.is_empty() { said.push(format!("Imported {}", done.join(", "))) }
+        if !done.is_empty() { said.push(capital(&format!("{} imported", list(&done)))) }
         if kept { said.push("Kept your changes to the rune page".into()) }
         while let Some((_, e)) = failed.first().cloned() {
             let (these, rest): (Vec<_>, Vec<_>) = failed.into_iter().partition(|f| f.1 == e);
-            said.push(format!("Couldn't import {}: {e}", these.iter().map(|f| f.0).collect::<Vec<_>>().join(", ")));
+            said.push(format!("Couldn't import {}: {e}", list(&these.iter().map(|f| f.0).collect::<Vec<_>>())));
             failed = rest;
         }
         let note = (!said.is_empty()).then(|| (fine, said.join(". ")));
@@ -531,6 +531,19 @@ impl Engine {
             i.view.note = note.map(|(fine, n)| (fine, match &i.old { Some(old) if fine => format!("{n}. {old}"), _ => n }));
         });
     }
+}
+
+/// What a rune page and item set are called in League: `Hexlite: Ahri Mid`.
+fn title(champion: &str, lane: &str) -> String {
+    let lane = match lane { "adc" => "Bot".into(), "aram" => "ARAM".into(), l => capital(l) };
+    format!("{TAG}: {champion} {lane}")
+}
+
+fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }
+
+/// `runes, items and spells`
+fn list(words: &[&str]) -> String {
+    match words { [] => String::new(), [one] => one.to_string(), [first @ .., last] => format!("{} and {last}", first.join(", ")) }
 }
 
 /// Riot's game mode as OP.GG's; empty for modes it can't answer for (URF and Nexus Blitz fail there).
@@ -551,10 +564,10 @@ fn item_set(title: &str, champion: i64, map: i64, b: &Build) -> Value {
             "items": items.iter().map(|(id, n)| json!({"id": id.to_string(), "count": n})).collect::<Vec<_>>()})
     });
     let blocks: Vec<Value> = [
-        block(format!("Start · max {}", b.max_order()), &b.starter), block("Boots".into(), &b.boots), block("Core".into(), &b.core),
+        block(format!("Start (max {})", b.max_order().replace(" > ", ", then ")), &b.starter), block("Boots".into(), &b.boots), block("Core items".into(), &b.core),
         block("Fourth item".into(), &b.late[0]), block("Fifth item".into(), &b.late[1]), block("Sixth item".into(), &b.late[2]),
     ].into_iter().flatten().collect();
-    json!({"uid": format!("{TAG}-{champion}"), "title": title, "type": "custom", "map": "any", "mode": "any", "sortrank": 0, "startedFrom": "blank",
+    json!({"uid": format!("hexlite-{champion}"), "title": title, "type": "custom", "map": "any", "mode": "any", "sortrank": 0, "startedFrom": "blank",
         "associatedChampions": [champion], "associatedMaps": [map], "preferredItemSlots": [], "blocks": blocks})
 }
 
@@ -565,7 +578,7 @@ mod tests {
     #[test]
     fn item_set_counts_repeats_and_skips_empty_blocks() {
         let b = Build { starter: vec![1055, 2003, 2003], core: vec![6692], ..Default::default() };
-        let s = item_set("hexlite Aatrox top", 266, 11, &b);
+        let s = item_set(&title("Aatrox", "top"), 266, 11, &b);
         assert_eq!(s["blocks"].as_array().unwrap().len(), 2);
         assert_eq!(s["blocks"][0]["items"], json!([{"id": "1055", "count": 1}, {"id": "2003", "count": 2}]));
     }
@@ -877,7 +890,7 @@ mod tests {
         assert_eq!(count.load(SeqCst), 1);
     }
 
-    const TITLE: &str = "hexlite Champ 266 top";
+    const TITLE: &str = "Hexlite: Champ 266 Top";
     const AATROX_RUNES: [i64; 9] = [8010, 9111, 9105, 8299, 8453, 8473, 5008, 5008, 5001];
 
     /// Locked in on Aatrox with a fresh saved build, so no OP.GG is needed.
@@ -894,11 +907,11 @@ mod tests {
     #[test]
     fn a_rune_page_the_player_changed_is_kept_until_they_ask() {
         let (d, (lcu, c)) = (home("edited"), Client::start(vec![page(1, "Mine", &[7])], 3));
-        assert_eq!(lock_in(&d, &lcu).1.note, Some((true, "Imported runes, items, spells".into())));
+        assert_eq!(lock_in(&d, &lcu).1.note, Some((true, "Runes, items and spells imported".into())));
         c.lock().unwrap().pages[1]["selectedPerkIds"][1] = json!(9999);
         // The same champion in the next game, in a new process.
         let (e, v) = lock_in(&d, &lcu);
-        assert_eq!(v.note, Some((true, "Imported items, spells. Kept your changes to the rune page".into())));
+        assert_eq!(v.note, Some((true, "Items and spells imported. Kept your changes to the rune page".into())));
         assert_eq!(c.lock().unwrap().pages[1]["selectedPerkIds"][1], 9999);
         // "Import again" means it.
         e.import(true);
@@ -911,7 +924,7 @@ mod tests {
         let (lcu, c) = Client::start(vec![], 3);
         c.lock().unwrap().no_runes = true;
         let (_, v) = lock_in(&home("half"), &lcu);
-        assert_eq!(v.note, Some((false, "Imported items, spells. Couldn't import runes: League client: Perks service down".into())));
+        assert_eq!(v.note, Some((false, "Items and spells imported. Couldn't import runes: League client: Perks service down".into())));
         assert_eq!(c.lock().unwrap().sets["itemSets"].as_array().unwrap().len(), 2);
     }
 
@@ -927,6 +940,12 @@ mod tests {
         e.lock().view.position = "jungle".into();
         e.import(false);
         assert_ne!(c.lock().unwrap().spells, "their own");
+    }
+
+    #[test]
+    fn names_and_messages_read_like_english() {
+        for (c, lane, t) in [("Ahri", "mid", "Hexlite: Ahri Mid"), ("Kai'Sa", "adc", "Hexlite: Kai'Sa Bot"), ("Ashe", "aram", "Hexlite: Ashe ARAM")] { assert_eq!(title(c, lane), t) }
+        assert_eq!((list(&["runes"]), list(&["runes", "items"]), list(&["runes", "items", "spells"])), ("runes".into(), "runes and items".into(), "runes, items and spells".into()));
     }
 
     /// Asks OP.GG and Riot for real: `cargo test live -- --ignored --nocapture`
