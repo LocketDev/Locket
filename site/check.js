@@ -45,7 +45,7 @@ for (const name of ["Content-Security-Policy", "X-Content-Type-Options", "Cache-
 }
 
 const config = fs.readFileSync(path.join(site, "wrangler.toml"), "utf8");
-for (const name of ['name = "hexlite-site"', 'pattern = "hexlite.gspil.dev"', 'directory = "./public"']) {
+for (const name of ['name = "hexlite-site"', 'pattern = "hexlite.gspil.dev"', 'pattern = "hexlite.gspil.dev/*"', 'directory = "./public"']) {
   if (!config.includes(name)) fail(`wrangler.toml is missing ${name}`);
 }
 

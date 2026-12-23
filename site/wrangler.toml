@@ -3,7 +3,10 @@ compatibility_date = "2026-12-23"
 workers_dev = true
 
 routes = [
-  { pattern = "hexlite.gspil.dev", custom_domain = true }
+  # The custom domain (and its DNS record) shares a zone with a wildcard route for personal-website.
+  # The explicit route is what sends this hostname to hexlite-site instead of that wildcard.
+  { pattern = "hexlite.gspil.dev", custom_domain = true },
+  { pattern = "hexlite.gspil.dev/*", zone_id = "f051689931581d646536131a4d062b9b" }
 ]
 
 [assets]
