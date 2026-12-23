@@ -5,6 +5,7 @@ use crate::lcu::{Lcu, Pick, TAG, install_dir};
 use crate::cache;
 use crate::matchup::{self, Matchup, Versus};
 use crate::opgg::{Build, Fail, OpGg};
+use crate::pool;
 use crate::statics::{self, Statics};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -15,6 +16,8 @@ use std::time::{Duration, Instant};
 const FRESH: u64 = 12 * 3600;
 /// The same for matchups and lanes, which move slower.
 const FRESH_LANES: u64 = 24 * 3600;
+/// Builds kept ready for the champions this player plays.
+const READY: usize = 10;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Phase { #[default] NoClient, Idle, Select, Game }
@@ -66,6 +69,8 @@ struct Inner {
     /// Set while the build shown is an old saved one: how old, in words.
     old: Option<String>,
     next_check: Option<Instant>,
+    /// Not before this are the player's champions looked at again; `None` while that's going on.
+    next_ready: Option<Instant>,
     enemies: Vec<i64>,
     /// The lane opponent picked in the window, over the one worked out.
     chosen_enemy: Option<i64>,
@@ -115,7 +120,7 @@ impl Engine {
     }
 
     fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, matchups: bool, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
-        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, chosen: None, asked: 0, spelled: String::new(), working: false, old: None, next_check: None,
+        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, chosen: None, asked: 0, spelled: String::new(), working: false, old: None, next_check: None, next_ready: Some(Instant::now()),
             enemies: vec![], chosen_enemy: None, lanes: None, versus: None, curious: false };
         Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, matchups, tell }
     }
@@ -136,6 +141,7 @@ impl Engine {
             if let Some(lcu) = Lcu::find(&dir) && let Ok(mut events) = lcu.listen() {
                 self.change(|i| { i.lcu = Some(lcu.clone()); i.view.phase = Phase::Idle });
                 if let Ok(Value::String(p)) = lcu.get("/lol-gameflow/v1/gameflow-phase") { self.phase(&lcu, &p) }
+                self.get_ready(Duration::from_secs(5));
                 while let Some((uri, data)) = events.next() {
                     match uri.as_str() {
                         "/lol-gameflow/v1/gameflow-phase" => self.phase(&lcu, data.as_str().unwrap_or("")),
@@ -152,11 +158,14 @@ impl Engine {
 
     fn phase(self: &Arc<Self>, lcu: &Lcu, phase: &str) {
         let next = match phase { "ChampSelect" => Phase::Select, "GameStart" | "InProgress" | "Reconnect" => Phase::Game, _ => Phase::Idle };
-        if self.lock().view.phase == next { return }
+        // Between games the client moves from lobby to queue and back; each is a chance to get ready.
+        if self.lock().view.phase == next { return if next == Phase::Idle { self.get_ready(Duration::from_secs(5)) } }
+        // Only straight from champ select: after a dodge, or for TFT, the last pick isn't what's being played.
+        if next == Phase::Game && self.lock().view.phase == Phase::Select { self.remember() }
         if next != Phase::Select {
             // Whatever was still being asked for is no use now, least of all in a game.
             self.change(|i| { i.asked += 1; i.view.loading = false; i.curious = false; i.view.phase = next });
-            if next == Phase::Idle { self.check_patch() }
+            if next == Phase::Idle { self.check_patch(); self.get_ready(Duration::from_secs(5)) }
             return
         }
         let flow = lcu.get("/lol-gameflow/v1/session").unwrap_or_default();
@@ -172,6 +181,7 @@ impl Engine {
             i.asked += 1;
             i.view = View { phase: next, mode: mode(queue["gameMode"].as_str().unwrap_or("CLASSIC")).into(), statics: i.view.statics.take(), ..View::default() };
         });
+        if !self.lock().view.mode.is_empty() { let me = self.clone(); std::thread::spawn(move || me.opgg.warm()); }
         // The session can predate the subscription.
         if let Ok(s) = lcu.get("/lol-champ-select/v1/session") { self.session(&s) }
     }
@@ -193,6 +203,46 @@ impl Engine {
         };
         if new { self.fetch(); self.face(true) } else if now_locked && self.lock().view.build.is_some() { self.import_later(false) } else { self.change(|_| {}) }
     }
+
+    /// A game starts: note the champion and lane. ARAM deals champions out, so it says nothing about the player.
+    fn remember(&self) {
+        let (p, lane, mode) = { let i = self.lock(); (i.view.pick.clone(), i.lane(), i.view.mode.clone()) };
+        if p.locked && p.champion > 0 && mode == "ranked" { pool::add(&self.home, p.champion, &lane, cache::now()) }
+    }
+
+    /// While nothing is going on, fetch the builds this player is likely to need that are a day old, from
+    /// an older patch or not there yet. One at a time, and it stops for champ select, a game or an error.
+    fn get_ready(self: &Arc<Self>, pause: Duration) {
+        {
+            let mut i = self.lock();
+            if i.view.phase != Phase::Idle || i.next_ready.is_none_or(|t| Instant::now() < t) { return }
+            i.next_ready = None;
+        }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let idle = || me.lock().view.phase == Phase::Idle;
+            let go = || -> Result<(), String> {
+                std::thread::sleep(pause); // The client is busy just after it starts and after a game.
+                if !idle() { return Ok(()) }
+                me.statics()?; // Decides which patch counts as current.
+                let lcu = me.lock().lcu.clone();
+                let mastery = lcu.and_then(|l| l.get("/lol-champion-mastery/v1/local-player/champion-mastery").ok()).unwrap_or_default();
+                for (champion, lane) in pool::likely(&pool::load(&me.home), &mastery, cache::now(), READY) {
+                    if me.saved(champion, "ranked", &lane).is_some_and(|s| s.old.is_none()) { continue }
+                    if !idle() { return Ok(()) }
+                    me.refresh(champion, "ranked", &lane, &idle)?;
+                    std::thread::sleep(pause / 5);
+                }
+                Ok(())
+            };
+            // Mostly there's nothing to fetch, so looking again is cheap. After an error, leave OP.GG alone for longer.
+            let wait = if go().is_ok() { 600 } else { 1800 };
+            me.lock().next_ready = Some(Instant::now() + Duration::from_secs(wait));
+        });
+    }
+
+    /// The lane for a champion when League didn't assign one: where this player plays it, else (`None`) where most do.
+    fn usual_lane(&self, champion: i64) -> Option<String> { pool::usual_lane(&pool::load(&self.home), champion, cache::now()) }
 
     /// Use another lane's build.
     pub fn set_position(self: &Arc<Self>, position: &str) {
@@ -353,7 +403,7 @@ impl Engine {
     }
 
     fn saved(&self, champion: i64, mode: &str, lane: &str) -> Option<Saved> {
-        let lane = match (mode, lane) { ("ranked", "") => cache::load(&self.home, &format!("lane-{champion}"))?.text, (_, "") => "mid".into(), _ => lane.into() };
+        let lane = match (mode, lane) { ("ranked", "") => match self.usual_lane(champion) { Some(l) => l, None => cache::load(&self.home, &format!("lane-{champion}"))?.text }, (_, "") => "mid".into(), _ => lane.into() };
         let s = cache::load(&self.home, &key(champion, mode, &lane))?;
         let build = Build::read(&s.text)?;
         let same = self.lock().view.statics.as_ref().is_none_or(|st| st.version == s.patch);
@@ -370,7 +420,7 @@ impl Engine {
         let until = Instant::now() + self.opgg.limit;
         let ask = || {
             let lane = match (mode, lane) {
-                ("ranked", "") => self.main_lane(champion, name, &statics.version, until)?,
+                ("ranked", "") => match self.usual_lane(champion) { Some(l) => l, None => self.main_lane(champion, name, &statics.version, until)? },
                 (_, "") => "mid".into(), // Other modes have no lanes, but OP.GG still wants one named.
                 _ => lane.to_string(),
             };
@@ -656,6 +706,92 @@ mod tests {
         e.picked(pick(267));
         std::thread::sleep(Duration::from_millis(400));
         assert_eq!((count.load(SeqCst), e.lock().view.loading), (1, false));
+    }
+
+    /// Between games, with these champions played today.
+    fn idle(home: &std::path::Path, url: &str, played: &[(i64, &str)]) -> Arc<Engine> {
+        for (n, (c, lane)) in played.iter().enumerate() { pool::add(home, *c, lane, cache::now() - n as u64 * 3600) }
+        let e = engine(home, url);
+        e.lock().view.phase = Phase::Idle;
+        e
+    }
+
+    fn readied(e: &Arc<Engine>) {
+        e.get_ready(Duration::from_millis(10));
+        for _ in 0..400 { if e.lock().next_ready.is_some() { return } std::thread::sleep(Duration::from_millis(10)) }
+        panic!("still getting ready")
+    }
+
+    #[test]
+    fn the_players_champions_are_ready_before_the_first_pick() {
+        let d = home("ready");
+        let (url, count) = fake(|_| (200, "", AATROX.into()));
+        save_old(&d, &key(267, "ranked", "mid"), "16.24.1", AATROX, 3600); // Fresh, so left alone.
+        save_old(&d, &key(268, "ranked", "adc"), "16.23.1", AATROX, 3600); // From before the patch.
+        let (lcu, c) = Client::start(vec![], 3);
+        c.lock().unwrap().mastery = json!([{"championId": 269, "championPoints": 1000}]);
+        save_old(&d, "lane-269", "16.24.1", "jungle", 60);
+        let e = idle(&d, &url, &[(266, "top"), (267, "mid"), (268, "adc")]);
+        e.lock().lcu = Some(lcu);
+        readied(&e);
+        assert_eq!(count.load(SeqCst), 3);
+        for (c, lane) in [(266, "top"), (268, "adc"), (269, "jungle")] { assert!(e.saved(c, "ranked", lane).unwrap().fresh, "{c}") }
+        // Now everything is there: looking again asks nothing, and the pick shows at once.
+        e.lock().next_ready = Some(Instant::now());
+        readied(&e);
+        assert_eq!(count.load(SeqCst), 3);
+        e.lock().view.phase = Phase::Select;
+        e.picked(pick(266));
+        assert!(e.lock().view.build.is_some());
+    }
+
+    #[test]
+    fn getting_ready_stops_for_champ_select_and_for_errors() {
+        let six: Vec<_> = (266..272).map(|c| (c, "top")).collect();
+        let (url, count) = fake(|_| { std::thread::sleep(Duration::from_millis(150)); (200, "", AATROX.into()) });
+        let e = idle(&home("interrupted"), &url, &six);
+        e.get_ready(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(230));
+        e.lock().view.phase = Phase::Select;
+        std::thread::sleep(Duration::from_millis(500));
+        assert!((1..=2).contains(&count.load(SeqCst)), "{count:?}");
+        // OP.GG down: one try and its one retry, then a long rest.
+        let (url, count) = fake(|_| (500, "", String::new()));
+        let e = idle(&home("resting"), &url, &six);
+        readied(&e);
+        assert_eq!(count.load(SeqCst), 2);
+        assert!(e.lock().next_ready.unwrap() > Instant::now() + Duration::from_secs(1000));
+        // Never in a game.
+        { let mut i = e.lock(); i.view.phase = Phase::Game; i.next_ready = Some(Instant::now()) }
+        e.get_ready(Duration::ZERO);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(count.load(SeqCst), 2);
+    }
+
+    #[test]
+    fn a_game_is_remembered_with_its_lane_and_decides_the_next_one() {
+        let d = home("remember");
+        save_old(&d, "lane-266", "16.24.1", "top", 60);
+        save_old(&d, &key(266, "ranked", "jungle"), "16.24.1", AATROX, 60);
+        let (lcu, _) = Client::start(vec![], 3);
+        let e = engine(&d, DEAD);
+        e.picked(Pick { position: "jungle".into(), locked: true, ..pick(266) });
+        e.phase(&lcu, "InProgress");
+        assert_eq!(pool::load(&d).iter().map(|p| (p.champion, p.lane.as_str())).collect::<Vec<_>>(), [(266, "jungle")]);
+        // Next time no lane is assigned. Most play Aatrox top; this player doesn't.
+        let e = engine(&d, DEAD);
+        e.picked(Pick { position: String::new(), ..pick(266) });
+        assert_eq!(e.lock().view.position, "jungle");
+        // ARAM champions aren't chosen, and a dodge isn't a game.
+        let e = engine(&d, DEAD);
+        e.lock().view.mode = "aram".into();
+        e.picked(Pick { locked: true, ..pick(267) });
+        e.phase(&lcu, "InProgress");
+        let e = engine(&d, DEAD);
+        e.picked(Pick { locked: true, ..pick(268) });
+        e.phase(&lcu, "Lobby");
+        e.phase(&lcu, "InProgress"); // TFT, say.
+        assert_eq!(pool::load(&d).len(), 1);
     }
 
     /// An OP.GG for champ select against Zed (238) and Ahri (103), counting what it's asked.

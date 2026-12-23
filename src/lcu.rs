@@ -223,11 +223,11 @@ pub mod tests {
     }
 
     /// A League client with rune pages, item sets and spells.
-    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub sets: Value, pub spells: Value, pub log: Vec<String> }
+    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub log: Vec<String> }
 
     impl Client {
         pub fn start(pages: Vec<Value>, slots: usize) -> (Lcu, Arc<Mutex<Client>>) {
-            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, log: vec![] }));
+            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, log: vec![] }));
             let me = c.clone();
             let base = serve(move |what, body| { let (code, v) = me.lock().unwrap().answer(what, serde_json::from_str(body).unwrap_or_default()); (code, "", v.to_string()) });
             (Lcu { agent: ureq::Agent::config_builder().http_status_as_error(false).build().new_agent(), base, port: 0, auth: "x".into() }, c)
@@ -250,6 +250,7 @@ pub mod tests {
                 ("PUT", "perks/v1/currentpage") => (if at.is_some() { 201 } else { 404 }, Value::Null),
                 ("PUT", p) if p.starts_with("perks/v1/pages/") => { let i = at.unwrap(); body["id"] = json!(id); self.pages[i] = body.clone(); (200, body) }
                 ("DELETE", _) => { self.pages.remove(at.unwrap()); (204, Value::Null) }
+                ("GET", "champion-mastery/v1/local-player/champion-mastery") => (200, self.mastery.clone()),
                 ("GET", "summoner/v1/current-summoner") => (200, json!({"summonerId": 42})),
                 ("GET", "item-sets/v1/item-sets/42/sets") => (200, self.sets.clone()),
                 ("PUT", "item-sets/v1/item-sets/42/sets") => { self.sets = body; (201, Value::Null) }

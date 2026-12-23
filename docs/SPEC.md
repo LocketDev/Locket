@@ -52,9 +52,17 @@ Problems to fix, found while writing this spec:
 
 ### Before queue: get ready quietly
 
-When the League client opens, the tray refreshes your **pool**: the champions you play. It starts
-from your champion mastery and you can star or remove champions. Ten champions cost about 70 KB,
-at most once a day. After that, matchups for your pool are instant.
+When the League client opens, the tray refreshes your **pool**: the champions you play, each with your
+lane. It starts from your champion mastery, then learns from the champions you take into games. A pick
+counts for half after a month, and one recent game outweighs any old mastery. So the first pick of the
+day, or of a new patch, is as quick as any other. You can star or remove champions (not built yet).
+
+- **What's fetched:** builds for the top ten that are a day old, from an older patch or missing. One at a
+  time, only between games. It stops for champ select, a game or an error, then rests for half an hour.
+- **Your lane first:** when League assigns no lane, hexlite uses the lane you usually play that champion
+  in, and OP.GG's most popular one otherwise.
+- **It stays on this PC.** ARAM isn't counted, because it deals the champions out.
+- Pool matchups aren't fetched early yet. That waits for the matchup screen.
 
 ### While picking: who should I pick?
 
@@ -341,7 +349,8 @@ In `%LOCALAPPDATA%\hexlite`:
 | Lane list | patch | 24 hours | One per patch |
 | Names and item types | patch, reduced to needed fields | Until the next patch | Two patches |
 | Icons | patch and path | Until the next patch | 16 MB, oldest removed first |
-| Record, notes, pool, settings | – | Forever | – |
+| Picks (`picks.json`: champion, lane, time) | – | Forever, never sent anywhere | Last 300 |
+| Record, notes, settings | – | Forever | – |
 
 - Old data still works when OP.GG doesn't answer; it's labelled, not hidden.
 - Keep the last complete patch until the new one is fully saved.
@@ -435,6 +444,7 @@ Keep the two-process design and the current files. Add:
 | `history.rs` | Record and notes |
 
 - `opgg.rs` gains the guide and lane-list calls. `lcu.rs` gains the enemy team, mastery and results.
+| `pool.rs` | The champions you play and your lanes, from mastery and past picks. No network |
 - `engine.rs` replaces a thread per hover with one worker.
 - No new async runtime or database. JSON files are enough at this size.
 

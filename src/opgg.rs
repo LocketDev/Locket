@@ -67,6 +67,13 @@ impl OpGg {
         OpGg { agent, url: std::env::var("HEXLITE_OPGG_URL").unwrap_or_else(|_| URL.into()), limit: Duration::from_secs(5) }
     }
 
+    /// Open the connection, so that the first pick doesn't wait for it: 0.2 instead of 0.5 s.
+    pub fn warm(&self) {
+        let _ = self.agent.post(&self.url).config().timeout_global(Some(self.limit)).http_status_as_error(false).build()
+            .header("accept", "application/json, text/event-stream")
+            .send_json(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"})).map(|mut r| r.body_mut().read_to_string());
+    }
+
     fn call(&self, tool: &str, mut args: Value, until: Instant) -> Result<String, Fail> {
         let later = |e: String| Fail::Later(e, None);
         let left = until.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));

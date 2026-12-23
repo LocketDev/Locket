@@ -142,7 +142,7 @@ pub mod tests {
         // (right, said) for "likely" and "maybe", with the whole team known and with every set of three.
         let (mut full, mut early) = ([(0, 0); 2], [(0, 0); 2]);
         for t in &teams { for l in 0..5 {
-            let mut ask = |seen: &[i64], out: &mut [(i32, i32); 2]| if let Some(x) = laner(seen, l, &lanes) {
+            let ask = |seen: &[i64], out: &mut [(i32, i32); 2]| if let Some(x) = laner(seen, l, &lanes) {
                 let o = &mut out[!x.likely as usize];
                 o.1 += 1;
                 if x.champion == t[l] { o.0 += 1 }
