@@ -1,0 +1,210 @@
+//! The League client's local API: finding it, calling it, and listening to it.
+//! Listening blocks on a socket, so waiting costs no CPU.
+
+use serde_json::{Value, json};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::time::Duration;
+use tungstenite::{Message, WebSocket, client::IntoClientRequest};
+
+/// Marks the rune pages and item sets this app made, and so may replace.
+pub const TAG: &str = "hexlite";
+
+#[derive(Clone)]
+pub struct Lcu { agent: ureq::Agent, port: u16, auth: String }
+
+/// Where League is installed: `HEXLITE_LEAGUE_DIR`, else Riot's own record of it.
+pub fn install_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("HEXLITE_LEAGUE_DIR") { return d.into() }
+    let data = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| "C:/ProgramData".into());
+    std::fs::read_to_string(data.join("Riot Games/Metadata/league_of_legends.live/league_of_legends.live.product_settings.yaml")).ok()
+        .and_then(|t| t.lines().find_map(|l| l.trim().strip_prefix("product_install_full_path:").map(|p| p.trim().trim_matches('"').into())))
+        .unwrap_or_else(|| "C:/Riot Games/League of Legends".into())
+}
+
+/// `LeagueClient:pid:port:password:https`
+fn parse_lockfile(t: &str) -> Option<(u16, String)> {
+    let mut p = t.trim().split(':').skip(2);
+    let (port, pass) = (p.next()?.parse().ok()?, p.next()?);
+    (!pass.is_empty()).then(|| (port, format!("Basic {}", base64(format!("riot:{pass}").as_bytes()))))
+}
+
+fn base64(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    b.chunks(3).flat_map(|c| {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        (0..4).map(move |i| if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' })
+    }).collect()
+}
+
+impl Lcu {
+    /// The running client, if there is one. The lockfile exists only while it runs.
+    pub fn find(dir: &std::path::Path) -> Option<Lcu> {
+        let (port, auth) = parse_lockfile(&std::fs::read_to_string(dir.join("lockfile")).ok()?)?;
+        // The client signs its own certificate. This agent only ever talks to 127.0.0.1.
+        let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).disable_verification(true).build();
+        let agent = ureq::Agent::config_builder().tls_config(tls).proxy(None).http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(8))).build().new_agent();
+        Some(Lcu { agent, port, auth })
+    }
+
+    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+        let req = ureq::http::Request::builder().method(method).uri(format!("https://127.0.0.1:{}{path}", self.port))
+            .header("authorization", &self.auth).header("content-type", "application/json")
+            .body(body.map(Value::to_string).unwrap_or_default()).map_err(|e| e.to_string())?;
+        let mut res = self.agent.run(req).map_err(|e| format!("League client: {e}"))?;
+        let text = res.body_mut().read_to_string().unwrap_or_default();
+        let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        if res.status().is_success() { return Ok(v) }
+        Err(format!("League client: {}", v["message"].as_str().filter(|m| !m.is_empty()).unwrap_or(res.status().as_str())))
+    }
+
+    pub fn get(&self, path: &str) -> Result<Value, String> { self.send("GET", path, None) }
+
+    /// Make a rune page and select it. Only pages this app made are ever deleted.
+    pub fn set_runes(&self, name: &str, primary: i64, sub: i64, perks: &[i64]) -> Result<(), String> {
+        let pages = self.get("/lol-perks/v1/pages")?;
+        let mine: Vec<i64> = pages.as_array().into_iter().flatten()
+            .filter(|p| p["name"].as_str().is_some_and(|n| n.starts_with(TAG)) && p["isDeletable"] != false)
+            .filter_map(|p| p["id"].as_i64()).collect();
+        for id in &mine { self.send("DELETE", &format!("/lol-perks/v1/pages/{id}"), None)?; }
+        if mine.is_empty() && self.get("/lol-perks/v1/inventory").is_ok_and(|i| i["canAddCustomPage"] == false) {
+            return Err("All your rune pages are in use. Delete one and hexlite will use that slot from then on.".into());
+        }
+        self.send("POST", "/lol-perks/v1/pages", Some(&json!({
+            "name": name, "primaryStyleId": primary, "subStyleId": sub, "selectedPerkIds": perks, "current": true,
+        }))).map(|_| ())
+    }
+
+    /// Put `set` in the in-game shop, next to the player's own sets.
+    pub fn set_items(&self, set: Value) -> Result<(), String> {
+        let me = self.get("/lol-summoner/v1/current-summoner")?["summonerId"].as_i64().ok_or("League client: not signed in")?;
+        let path = format!("/lol-item-sets/v1/item-sets/{me}/sets");
+        let all = with_set(self.get(&path)?, set).ok_or("League client: couldn't read your item sets, so left them alone")?;
+        self.send("PUT", &path, Some(&all)).map(|_| ())
+    }
+
+    pub fn set_spells(&self, spells: &[i64], current: (i64, i64)) -> Result<(), String> {
+        let &[a, b] = spells else { return Ok(()) };
+        let (d, f) = keep_flash((a, b), current);
+        self.send("PATCH", "/lol-champ-select/v1/session/my-selection", Some(&json!({"spell1Id": d, "spell2Id": f}))).map(|_| ())
+    }
+
+    /// Subscribe to champ select and game phase changes, and nothing else.
+    pub fn listen(&self) -> Result<Events, String> {
+        let e = |e: &dyn std::fmt::Display| format!("League client: {e}");
+        let mut req = format!("wss://127.0.0.1:{}/", self.port).into_client_request().map_err(|x| e(&x))?;
+        req.headers_mut().insert("authorization", self.auth.parse().map_err(|x| e(&x))?);
+        let tcp = TcpStream::connect(("127.0.0.1", self.port)).map_err(|x| e(&x))?;
+        let _ = tcp.set_read_timeout(Some(Duration::from_secs(10)));
+        let tls = native_tls::TlsConnector::builder().danger_accept_invalid_certs(true).danger_accept_invalid_hostnames(true)
+            .build().map_err(|x| e(&x))?.connect("127.0.0.1", tcp).map_err(|x| e(&x))?;
+        let (mut ws, _) = tungstenite::client(req, tls).map_err(|x| e(&x))?;
+        let _ = ws.get_ref().get_ref().set_read_timeout(None);
+        for topic in ["OnJsonApiEvent_lol-champ-select_v1_session", "OnJsonApiEvent_lol-gameflow_v1_gameflow-phase"] {
+            ws.send(Message::text(json!([5, topic]).to_string())).map_err(|x| e(&x))?;
+        }
+        Ok(Events(ws))
+    }
+}
+
+pub struct Events(WebSocket<native_tls::TlsStream<TcpStream>>);
+
+impl Events {
+    /// The next change as (uri, data); `None` once the client is gone.
+    pub fn next(&mut self) -> Option<(String, Value)> {
+        loop {
+            let m = self.0.read().ok()?;
+            if m.is_close() { return None }
+            let Message::Text(t) = m else { continue };
+            let Ok(mut v) = serde_json::from_str::<Value>(&t) else { continue };
+            let Some(uri) = v[2]["uri"].as_str().map(String::from) else { continue };
+            let data = if v[2]["eventType"] == "Delete" { Value::Null } else { v[2]["data"].take() };
+            return Some((uri, data));
+        }
+    }
+}
+
+/// `all` with `set` in place of this app's earlier ones. `None` when `all` isn't an item set
+/// list: writing it back would lose the player's own sets.
+fn with_set(mut all: Value, set: Value) -> Option<Value> {
+    let sets = all.get_mut("itemSets")?.as_array_mut()?;
+    sets.retain(|s| !s["title"].as_str().is_some_and(|t| t.starts_with(TAG)));
+    sets.push(set);
+    Some(all)
+}
+
+/// Spells for the (D, F) keys, with Flash on the key the player has it on now (F when neither).
+fn keep_flash((a, b): (i64, i64), current: (i64, i64)) -> (i64, i64) {
+    const FLASH: i64 = 4;
+    if a != FLASH && b != FLASH { return if current == (b, a) { (b, a) } else { (a, b) } }
+    let other = if a == FLASH { b } else { a };
+    if current.0 == FLASH { (FLASH, other) } else { (other, FLASH) }
+}
+
+/// What champ select says about the local player.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pick { pub champion: i64, pub locked: bool, pub position: String, pub spells: (i64, i64) }
+
+impl Pick {
+    pub fn from_session(s: &Value) -> Option<Pick> {
+        let cell = s["localPlayerCellId"].as_i64()?;
+        let me = s["myTeam"].as_array()?.iter().find(|p| p["cellId"].as_i64() == Some(cell))?;
+        let id = |k: &str| me[k].as_i64().unwrap_or(0);
+        let picks: Vec<&Value> = s["actions"].as_array().into_iter().flatten().flat_map(|r| r.as_array().into_iter().flatten())
+            .filter(|a| a["actorCellId"].as_i64() == Some(cell) && a["type"] == "pick").collect();
+        let position = match me["assignedPosition"].as_str().unwrap_or("").to_lowercase().as_str() {
+            "top" => "top", "jungle" => "jungle", "middle" | "mid" => "mid", "bottom" | "adc" => "adc", "utility" | "support" => "support", _ => "",
+        };
+        let hovered = picks.iter().rev().find_map(|a| a["championId"].as_i64().filter(|&c| c > 0));
+        let champion = Some(id("championId")).filter(|&c| c > 0).or(hovered).unwrap_or_else(|| id("championPickIntent"));
+        Some(Pick {
+            champion,
+            // Modes that deal champions out (ARAM) have no pick of your own to complete.
+            locked: id("championId") > 0 && (picks.is_empty() || picks.iter().any(|a| a["completed"] == true)),
+            position: position.into(),
+            spells: (id("spell1Id"), id("spell2Id")),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lockfile_gives_port_and_auth() {
+        assert_eq!(parse_lockfile("LeagueClient:1234:56789:abc:https"), Some((56789, "Basic cmlvdDphYmM=".into())));
+        assert_eq!(parse_lockfile(""), None);
+    }
+
+    #[test]
+    fn flash_stays_on_its_key() {
+        assert_eq!(keep_flash((4, 14), (14, 4)), (14, 4));
+        assert_eq!(keep_flash((14, 4), (4, 7)), (4, 14));
+        assert_eq!(keep_flash((4, 12), (0, 0)), (12, 4));
+    }
+
+    #[test]
+    fn the_players_own_item_sets_survive() {
+        let all = json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "hexlite Ashe"}]});
+        let out = with_set(all, json!({"title": "hexlite Jinx"})).unwrap();
+        assert_eq!(out, json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "hexlite Jinx"}]}));
+        assert!(with_set(Value::Null, json!({})).is_none());
+    }
+
+    #[test]
+    fn a_pick_locks_only_when_completed() {
+        let s = |done: bool| json!({"localPlayerCellId": 2, "myTeam": [{"cellId": 2, "championId": 266, "assignedPosition": "utility", "spell1Id": 4, "spell2Id": 14}],
+            "actions": [[{"actorCellId": 2, "type": "ban", "completed": true, "championId": 1}], [{"actorCellId": 2, "type": "pick", "completed": done, "championId": 266}]]});
+        let p = Pick::from_session(&s(false)).unwrap();
+        assert_eq!((p.champion, p.locked, p.position.as_str()), (266, false, "support"));
+        assert!(Pick::from_session(&s(true)).unwrap().locked);
+    }
+
+    #[test]
+    fn aram_counts_as_locked() {
+        let s = json!({"localPlayerCellId": 0, "myTeam": [{"cellId": 0, "championId": 22}], "actions": []});
+        assert!(Pick::from_session(&s).unwrap().locked);
+    }
+}

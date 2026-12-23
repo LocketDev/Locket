@@ -1,0 +1,32 @@
+[package]
+name = "hexlite"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a", default-features = false, features = ["accessibility", "cpu-boot", "desktop-shell", "embedded-fonts", "partial-damage", "png", "retained-paint", "uber-shaders"] }
+serde_json = "1"
+# Windows' own TLS (schannel) for both, so no crypto library is built in.
+ureq = { version = "3", default-features = false, features = ["native-tls", "json", "gzip"] }
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+native-tls = "0.2"
+
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
+
+[features]
+# Headless snapshots with demo data: cargo run --features dev -- --snap out.png --scene build
+dev = ["rune/tooling"]
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = true
+
+# Line numbers for our own code only. Full debug info for Rune took over 8 GB of disk.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
