@@ -32,7 +32,7 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('Hexlite'));
   await step('foe?c=122');s=await until(s=>s.sets.itemSets.some(x=>x.blocks&&x.blocks.some(b=>/into Darius$/.test(b.type))),12000);
   check('the enemy laner adds items for them, runes untouched',s.sets.itemSets.some(x=>x.title=='Hexlite: Aatrox Top'&&x.blocks.some(b=>/into Darius$/.test(b.type)&&b.items.length))&&s.log.filter(x=>x=='POST /lol-perks/v1/pages').length==1,{sets:s.sets,log:s.log});
   await step('clear');await step('spam');await sleep(800);s=await step('state');check('repeated events do nothing',s.log.length==0,s.log);
-  {const a=ps()[0];await sleep(8000);const b=ps()[0];console.log('window',b,'startup+import cpu s:',a.cpu,'idle cpu s over 8 s:',(b.cpu-a.cpu).toFixed(3))}
+  {const a=ps()[0];await sleep(13000);const b=ps()[0];await sleep(5000);const c=ps()[0];console.log('window',c,'startup+import cpu s:',a.cpu,'lane scenes cpu s:',(b.cpu-a.cpu).toFixed(3),'idle cpu s over 5 s:',(c.cpu-b.cpu).toFixed(3));check('the window rests once the lane scenes have played',c.cpu-b.cpu<0.05,c.cpu-b.cpu)}
   await step('game');await sleep(3500);p=ps();check('game start: back to tray only',p.length==1&&p[0].mode=='--tray',p);
   {let l=[];try{l=JSON.parse(fs.readFileSync('data/hexlite/picks.json'))}catch{}check('the game is remembered',l.length==1&&l[0][0]==266&&l[0][1]=='top',l)}
   {let p={};try{p=JSON.parse(fs.readFileSync('data/hexlite/plan.json'))}catch{}check('the plan for the panel is saved',p.champion==266&&p.enemy==122&&p.items&&p.items.length>=3&&p.max.length==3,p)}
