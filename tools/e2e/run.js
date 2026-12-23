@@ -45,7 +45,8 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('Hexlite'));
    check('the result is kept: champion, lane, enemy, won, early killer; no names',h.length==1&&h[0].champion==266&&h[0].lane=='top'&&h[0].enemy==122&&h[0].won===true&&String(h[0].early)=='122'&&!/Someone|Me/.test(t),h)}
   await step('lobby');await step('select?mode=ARAM&pos=');await sleep(3500);await until(s=>s.clients==1);await step('hover?c=22');
   s=await until(s=>mine(s).some(p=>p.name=='Hexlite: Ashe ARAM'));check('ARAM imports without a lock; old page replaced',mine(s).length==1&&mine(s)[0].name=='Hexlite: Ashe ARAM',s.pages);
-  await step('lobby');await step('full');await step('select');await sleep(800);await step('hover?c=145');await step('lock');await sleep(4000);s=await step('state');
+  await step('lobby');await step('full');await step('select');await sleep(800);await step('hover?c=145');await step('lock');
+  {const t=Date.now();s=await until(s=>s.sets.itemSets.some(x=>x.title.includes("Kai'Sa")),8000);console.log('new champion, not saved: imported after',Date.now()-t,'ms');await sleep(500);s=await step('state')}
   check('full rune pages: own page untouched, items still set',s.pages.length==1&&s.pages[0].id==1&&s.sets.itemSets.some(x=>x.title.includes("Kai'Sa")),s);
   for(const x of ps())try{process.kill(x.id)}catch{}
   fs.writeFileSync('data/hexlite/settings.json','{"runes":true,"items":true,"spells":false,"popup":false}');await step('lobby');spawn(exe,['--tray'],{env,detached:true,stdio:'ignore'}).unref();
