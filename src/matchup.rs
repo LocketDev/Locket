@@ -9,7 +9,8 @@ pub enum Verdict { Good, Even, Hard }
 /// Fewer games than this never get a verdict.
 const ENOUGH: i64 = 100;
 /// How many games' worth of "as you'd expect of these two" is mixed in, so that small samples don't shout.
-const PULL: f64 = 200.0;
+/// Matchups really differ by 1.7 (mid) to 2.0 (top) points, and 0.25 / spread² is the best pull for that.
+const PULL: f64 = 750.0;
 
 /// The real games, for showing, and what to make of them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,11 +23,17 @@ impl Matchup {
         let verdict = (games >= ENOUGH).then_some(if rate >= 0.52 { Verdict::Good } else if rate >= 0.48 { Verdict::Even } else { Verdict::Hard });
         Matchup { games, wins, verdict }
     }
+
+    /// The verdict rests mostly on how strong the two champions are, not on this matchup.
+    pub fn unsure(&self) -> bool { self.verdict.is_some() && self.games < 250 }
 }
 
-fn adjusted(games: i64, wins: i64, mine: Option<f64>, theirs: Option<f64>) -> f64 {
-    let expected = mine.zip(theirs).map_or(0.5, |(m, t)| m - t + 0.5);
-    (wins as f64 + PULL * expected) / (games as f64 + PULL)
+/// What to expect from the two champions' overall strength alone.
+pub fn expected(mine: Option<f64>, theirs: Option<f64>) -> f64 { mine.zip(theirs).map_or(0.5, |(m, t)| m - t + 0.5) }
+
+/// The win rate behind the verdict.
+pub fn adjusted(games: i64, wins: i64, mine: Option<f64>, theirs: Option<f64>) -> f64 {
+    (wins as f64 + PULL * expected(mine, theirs)) / (games as f64 + PULL)
 }
 
 /// Everything known about your lane opponent.
@@ -63,10 +70,12 @@ mod tests {
 
     #[test]
     fn verdicts_match_the_examples_worked_out_by_hand() {
-        // Swain into Katarina: 43.8% of 176 games is really about 47%.
-        assert!((adjusted(176, 77, None, None) - 0.4707).abs() < 0.0001);
-        assert_eq!(Matchup::new(176, 77, None, None).verdict, Some(Verdict::Hard));
-        // Ahri into Zed, 51.1% of 4,119, with their real lane win rates: (2104 + 200 × 0.523) / 4319 = 51.1%.
+        // Swain into Katarina: 43.8% of 176 games is mostly luck. With their real lane win rates it's about 49%.
+        assert!((adjusted(176, 77, Some(0.5136), Some(0.5080)) - 0.4927).abs() < 0.0001);
+        assert_eq!(Matchup::new(176, 77, Some(0.5136), Some(0.5080)).verdict, Some(Verdict::Even));
+        // The same result over 3,000 games is a hard lane.
+        assert_eq!(Matchup::new(3000, 1313, Some(0.5136), Some(0.5080)).verdict, Some(Verdict::Hard));
+        // Ahri into Zed, 51.1% of 4,119, with their real lane win rates: (2104 + 750 × 0.523) / 4869 = 51.3%.
         assert_eq!(Matchup::new(4119, 2104, Some(0.513), Some(0.490)).verdict, Some(Verdict::Even));
         // The same 53% is noise in 100 games and a good lane in 3,000.
         assert_eq!(Matchup::new(100, 53, None, None).verdict, Some(Verdict::Even));
