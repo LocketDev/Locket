@@ -6,6 +6,7 @@
 
 #![windows_subsystem = "windows"]
 
+mod cache;
 mod engine;
 mod lcu;
 mod opgg;
@@ -88,7 +89,7 @@ fn hexagon(n: u32) -> Vec<u8> {
             let (x, y) = (at(i % n, s % 4), at(i / n, s / 4));
             if inside(x, y, 0.98) { a += 1; if !inside(x, y, 0.62) || inside(x, y, 0.3) { gold += 1 } }
         }
-        let mix = |g: u32, d: u32| if a == 0 { 0 } else { ((g * gold + d * (a - gold)) / a) as u8 };
+        let mix = |g: u32, d: u32| (g * gold + d * (a - gold)).checked_div(a).unwrap_or(0) as u8;
         [mix(226, 18), mix(184, 24), mix(92, 38), (a * 255 / 16) as u8]
     }).collect()
 }

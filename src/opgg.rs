@@ -3,6 +3,7 @@
 
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 const URL: &str = "https://mcp-api.op.gg/mcp";
 
@@ -26,6 +27,9 @@ pub struct Build {
 }
 
 impl Build {
+    /// A build from OP.GG's text, saved earlier.
+    pub fn read(text: &str) -> Option<Build> { from_value(&parse(text).ok()?) }
+
     /// `Q > E > W`: the order basic abilities reach rank five.
     pub fn max_order(&self) -> String {
         let mut count: HashMap<&str, usize> = HashMap::new();
@@ -50,43 +54,69 @@ pub fn champion_key(name: &str) -> String {
         .collect::<Vec<_>>().join("_").to_uppercase()
 }
 
-fn call(agent: &ureq::Agent, champion: &str, mode: &str, position: &str, fields: &[&str]) -> Result<Value, String> {
-    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-        "name": "lol_get_champion_analysis",
-        "arguments": {"game_mode": mode, "champion": champion_key(champion), "position": position, "desired_output_fields": fields},
-    }});
-    let mut res = agent.post(URL).header("accept", "application/json, text/event-stream")
-        .send_json(&body).map_err(|e| format!("Couldn't reach OP.GG: {e}"))?;
-    let v: Value = res.body_mut().read_json().map_err(|e| format!("OP.GG sent something unexpected: {e}"))?;
-    if let Some(e) = v["error"]["message"].as_str() { return Err(format!("OP.GG: {e}")) }
-    let text = v["result"]["content"][0]["text"].as_str().ok_or("OP.GG sent no build")?;
-    if v["result"]["isError"] == true { return Err(format!("OP.GG: {text}")) }
-    parse(text)
-}
+/// Why a question to OP.GG failed. `Later` may work soon, after the seconds it asked for, if any.
+#[derive(Debug)]
+pub enum Fail { Later(String, Option<u64>), Never(String) }
 
-/// The lane a champion is played in most, for queues that don't assign one.
-pub fn main_position(agent: &ureq::Agent, champion: &str) -> Result<String, String> {
-    let v = call(agent, champion, "ranked", "mid", &["data.summary.positions[].name", "data.summary.positions[].stats.{role_rate}"])?;
-    let list = v["data"]["summary"]["positions"].as_array().cloned().unwrap_or_default();
-    list.iter()
-        .max_by(|a, b| rate(a).total_cmp(&rate(b)))
-        .and_then(|p| p["name"].as_str()).map(str::to_lowercase)
-        .ok_or_else(|| format!("OP.GG has no lane for {champion}"))
+/// `limit` is the longest one build may take, however many questions it needs.
+pub struct OpGg { pub agent: ureq::Agent, pub url: String, pub limit: Duration }
+
+impl OpGg {
+    pub fn new(agent: ureq::Agent) -> OpGg {
+        OpGg { agent, url: std::env::var("HEXLITE_OPGG_URL").unwrap_or_else(|_| URL.into()), limit: Duration::from_secs(5) }
+    }
+
+    fn call(&self, champion: &str, mode: &str, position: &str, fields: &[&str], until: Instant) -> Result<String, Fail> {
+        let later = |e: String| Fail::Later(e, None);
+        let left = until.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "lol_get_champion_analysis",
+            "arguments": {"game_mode": mode, "champion": champion_key(champion), "position": position, "desired_output_fields": fields,
+                "client_app": concat!("hexlite/", env!("CARGO_PKG_VERSION"))},
+        }});
+        let mut res = self.agent.post(&self.url).config().timeout_global(Some(left)).timeout_connect(Some(left.min(Duration::from_millis(2500)))).http_status_as_error(false).build()
+            .header("accept", "application/json, text/event-stream")
+            .send_json(&body).map_err(|_| later("Couldn't reach OP.GG".into()))?;
+        let code = res.status().as_u16();
+        if matches!(code, 408 | 429 | 500..) {
+            let wait = res.headers().get("retry-after").and_then(|h| h.to_str().ok()?.parse().ok());
+            return Err(Fail::Later("OP.GG is busy".into(), wait));
+        }
+        let v: Value = res.body_mut().read_json().map_err(|_| later("OP.GG sent something unexpected".into()))?;
+        if let Some(e) = v["error"]["message"].as_str() { return Err(Fail::Never(format!("OP.GG: {e}"))) }
+        let text = v["result"]["content"][0]["text"].as_str().ok_or_else(|| later("OP.GG sent no build".into()))?;
+        if v["result"]["isError"] == true { return Err(Fail::Never(format!("OP.GG: {text}"))) }
+        Ok(text.into())
+    }
+
+    /// The lane a champion is played in most, for queues that don't assign one.
+    pub fn main_position(&self, champion: &str, until: Instant) -> Result<String, Fail> {
+        let t = self.call(champion, "ranked", "mid", &["data.summary.positions[].name", "data.summary.positions[].stats.{role_rate}"], until)?;
+        let v = parse(&t).map_err(Fail::Never)?;
+        let list = v["data"]["summary"]["positions"].as_array().cloned().unwrap_or_default();
+        list.iter()
+            .max_by(|a, b| rate(a).total_cmp(&rate(b)))
+            .and_then(|p| p["name"].as_str()).map(str::to_lowercase)
+            .ok_or_else(|| Fail::Never(format!("OP.GG has no lane for {champion}")))
+    }
+
+    /// The build, and OP.GG's own text for `Build::read` to read again later.
+    pub fn build(&self, champion: &str, mode: &str, position: &str, until: Instant) -> Result<(Build, String), Fail> {
+        let t = self.call(champion, mode, position, &[
+            "champion", "position",
+            "data.runes.{primary_page_id,primary_rune_ids[],secondary_page_id,secondary_rune_ids[],stat_mod_ids[],play,win}",
+            "data.summoner_spells.{ids[],play}",
+            "data.starter_items.{ids[],play}", "data.boots.{ids[],play}", "data.core_items.{ids[],play}",
+            "data.fourth_items[].{ids[],play}", "data.fifth_items[].{ids[],play}", "data.sixth_items[].{ids[],play}",
+            "data.skills.{order[],play}",
+        ], until)?;
+        let v = parse(&t).map_err(Fail::Never)?;
+        let b = from_value(&v).ok_or_else(|| Fail::Never(format!("OP.GG has no {position} build for {champion}")))?;
+        Ok((b, t))
+    }
 }
 
 fn rate(p: &Value) -> f64 { p["stats"]["role_rate"].as_f64().unwrap_or(0.0) }
-
-pub fn build(agent: &ureq::Agent, champion: &str, mode: &str, position: &str) -> Result<Build, String> {
-    let v = call(agent, champion, mode, position, &[
-        "champion", "position",
-        "data.runes.{primary_page_id,primary_rune_ids[],secondary_page_id,secondary_rune_ids[],stat_mod_ids[],play,win}",
-        "data.summoner_spells.{ids[],play}",
-        "data.starter_items.{ids[],play}", "data.boots.{ids[],play}", "data.core_items.{ids[],play}",
-        "data.fourth_items[].{ids[],play}", "data.fifth_items[].{ids[],play}", "data.sixth_items[].{ids[],play}",
-        "data.skills.{order[],play}",
-    ])?;
-    from_value(&v).ok_or_else(|| format!("OP.GG has no {position} build for {champion}"))
-}
 
 fn ids(v: &Value) -> Vec<i64> { v.as_array().into_iter().flatten().filter_map(Value::as_i64).collect() }
 
@@ -182,10 +212,10 @@ impl<'a> Parser<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    const AATROX: &str = "class LolGetChampionAnalysis: champion,position,data\nclass Data: core_items,boots,starter_items,fourth_items,summoner_spells,runes,skills\nclass CoreItems: ids,play,win,pick_rate\nclass FourthItem: ids,play,win\nclass Runes: id,primary_page_id,primary_rune_ids,secondary_page_id,secondary_rune_ids,stat_mod_ids,play,win,pick_rate\nclass Skills: order,play,win\n\nLolGetChampionAnalysis(\"AATROX\",\"TOP\",Data(CoreItems([6692,6610,6333],67,41,0.08),CoreItems([3047],42910,21536,0.65),CoreItems([1055,2003],955,452,0.5),[FourthItem([6333],4839,2825),FourthItem([3053],3447,1987)],FourthItem([4,14],1675,834),Runes(8010,8000,[8010,9111,9105,8299],8400,[8453,8473],[5008,5008,5001],32980,16124,0.41),Skills([\"Q\",\"E\",\"W\",\"Q\",\"Q\",\"R\",\"Q\",\"E\",\"Q\",\"E\",\"R\",\"E\",\"E\",\"W\",\"W\"],1847,1005)))";
+    pub const AATROX: &str = "class LolGetChampionAnalysis: champion,position,data\nclass Data: core_items,boots,starter_items,fourth_items,summoner_spells,runes,skills\nclass CoreItems: ids,play,win,pick_rate\nclass FourthItem: ids,play,win\nclass Runes: id,primary_page_id,primary_rune_ids,secondary_page_id,secondary_rune_ids,stat_mod_ids,play,win,pick_rate\nclass Skills: order,play,win\n\nLolGetChampionAnalysis(\"AATROX\",\"TOP\",Data(CoreItems([6692,6610,6333],67,41,0.08),CoreItems([3047],42910,21536,0.65),CoreItems([1055,2003],955,452,0.5),[FourthItem([6333],4839,2825),FourthItem([3053],3447,1987)],FourthItem([4,14],1675,834),Runes(8010,8000,[8010,9111,9105,8299],8400,[8453,8473],[5008,5008,5001],32980,16124,0.41),Skills([\"Q\",\"E\",\"W\",\"Q\",\"Q\",\"R\",\"Q\",\"E\",\"Q\",\"E\",\"R\",\"E\",\"E\",\"W\",\"W\"],1847,1005)))";
 
     #[test]
     fn a_real_answer_becomes_a_build() {

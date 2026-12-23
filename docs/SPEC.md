@@ -4,7 +4,7 @@ Status: draft, 23 December 2026. Describes what hexlite should become. Section 2
 
 ## 1. What it is
 
-**hexlite answers three questions in champ select, on a weak laptop with bad internet:**
+**hexlite answers three questions in champ select, on a weak laptop with slow internet:**
 
 1. Who should I pick into this?
 2. How do I build and play it into this enemy?
@@ -18,7 +18,7 @@ Then it puts the answer into League and gets out of the way before the game star
 - **Every win rate shows its game count.** Too few games means no verdict, not a confident wrong one.
 - **Offer choices, don't give orders.** Always show alternatives. Riot's policy also requires this (section 9).
 - **Never touch what's yours.** Only pages and item sets that start with `hexlite` are replaced, and not if you edited them.
-- **Works offline.** Champ select should never wait for the internet if hexlite has seen the champion before.
+- **Instant.** Champ select should never wait for OP.GG if hexlite has seen the champion before.
 - **Nothing runs over the game.** No overlay. Riot's own shop shows our items; that is the in-game interface.
 
 ### Why use this instead of the others
@@ -37,6 +37,7 @@ A player with a small champion pool, mainly mid lane, on a low-end machine. All 
 Working against a simulated client; **not yet tested against the real one**.
 
 - Imports one rune page, one item set and summoner spells on lock-in. Flash keeps its key.
+- Builds and game data are saved: shown from disk first, refreshed after 12 hours or a new patch.
 - Lane switcher, import toggles, tray, and "Open in champ select".
 - One exe with two modes. The tray has no window and doesn't use the GPU.
 
@@ -44,12 +45,7 @@ Problems to fix, found while writing this spec:
 
 | Problem | Where | Effect |
 |---|---|---|
-| Builds aren't saved, and the current one is cleared while fetching | `engine.rs` `fetch` | Bad internet means no build |
-| The patch check goes to the network before the disk | `statics.rs` `load` | Start-up can stall for up to 20 s offline |
 | Failed icons are never retried | `ui.rs` `load_icons` | Blank squares until restart |
-| Each hover longer than 250 ms starts a request that is never cancelled | `engine.rs` `fetch` | Wasted data on a slow line |
-| URF and Nexus Blitz requests are rejected by OP.GG | `engine.rs` `mode` | These modes show an error instead of "no builds" |
-| The old rune page is deleted before the new one is created | `lcu.rs` `set_runes` | If creation fails, you're left with neither |
 | The enemy team is ignored | `lcu.rs` `Pick` | No matchup features are possible |
 
 ## 3. The experience
@@ -58,7 +54,7 @@ Problems to fix, found while writing this spec:
 
 When the League client opens, the tray refreshes your **pool**: the champions you play. It starts
 from your champion mastery and you can star or remove champions. Ten champions cost about 70 KB,
-at most once a day. After that, matchups for your pool are instant, even offline.
+at most once a day. After that, matchups for your pool are instant.
 
 ### While picking: who should I pick?
 
@@ -107,7 +103,7 @@ Zed figures and game counts are real (OP.GG, patch 16.24). The bans are placehol
 │ ▢ Zhonya's           armour · 2,224 games│
 │                                          │
 │ My note: "respect level 6"        [edit] │
-│ ✓ Imported runes, items, spells    Undo  │
+│ ✓ Imported runes, items, spells          │
 └──────────────────────────────────────────┘
 ```
 
@@ -116,7 +112,6 @@ The verdict, tip and game counts are real. Style names, the skill order and whic
 - **Lock-in imports the selected style**, as now. "Popular" is selected unless you chose another for this champion before.
 - **Switching style re-imports straight away.**
 - **If the enemy laner appears after you lock in,** the verdict and items update. Your runes do not change by themselves; a "Use runes for Zed" button appears if there's enough data.
-- **Undo** puts back the rune page, item set and spells you had before.
 
 ### In game: silent
 
@@ -136,8 +131,8 @@ see "You: 3–1 into Zed". An optional one-line note comes back whenever that ma
 
 | # | Feature | Priority | Source |
 |---|---|---|---|
-| F1 | Works offline and on bad internet | P0 | Local cache |
-| F2 | Safe import and undo | P0 | League client |
+| F1 | Instant builds, even when OP.GG is slow | P0 | Local cache |
+| F2 | Safe import | P0 | League client |
 | F3 | Trust labels | P0 | OP.GG game counts |
 | F4 | Matchup verdict | P1 | OP.GG matchup guide |
 | F5 | Enemy laner detection | P1 | League client + OP.GG lane list |
@@ -152,19 +147,26 @@ see "You: 3–1 into Zed". An optional one-line note comes back whenever that ma
 | F14 | Build styles | P3 | OP.GG top players' games |
 | F15 | ARAM bench help | P3 | OP.GG |
 
-### F1. Works offline and on bad internet
+### F1. Instant builds, even when OP.GG is slow
+
+The pick timer is short, and OP.GG can be slow or down while League works fine. With no internet at all
+League doesn't run either, so that case gets no features, screens or tests.
 
 - Show saved data at once, refresh it in the background, and update the screen only if it changed.
 - Data older than a day, or from an older patch, says so: "Saved 2 days ago, patch 16.23".
-- With nothing saved and no connection, show a clear message and a Retry button within 5 seconds.
+- With nothing saved and OP.GG not answering, say so within 5 seconds.
 
-### F2. Safe import and undo
+### F2. Safe import
 
-- Before importing, save the current rune page, item sets and spells for Undo.
-- Create or update the `hexlite` page first; remove leftovers only after that succeeds.
-- If the player edited the `hexlite` page since we wrote it, ask before replacing it.
-- Each part reports separately, for example "Runes and items imported. Spells failed: Retry".
-- If all rune pages are in use, say so. Never delete the player's own page.
+The moment: you lock in, the timer is running, and you go into the game with whatever is on the page.
+
+- Write the new `hexlite` page first and remove the old one only after that. With every slot used, write over our page.
+- Never touch the player's own pages. If they fill every slot, say so.
+- If the player changed the `hexlite` page, an automatic import for the same champion and lane keeps their version.
+  "Import again" replaces it.
+- A background refresh never resets spells the player picked after the import.
+- Say what worked and what didn't: "Imported items, spells. Couldn't import runes: …".
+- No Undo: the player's own pages are never changed, so going back is one click in the client.
 
 ### F3. Trust labels
 
@@ -337,12 +339,12 @@ In `%LOCALAPPDATA%\hexlite`:
 | Icons | patch and path | Until the next patch | 16 MB, oldest removed first |
 | Record, notes, pool, settings | – | Forever | – |
 
-- Old data still works when offline; it's labelled, not hidden.
+- Old data still works when OP.GG doesn't answer; it's labelled, not hidden.
 - Keep the last complete patch until the new one is fully saved.
 - Write to a temporary file, then rename. A damaged cache file is dropped and fetched again.
 - Never import saved data that doesn't match the current champion, lane and mode.
 
-## 7. Performance and bad internet
+## 7. Performance and slow internet
 
 This section adopts the performance research done for hexlite. Its main finding: rendering is
 already cheap, so the gains are in caching, fewer requests and better retries.
@@ -392,8 +394,8 @@ notification. Measured CPU use is already zero.
 |---|---|
 | No client | Waiting for League |
 | Client open | Connected. Your pool is ready (10 champions) |
-| Offline, saved data | Offline. Using data saved yesterday |
-| Offline, nothing saved | Couldn't reach OP.GG. Retry |
+| OP.GG not answering, saved data | Couldn't reach OP.GG. Build saved 2 days ago, patch 16.23 |
+| OP.GG not answering, nothing saved | Couldn't reach OP.GG |
 | Enemy unknown | Enemy mid not shown yet. Choose one |
 | Few games | Too few games to judge |
 | Unsupported mode | No builds for this mode |
@@ -428,7 +430,7 @@ Keep the two-process design and the current files. Add:
 | `matchup.rs` | Verdicts, counterpicks, bans, item reasons. No network either |
 | `history.rs` | Record and notes |
 
-- `opgg.rs` gains the guide and lane-list calls. `lcu.rs` gains the enemy team, mastery, undo and results.
+- `opgg.rs` gains the guide and lane-list calls. `lcu.rs` gains the enemy team, mastery and results.
 - `engine.rs` replaces a thread per hover with one worker.
 - No new async runtime or database. JSON files are enough at this size.
 
@@ -449,9 +451,9 @@ and the player's own pages untouched. Save the real champ select messages, with 
 data.
 
 **M1. Reliable (F1–F3).** Done when:
-- With the network off, a saved champion's build shows in under 100 ms and imports.
+- A saved champion's build shows in under 100 ms and imports, also when OP.GG doesn't answer.
 - Twenty quick hovers cause at most two build requests, and only the last champion is shown.
-- A failed icon appears after the connection returns, without a restart.
+- An icon that failed to download is tried again, without a restart.
 - A failed import never leaves the player with fewer rune pages than before.
 - Slow, dropped, 429, 500 and damaged-cache cases all pass on a fake server.
 

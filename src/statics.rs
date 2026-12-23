@@ -1,8 +1,9 @@
 //! Champion, item and rune names and icons from Riot's Data Dragon, kept on disk per patch.
 
-use serde_json::Value;
+use crate::cache;
+use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 const CDN: &str = "https://ddragon.leagueoflegends.com";
@@ -23,34 +24,61 @@ pub fn dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("hexlite")
 }
 
-fn text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
-    agent.get(url).call().and_then(|mut r| r.body_mut().with_config().limit(32 << 20).read_to_string())
+fn text(agent: &ureq::Agent, url: &str, secs: u64) -> Result<String, String> {
+    agent.get(url).config().timeout_global(Some(std::time::Duration::from_secs(secs))).build().call().and_then(|mut r| r.body_mut().with_config().limit(32 << 20).read_to_string())
         .map_err(|e| format!("Couldn't download game data: {e}"))
 }
 
 /// One of a patch's data files, from disk or else Riot's CDN.
 fn file(agent: &ureq::Agent, version: &str, name: &str) -> Result<Value, String> {
-    let home = dir().join(version);
-    let path = home.join(name);
-    if let Some(v) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()) { return Ok(v) }
-    let t = text(agent, &format!("{CDN}/cdn/{version}/data/en_US/{name}"))?;
-    let v = serde_json::from_str(&t).map_err(|e| format!("Bad game data: {e}"))?;
-    let _ = std::fs::create_dir_all(&home);
-    let _ = std::fs::write(&path, t);
+    if let Some(v) = saved(&dir(), version, name) { return Ok(v) }
+    let t = text(agent, &format!("{CDN}/cdn/{version}/data/en_US/{name}"), 20)?;
+    let mut v: Value = serde_json::from_str(&t).map_err(|e| format!("Bad game data: {e}"))?;
+    // Two thirds of the download is this file, and nearly all of it is text we never show.
+    if name == "item.json" {
+        for i in v["data"].as_object_mut().into_iter().flat_map(|m| m.values_mut()) { *i = json!({"name": i["name"], "tags": i["tags"]}) }
+    }
+    let _ = cache::write(&dir().join(version).join(name), &v.to_string());
     Ok(v)
 }
 
+fn saved(home: &Path, version: &str, name: &str) -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(home.join(version).join(name)).ok()?).ok() }
+
+/// A patch number we can safely use as a folder name.
+fn is_patch(v: &str) -> bool { v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_') }
+
 impl Statics {
-    /// The newest patch's data; the last downloaded patch's when offline.
+    /// The last patch saved in full, without touching the network.
+    pub fn saved(home: &Path) -> Option<Statics> {
+        let version = std::fs::read_to_string(home.join("patch.txt")).ok().filter(|v| is_patch(v))?;
+        let s = Statics::read(&version, |name| saved(home, &version, name).ok_or_else(String::new)).ok()?;
+        if let Some(v) = saved(home, &version, "item.json") { s.set_items(&v) }
+        Some(s)
+    }
+
+    /// The saved patch, or on the first run the newest one.
     pub fn load(agent: &ureq::Agent) -> Result<Statics, String> {
-        let mark = dir().join("patch.txt");
-        let version = match text(agent, &format!("{CDN}/api/versions.json")) {
-            Ok(t) => serde_json::from_str::<Vec<String>>(&t).ok().and_then(|v| v.into_iter().next()).ok_or("Riot sent no patch version")?,
-            Err(e) => std::fs::read_to_string(&mark).map_err(|_| e)?,
-        };
-        if !version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_') { return Err("Riot sent an odd patch version".into()) }
-        let file = |name: &str| file(agent, &version, name);
-        let mut s = Statics { version: version.clone(), ..Default::default() };
+        if let Some(s) = Statics::saved(&dir()) { return Ok(s) }
+        Statics::newer(agent, "")?.ok_or_else(|| "Riot sent no patch version".into())
+    }
+
+    /// The newest patch, downloaded, unless it's the one we `have`.
+    pub fn newer(agent: &ureq::Agent, have: &str) -> Result<Option<Statics>, String> {
+        let list: Vec<String> = serde_json::from_str(&text(agent, &format!("{CDN}/api/versions.json"), 5)?).unwrap_or_default();
+        let version = list.into_iter().next().filter(|v| is_patch(v)).ok_or("Riot sent no patch version")?;
+        if version == have { return Ok(None) }
+        let s = Statics::read(&version, |name| file(agent, &version, name))?;
+        cache::write(&dir().join("patch.txt"), &version).map_err(|e| format!("Couldn't save game data: {e}"))?;
+        // Patches before the last one are only ever ours: folders named by version inside our own folder.
+        for d in std::fs::read_dir(dir()).into_iter().flatten().flatten() {
+            let name = d.file_name().to_string_lossy().into_owned();
+            if name.contains('.') && name.chars().all(|c| c.is_ascii_digit() || c == '.') && name != version && name != have && d.path().is_dir() { let _ = std::fs::remove_dir_all(d.path()); }
+        }
+        Ok(Some(s))
+    }
+
+    fn read(version: &str, file: impl Fn(&str) -> Result<Value, String> + Sync) -> Result<Statics, String> {
+        let mut s = Statics { version: version.into(), ..Default::default() };
         let str = |v: &Value| v.as_str().unwrap_or("").to_string();
         let keyed = |v: &Value| -> HashMap<i64, (String, String)> {
             v["data"].as_object().into_iter().flat_map(|m| m.values())
@@ -70,16 +98,14 @@ impl Statics {
             }
         }
         if s.champions.is_empty() || s.runes.is_empty() { return Err("Riot's game data came back empty".into()) }
-        // Older patches' files are only ever ours: folders named by version inside our own folder.
-        if let Some(old) = std::fs::read_to_string(&mark).ok().filter(|o| *o != version && !o.is_empty() && o.chars().all(|c| c.is_ascii_digit() || c == '.') && o.starts_with(|c: char| c.is_ascii_digit())) {
-            let _ = std::fs::remove_dir_all(dir().join(old));
-        }
-        let _ = std::fs::write(&mark, &version);
         Ok(s)
     }
 
     pub fn load_items(&self, agent: &ureq::Agent) {
-        let Ok(v) = file(agent, &self.version, "item.json") else { return };
+        if self.items.get().is_none() && let Ok(v) = file(agent, &self.version, "item.json") { self.set_items(&v) }
+    }
+
+    fn set_items(&self, v: &Value) {
         let _ = self.items.set(v["data"].as_object().into_iter().flatten()
             .filter_map(|(k, v)| Some((k.parse().ok()?, v["name"].as_str()?.to_string()))).collect());
     }
@@ -114,4 +140,28 @@ pub fn web() -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
         .timeout_global(Some(std::time::Duration::from_secs(20))).user_agent("hexlite").build().new_agent()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_full_patch_is_read_from_disk() {
+        let d = cache::tests::home("statics");
+        let put = |n: &str, t: &str| cache::write(&d.join(n), t).unwrap();
+        assert!(Statics::saved(&d).is_none());
+        put("16.24.1/champion.json", r#"{"data": {"Aatrox": {"key": "266", "name": "Aatrox", "image": {"full": "Aatrox.png"}}}}"#);
+        put("16.24.1/summoner.json", r#"{"data": {}}"#);
+        put("16.24.1/runesReforged.json", r#"[{"id": 8000, "name": "Precision", "icon": "p.png", "slots": []}]"#);
+        put("16.24.1/item.json", r#"{"data": {"1055": {"name": "Doran's Blade"}}}"#);
+        put("patch.txt", "16.24.1");
+        let s = Statics::saved(&d).unwrap();
+        assert_eq!((s.champion(266), s.item(1055), s.version.as_str()), ("Aatrox", "Doran's Blade", "16.24.1"));
+        put("16.24.1/champion.json", "{\"data\": ");
+        assert!(Statics::saved(&d).is_none(), "damaged files are not used");
+        put("patch.txt", "../elsewhere");
+        assert!(Statics::saved(&d).is_none());
+        let _ = std::fs::remove_dir_all(d);
+    }
 }
