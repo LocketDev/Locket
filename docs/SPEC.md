@@ -10,16 +10,17 @@ Status: draft, 23 December 2026. Describes what hexlite should become. Section 2
 2. How do I build and play it into this enemy?
 3. Can I trust that number?
 
-Then it puts the answer into League and gets out of the way before the game starts.
+Then it puts the answer into League, and keeps the few facts you need in one small panel while you play.
 
 ### Principles
 
 - **The answer first.** One line you can read in two seconds, with details below it.
 - **Every win rate shows its game count.** Too few games means no verdict, not a confident wrong one.
-- **Offer choices, don't give orders.** Always show alternatives. Riot's policy also requires this (section 9).
+- **Yours first.** Suggestions start from your champions, your games and your notes. OP.GG's numbers support them; they don't replace them. Two players in the same draft should see different suggestions.
+- **Highlight, don't dictate.** Show the decisions that matter with the choices around them; never pick, ban or act for the player. Riot allows highlighting with multiple choices and forbids dictating (section 9).
 - **Never touch what's yours.** Only pages and item sets that start with `hexlite` are replaced, and not if you edited them.
 - **Instant.** Champ select should never wait for OP.GG if hexlite has seen the champion before.
-- **Nothing runs over the game.** No overlay. Riot's own shop shows our items; that is the in-game interface.
+- **One panel over the game, and it stays small.** It shows what was decided before the game plus your own gold and items. It never comments on what the enemy is doing (F16).
 
 ### Why use this instead of the others
 
@@ -34,10 +35,18 @@ A player with a small champion pool, mainly mid lane, on a low-end machine. All 
 
 ## 2. Today
 
-Working against a simulated client; **not yet tested against the real one**.
+Import, early fetching and the tray were seen working in the real client on 23 December. Everything else is tested against a simulated one.
 
 - Imports one rune page, one item set and summoner spells on lock-in. Flash keeps its key.
 - Builds and game data are saved: shown from disk first, refreshed after 12 hours or a new patch.
+- Reads the draft: enemy laner, verdict, tip, items for this enemy with reasons, up to three rune pages (F4–F8, F12).
+- Two ways to play for eight champions, and your choice is remembered (F14).
+- Lane scenes for all 173 champions, on the Build page and in the game panel. A good player still has to check the cards.
+- Game panel (F16): built, off by default, not yet tried over a real game.
+- Ranks your champions for the lane, says when one is better picked late, and suggests bans with a reason (F6, F9).
+- Keeps your results and notes on this PC and shows your record (F10).
+- Compares the ARAM bench by win rate (F15).
+- Builds from Emerald+, your own rank or all ranks (F13). Starts with Windows if you want (F11).
 - Lane switcher, import toggles, tray, and "Open in champ select".
 - One exe with two modes. The tray has no window and doesn't use the GPU.
 
@@ -45,8 +54,7 @@ Problems to fix, found while writing this spec:
 
 | Problem | Where | Effect |
 |---|---|---|
-| Failed icons are never retried | `ui.rs` `load_icons` | Blank squares until restart |
-| Matchups are worked out but not shown, so they're switched off in `main.rs` | `ui.rs` | Waits for the matchup screen |
+| Nothing known | | |
 
 ## 3. The experience
 
@@ -62,7 +70,10 @@ day, or of a new patch, is as quick as any other. You can star or remove champio
 - **Your lane first:** when League assigns no lane, hexlite uses the lane you usually play that champion
   in, and OP.GG's most popular one otherwise.
 - **It stays on this PC.** ARAM isn't counted, because it deals the champions out.
-- Pool matchups aren't fetched early yet. That waits for the matchup screen.
+- **Matchups too:** one guide a day for each of the ten, and guides against four common enemies for the first three, once per patch.
+  Comparing those four is what tells an item for this enemy from one that's always bought.
+- **Pool check:** the Ready screen marks which of your champions are safe to pick early and which are better picked late (F6).
+  If none are safe, it says so here, between games, when you have time to do something about it.
 
 ### While picking: who should I pick?
 
@@ -74,22 +85,21 @@ guess, so it's labelled as one and can be changed with a click.
 │ Mid vs  [Zed ▾]  likely mid              │
 │                                          │
 │ FROM YOUR POOL                           │
-│ ★ Annie      53.7%   1,089 games   Good  │
-│ ★ Ahri       51.1%   4,119 games   Even  │
-│   Swain      50.0%     220 games   Even  │
+│ ★ Annie   Good    1,089 games   you 2–0  │
+│ ★ Ahri    Even    4,119 games   you 3–1  │
+│   Swain   Even?     220 games   no games │
 │                                          │
-│ ALSO STRONG INTO ZED                     │
-│   Malzahar   54.2%   1,779 games         │
-│   Katarina   54.1%   2,732 games         │
-│   Ekko       54.1%   2,544 games         │
-│                                          │
-│ Bans to consider: Aurora · Katarina      │
+│ YOUR BANS                                │
+│   Katarina   beat you 3 of 4             │
+│   Yasuo      hard for Swain, common      │
 └──────────────────────────────────────────┘
 ```
 
-Zed figures and game counts are real (OP.GG, patch 16.24). The bans are placeholders.
+Zed figures and game counts are real (OP.GG, patch 16.24). Your record and the bans are placeholders. Bans show only during the ban phase, before the enemy laner is known; they share a drawing here to save space.
 
 - **No enemy laner yet:** rank your pool by how safe each champion is as a blind pick, and list what it fears.
+- **Better picked late:** if you're hovering a champion that depends on its matchup and the enemy laner hasn't shown, say so and
+  point to the safe one in your pool. The moment: someone offers to swap pick order.
 - **Picked and banned champions** disappear from the list.
 - **Picking stays in the League client.** hexlite never picks or bans for you.
 
@@ -121,12 +131,36 @@ The verdict, tip and game counts are real. Style names, the skill order and whic
 - **Switching style re-imports straight away.**
 - **If the enemy laner appears after you lock in,** the verdict and items update. Your runes do not change by themselves; a "Use runes for Zed" button appears if there's enough data.
 
-### In game: silent
+### In game: one panel above the minimap
 
-The window closes and the tray does nothing until the game ends. The item set in Riot's shop
-carries the advice in its block titles:
+You spend most of your time here, so this is where the locked-in answers must live. The window closes;
+one small panel takes over. It has one place, one width (the minimap's) and grows upwards only when you can look.
 
-`Start · max Q > W > E` → `Core` → `Into Zed · armour` → `Boots` → `Fourth item` …
+```
+┌──────────────────────────┐
+│ ▢ E misses         Go in │
+│ ▢ 3 bleeds         Leave │
+│ ──────────────────────── │
+│ ▣ 2,000 more      ▢ 875  │   next item filling with your gold · the part you can afford
+└──────────────────────────┘
+        (minimap)
+```
+
+| Moment | Your question | What the panel shows |
+|---|---|---|
+| Loading screen | What does this champion do to me? | The two lane scenes, moving, in the middle of the screen |
+| Playing the lane | Can I go in? What am I saving for? | Two cues, the next item, one affordable part. No movement, no sound |
+| Dead | What went wrong, what do I buy? | The full card: scenes, next item, the three after it and why, next five skill levels |
+| Holding Tab | Remind me | The same full card, gone when you let go |
+| After the lane (14:00) | Who do I watch for in fights? | Five enemy faces, each with the one ability to respect, and the next item |
+| In the shop | What next? | League's own shop shows our item set, as today |
+
+- **From the locked-in screen into the game:** scenes, cues, item path with prices and reasons, skill order.
+- **Left out:** runes and the starting item (already chosen), the verdict and win rates (nothing left to decide with them).
+- **Bought items disappear,** and parts you own lower the price.
+- **Never over the game:** enemy cooldowns or ultimates, "buy now" or "fight now" messages, power-spike alerts, guesses
+  about waves or the jungler, player names or stats, ads, sounds. Timers and gold that League already shows aren't repeated.
+- **Off switch:** "Show in game" in Settings. Off means today's behaviour: window closed, item set in the shop.
 
 ### After the game: remember
 
@@ -147,13 +181,14 @@ see "You: 3–1 into Zed". An optional one-line note comes back whenever that ma
 | F6 | Counterpicks from your pool | P1 | OP.GG + champion mastery |
 | F7 | Items for this enemy, with reasons | P1 | OP.GG + Data Dragon |
 | F8 | Matchup tip | P1 | OP.GG matchup guide |
-| F9 | Ban suggestions | P2 | OP.GG |
+| F9 | Ban suggestions | P2 | Your games + OP.GG |
 | F10 | Personal record and notes | P2 | League client, local |
 | F11 | Start with Windows | P2 | Windows |
 | F12 | Whole-team view | P2 | OP.GG + Data Dragon |
-| F13 | Choice of rank | P2 | League client + OP.GG |
-| F14 | Build styles | P3 | OP.GG top players' games |
+| F13 | Choice of rank | P3 | League client + OP.GG |
+| F14 | Build styles | P3 | Matchup guide, our own list |
 | F15 | ARAM bench help | P3 | OP.GG |
+| F16 | In-game panel | P1, after its trial | Saved build + Live Client Data |
 
 ### F1. Instant builds, even when OP.GG is slow
 
@@ -182,9 +217,16 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 |---|---|
 | Under 30 | "Too few games", no percentage |
 | 30–99 | Percentage in grey, "low sample", no verdict |
-| 100 or more | Percentage and verdict |
+| 100 or more | Percentage and verdict. Matchups with 100–249 games look unsure (F4) |
 
-This applies to every number: runes, items, spells and matchups. It matters now: in one saved
+These count **everyone's** games on OP.GG. The player's own games have their own rules:
+
+| Yours | Shown |
+|---|---|
+| Record, "you 3–1" (F10) | From your first game in that matchup |
+| Ban, "beat you 3 of 4" (F9) | They beat you at least twice, and more often than not |
+
+The first table applies to every OP.GG number: runes, items, spells and matchups. It matters now: in one saved
 Aatrox build the runes have 32,980 games but the core items only 67.
 
 Later item slots look better than they are, because players who reach a fifth item are often
@@ -200,13 +242,21 @@ Small samples are pulled towards what we'd expect from the two champions' overal
 
 ```
 expected = my lane win rate − enemy lane win rate + 50%
-adjusted = (wins + 200 × expected) / (games + 200)
+adjusted = (wins + 750 × expected) / (games + 750)
 ```
 
 - **Good:** adjusted is 52% or more. **Even:** 48% up to 52%. **Hard:** under 48%.
-- The verdict uses the adjusted number. The screen shows the real win rate and game count.
-- Example: Swain into Katarina is 77 wins in 176 games (43.8%). Adjusted, that's about 47%: Hard, but not hopeless.
-- The constants (200, 48, 52) are starting points, to be tuned once real drafts are tested.
+- The verdict uses the adjusted number. The screen shows the word and the game count; the real win rate is on hover.
+- Example: Swain into Katarina is 77 wins in 176 games (43.8%). Adjusted, that's about 49%: Even. 176 games can't show more.
+- 750 is measured. Once luck is removed, matchups differ from expected by about 1.7 points in mid and 2.0 in top
+  (25 most-played champions each, patch 16.24), and the best pull is 0.25 / spread². In a simulation it got
+  21–25% of verdicts wrong, against 26–29% with the old 200. So a verdict is a lean, not a fact.
+- The median matchup has 600–800 games, where luck alone moves the result by 3.5–4 points either way (95%).
+  Never call one a counter from its raw win rate, and never narrow matchups to a high rank: that adds mostly noise.
+- 48 and 52 are still starting points.
+- **Unsure:** under 250 games of that matchup, at least three quarters of the verdict comes from how strong the two champions are overall, not from the
+  matchup. Show it with the same dashed "not sure" look as the lane guess. 250 is a starting point.
+- Junglers get the same verdict as everyone else.
 
 ### F5. Enemy laner detection
 
@@ -221,8 +271,25 @@ adjusted = (wins + 200 × expected) / (games + 200)
 
 ### F6. Counterpicks from your pool
 
-- With a known enemy laner: sort the pool by adjusted win rate, then by games. Below it, show the best answers outside the pool.
-- Without one: sort by the share of common opponents that are Hard matchups, fewest first.
+- With a known enemy laner: sort the pool by adjusted win rate, then by games, with your own record beside each (F10).
+- **Only champions you play.** No "also strong into Zed" list: people playing a champion for the first time do badly all game,
+  and a typical matchup is only worth about 2 points. How rarely you've played one decides whether it's in your pool; it isn't a score.
+- Without a known enemy laner: sort by the **chance of a Hard lane**, lowest first. Don't count Hard matchups: luck creates false ones. In our
+  simulation counting overstated the share of counters by 8 points; the method below was within 1.
+
+```
+off    = win rate in a matchup − expected            (for every opponent)
+spread = √( average of off² − average of luck² )     luck² = expected × (1 − expected) / games
+chance = normal curve below 48%, centred on my lane win rate, as wide as spread
+```
+
+  Averages are weighted by how often each opponent is picked, and `off` is centred on its own average first.
+  It uses only the saved matchup table and lane list, so it needs no new requests.
+- Spread (mid, patch 16.24): Ahri 1.2, typical 1.7, Yasuo 2.6. In top: Aatrox 1.3, typical 2.0, Malphite 2.9.
+  Only tested on tables of 30,000 games or more; below that, don't rate safety.
+- **Low spread is for picking early, high spread for picking late.** Once the enemy laner is known, spread no longer matters:
+  use the matchup. Go by the champion, never by the role ("jungle and bot pick first" is a poor rule).
+- **What it fears:** name a champion only if it's common and Hard after adjusting. One or two at most.
 - Only list champions the client says you can pick.
 - Pool size: 3–15 champions per player, with a lane for each.
 
@@ -236,20 +303,34 @@ adjusted = (wins + 200 × expected) / (games + 200)
 
 ### F8. Matchup tip
 
-- Show OP.GG's one-line tip for the matchup, credited to OP.GG.
-- Some matchups have none (Swain into Zed, for example). Then show nothing; don't make one up.
+- Show OP.GG's one-line tip for the matchup, on hover. The source isn't named there: it's no use to a player with 30 seconds left. The website credits OP.GG.
+- Some matchups have none (Swain into Zed, for example). Then hexlite may show its own short guideline: one enemy ability, one trigger, one response, worded as a choice ("E down → trade, or back off"), labelled "hexlite's own" until a source exists. Data Dragon ships per-champion tips like this; check they are not stale before using them.
+- Guidelines are decided before the game. The in-game panel (F16) repeats them word for word and never reacts to what the enemy does.
 - Ignore OP.GG's "lane advantage" field for now. For Swain into Zed it named Zed while also calling the lane "even".
 
 ### F9. Ban suggestions
 
-Rank enemies by how much they hurt your chosen champion **and** how often they're picked, so a rare
-nightmare doesn't beat a common problem. Show two or three, never one order.
+The moment: the ban timer is running and you're hovering the champion you want to play. Which ones ruin *your* game?
+
+- Show two or three, each with its reason, from these sources in this order:
+  1. **Who kills you early** (before 14:00): "Kills you early" for your laner, "Ganks you early" for anyone else. At least two games against them,
+     and one early death a game more than you usually have. If you die early to everyone, no ban fixes that. One game's result depends on nine other
+     players; how your lane went depends mostly on two, so this shows a weakness in fewer games. Dying late or losing late never becomes a ban.
+     Known only for games with the panel on (F16), from Riot's local game data.
+  2. **Your own results:** a laner that beat you in at least two games, and more often than not. "Beat you 3 of 4".
+  3. **The champion you're hovering:** `pick share × (50% − adjusted)`, so a rare nightmare doesn't beat a common problem. "Hard for Yasuo, common".
+  4. **Your pool,** when nothing is hovered: the same sum, averaged over your champions.
+- Leave out champions already banned, and those a teammate is hovering.
+- Two players on the same champion can get different bans. That's the point.
+- **Don't promise wins.** On OP.GG's numbers the best matchup ban is worth about 0.1 points of win rate on average (50 champions,
+  patch 16.24). A ban is for a game you'd enjoy more, so show the reason, never a percentage gained.
 
 ### F10. Personal record and notes
 
 - Save result, champion, enemy laner, style and patch. No names of other players.
-- Show the record next to the global number, never mixed into it.
-- One note per matchup, 140 characters. Settings has "Delete my history".
+- Show the record next to the global number, never mixed into it. It's a memory, not a verdict: a coin flip gets 3–1 or better
+  31% of the time. So no colour, no "Good", and it never changes the order of picks. It does feed bans (F9).
+- One note per matchup, 140 characters. The note comes before the record. Settings has "Delete my history".
 
 ### F11. Start with Windows
 
@@ -266,34 +347,75 @@ when the whole team justifies it, not only the laner.
 - "My rank" reads your solo queue rank from the client. Unranked players get All ranks.
 - If your rank has under 100 games for a build, use the next wider group and say so: "Emerald+, not enough Silver games".
 - The screen always names the rank used.
-- **Limit:** OP.GG's matchup guide takes no rank, so builds can follow the setting but the full matchup table can't yet. Label matchups with their own rank group. Asking OP.GG for it is optional.
+- **Limit:** OP.GG's matchup guide takes no rank, and its lane list ignores one (identical answers for seven rank groups, 23 December). So builds can follow the setting, but verdicts, bans and blind picks can't yet. Label matchups with their own rank group. Asking OP.GG for it is optional.
+- Expect little from it: for 11 champions, win rates in Silver and Emerald+ differed by 2 points at most.
 - Save the rank with every cached build from the start, so adding this later doesn't mean changing the cache.
 
-### F14. Build styles (research first)
+### F14. Build styles
 
-OP.GG's build call gives only the most popular build, and its rune and item lists are separate, so
-they can't tell us which runes go with which items. Its match history can: each game has the
-keystone, second tree and items together.
+The moment: you lock in Kayn and want Red, but the popular build is Blue, or a mix of both.
 
-Proposed method:
+- Champions with two real ways to play get two buttons where the rune pages are. One click changes runes, items and boots together.
+- **Eight have them today:** Kayn, Shaco, Varus, Vayne, Udyr, Nocturne, Miss Fortune and Malphite. All 173 were screened,
+  21 checked in top players' games (20 games from 3 players per style). AP Malphite is thin: 14 games from 4 players.
+- **Left out:** Katarina (one player), Galio, Volibear and Swain (unclear). Senna, Ashe, Ekko, Pantheon, Jarvan and Seraphine only looked split.
+- Which items and keystones belong to a style is a list in `styles.rs`, checked by a person on big patches. Buying order and rune
+  pages come from the matchup guide, so they stay current. No extra requests.
+- The guide alone can't pair runes with items: it got the keystone right 7 times out of 12.
+- Everyone else keeps OP.GG's two or three most-used rune pages.
+- What you choose is there again next game, per champion and lane. The popular build is the default.
 
-1. Get a champion's top players, then their recent games on that champion and lane.
-2. Group games by completed items. Name groups from item types: AP, Burst, Bruiser, Tank, Crit, On-hit.
-3. Keep a style only with 20 or more games from at least 3 players.
-4. Take the full rune page from the matchup guide's page with the same keystone and second tree.
-5. Label it "from top players' games", because it's a different sample from "Popular".
+### F15. ARAM bench help
 
-A game costs about 0.7 KB, so 100 games is about 70 KB. Fetch this once per champion per patch,
-before queue only.
+The moment: a champion lands on the bench and you have seconds to decide whether to swap.
 
-**Go ahead only if** a trial on Swain, Ahri, Aatrox, Kai'Sa and Shaco finds styles a player would
-recognise. Until then, show OP.GG's two or three most-used rune pages and core builds as separate
-choices, without style names.
+- One row under the header: your champion and the bench, each with its ARAM win rate, best first. Yours is outlined. Games on hover.
+- OP.GG has 65,000–90,000 ARAM games per champion, so these numbers need no correction.
+- One request per champion on the bench. Its build comes along, so after a swap it shows at once.
+- Swapping happens in League. Augment win rates are off the table: Riot forbids showing them.
+- ARAM: Mayhem uses the same bench as far as we know; not checked in the client.
 
-### F15. ARAM bench help (research first)
+### F16. In-game panel
 
-Compare your champion with the bench by win rate. Regular ARAM builds work today. Augment win rates
-are off the table: Riot forbids showing them.
+Section 3 says what it shows and when. This is how it works and what must be proved first.
+
+**Data.** Only Riot's Live Client Data API (`https://127.0.0.1:2999/liveclientdata`), read on this PC once a second:
+your gold, items, level, whether you're dead, and the game clock. Everything else is fixed at lock-in.
+No memory reading, no screen reading, no injection, no internet.
+
+**Two versions, so Riot's answer can't sink it:**
+
+| | Fixed facts only | With your gold and items |
+|---|---|---|
+| Cues, scenes, enemy faces | Yes | Yes |
+| Skills | Which to max first | Next five levels |
+| Items | Next three, with prices | Next item fills up; bought items disappear |
+| Opens when you die | No, hold Tab | Yes |
+| Riot's rules | Closest to "static data that is available prior to the game", which Riot approves | Not named in any rule. **Ask Riot first** |
+
+Build the fixed version first. The second one ships only after Riot says yes.
+
+**Window.** Always on top, ignores the mouse, never takes focus. Needs League in borderless or windowed mode;
+in full screen, say so once before the game and stay hidden. It sits above the ally portraits. Follow the minimap's
+size and side, and let the player drag it in Settings, because both can be changed in League.
+
+**Built, waiting for the trial.** The plain-image panel exists behind "Show in game", which is off. The gold and items version
+is hidden until Riot answers.
+
+**Trial first.** One evening with a dummy panel in Practice Tool. Stop and rethink if any of these fail:
+
+1. Frame rate on the user's laptop drops by more than 2%. A window on top can take away a game's fastest way of drawing.
+2. Vanguard complains, or League loses focus or a click.
+3. It covers something League draws: ally portraits, the scoreboard, the shop.
+4. Tab can't be noticed without swallowing the key. Then use death and a click-free alternative.
+
+**Lightest option to try first:** draw the panel to a plain image and let the tray show it in a simple Windows layered
+window. No GPU, and most seconds nothing changes. The Rune window (about 65 MB) is the fallback.
+
+**Glance test.** Show it to five players for 2 seconds: "what would you do?" If they can't say, cut something.
+
+**Every champion** needs one card: up to two lines of ability, trigger and answer. About 61 for top lane first, 173 in all.
+No card means no cues; the panel shows only items. Cards are checked by a person each patch when an ability changes.
 
 ## 5. Game modes
 
@@ -312,6 +434,7 @@ are off the table: Riot forbids showing them.
 | Source | Used for | Decision |
 |---|---|---|
 | League client (local) | Draft, imports, mastery, results | **Use.** Not officially supported by Riot, so expect changes |
+| Our shared cache (`api/`) | OP.GG's answers, saved for everyone | **Asked first,** 2 s at most, then OP.GG itself. Default ranks only |
 | OP.GG MCP | Builds, matchups, tips, lane list | **Main source.** Public, no key, and made for apps to call ([details](SHARING.md)) |
 | Riot Data Dragon | Names, icons, item types | **Use** |
 | U.GG data files | – | **Don't use.** Undocumented, the terms couldn't be checked, and the file tested (127 KB) had one build per rank and lane, no styles |
@@ -331,7 +454,8 @@ Notes for implementation:
 
 - The matchup guide answers in plain JSON. The others use the `class …` format that `opgg.rs` parses.
 - The matchup table in a guide is the same whichever opponent you ask about; the items and runes change.
-- Without a `tier`, results match `emerald_plus`. Other ranks work, and `all` has about four times the games. The matchup guide has no `tier` option.
+- Never send a `tier` for ARAM: with `emerald_plus` Ashe had 1,243 games instead of 23,448.
+- Without a `tier`, ranked results match `emerald_plus`. Other ranks work, and `all` has about four times the games. The matchup guide has no `tier` option.
 - Items per slot in the guide have far more games than whole three-item builds. For Ahri into Zed: 5,630 games for the top first item, 264 for the top full core. Use the slots.
 - ARAM needs `position: "mid"`. URF and Nexus Blitz want `NONE`, which the endpoint then refuses.
 - Asking for `data.counters_meta` causes a warning. It arrives by itself when samples are too small.
@@ -350,10 +474,13 @@ In `%LOCALAPPDATA%\hexlite`:
 | Names and item types | patch, reduced to needed fields | Until the next patch | Two patches |
 | Icons | patch and path | Until the next patch | 16 MB, oldest removed first |
 | Picks (`picks.json`: champion, lane, time) | – | Forever, never sent anywhere | Last 300 |
+| Results (`history.json`: champion, lane, enemy champion, won, keystone, patch) and `notes.json` | – | Forever, never sent anywhere | – |
 | Record, notes, settings | – | Forever | – |
 
 - Old data still works when OP.GG doesn't answer; it's labelled, not hidden.
 - Keep the last complete patch until the new one is fully saved.
+- **Patch day:** a new matchup table is thin. Blend last patch's in at a lower weight until the new one fills up. First check, on the
+  next patch day, whether OP.GG's table already covers more than one patch.
 - Write to a temporary file, then rename. A damaged cache file is dropped and fetched again.
 - Never import saved data that doesn't match the current champion, lane and mode.
 
@@ -376,7 +503,10 @@ Baseline numbers were measured with the simulated client.
 | Saved build on screen | Not possible | Under 100 ms after the pick |
 | New build, no saved copy | No limit under 20 s | Answer or clear error within 5 s |
 | Data per champ select, saved pool | Not measured | Under 30 KB, without new icons |
-| hexlite processes in game | 1 | 1 |
+| hexlite processes in game | 1 | 1, or 2 if the panel can't live in the tray |
+| Panel: extra memory in game | – | Under 25 MB, 80 MB with the Rune fallback |
+| Panel: CPU in game | – | Under 0.5% of one core |
+| Panel: frame rate | – | No more than 2% lower |
 
 ### Rules
 
@@ -388,7 +518,8 @@ Baseline numbers were measured with the simulated client.
 6. **Icons never block text.** Show the name until the icon arrives.
 7. **Trim game data.** `item.json` is 100 KB of the 149 KB start-up download. Fetch it in the background once per patch and save only names and types.
 8. **Read only the fields we need** from champ select messages, which arrive about once a second.
-9. **No network in game.** The pool refresh runs only when the client is open and no game is on.
+9. **No internet in game.** The pool refresh runs only when the client is open and no game is on. The panel reads only this PC.
+10. **The panel draws only when something changes.** Scenes move only while loading, dead or holding Tab.
 
 Optional and low value: replace the 4-second check for the League client with a Windows file
 notification. Measured CPU use is already zero.
@@ -402,6 +533,11 @@ notification. Measured CPU use is already zero.
 - **Hover** an item or rune for its name. No long tooltips.
 - **Settings** sit behind one button: imports, Flash key, rank, pool, start with Windows, delete history.
 - **Focus:** opening the window must not steal focus while you type in champ select chat. Check what Rune allows.
+- **New things join an existing screen.** Each belongs to one moment in section 3: before queue, picking, after picking or after the game. A new screen needs a moment that Pick and Build can't serve.
+- **Something has to give.** The main answer must still read in two seconds at 420 × 420. If an addition slows that down, shorten it, move detail to hover or leave it out.
+- **Reuse before inventing.** Use the current fonts, colours, icons and layouts. A new pattern replaces an old one; it doesn't sit beside it.
+- **Approved 23 December:** Pick, Build and Settings as in `design/ui.html` (League client colours unless the user says otherwise). They replace the sketches for those screens in section 3. The in-game panel is a proposal.
+- **One look at a time.** When a design is approved, update sections 3 and 8 with it. Until then, this spec decides what hexlite does, and the mockup only how it might look.
 
 | State | What it says |
 |---|---|
@@ -421,16 +557,18 @@ From Riot's developer policies, read 23 December 2026. Riot says it's rewriting 
 |---|---|
 | Don't dictate decisions; offer several choices | Always shows alternatives; never picks or bans |
 | Don't identify hidden players | Never shows or looks up names from champ select |
-| Don't track enemy cooldowns | No in-game features at all |
+| Don't track enemy cooldowns | Never shown or estimated. The panel names an ability, not when it's ready |
+| Overlays may show "static data that is available prior to the game" | The panel's fixed version is only that |
+| No "drawing conclusions for you during gameplay" (Riot support) | Cues never react to the game. Live gold and items wait for Riot's answer (F16) |
 | Don't show win rates for augments or Arena items | Neither is shown |
 | No game memory access (blocked since 6 October 2026) | Uses only the local client API |
 | Register products that serve players | **To do: blocks release** |
-| Show Riot's legal notice where players see it | **To do:** add the full text to Settings and the README |
+| Show Riot's legal notice where players see it | In Settings. **To do:** the full text in the README |
 
 **hexlite will be shared publicly.** Riot registration is the release blocker; steps are in
 [SHARING.md](SHARING.md). All provider code stays behind one interface so the source can be swapped.
 
-**Not planned:** in-game overlay, auto-accept, auto-pick, player lookup, accounts, telemetry, ads.
+**Not planned:** enemy timers, live fight or buy commands, auto-accept, auto-pick, player lookup, accounts, telemetry, ads.
 
 ## 10. How it fits the code
 
@@ -439,12 +577,14 @@ Keep the two-process design and the current files. Add:
 | File | Job |
 |---|---|
 | `cache.rs` | Saving, freshness, limits, safe writes |
+| `pool.rs` | The champions you play and your lanes, from mastery and past picks. No network |
 | `draft.rs` | Both teams, bans, lane detection. No network, so easy to test |
 | `matchup.rs` | Verdicts, counterpicks, bans, item reasons. No network either |
 | `history.rs` | Record and notes |
+| `cards.rs` | One card per champion: ability, trigger, answer. Data, no network |
+| `live.rs` | Reads your gold, items, level and death in game; works out the next item |
 
 - `opgg.rs` gains the guide and lane-list calls. `lcu.rs` gains the enemy team, mastery and results.
-| `pool.rs` | The champions you play and your lanes, from mastery and past picks. No network |
 - `engine.rs` replaces a thread per hover with one worker.
 - No new async runtime or database. JSON files are enough at this size.
 
@@ -477,6 +617,11 @@ data.
 - With a saved pool, counterpicks update within 100 ms of an enemy pick.
 - No verdict anywhere is shown with under 100 games.
 
+**M2b. In-game panel (F16).** Trial, then the fixed version, then Riot's answer, then live gold. Done when:
+- The trial passes all four checks on the user's laptop.
+- Loading, playing, dead and Tab all work in a Practice Tool game, with League never losing focus.
+- The section 7 panel targets hold over a full game.
+
 **M3. Personal (F9–F13).** Done when results survive a restart, and "Delete my history" removes them all.
 
 **M4. Styles (F14), then ARAM (F15).** Start with the five-champion trial.
@@ -489,12 +634,18 @@ Every step re-measures the section 7 targets. A feature that breaks the tray or 
 
 1. Does the real client show the enemy team early enough in each queue for F5 to help?
 2. Can a Rune window open without taking focus?
+3. Does Riot accept a panel that shows your own gold towards the next item, and drops items you've bought? Ask through the
+   Developer Portal, with pictures of both versions (F16).
+4. Does League's Tab key reach hexlite without a hook that Vanguard dislikes? (F16 trial)
+5. When is each champion strong? Win rate by game length mixes up strength with who was already ahead, so the mockup's
+   "Win early" line was removed. MachineLoLing has real curves; using them needs his permission.
 
 ## 13. Where this came from
 
 - Live OP.GG and Data Dragon requests, 23 December 2026. Sizes and win rates above are from these.
 - Tool comparison: `C:/Users/gio/Projects/reports/LoL mid lane pick and build.md`
 - Performance research: T3 thread "LoL app low-spec performance"
+- MachineLoLing's videos on [blind picks](https://youtu.be/3t5dEYyLua0), [pick order](https://youtu.be/j7tOMY-HAsk) and [scaling](https://youtu.be/6mW51fHz7yk). The method behind F4 and F6, checked again on OP.GG's numbers.
 - [OP.GG MCP](https://github.com/opgginc/opgg-mcp)
 - [Riot League docs and policy](https://developer.riotgames.com/docs/lol), [general policies](https://developer.riotgames.com/policies/general), [December 2026 update](https://developer.riotgames.com/devrel-update-december-2026.html), [memory access change](https://support.riotgames.com/en-us/riot/performance/game-memory-access-removed-for-third-party-apps)
 - [League client schema](https://github.com/dysolix/hasagi-types)
