@@ -20,6 +20,7 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('hexlite'));
   await sleep(800);spawn(exe,['--tray'],{env,detached:true,stdio:'ignore'}).unref();
   let s=await until(s=>s.clients==1);check('tray watcher connects',s.clients==1,s);
   let p=ps();check('one process, tray mode',p.length==1&&p[0].mode=='--tray',p);
+  {const has=()=>{try{return fs.readdirSync('data/hexlite/builds').some(f=>f.startsWith('ranked-86-'))}catch{return false}};for(let i=0;i<75&&!has();i++)await sleep(200);check('idle: the mastery champion is ready before any pick',has())}
   await step('select');await sleep(3500);p=ps();check('champ select opens the window, watcher gone',p.length==1&&p[0].mode=='--window',p);
   await until(s=>s.clients==1);await step('hover?c=266');await sleep(2500);s=await step('state');check('hovering imports nothing',mine(s).length==0,s.pages);
   await step('lock');s=await until(s=>mine(s).length&&s.sets.itemSets.length==2&&s.spells[1]==4);
@@ -30,6 +31,7 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('hexlite'));
   await step('clear');await step('spam');await sleep(800);s=await step('state');check('repeated events do nothing',s.log.length==0,s.log);
   {const a=ps()[0];await sleep(8000);const b=ps()[0];console.log('window',b,'startup+import cpu s:',a.cpu,'idle cpu s over 8 s:',(b.cpu-a.cpu).toFixed(3))}
   await step('game');await sleep(3500);p=ps();check('game start: back to tray only',p.length==1&&p[0].mode=='--tray',p);
+  {let l=[];try{l=JSON.parse(fs.readFileSync('data/hexlite/picks.json'))}catch{}check('the game is remembered',l.length==1&&l[0][0]==266&&l[0][1]=='top',l)}
   await until(s=>s.clients==1);const a=ps()[0];await sleep(15000);const b=ps()[0];console.log('in game (tray)',b,'cpu seconds used over 15 s:',(b.cpu-a.cpu).toFixed(3));
   await step('lobby');await step('select?mode=ARAM&pos=');await sleep(3500);await until(s=>s.clients==1);await step('hover?c=22');
   s=await until(s=>mine(s).some(p=>p.name=='hexlite Ashe aram'));check('ARAM imports without a lock; old page replaced',mine(s).length==1&&mine(s)[0].name=='hexlite Ashe aram',s.pages);

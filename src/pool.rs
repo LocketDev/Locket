@@ -1,0 +1,104 @@
+//! The champions this player plays, and where: League's own mastery to begin with, then the picks
+//! hexlite has seen. It decides what to have ready before champ select. It never leaves this PC.
+
+use crate::cache;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+const DAY: f64 = 24.0 * 3600.0;
+/// How many picks are remembered; old ones hardly count anyway.
+const KEEP: usize = 300;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Played { pub champion: i64, pub lane: String, pub at: u64 }
+
+fn file(home: &Path) -> PathBuf { home.join("picks.json") }
+
+pub fn load(home: &Path) -> Vec<Played> {
+    let list: Vec<(i64, String, u64)> = std::fs::read_to_string(file(home)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    list.into_iter().map(|(champion, lane, at)| Played { champion, lane, at }).collect()
+}
+
+/// Remember a champion taken into a game. `lane` is empty when none was assigned or chosen.
+pub fn add(home: &Path, champion: i64, lane: &str, at: u64) {
+    let mut all = load(home);
+    all.push(Played { champion, lane: lane.into(), at });
+    let list: Vec<_> = all.iter().skip(all.len().saturating_sub(KEEP)).map(|p| json!([p.champion, p.lane, p.at])).collect();
+    let _ = cache::write(&file(home), &json!(list).to_string());
+}
+
+/// A pick counts for half after a month.
+fn weight(at: u64, now: u64) -> f64 { 0.5f64.powf(now.saturating_sub(at) as f64 / DAY / 30.0) }
+
+/// The lane this player usually takes the champion to.
+pub fn usual_lane(picks: &[Played], champion: i64, now: u64) -> Option<String> {
+    let mut lanes: Vec<(&str, f64)> = vec![];
+    for p in picks.iter().filter(|p| p.champion == champion && !p.lane.is_empty()) {
+        let w = weight(p.at, now);
+        match lanes.iter_mut().find(|l| l.0 == p.lane) { Some(l) => l.1 += w, None => lanes.push((&p.lane, w)) }
+    }
+    lanes.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|l| l.0.into())
+}
+
+/// The `n` champion and lane pairs most likely to come next, best first. An empty lane means their main one.
+/// `mastery` is the client's list. Someone's top champion there counts for just under one pick made today.
+pub fn likely(picks: &[Played], mastery: &Value, now: u64, n: usize) -> Vec<(i64, String)> {
+    let mut all: Vec<((i64, String), f64)> = vec![];
+    let mut add = |champion: i64, lane: String, w: f64| match all.iter_mut().find(|a| a.0 == (champion, lane.clone())) { Some(a) => a.1 += w, None => all.push(((champion, lane), w)) };
+    // A pick without a lane belongs to the lane they usually play.
+    for p in picks { add(p.champion, if p.lane.is_empty() { usual_lane(picks, p.champion, now).unwrap_or_default() } else { p.lane.clone() }, weight(p.at, now)) }
+    let points = |m: &Value| m["championPoints"].as_f64().unwrap_or(0.0);
+    let list = mastery.as_array().map_or(&[][..], |l| l);
+    let top = list.iter().map(points).fold(1.0, f64::max);
+    for m in list {
+        let Some(champion) = m["championId"].as_i64().filter(|&c| c > 0) else { continue };
+        let last = m["lastPlayTime"].as_u64().map_or(now, |ms| ms / 1000);
+        // Mastery lasts longer than a pick: half after about six months away.
+        add(champion, usual_lane(picks, champion, now).unwrap_or_default(), 0.9 * points(m) / top * weight(last, now).powf(1.0 / 6.0));
+    }
+    all.sort_by(|a, b| b.1.total_cmp(&a.1));
+    all.truncate(n);
+    all.into_iter().map(|a| a.0).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: u64 = 1_800_000_000;
+    fn days_ago(d: u64) -> u64 { NOW - d * 24 * 3600 }
+    fn played(champion: i64, lane: &str, days: u64) -> Played { Played { champion, lane: lane.into(), at: days_ago(days) } }
+
+    #[test]
+    fn a_new_favourite_passes_old_mastery() {
+        let mastery = json!([{"championId": 1, "championPoints": 500_000}, {"championId": 2, "championPoints": 400_000}, {"championId": 3, "championPoints": 900}]);
+        let list = |picks: &[Played]| likely(picks, &mastery, NOW, 3).into_iter().map(|p| p.0).collect::<Vec<_>>();
+        assert_eq!(list(&[]), [1, 2, 3], "works before hexlite has seen a game");
+        assert_eq!(list(&[played(9, "top", 0)]), [9, 1, 2]);
+        assert_eq!(list(&[played(9, "top", 90)]), [1, 2, 9], "one game three months ago isn't a favourite");
+        // Not played for two years.
+        let old = json!([{"championId": 1, "championPoints": 500_000, "lastPlayTime": days_ago(730) * 1000}, {"championId": 2, "championPoints": 400_000, "lastPlayTime": days_ago(3) * 1000}]);
+        assert_eq!(likely(&[], &old, NOW, 2)[0].0, 2);
+        assert!(likely(&[], &Value::Null, NOW, 10).is_empty());
+    }
+
+    #[test]
+    fn the_usual_lane_follows_the_player() {
+        let picks = [played(50, "support", 200), played(50, "support", 190), played(50, "mid", 2), played(50, "mid", 1), played(50, "", 0)];
+        assert_eq!(usual_lane(&picks, 50, NOW).as_deref(), Some("mid"));
+        assert_eq!(usual_lane(&picks, 51, NOW), None);
+        // Both lanes are worth having ready, the current one first.
+        assert_eq!(likely(&picks, &Value::Null, NOW, 5), [(50, "mid".into()), (50, "support".into())]);
+    }
+
+    #[test]
+    fn picks_survive_a_restart_and_a_damaged_file() {
+        let d = cache::tests::home("picks");
+        for n in 0..KEEP as u64 + 5 { add(&d, 266, "top", n) }
+        let all = load(&d);
+        assert_eq!((all.len(), all.last().unwrap().at), (KEEP, KEEP as u64 + 4));
+        std::fs::write(file(&d), "[[1,").unwrap();
+        assert!(load(&d).is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

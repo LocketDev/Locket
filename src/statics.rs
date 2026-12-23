@@ -140,6 +140,7 @@ pub fn web() -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     ureq::Agent::config_builder()
         .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
+        .max_idle_age(std::time::Duration::from_secs(90)) // Champ select has pauses longer than the usual 15 s.
         .timeout_global(Some(std::time::Duration::from_secs(20))).user_agent("hexlite").build().new_agent()
 }
 

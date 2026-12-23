@@ -29,6 +29,7 @@ const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSyn
     if(p=='/lol-gameflow/v1/session')return J({gameData:{queue:{gameMode:mode,mapId:mode=='ARAM'?12:11}}});
     if(p=='/lol-champ-select/v1/session')return phase=='ChampSelect'?J(session()):J({message:'No active delegate'},404);
     if(p=='/lol-summoner/v1/current-summoner')return J({summonerId:42});
+    if(p=='/lol-champion-mastery/v1/local-player/champion-mastery')return J([{championId:86,championPoints:90000}]);
     if(p=='/lol-perks/v1/inventory')return J({ownedPageCount:owned,canAddCustomPage:pages.length<owned});
     if(p=='/lol-perks/v1/pages'&&q.method=='GET')return J(pages);
     if(p=='/lol-perks/v1/pages'&&q.method=='POST'){

@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct Saved { pub age: u64, pub patch: String, pub text: String }
 
-fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
+pub fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
 /// Write a whole file or nothing: a crash or full disk leaves the old one.
 pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
