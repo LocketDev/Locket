@@ -7,6 +7,7 @@ use crate::scene::{self, Mark};
 use crate::live::{Frame, Later, Next, Show};
 use std::collections::HashMap;
 use std::ffi::c_void;
+#[cfg(test)]
 use std::path::Path;
 
 // ---------------------------------------------------------------------------------------------
@@ -246,10 +247,12 @@ const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const ULW_ALPHA: u32 = 2;
+#[cfg(test)]
 const GWL_EXSTYLE: i32 = -20;
 const PM_REMOVE: u32 = 1;
 const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
 const VK_TAB: i32 = 0x09;
+#[cfg(test)]
 const GR_GDIOBJECTS: u32 = 0;
 
 #[link(name = "kernel32")]
@@ -278,7 +281,9 @@ unsafe extern "system" {
     fn TranslateMessage(msg: *const Msg) -> i32;
     fn DispatchMessageW(msg: *const Msg) -> isize;
     fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+    #[cfg(test)]
     fn GetWindowLongW(hwnd: isize, index: i32) -> i32;
+    #[cfg(test)]
     fn GetGuiResources(process: *mut c_void, flags: u32) -> u32;
 }
 
@@ -298,6 +303,7 @@ unsafe extern "system" {
 }
 
 const PIXEL_FORMAT_PARGB: i32 = 0x000E_200B;
+#[cfg(test)]
 const PIXEL_FORMAT_ARGB: i32 = 0x0026_200A;
 const UNIT_PIXEL: i32 = 2;
 const SMOOTHING_ANTIALIAS: i32 = 4;
@@ -316,6 +322,7 @@ struct RectF { x: f32, y: f32, width: f32, height: f32 }
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct ColorMatrix { m: [[f32; 5]; 5] }
+#[cfg(test)]
 #[repr(C)]
 struct Guid { data1: u32, data2: u16, data3: u16, data4: [u8; 8] }
 
@@ -334,6 +341,7 @@ const GRAY_MATRIX: ColorMatrix = ColorMatrix { m: [
     [0.0, 0.0, 0.0, 1.0, 0.0],
     [0.0, 0.0, 0.0, 0.0, 1.0],
 ] };
+#[cfg(test)]
 // Windows' PNG encoder, {557CF406-1A04-11D3-9A73-0000F81EF32E}.
 const PNG_ENCODER: Guid = Guid { data1: 0x557C_F406, data2: 0x1A04, data3: 0x11D3, data4: [0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E] };
 
@@ -389,6 +397,7 @@ unsafe extern "system" {
     fn GdipCloneStringFormat(format: *const c_void, cloned: *mut *mut c_void) -> i32;
     fn GdipDeleteStringFormat(format: *mut c_void) -> i32;
     fn GdipStringFormatGetGenericTypographic(format: *mut *mut c_void) -> i32;
+    #[cfg(test)]
     fn GdipSaveImageToFile(image: *mut c_void, filename: *const u16, encoder: *const Guid, params: *mut c_void) -> i32;
 }
 
@@ -567,6 +576,7 @@ impl Painter {
         Image { width, height, pixels }
     }
 
+    #[cfg(test)]
     pub fn save_png(&self, image: &Image, path: &Path) -> bool {
         let (w, h) = (image.width, image.height);
         if w <= 0 || h <= 0 || image.pixels.len() < (w as usize) * (h as usize) { return false; }

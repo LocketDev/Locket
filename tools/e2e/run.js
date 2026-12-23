@@ -15,6 +15,7 @@ const step=s=>new Promise((ok,no)=>https.get({host:'127.0.0.1',port:+fs.readFile
 const ps=()=>{try{return JSON.parse('['+execSync(`powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"name='hexlite.exe'\\" | % { $p=Get-Process -Id $_.ProcessId; @{id=$_.ProcessId;mode=($_.CommandLine -split ' ')[-1];cpu=$p.CPU;mb=[math]::Round($p.PrivateMemorySize64/1MB,1);ws=[math]::Round($p.WorkingSet64/1MB,1);threads=$p.Threads.Count} | ConvertTo-Json -Compress }"`).toString().trim().split(/\r?\n/).filter(Boolean).join(',')+']')}catch(e){return []}};
 let bad=0;const check=(n,ok,x)=>{console.log(ok?'PASS':'FAIL',n,ok?'':JSON.stringify(x));if(!ok)bad++};
 const until=async(f,ms=15000)=>{const t=Date.now();let s;while(Date.now()-t<ms){s=await step('state');if(f(s))return s;await sleep(200)}return s};
+const spent=[],mark=n=>{const w=ps().find(x=>x.mode=='--window');if(w)spent.push([n,w.cpu])};
 const mine=s=>s.pages.filter(p=>p.name.startsWith('Hexlite'));
 (async()=>{
   await sleep(800);env.HEXLITE_GAME_URL='https://127.0.0.1:'+fs.readFileSync('port.txt','utf8').trim();
@@ -22,16 +23,19 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('Hexlite'));
   let s=await until(s=>s.clients==1);check('tray watcher connects',s.clients==1,s);
   let p=ps();check('one process, tray mode',p.length==1&&p[0].mode=='--tray',p);
   {const has=()=>{try{return fs.readdirSync('data/hexlite/builds').some(f=>f.startsWith('ranked-86-'))}catch{return false}};for(let i=0;i<75&&!has();i++)await sleep(200);check('idle: the mastery champion is ready before any pick',has())}
-  await step('select');await sleep(3500);p=ps();check('champ select opens the window, watcher gone',p.length==1&&p[0].mode=='--window',p);
-  await until(s=>s.clients==1);await step('hover?c=266');await sleep(2500);s=await step('state');check('hovering imports nothing',mine(s).length==0,s.pages);
+  await step('select');await sleep(3500);p=ps();check('champ select opens the window, watcher gone',p.length==1&&p[0].mode=='--window',p);mark('open');
+  await until(s=>s.clients==1);await step('hover?c=266');await sleep(2500);s=await step('state');check('hovering imports nothing',mine(s).length==0,s.pages);mark('hover');
   await step('lock');s=await until(s=>mine(s).length&&s.sets.itemSets.length==2&&s.spells[1]==4);
   check('runes: 9 perks, current',mine(s).length==1&&mine(s)[0].selectedPerkIds.length==9&&mine(s)[0].current,s.pages);
   check('own page and set kept',s.pages.some(p=>p.id==1)&&s.sets.itemSets.some(x=>x.title=='My own set'),s);
   check('item set for champion',s.sets.itemSets.some(x=>x.title=='Hexlite: Aatrox Top'&&x.associatedChampions[0]==266&&x.blocks.length>=4),s.sets);
   check('flash stays on D',s.spells[0]==4,s.spells);
+  mark('import');
   await step('foe?c=122');s=await until(s=>s.sets.itemSets.some(x=>x.blocks&&x.blocks.some(b=>/into Darius$/.test(b.type))),12000);
   check('the enemy laner adds items for them, runes untouched',s.sets.itemSets.some(x=>x.title=='Hexlite: Aatrox Top'&&x.blocks.some(b=>/into Darius$/.test(b.type)&&b.items.length))&&s.log.filter(x=>x=='POST /lol-perks/v1/pages').length==1,{sets:s.sets,log:s.log});
+  mark('enemy');
   await step('clear');await step('spam');await sleep(800);s=await step('state');check('repeated events do nothing',s.log.length==0,s.log);
+  mark('repeated events');console.log('window cpu s by step:',spent.map(([n,c],i)=>n+' '+(c-(i?spent[i-1][1]:0)).toFixed(2)).join(', '));
   {const a=ps()[0];await sleep(13000);const b=ps()[0];await sleep(5000);const c=ps()[0];console.log('window',c,'startup+import cpu s:',a.cpu,'lane scenes cpu s:',(b.cpu-a.cpu).toFixed(3),'idle cpu s over 5 s:',(c.cpu-b.cpu).toFixed(3));check('the window rests once the lane scenes have played',c.cpu-b.cpu<0.05,c.cpu-b.cpu)}
   await step('game');await sleep(3500);p=ps();check('game start: back to tray only',p.length==1&&p[0].mode=='--tray',p);
   {let l=[];try{l=JSON.parse(fs.readFileSync('data/hexlite/picks.json'))}catch{}check('the game is remembered',l.length==1&&l[0][0]==266&&l[0][1]=='top',l)}
