@@ -67,22 +67,30 @@ fast ones on searching and repetitive edits.
 
 ## GitHub and hosting
 
-From the CI and hosting design in the thread "LoL app low-spec performance". The repo is
-**private** on GitHub. The checks and hosting below are **not set up yet**. Only the user's own GitHub and Cloudflare accounts are used, on free plans.
+Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on free plans. The repo is
+**private** on GitHub.
 
 | Stage | Where | Does |
 |---|---|---|
-| Every push | GitHub Actions, one Windows job | Lint, test, release build |
-| Version tag | GitHub Actions | Draft release with checksums and licence notices |
-| Website | Cloudflare, static files | About, privacy, legal notice |
-| Game data and icons | Cloudflare, static files | Smaller downloads, once the app is ready for them |
+| Every push and PR | GitHub Actions `ci.yml` | One Windows job (clippy, test, release build) and a site check |
+| Push touching `site/` | GitHub Actions `deploy-site.yml` | Checks the site, then deploys `hexlite-site` |
+| Website | https://hexlite.gspil.dev | Static HTML from `site/public`, served by the `hexlite-site` Worker |
+| Game data and icons | Cloudflare, static files | Not set up yet; waits on the client's cache format |
 
+- **Cloudflare:** `hexlite-site` is an assets-only Worker with the custom domain `hexlite.gspil.dev`
+  (also reachable at `hexlite-site.giorgspiliop.workers.dev`). Static asset requests are free and
+  do not use the 100,000 daily Worker requests.
+- **GitHub:** deployments use the `production` environment, restricted to `master`. Its
+  `CLOUDFLARE_API_TOKEN` secret holds a token scoped to this account's Workers Scripts and Account
+  Settings and to `gspil.dev`'s Workers Routes, DNS and Zone Read. `CLOUDFLARE_ACCOUNT_ID` is an
+  environment variable. The token has no expiry; rotate it if it leaks.
 - **Full lint and clean release builds belong on GitHub,** not on this PC.
 - Standard runners are free for public repos. Private ones have a monthly allowance, and Windows uses it faster.
 - `cargo fmt --check` isn't included: it would rewrite the current compact style. Decide on a format first.
 - Checks never call OP.GG. They use saved answers.
 - hexlite calls OP.GG directly. A server in between is a later option, only if measurements call for one.
-- Releases stay drafts until Riot has answered (`SHARING.md`).
+- Releases stay drafts until Riot has answered (`SHARING.md`). A release workflow and the site's
+  GitHub download link wait for the licence and Riot registration.
 
 ## When something goes wrong
 
