@@ -5,6 +5,3 @@
   X-Frame-Options: DENY
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
   Cache-Control: public, max-age=300
-
-/favicon.svg
-  Cache-Control: public, max-age=86400
