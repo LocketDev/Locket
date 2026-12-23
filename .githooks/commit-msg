@@ -1,0 +1,6 @@
+#!/bin/sh
+# Commits here never credit an agent. Remove the line and commit again.
+if grep -qiE '^[[:space:]]*co-authored-by:|generated with .*(claude|codex|opencode|copilot|vibe)' "$1"; then
+  echo "commit refused: no co-author or 'generated with' lines in this repo (AGENTS.md)" >&2
+  exit 1
+fi

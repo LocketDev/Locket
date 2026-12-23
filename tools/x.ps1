@@ -1,0 +1,91 @@
+# The only way to build or test hexlite on this PC: one heavy job at a time, at low priority,
+# and only when there is room for it. See AGENTS.md.
+#   ./x.cmd status | test [filter] | snap [scene] | release | e2e | live
+param([Parameter(Position = 0)][string]$Task = 'status', [Parameter(Position = 1)][string]$Arg = '')
+
+$root = Split-Path $PSScriptRoot
+$out = Join-Path $root 'target\x'
+$jobs = 6          # of 16 threads, so the PC stays usable
+# GB free needed to start. A build from nothing was measured using 3.4 GB, one after an edit about 1.5.
+$warm = Test-Path (Join-Path $root 'target\debug\deps')
+$minRam = if ($Task -eq 'release' -or -not $warm) { 4.5 } else { 2.5 }
+$stopRam = 0.8     # GB free at which a running job is stopped
+$minDisk = 15      # GB free needed to start
+$waitSec = 90      # how long to queue behind another agent
+
+function Get-FreeRam { [math]::Round((New-Object Microsoft.VisualBasic.Devices.ComputerInfo).AvailablePhysicalMemory / 1GB, 1) }
+Add-Type -AssemblyName Microsoft.VisualBasic
+function Stop-Here([int]$code, [string]$why) { Write-Output "x: $why"; exit $code }
+
+$ram = Get-FreeRam
+$disk = [math]::Round((Get-PSDrive C).Free / 1GB)
+$game = Get-Process 'League of Legends' -ErrorAction SilentlyContinue
+$cargo = Get-Process cargo, rustc -ErrorAction SilentlyContinue
+$app = Get-Process hexlite -ErrorAction SilentlyContinue
+$ownerFile = Join-Path $out 'running.txt'
+
+if ($Task -eq 'status') {
+    Write-Output "RAM free: $ram GB (needs $minRam)   Disk free: $disk GB (needs $minDisk)"
+    Write-Output "Game running: $([bool]$game)   Build running: $([bool]$cargo)   hexlite open: $([bool]$app)"
+    foreach ($d in 'debug', 'release') {
+        $p = Join-Path $root "target\$d"
+        if (Test-Path $p) { Write-Output "target\${d}: $([math]::Round((Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB, 1)) GB" }
+    }
+    exit 0
+}
+
+# Every debug build uses the same flags. Different ones make cargo keep another full copy of Rune.
+$dev = "--offline --locked --features dev -j $jobs"
+$cmd = switch ($Task) {
+    'test' { "cargo test $dev $Arg" }
+    'snap' {
+        if (-not $Arg) { $Arg = 'build' }
+        if ($Arg -notmatch '^[a-z0-9-]+$') { Stop-Here 2 'a scene name has only letters, digits and dashes' }
+        "cargo run $dev -- --snap target\x\$Arg.png --scene $Arg --settle"
+    }
+    'live' { "cargo test $dev live -- --ignored --nocapture" }
+    'release' { "cargo build --release --offline --locked -j $jobs" }
+    'e2e' { 'node tools\e2e\run.js target\release\hexlite.exe' }
+    default { Stop-Here 2 "unknown task '$Task'. Use status, test, snap, release, e2e or live" }
+}
+if ($Arg -and $Arg -notmatch '^[\w:-]+$') { Stop-Here 2 'that filter has characters that are not allowed' }
+
+if ($game) { Stop-Here 75 'a League game is running. Do not build now; carry on with work that needs no build' }
+if ($app -and $Task -in 'release', 'e2e') { Stop-Here 75 'hexlite is open and this would replace or stop it. Ask the user to close it; do not close it yourself' }
+
+$mutex = New-Object System.Threading.Mutex($false, 'Local\hexlite-build')
+try { $mine = $mutex.WaitOne($waitSec * 1000) } catch [System.Threading.AbandonedMutexException] { $mine = $true }
+if (-not $mine) { Stop-Here 75 "busy: $(Get-Content $ownerFile -ErrorAction SilentlyContinue). Do something else and try again later" }
+try {
+    if (Get-Process cargo, rustc -ErrorAction SilentlyContinue) { Stop-Here 75 'a cargo build is already running outside x.cmd. Wait for it' }
+    $ram = Get-FreeRam
+    if ($ram -lt $minRam) { Stop-Here 75 "only $ram GB RAM free, needs $minRam. Do not retry in a loop" }
+    if ($disk -lt $minDisk) { Stop-Here 75 "only $disk GB disk free, needs $minDisk. Tell the user" }
+
+    New-Item -ItemType Directory -Force $out | Out-Null
+    Set-Content $ownerFile "$Task since $(Get-Date -Format HH:mm:ss)"
+    $log = Join-Path $out "$Task.log"
+    (Get-Process -Id $PID).PriorityClass = 'BelowNormal'   # cargo and rustc inherit it
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $p = Start-Process cmd.exe -ArgumentList "/d /c $cmd > `"$log`" 2>&1" -WorkingDirectory $root -NoNewWindow -PassThru
+    $null = $p.Handle   # keeps ExitCode readable
+    $low = $ram
+    while (-not $p.WaitForExit(1000)) {
+        $now = Get-FreeRam
+        if ($now -lt $low) { $low = $now }
+        if ($now -lt $stopRam) {
+            taskkill /T /F /PID $p.Id | Out-Null
+            Stop-Here 76 "stopped: only $now GB RAM was left. Tell the user; do not retry"
+        }
+    }
+    $code = $p.ExitCode
+    Get-Content $log | Where-Object { $_ -match '^(error|warning)|^\s+-->|panicked|FAILED|test result|^PASS|^FAIL|ALL PASS|cpu s|cpu seconds' } | Select-Object -First 60
+    if ($code -ne 0) { Write-Output '--- end of log'; Get-Content $log -Tail 15 }
+    if ($Task -eq 'snap' -and $code -eq 0) { Write-Output "image: $out\$Arg.png" }
+    Write-Output "x: $Task $(if ($code) { 'FAILED' } else { 'ok' }) in $([int]$clock.Elapsed.TotalSeconds) s, lowest free RAM $low GB, log target\x\$Task.log"
+    exit $code
+}
+finally {
+    Remove-Item $ownerFile -ErrorAction SilentlyContinue
+    $mutex.ReleaseMutex()
+}

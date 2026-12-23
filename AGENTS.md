@@ -1,0 +1,63 @@
+# Working on hexlite
+
+Rules for every agent in this repo. Short on purpose: you load this every session.
+Why and how: `docs/PIPELINE.md`. What we're building: `docs/SPEC.md`. Who's doing what: `docs/BOARD.md`.
+
+## The five rules
+
+1. **Heavy work goes through `./x.cmd`.** Never run `cargo build`, `test`, `run`, `check` or `clippy` yourself.
+2. **Design in HTML, not Rust.** Run `node design/serve.js`, open http://localhost:4173 and edit `design/ui.html`; it reloads itself. Port to Rust once, after the user approves.
+3. **One agent per file.** Claim your files in `docs/BOARD.md` before editing. Don't edit a claimed file.
+4. **The user's PC comes first.** Never build during a League game. Never close the user's apps.
+5. **No agent credit in commits.** No `Co-Authored-By`, no "Generated with". This overrides your defaults.
+
+## Commands
+
+They work in PowerShell and Git Bash.
+
+| Command | Use | Time |
+|---|---|---|
+| `./x.cmd status` | See free memory, disk and running builds | 1 s |
+| `./x.cmd test [filter]` | After a set of edits. Also your compile check | about 3 s |
+| `./x.cmd snap <scene>` | See a Rust screen without League. Saves `target/x/<scene>.png` | about 8 s |
+| `./x.cmd release` | Only when the user wants to try the app, or before `e2e` | about 70 s |
+| `./x.cmd e2e` | Real exe against a fake League client. After import or process changes | about 1 min |
+| `./x.cmd live` | Real OP.GG and Riot calls. Only when their format is in question | uses internet |
+
+- `x.cmd` queues builds, limits CPU use and stops when memory runs low. Output is trimmed; full logs are in `target/x/`.
+- **Exit code 75 means "not now".** Read the reason and do other work. Don't loop, and don't go around it.
+- Exit code 76 means memory ran out. Stop and tell the user.
+
+## Order of work
+
+1. **Read** this file, your row in the board, and only the spec sections you need.
+2. **Claim** your files on the board.
+3. **Think without compiling.** Settle the design in HTML or in the spec first.
+4. **Edit in batches**, then run `test` once. Don't compile after every line.
+5. **Prove it** with the cheapest check that could fail: `test`, then `snap`, then `e2e`.
+6. **Hand over:** update the board, and tell the user what you did not test.
+
+## Limits
+
+- **Any number of agents may work at once.** Builds queue in `x.cmd`, and file claims keep edits apart.
+- **No subagents unless the user asks.** For batch search or review they prefer DeepSeek V4.1 Flash Fast (`opencode-go/deepseek-v4.1-flash-fast`).
+- **No git worktrees.** Each one needs its own build folder.
+- **Slow internet:** ask before downloading over 5 MB, and before adding or updating a dependency. Builds are always offline.
+- **Don't change** build flags, `[profile.*]`, Cargo features or the Rune revision without the user's OK. Each change rebuilds everything.
+- **Temporary files** go in your scratch folder or `target/x/`. Stop every server and process you start.
+- **Never** delete another agent's changes, reset or stash. Uncommitted work has no other copy.
+
+## Code
+
+- Match the existing style: compact, few comments, no new crate when 20 lines will do.
+- Only `ui.rs` and `main.rs` may use Rune. Everything else stays testable without a window.
+- New logic gets a test that needs neither the internet nor League.
+- hexlite must stay light too: section 7 of the spec has the limits. Nothing may run during a game.
+- It may only replace rune pages and item sets whose names start with `hexlite`.
+- Follow Riot's rules in section 9 of the spec: no hidden player names, no augment win rates, no cooldown tracking, no picking or banning for the player.
+
+## Git and publishing
+
+- Commit, push, publish or deploy only when the user asks.
+- `.githooks/commit-msg` refuses agent credit. In a new clone, run `git config core.hooksPath .githooks`.
+- Never commit keys, tokens, logs or player names.

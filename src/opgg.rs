@@ -1,0 +1,214 @@
+//! Builds from OP.GG's public MCP endpoint. It answers in a compact constructor notation
+//! (`Runes(8010,8000,[..],..)` after a `class Runes: id,..` header), so one build is about 1 KB.
+
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+
+const URL: &str = "https://mcp-api.op.gg/mcp";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Build {
+    pub position: String,
+    pub primary_style: i64,
+    pub sub_style: i64,
+    pub primary: Vec<i64>,
+    pub secondary: Vec<i64>,
+    pub shards: Vec<i64>,
+    pub rune_games: i64,
+    pub rune_wins: i64,
+    pub spells: Vec<i64>,
+    pub starter: Vec<i64>,
+    pub boots: Vec<i64>,
+    pub core: Vec<i64>,
+    /// Popular fourth, fifth and sixth items, best first.
+    pub late: [Vec<i64>; 3],
+    pub skills: Vec<String>,
+}
+
+impl Build {
+    /// `Q > E > W`: the order basic abilities reach rank five.
+    pub fn max_order(&self) -> String {
+        let mut count: HashMap<&str, usize> = HashMap::new();
+        let mut done: Vec<&str> = vec![];
+        for s in self.skills.iter().map(String::as_str).filter(|s| matches!(*s, "Q" | "W" | "E")) {
+            let n = count.entry(s).or_default();
+            *n += 1;
+            if *n == 5 { done.push(s) }
+        }
+        // The order ends before the last ability is maxed.
+        let mut rest: Vec<&str> = ["Q", "W", "E"].into_iter().filter(|s| !done.contains(s)).collect();
+        rest.sort_by_key(|s| std::cmp::Reverse(count.get(s).copied().unwrap_or(0)));
+        done.extend(rest);
+        done.join(" > ")
+    }
+}
+
+/// `Kai'Sa` → `KAISA`, `Nunu & Willump` → `NUNU`, `Dr. Mundo` → `DR_MUNDO`.
+pub fn champion_key(name: &str) -> String {
+    let name = name.split(" & ").next().unwrap_or(name).replace(['\'', '.', '’'], "");
+    name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|p| !p.is_empty())
+        .collect::<Vec<_>>().join("_").to_uppercase()
+}
+
+fn call(agent: &ureq::Agent, champion: &str, mode: &str, position: &str, fields: &[&str]) -> Result<Value, String> {
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "lol_get_champion_analysis",
+        "arguments": {"game_mode": mode, "champion": champion_key(champion), "position": position, "desired_output_fields": fields},
+    }});
+    let mut res = agent.post(URL).header("accept", "application/json, text/event-stream")
+        .send_json(&body).map_err(|e| format!("Couldn't reach OP.GG: {e}"))?;
+    let v: Value = res.body_mut().read_json().map_err(|e| format!("OP.GG sent something unexpected: {e}"))?;
+    if let Some(e) = v["error"]["message"].as_str() { return Err(format!("OP.GG: {e}")) }
+    let text = v["result"]["content"][0]["text"].as_str().ok_or("OP.GG sent no build")?;
+    if v["result"]["isError"] == true { return Err(format!("OP.GG: {text}")) }
+    parse(text)
+}
+
+/// The lane a champion is played in most, for queues that don't assign one.
+pub fn main_position(agent: &ureq::Agent, champion: &str) -> Result<String, String> {
+    let v = call(agent, champion, "ranked", "mid", &["data.summary.positions[].name", "data.summary.positions[].stats.{role_rate}"])?;
+    let list = v["data"]["summary"]["positions"].as_array().cloned().unwrap_or_default();
+    list.iter()
+        .max_by(|a, b| rate(a).total_cmp(&rate(b)))
+        .and_then(|p| p["name"].as_str()).map(str::to_lowercase)
+        .ok_or_else(|| format!("OP.GG has no lane for {champion}"))
+}
+
+fn rate(p: &Value) -> f64 { p["stats"]["role_rate"].as_f64().unwrap_or(0.0) }
+
+pub fn build(agent: &ureq::Agent, champion: &str, mode: &str, position: &str) -> Result<Build, String> {
+    let v = call(agent, champion, mode, position, &[
+        "champion", "position",
+        "data.runes.{primary_page_id,primary_rune_ids[],secondary_page_id,secondary_rune_ids[],stat_mod_ids[],play,win}",
+        "data.summoner_spells.{ids[],play}",
+        "data.starter_items.{ids[],play}", "data.boots.{ids[],play}", "data.core_items.{ids[],play}",
+        "data.fourth_items[].{ids[],play}", "data.fifth_items[].{ids[],play}", "data.sixth_items[].{ids[],play}",
+        "data.skills.{order[],play}",
+    ])?;
+    from_value(&v).ok_or_else(|| format!("OP.GG has no {position} build for {champion}"))
+}
+
+fn ids(v: &Value) -> Vec<i64> { v.as_array().into_iter().flatten().filter_map(Value::as_i64).collect() }
+
+fn from_value(v: &Value) -> Option<Build> {
+    let d = &v["data"];
+    let r = &d["runes"];
+    let late = |k: &str| {
+        let mut out = vec![];
+        for id in d[k].as_array().into_iter().flatten().flat_map(|o| ids(&o["ids"])) { if !out.contains(&id) { out.push(id) } }
+        out
+    };
+    let b = Build {
+        position: v["position"].as_str().unwrap_or("").to_lowercase(),
+        primary_style: r["primary_page_id"].as_i64()?,
+        sub_style: r["secondary_page_id"].as_i64()?,
+        primary: ids(&r["primary_rune_ids"]),
+        secondary: ids(&r["secondary_rune_ids"]),
+        shards: ids(&r["stat_mod_ids"]),
+        rune_games: r["play"].as_i64().unwrap_or(0),
+        rune_wins: r["win"].as_i64().unwrap_or(0),
+        spells: ids(&d["summoner_spells"]["ids"]),
+        starter: ids(&d["starter_items"]["ids"]),
+        boots: ids(&d["boots"]["ids"]),
+        core: ids(&d["core_items"]["ids"]),
+        late: [late("fourth_items"), late("fifth_items"), late("sixth_items")],
+        skills: d["skills"]["order"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(Into::into)).collect(),
+    };
+    (b.primary.len() == 4 && b.secondary.len() == 2 && b.shards.len() == 3).then_some(b)
+}
+
+/// The constructor notation as JSON: each call becomes an object with its class's field names.
+pub fn parse(text: &str) -> Result<Value, String> {
+    let mut classes: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut expr = "";
+    let mut rest = text;
+    while !rest.is_empty() {
+        let (line, next) = rest.split_once('\n').unwrap_or((rest, ""));
+        if let Some((name, fields)) = line.strip_prefix("class ").and_then(|l| l.split_once(':')) {
+            classes.insert(name.trim(), fields.split(',').map(str::trim).collect());
+        } else if !line.trim().is_empty() {
+            expr = rest;
+            break;
+        }
+        rest = next;
+    }
+    let mut p = Parser { s: expr.trim(), classes: &classes };
+    p.value(0).ok_or_else(|| "OP.GG changed its answer format".into())
+}
+
+struct Parser<'a> { s: &'a str, classes: &'a HashMap<&'a str, Vec<&'a str>> }
+
+impl<'a> Parser<'a> {
+    fn eat(&mut self, c: char) -> bool {
+        self.s = self.s.trim_start();
+        match self.s.strip_prefix(c) { Some(r) => { self.s = r; true } None => false }
+    }
+
+    fn list(&mut self, end: char, depth: u32) -> Option<Vec<Value>> {
+        let mut out = vec![];
+        while !self.eat(end) {
+            if !out.is_empty() && !self.eat(',') { return None }
+            out.push(self.value(depth + 1)?);
+        }
+        Some(out)
+    }
+
+    fn value(&mut self, depth: u32) -> Option<Value> {
+        if depth > 32 { return None }
+        self.s = self.s.trim_start();
+        if self.s.starts_with('"') {
+            let mut it = serde_json::Deserializer::from_str(self.s).into_iter::<String>();
+            let v = it.next()?.ok()?;
+            self.s = &self.s[it.byte_offset()..];
+            return Some(v.into());
+        }
+        if self.eat('[') { return Some(self.list(']', depth)?.into()) }
+        let end = self.s.find(['(', ')', '[', ']', ',']).unwrap_or(self.s.len());
+        let word = self.s[..end].trim();
+        self.s = &self.s[end..];
+        if self.eat('(') {
+            let args = self.list(')', depth)?;
+            let names = self.classes.get(word)?;
+            return Some(names.iter().map(|n| n.to_string()).zip(args).collect::<Map<_, _>>().into());
+        }
+        match word {
+            "" => None,
+            "None" | "null" => Some(Value::Null),
+            "True" | "true" => Some(true.into()),
+            "False" | "false" => Some(false.into()),
+            n => serde_json::from_str(n).ok(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AATROX: &str = "class LolGetChampionAnalysis: champion,position,data\nclass Data: core_items,boots,starter_items,fourth_items,summoner_spells,runes,skills\nclass CoreItems: ids,play,win,pick_rate\nclass FourthItem: ids,play,win\nclass Runes: id,primary_page_id,primary_rune_ids,secondary_page_id,secondary_rune_ids,stat_mod_ids,play,win,pick_rate\nclass Skills: order,play,win\n\nLolGetChampionAnalysis(\"AATROX\",\"TOP\",Data(CoreItems([6692,6610,6333],67,41,0.08),CoreItems([3047],42910,21536,0.65),CoreItems([1055,2003],955,452,0.5),[FourthItem([6333],4839,2825),FourthItem([3053],3447,1987)],FourthItem([4,14],1675,834),Runes(8010,8000,[8010,9111,9105,8299],8400,[8453,8473],[5008,5008,5001],32980,16124,0.41),Skills([\"Q\",\"E\",\"W\",\"Q\",\"Q\",\"R\",\"Q\",\"E\",\"Q\",\"E\",\"R\",\"E\",\"E\",\"W\",\"W\"],1847,1005)))";
+
+    #[test]
+    fn a_real_answer_becomes_a_build() {
+        let b = from_value(&parse(AATROX).unwrap()).unwrap();
+        assert_eq!((b.position.as_str(), b.primary_style, b.sub_style), ("top", 8000, 8400));
+        assert_eq!(b.primary, [8010, 9111, 9105, 8299]);
+        assert_eq!(b.core, [6692, 6610, 6333]);
+        assert_eq!(b.late[0], [6333, 3053]);
+        assert_eq!(b.spells, [4, 14]);
+        assert_eq!(b.max_order(), "Q > E > W");
+    }
+
+    #[test]
+    fn broken_answers_are_errors_not_panics() {
+        for n in 0..AATROX.len() { let _ = parse(&AATROX[..n]); }
+        assert!(parse("").is_err());
+        assert!(parse(&"[".repeat(100_000)).is_err());
+    }
+
+    #[test]
+    fn champion_names_match_opgg() {
+        for (n, k) in [("Kai'Sa", "KAISA"), ("Nunu & Willump", "NUNU"), ("Dr. Mundo", "DR_MUNDO"), ("Wukong", "WUKONG"), ("Aurelion Sol", "AURELION_SOL")] {
+            assert_eq!(champion_key(n), k);
+        }
+    }
+}
