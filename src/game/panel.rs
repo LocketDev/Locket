@@ -16,11 +16,6 @@ pub enum Pic { Item(i64), /** League's own atlas of HUD art. */ Hud }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Image { pub width: i32, pub height: i32, pub pixels: Vec<u32> }
 
-pub struct Game {
-    /// Client area on screen: left, top, right, bottom, physical pixels.
-    pub rect: (i32, i32, i32, i32),
-}
-
 /// League's own fonts, as files, when they're on this PC.
 #[derive(Default, PartialEq)]
 pub struct Fonts { pub league: Option<Vec<u8>>, pub small: Option<Vec<u8>> }
@@ -502,10 +497,7 @@ impl Painter {
         let bitmap = GpImage(raw);
         let filename = wide(&path.to_string_lossy());
         // SAFETY: bitmap is live, filename is NUL-terminated, PNG_ENCODER is a valid CLSID.
-        let ok = unsafe { GdipSaveImageToFile(bitmap.0, filename.as_ptr(), &PNG_ENCODER, std::ptr::null_mut()) } == 0;
-        drop(bitmap);
-        straight.clear();
-        ok
+        unsafe { GdipSaveImageToFile(bitmap.0, filename.as_ptr(), &PNG_ENCODER, std::ptr::null_mut()) == 0 }
     }
 }
 
@@ -540,8 +532,9 @@ fn paste(g: *mut c_void, pic: *mut c_void, [x, y, w, h]: [i32; 4], matrix: &Colo
 // SAFETY: both names are NUL-terminated or null, and outlive the call.
 fn stand_in() -> isize { unsafe { FindWindowW(wide("RiotWindowClass").as_ptr(), std::ptr::null()) } }
 
-/// League's game window, only while it is in front and not minimised.
-pub fn game() -> Option<Game> {
+/// League's game window, only while it is in front and not minimised: left, top, right and bottom of
+/// its client area on screen, in physical pixels.
+pub fn game() -> Option<(i32, i32, i32, i32)> {
     // Physical pixels on this thread: the exe has no DPI manifest, so Windows would otherwise
     // hand back scaled coordinates that do not match where UpdateLayeredWindow puts the panel.
     // SAFETY: sets a documented per-thread DPI awareness context; has no other effect.
@@ -562,7 +555,7 @@ pub fn game() -> Option<Game> {
         if w <= 0 || h <= 0 { return None; }
         let mut pt = Point { x: 0, y: 0 };
         if ClientToScreen(hwnd, &mut pt) == 0 { return None; }
-        Some(Game { rect: (pt.x, pt.y, pt.x + w, pt.y + h) })
+        Some((pt.x, pt.y, pt.x + w, pt.y + h))
     }
 }
 
@@ -788,8 +781,7 @@ mod tests {
 
 
     #[test]
-    fn game_and_tab_only_read_state() {
-        let _ = tab();
+    fn no_game_is_found_without_one() {
         // x.cmd keeps tests out of a running game, so League is not the foreground window here.
         assert!(game().is_none());
     }

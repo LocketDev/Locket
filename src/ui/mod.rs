@@ -271,16 +271,18 @@ impl State {
         let read = |bytes: Vec<u8>| crate::panel::art(&bytes, ART.0, ART.1).map(|p| Pixels::from_rgba(ART.0 as u32, ART.1 as u32, p));
         if rune::is_headless() { all.push((champion, statics::saved_icon(&path).and_then(read))); return all.last()?.1.clone() }
         all.push((champion, None));
-        let (waker, tx, web) = (self.waker.clone()?, self.tx.clone(), self.engine.as_ref().map_or_else(statics::web, |e| e.web().clone()));
+        let (waker, tx, web) = (self.waker.clone()?, self.tx.clone(), self.web());
         std::thread::spawn(move || { let _ = tx.send(Loaded::Art(champion, statics::icon(&web, &path).and_then(read))); waker() });
         None
     }
+
+    fn web(&self) -> ureq::Agent { self.engine.as_ref().map_or_else(statics::web, |e| e.web().clone()) }
 
     /// What something does, or `None` until it's read.
     fn told(&self, what: What) -> Option<Arc<Told>> {
         if let Some(t) = self.told.borrow().get(&what) { return t.clone() }
         let st = self.view.statics.clone()?;
-        let web = self.engine.as_ref().map_or_else(statics::web, |e| e.web().clone());
+        let web = self.web();
         let keep = |all: Vec<(What, Told)>| self.told.borrow_mut().extend(all.into_iter().map(|(w, t)| (w, Some(Arc::new(t)))));
         if rune::is_headless() { keep(words::tell(&web, &st, what)); return self.told.borrow().get(&what).cloned().flatten() }
         // The abilities of a champion come together.
@@ -299,7 +301,7 @@ impl State {
     /// Fetch icons off the UI thread, a few at a time.
     fn fetch_icons(&self, paths: Vec<String>) {
         let Some(waker) = self.waker.clone().filter(|_| !paths.is_empty()) else { return };
-        let web = self.engine.as_ref().map_or_else(statics::web, |e| e.web().clone());
+        let web = self.web();
         for part in paths.chunks(paths.len().div_ceil(4)) {
             let (part, web, tx, waker) = (part.to_vec(), web.clone(), self.tx.clone(), waker.clone());
             std::thread::spawn(move || for p in part { let bytes = statics::icon(&web, &p); let _ = tx.send(Loaded::Icon(p, bytes)); waker() });

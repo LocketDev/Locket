@@ -47,8 +47,7 @@ pub fn tell(web: &ureq::Agent, st: &Statics, what: What) -> Vec<(What, Told)> {
     let str = |v: &Value| v.as_str().unwrap_or("").to_string();
     let one = |t: Told| vec![(what, t)];
     match what {
-        // Files saved before the texts were kept have to be fetched once more.
-        What::Item(id) => file("item.json", |v| v["data"].as_object().is_some_and(|m| m.values().any(|i| i["description"].is_string()))).map_or(vec![], |v| {
+        What::Item(id) => file("item.json", |v| v["data"].is_object()).map_or(vec![], |v| {
             one(Told { name: st.item(id).into(), icon: Some(st.item_icon(id)), lines: lines(v["data"][id.to_string()]["description"].as_str().unwrap_or("")), ..Told::default() })
         }),
         What::Rune(id) => file("runesReforged.json", Value::is_array).map_or(vec![], |v| {

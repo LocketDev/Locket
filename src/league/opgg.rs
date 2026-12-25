@@ -1,6 +1,7 @@
 //! Builds from OP.GG's public MCP endpoint. It answers in a compact constructor notation
 //! (`Runes(8010,8000,[..],..)` after a `class Runes: id,..` header), so one build is about 1 KB.
 
+use crate::lcu::ids;
 use crate::matchup::Guide;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -79,6 +80,8 @@ pub fn champion_key(name: &str) -> String {
 /// Why a question to OP.GG failed. `Later` may work soon, after the seconds it asked for, if any.
 #[derive(Debug)]
 pub enum Fail { Later(String, Option<u64>), Never(String) }
+
+impl Fail { pub fn said(self) -> String { match self { Fail::Later(e, _) | Fail::Never(e) => e } } }
 
 /// `limit` is the longest one build may take, however many questions it needs.
 pub struct OpGg {
@@ -205,8 +208,6 @@ fn main_lane(v: &Value) -> Option<String> {
 }
 
 fn rate(p: &Value) -> f64 { p["stats"]["role_rate"].as_f64().unwrap_or(0.0) }
-
-fn ids(v: &Value) -> Vec<i64> { v.as_array().into_iter().flatten().filter_map(Value::as_i64).collect() }
 
 fn from_value(v: &Value) -> Option<Build> {
     let d = &v["data"];

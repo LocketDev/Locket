@@ -662,28 +662,4 @@ mod tests {
             assert!((0.0..1.0).contains(&still(o)));
         } }
     }
-
-    /// Written down so it can be laid beside what `design/duels-play.js` does.
-    #[test]
-    fn scenes_can_be_laid_beside_the_design() {
-        let mut out = String::new();
-        for (pair, o) in different() { for i in 0..24 {
-            let p = i as f32 / 24.0 + 0.011;
-            out += &format!("{pair}@{p:.4}");
-            for m in play(&o, p, 450.0, 73.0) { out += &match m {
-                Mark::Zone { from, to, a, .. } => format!(";zone {from:.2} {to:.2} {a:.2}"),
-                Mark::Champion { who, x, y, size, a, stunned, flash, dim } => format!(";{who:?} {x:.2} {y:.2} {size:.2} 0 {a:.2} {stunned} {flash:.2} {dim}"),
-                Mark::Ghost { x, y, a, .. } => format!(";ghost {x:.2} {y:.2} {a:.2}"),
-                Mark::Life { full, lag, .. } => format!(";life {full:.2} {lag:.2}"),
-                Mark::Spell { key, x, y, size, turn, a, .. } => format!(";{key} {x:.2} {y:.2} {size:.2} {turn:.2} {a:.2}"),
-                Mark::Ready { key, second, on, held, used, secs, fill, .. } => format!(";ready {key} {second} {on} {held} {used} {secs} {:.2}", fill.unwrap_or(-1.0)),
-                Mark::Burst { x, y, a } => format!(";burst {x:.2} {y:.2} {a:.2}"),
-                Mark::Shot { x, y, turn, a } => format!(";shot {x:.2} {y:.2} {turn:.2} {a:.2}"),
-                Mark::Casting { full } => format!(";cast {full:.2}"),
-            } }
-            out += &format!(";still {:.3}\n", still(&o));
-        } }
-        std::fs::create_dir_all("target/x").unwrap();
-        std::fs::write("target/x/play.txt", out).unwrap();
-    }
 }

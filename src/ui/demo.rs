@@ -72,6 +72,10 @@ const VEIGAR: i64 = 45;
 const XERATH: i64 = 101;
 
 fn defaults() -> Settings { Settings { runes: true, items: true, spells: true, popup: true, rank: Rank::Emerald, show: true, hud: 0.0 } }
+/// With the usual settings, not the ones on this PC.
+fn show(s: &mut State, v: View) { s.settings = defaults(); s.show(v) }
+/// A ranked draft in mid, without your own games.
+fn select(pick: Pick, build: Build, advice: Advice) -> View { View { build: Some(Arc::new(build)), you: Default::default(), lanes: None, ..mid(pick, advice) } }
 fn statics() -> Arc<Statics> { let st = Statics::load(&statics::web()).unwrap(); st.load_items(&statics::web()); Arc::new(st) }
 fn p(champion: i64, locked: bool, position: &str) -> Pick { Pick { champion, locked, position: position.into(), spells: (4, 14) } }
 fn skills() -> Vec<String> { "QEWQQRQEQERWWEE".chars().map(String::from).collect() }
@@ -169,7 +173,6 @@ fn played(champion: i64, enemy: i64, won: bool, hours: u64) -> Game { Game { id:
 fn kept(items: &[i64], first: i64, minutes: i64, early: usize, g: Game) -> Game { Game { keystone: 8112, first: Some((items[0], first)), items: items.to_vec(), minutes: Some(minutes), early: Some(vec![g.enemy; early]), ..g } }
 
 fn ready(s: &mut State) {
-    s.settings = defaults();
     let pool = vec![
         (AHRI, "mid".into(), blind(0.05, 1.2, vec![ZED])),
         (LISSANDRA, "mid".into(), None),
@@ -179,7 +182,7 @@ fn ready(s: &mut State) {
         (SORAKA, "support".into(), None),
         (266, "top".into(), blind(0.04, 1.4, vec![122])),
     ];
-    s.show(View { phase: Phase::Idle, statics: Some(statics()), ready: Arc::new(pool), you: you(), lanes: lanes(), recent: Arc::new(vec![
+    show(s, View { phase: Phase::Idle, statics: Some(statics()), ready: Arc::new(pool), you: you(), lanes: lanes(), recent: Arc::new(vec![
         kept(&[3118, 3020, 3157, 4645, 3089, 3135], 560, 31, 0, played(AHRI, ZED, true, 2)),
         kept(&[3118, 3020, 3157, 1058], 730, 24, 3, Game { cs: Some(5.3), ..played(AHRI, YASUO, false, 3) }),
         kept(&[6655, 3020, 3157, 4645], 610, 27, 1, played(LISSANDRA, AHRI, true, 26)),
@@ -197,19 +200,16 @@ fn typed(s: &mut State) { ready(s); s.find = Some("ka".into()) }
 fn closed(s: &mut State) { ready(s); s.view.phase = Phase::NoClient; s.view.you = Arc::new(You { rank: None, ..(*you()).clone() }) }
 
 fn waiting(s: &mut State) {
-    s.settings = defaults();
-    s.show(View { phase: Phase::NoClient, ..View::default() });
+    show(s, View { phase: Phase::NoClient, ..View::default() });
 }
 
 fn settings(s: &mut State) {
-    s.settings = defaults();
     s.settings_open = true;
     s.delete = Delete::Idle;
-    s.show(View { phase: Phase::Idle, ..View::default() });
+    show(s, View { phase: Phase::Idle, ..View::default() });
 }
 
 fn bans(s: &mut State) {
-    s.settings = defaults();
     let advice = Advice {
         banning: true,
         bans: vec![
@@ -219,32 +219,28 @@ fn bans(s: &mut State) {
         ],
         ..five()
     };
-    s.show(mid(p(0, false, "mid"), advice));
+    show(s, mid(p(0, false, "mid"), advice));
 }
 
 /// Filled into a lane you don't play, so there's nothing to go on.
 fn bans_none(s: &mut State) {
-    s.settings = defaults();
-    s.show(View { position: "support".into(), ..mid(p(0, false, "support"), Advice { banning: true, ..Default::default() }) });
+    show(s, View { position: "support".into(), ..mid(p(0, false, "support"), Advice { banning: true, ..Default::default() }) });
 }
 
 fn pick_unknown(s: &mut State) {
-    s.settings = defaults();
-    s.show(mid(p(0, false, "mid"), five()));
+    show(s, mid(p(0, false, "mid"), five()));
 }
 
 /// The lane isn't known either, and nothing is saved for the champion on top.
 fn pick_no_lane(s: &mut State) {
-    s.settings = defaults();
-    s.show(View { position: String::new(), ..mid(p(0, false, ""), Advice { builds: Default::default(), ..five() }) });
+    show(s, View { position: String::new(), ..mid(p(0, false, ""), Advice { builds: Default::default(), ..five() }) });
 }
 
 fn pick(s: &mut State) {
-    s.settings = defaults();
     let row = |champion, games, wins, r| (Choice { champion, matchup: Some(Matchup::new(games, wins, None, None)), blind: None }, r);
     let none = Record::default();
     let choices = vec![row(XERATH, 1335, 713, none), row(AHRI, 4119, 2104, Record { wins: 3, losses: 1 }), row(VEX, 920, 470, none), row(LISSANDRA, 2947, 1494, none), row(VEIGAR, 61, 31, none)];
-    s.show(View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), Advice { choices, mates: vec![266, 64, 222, 412], ..against_zed() }) });
+    show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), Advice { choices, mates: vec![266, 64, 222, 412], ..against_zed() }) });
 }
 
 /// Nobody can say yet which of these is in your lane.
@@ -255,27 +251,23 @@ fn unclear(enemies: Vec<i64>, advice: Advice) -> Advice {
 }
 
 fn pick_maybe(s: &mut State) {
-    s.settings = defaults();
     let mut advice = unclear(vec![254, YASUO, 80], five());
     advice.choices.swap(0, 1);
-    s.show(View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), advice) });
+    show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), advice) });
 }
 
 /// Locked in, and their whole team is there, but it could still be any of them.
 fn build_maybe(s: &mut State) {
-    s.settings = defaults();
-    s.show(View { build: Some(Arc::new(ahri_build())), note: Some((true, "Runes, items and spells imported".into())), ..mid(p(AHRI, true, "mid"), unclear(vec![YASUO, 517, 50, SYNDRA, 3], Advice { tables: tables(), ..Advice::default() })) });
+    show(s, View { build: Some(Arc::new(ahri_build())), note: Some((true, "Runes, items and spells imported".into())), ..mid(p(AHRI, true, "mid"), unclear(vec![YASUO, 517, 50, SYNDRA, 3], Advice { tables: tables(), ..Advice::default() })) });
 }
 
 /// Locked in before anyone on their side.
 fn build_first(s: &mut State) {
-    s.settings = defaults();
-    s.show(View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, true, "mid"), Advice { tables: tables(), ..Advice::default() }) });
+    show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, true, "mid"), Advice { tables: tables(), ..Advice::default() }) });
 }
 
 fn build(s: &mut State) {
-    s.settings = defaults();
-    s.show(View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, true, "mid"), against_zed()) });
+    show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, true, "mid"), against_zed()) });
 }
 
 /// Any lane at any moment of it: `HEXLITE_DUEL=114-412-0-0.3` is Fiora into Thresh, the first answer, at 30% of the loop.
@@ -287,7 +279,7 @@ fn duel(s: &mut State) {
     build(s);
     let advice = ahri_advice(vec![foe, 254, 51], foe);
     let v = View { pick: p(me, true, "mid"), advice: Arc::new(advice), ..s.view.clone() };
-    s.show(v);
+    show(s, v);
     (s.answer, s.loop_at) = (answer as usize, want.next().and_then(|w| w.parse().ok()));
 }
 
@@ -300,12 +292,8 @@ fn tip_rune(s: &mut State) { tip(s, What::Rune(8112), "rune") }
 fn tip_ability(s: &mut State) { tip(s, What::Ability(ZED, 'W'), "theirs") }
 
 fn build_late(s: &mut State) {
-    s.settings = defaults();
     let advice = Advice { late: Some(AHRI), ..Advice::default() };
-    s.show(View {
-        phase: Phase::Select, mode: "ranked".into(), position: "mid".into(), pick: p(YASUO, false, "mid"),
-        build: Some(Arc::new(yasuo_build())), advice: Arc::new(advice), statics: Some(statics()), ..View::default()
-    });
+    show(s, select(p(YASUO, false, "mid"), yasuo_build(), advice));
 }
 
 /// The mockup's own draft with its numbers, to lay beside `design/ui.html`: Enemy shown, and Locked in.
@@ -325,24 +313,21 @@ fn design(champion: i64, choices: Vec<(Choice, Record)>) -> View {
 }
 
 fn design_pick(s: &mut State) {
-    s.settings = defaults();
     let row = |champion, games, wins| (Choice { champion, matchup: Some(Matchup::new(games, wins, None, None)), blind: None }, Record::default());
-    s.show(design(0, vec![row(266, 2482, 1224), row(164, 1839, 899), row(82, 1994, 965)]));
+    show(s, design(0, vec![row(266, 2482, 1224), row(164, 1839, 899), row(82, 1994, 965)]));
 }
 
 fn design_build(s: &mut State) {
-    s.settings = defaults();
-    s.show(design(266, vec![]));
+    show(s, design(266, vec![]));
 }
 
 /// Red Kayn chosen over the popular Blue.
 fn build_styles(s: &mut State) {
-    s.settings = defaults();
     let page = |primary_style, sub_style, primary: [i64; 4], secondary: [i64; 2]| Some(Page { primary_style, sub_style, primary: primary.into(), secondary: secondary.into(), shards: vec![5008, 5008, 5001], games: 900, wins: 450 });
     let blue = Style { name: "Blue", page: page(8100, 8300, [8128, 8143, 8140, 8105], [8304, 8347]), core: vec![6699, 6696, 3814], boots: vec![3158], late: [vec![6694, 6695], vec![3026], vec![3142]] };
     let red = Style { name: "Red", page: page(8000, 8200, [8010, 9111, 9105, 8299], [8234, 8236]), core: vec![6692, 3071, 6333], boots: vec![3047], late: [vec![3065, 2517], vec![3026], vec![3161]] };
     let build = Build { position: "jungle".into(), primary_style: 8100, sub_style: 8300, primary: vec![8128, 8143, 8140, 8105], core: vec![6699, 3071, 6696], boots: vec![3158], spells: vec![4, 11], starter: vec![1102], ..ahri_build() };
-    s.show(View {
+    show(s, View {
         phase: Phase::Select, mode: "ranked".into(), position: "jungle".into(), pick: p(141, true, "jungle"),
         build: Some(Arc::new(build)), style: Some(red.clone()), advice: Arc::new(Advice { styles: vec![blue, red], ..Advice::default() }), statics: Some(statics()), ..View::default()
     });
@@ -350,7 +335,6 @@ fn build_styles(s: &mut State) {
 
 /// Katarina into Ahri with OP.GG's numbers of 25 December 2026. Electrocute buys ability power, Conqueror doesn't.
 fn katarina(s: &mut State, chosen: Option<usize>) {
-    s.settings = defaults();
     let page = |primary_style, sub_style, primary: [i64; 4], secondary: [i64; 2], games, wins| Page { primary_style, sub_style, primary: primary.into(), secondary: secondary.into(), shards: vec![5008, 5008, 5001], games, wins };
     let pages = vec![
         page(8100, 8000, [8112, 8143, 8140, 8105], [8014, 9111], 1673, 852),
@@ -368,56 +352,34 @@ fn katarina(s: &mut State, chosen: Option<usize>) {
     };
     let shoes = vec![(3020, 4720), (3111, 1014), (3008, 523), (3047, 164)];
     let advice = Advice { good: vec![], pages: pages.clone(), slots, shoes, ..ahri_advice(vec![DARIUS, 254, AHRI, 51, 267], AHRI) };
-    s.show(View {
-        phase: Phase::Select, mode: "ranked".into(), position: "mid".into(), pick: p(KATARINA, true, "mid"),
-        build: Some(Arc::new(build)), page: chosen.map(|n| pages[n].clone()), advice: Arc::new(advice), statics: Some(statics()), ..View::default()
-    });
+    show(s, View { page: chosen.map(|n| pages[n].clone()), ..select(p(KATARINA, true, "mid"), build, advice) });
 }
 
 fn build_runes(s: &mut State) { katarina(s, None) }
 fn build_other_runes(s: &mut State) { katarina(s, Some(1)) }
 
 fn build_few_games(s: &mut State) {
-    s.settings = defaults();
     let mut b = ahri_build();
     b.rune_games = 41;
     b.rune_wins = 24;
     let mut advice = against_zed();
     advice.pages.clear();
     advice.good.clear();
-    advice.note = None;
     advice.record = Record::default();
     if let Some(v) = advice.versus.as_mut() { v.matchup = Some(Matchup::new(61, 30, None, None)) }
-    s.show(View {
-        phase: Phase::Select, mode: "ranked".into(), position: "mid".into(), pick: p(AHRI, true, "mid"),
-        build: Some(Arc::new(b)), advice: Arc::new(advice), statics: Some(statics()), ..View::default()
-    });
+    show(s, select(p(AHRI, true, "mid"), b, advice));
 }
 
 fn build_loading(s: &mut State) {
-    s.settings = defaults();
-    s.show(View {
-        phase: Phase::Select, mode: "ranked".into(), position: "mid".into(), pick: p(AHRI, false, "mid"),
-        loading: true, statics: Some(statics()), ..View::default()
-    });
+    show(s, View { loading: true, build: None, ..select(p(AHRI, false, "mid"), Build::default(), Advice::default()) });
 }
 
 fn build_failed(s: &mut State) {
-    s.settings = defaults();
-    s.show(View {
-        phase: Phase::Select, mode: "ranked".into(), position: "mid".into(), pick: p(AHRI, true, "mid"),
-        build: Some(Arc::new(ahri_build())), note: Some((false, "All your rune pages are in use. Delete one and hexlite will use that slot from then on.".into())),
-        advice: Arc::new(against_zed()), statics: Some(statics()), ..View::default()
-    });
+    show(s, View { note: Some((false, "All your rune pages are in use. Delete one and hexlite will use that slot from then on.".into())), ..select(p(AHRI, true, "mid"), ahri_build(), against_zed()) });
 }
 
 fn build_old(s: &mut State) {
-    s.settings = defaults();
-    s.show(View {
-        phase: Phase::Select, mode: "ranked".into(), position: "mid".into(), pick: p(AHRI, true, "mid"),
-        build: Some(Arc::new(ahri_build())), note: Some((false, "Couldn't refresh the build. Build saved 2 days ago, patch 16.23".into())),
-        advice: Arc::new(against_zed()), statics: Some(statics()), ..View::default()
-    });
+    show(s, View { note: Some((false, "Couldn't refresh the build. Build saved 2 days ago, patch 16.23".into())), ..select(p(AHRI, true, "mid"), ahri_build(), against_zed()) });
 }
 
 fn build_imported(s: &mut State) { build(s); s.view.note = Some((true, "Runes, items and spells imported. Build saved 2 days ago, patch 16.23".into())) }
@@ -426,21 +388,19 @@ fn build_kept_failed(s: &mut State) { build(s); s.view.note = Some((false, forma
 fn build_kept(s: &mut State) { build(s); s.view.note = Some((true, format!("Items and spells imported. {}", crate::engine::KEPT))) }
 
 fn build_aram(s: &mut State) {
-    s.settings = defaults();
     let mut b = ahri_build();
     b.rank.clear();
     b.rune_games = 18320;
     b.rune_wins = 9650;
     b.overall = Some((66384, 0.53));
     let advice = Advice { bench: vec![(SYNDRA, 66384, 0.53), (AHRI, 51200, 0.51), (SORAKA, 48210, 0.50), (KATARINA, 22100, 0.48)], ..Advice::default() };
-    s.show(View {
+    show(s, View {
         phase: Phase::Select, mode: "aram".into(), position: "mid".into(), pick: p(SYNDRA, true, ""),
         build: Some(Arc::new(b)), advice: Arc::new(advice), statics: Some(statics()), ..View::default()
     });
 }
 
 fn long_names(s: &mut State) {
-    s.settings = defaults();
     let b = Build {
         position: "mid".into(), primary_style: 8300, sub_style: 8400, primary: vec![8360, 8306, 8352, 8410], secondary: vec![8429, 8242],
         shards: vec![5008, 5008, 5001], rune_games: 123456, rune_wins: 60000, spells: vec![4, 14], starter: vec![1056, 2003], boots: vec![3047, 3111],
@@ -463,20 +423,16 @@ fn long_names(s: &mut State) {
         ],
         compared: true,
         record: Record { wins: 12, losses: 3 },
-        note: Some("Respect level 6 and her silence".into()),
         ..Advice::default()
     };
-    s.show(View {
-        phase: Phase::Select, mode: "ranked".into(), position: "mid".into(), pick: p(AHRI, true, "mid"),
-        build: Some(Arc::new(b)), advice: Arc::new(advice), statics: Some(statics()), ..View::default()
-    });
+    show(s, select(p(AHRI, true, "mid"), b, advice));
 }
 
 /// The enemy team of the approved mockup, while the game runs.
 fn game(s: &mut State) {
     design_build(s);
     let v = View { phase: Phase::Game, look: Look::Game, ..s.view.clone() };
-    s.show(v);
+    show(s, v);
 }
 
 fn no_plan(s: &mut State) {
@@ -499,17 +455,16 @@ fn settings_delete(s: &mut State) { settings(s); s.delete = super::Delete::Confi
 fn browse(s: &mut State) {
     build(s);
     let v = View { phase: Phase::Idle, look: Look::Browse, note: None, pick: p(AHRI, false, "mid"), advice: Arc::new(ahri_advice(vec![YASUO, 112, ZED, 777], YASUO)), ..s.view.clone() };
-    s.show(v);
+    show(s, v);
 }
 
 /// A custom game: League names no lane, and nothing is known about the draft.
 fn no_lane(s: &mut State) {
     ready(s);
     let v = View { phase: Phase::Select, mode: "ranked".into(), ..s.view.clone() };
-    s.show(v);
+    show(s, v);
 }
 
 fn first_run(s: &mut State) {
-    s.settings = defaults();
-    s.show(View { phase: Phase::Idle, statics: Some(statics()), ..View::default() });
+    show(s, View { phase: Phase::Idle, statics: Some(statics()), ..View::default() });
 }

@@ -20,20 +20,19 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, tall: f32) -> (El, El
         let over = row().absolute(pad, 7.0).w(width - pad - s.buttons.get() - 6.0).items_center().child(field).child(el().grow(1.0)).child(gear());
         lane::hero(s, room, width, tall, champion, say, under).child(over)
     };
-    let plain = |t: &str| under(t);
     let Some(st) = v.statics.as_deref() else {
         let (say, words) = if v.phase == Phase::NoClient { ("Waiting for League", "Loading champions") } else { ("Ready", "Loading names and icons") };
-        return (top(say, plain(words), 0), page)
+        return (top(say, under(words), 0), page)
     };
     // The champion you play most stands for you until there's a draft.
     let me = v.ready.first().map_or(0, |r| r.0);
     let r = v.you.records.get(&me).copied().unwrap_or_default();
     let say = if v.phase == Phase::Game { "In game".into() } else if r.wins + r.losses > 1 { format!("You won {} of {} with {}", r.wins, r.wins + r.losses, st.champion(me)) } else if me > 0 { st.champion(me).to_string() } else if v.phase == Phase::NoClient { "Waiting for League".into() } else { "Ready".into() };
     let under = match &v.you.rank {
-        _ if v.phase == Phase::Game => plain("hexlite wasn't open in champ select, so there's no plan"),
-        Some(r) => row().items_center().gap(6.0).child(mark(s, &format!("rank-{}", r.tier), 22.0)).child(plain(&format!("{}, {} LP", r.name(), r.points))),
-        None if me == 0 => plain("Your build shows up here in champ select"),
-        None => plain(lane_name(&v.ready[0].1)),
+        _ if v.phase == Phase::Game => under("hexlite wasn't open in champ select, so there's no plan"),
+        Some(r) => row().items_center().gap(6.0).child(mark(s, &format!("rank-{}", r.tier), 22.0)).child(under(&format!("{}, {} LP", r.name(), r.points))),
+        None if me == 0 => under("Your build shows up here in champ select"),
+        None => under(lane_name(&v.ready[0].1)),
     };
     let few = v.recent.is_empty();
     let champions = v.ready.iter().take(if few { 8 } else { 4 }).map(|(c, lane, _)| champion(s, room, st, *c, lane)).collect::<Vec<_>>();

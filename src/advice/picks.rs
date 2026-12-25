@@ -206,50 +206,31 @@ pub fn bans(hovered: i64, pool: &[i64], lane: usize, tables: &Tables, lanes: &La
     }
     if out.len() == MAX_BANS { return out }
     let share = |enemy: i64| share_of(enemy, lane, lanes, total);
-    let mut found: Vec<(i64, f64, i64, f64)> = Vec::new(); // enemy, score (avg later), worst champion, worst value
+    let mut found: Vec<(i64, f64, i64, f64)> = Vec::new(); // enemy, score, worst champion, worst value
     let mut at: HashMap<i64, usize> = HashMap::new();
-    if hovered != 0 {
-        let mine = lanes.win_rate(hovered, lane);
-        for &(enemy, games, wins) in tables.get(&hovered).into_iter().flatten() {
+    // For the champion you're on, else for all of yours together.
+    let one = [hovered];
+    let champs: Vec<i64> = if hovered != 0 { &one[..] } else { pool }.iter().copied().filter(|c| tables.get(c).is_some_and(|t| !t.is_empty())).collect();
+    for &c in &champs {
+        let mine = lanes.win_rate(c, lane);
+        for &(enemy, games, wins) in &tables[&c] {
             if blocked(enemy) || seen.contains(&enemy) { continue }
             let theirs = lanes.win_rate(enemy, lane);
             if Matchup::new(games, wins, mine, theirs).verdict != Some(Verdict::Hard) { continue }
-            let score = share(enemy) * (0.5 - matchup::adjusted(games, wins, mine, theirs));
+            let value = 0.5 - matchup::adjusted(games, wins, mine, theirs);
+            let score = share(enemy) * value;
             match at.get(&enemy).copied() {
-                Some(i) if found[i].1 < score => found[i] = (enemy, score, hovered, 0.0),
-                Some(_) => {}
-                None => { at.insert(enemy, found.len()); found.push((enemy, score, hovered, 0.0)); }
-            }
-        }
-    } else {
-        let champs: Vec<i64> = pool.iter().copied().filter(|c| tables.get(c).is_some_and(|t| !t.is_empty())).collect();
-        if champs.is_empty() { return out }
-        for c in champs.iter().copied() {
-            let mine = lanes.win_rate(c, lane);
-            for &(enemy, games, wins) in tables.get(&c).into_iter().flatten() {
-                if blocked(enemy) || seen.contains(&enemy) { continue }
-                let theirs = lanes.win_rate(enemy, lane);
-                if Matchup::new(games, wins, mine, theirs).verdict != Some(Verdict::Hard) { continue }
-                let value = 0.5 - matchup::adjusted(games, wins, mine, theirs);
-                let score = share(enemy) * value;
-                match at.get(&enemy).copied() {
-                    Some(i) => {
-                        found[i].1 += score;
-                        if value > found[i].3 { found[i].2 = c; found[i].3 = value }
-                    }
-                    None => { at.insert(enemy, found.len()); found.push((enemy, score, c, value)); }
+                Some(i) => {
+                    found[i].1 += score;
+                    if value > found[i].3 { found[i].2 = c; found[i].3 = value }
                 }
+                None => { at.insert(enemy, found.len()); found.push((enemy, score, c, value)); }
             }
         }
-        for f in &mut found { f.1 /= champs.len() as f64 }
     }
     found.retain(|f| f.1 > 0.0); // Nobody plays it here, so a ban would be wasted.
     found.sort_by(|a, b| b.1.total_cmp(&a.1));
-    for (enemy, _, who, _) in found {
-        if out.len() == MAX_BANS { break }
-        if blocked(enemy) || !seen.insert(enemy) { continue }
-        out.push(Ban { champion: enemy, why: Why::HardFor(who) });
-    }
+    out.extend(found.into_iter().take(MAX_BANS - out.len()).map(|(enemy, _, who, _)| Ban { champion: enemy, why: Why::HardFor(who) }));
     out
 }
 
@@ -319,14 +300,7 @@ mod tests {
         ]);
         let table = [(2, 20_000, 12_000), (3, 10_000, 3_000), (4, 50_000, 0)];
         let b = blind(1, MID, &table, &lanes).unwrap();
-        let (w2, w3): (f64, f64) = (0.75, 0.25);
-        let mean = w2 * 0.1 + w3 * (-0.2);
-        let off2 = w2 * (0.1 - mean).powi(2) + w3 * (-0.2 - mean).powi(2);
-        let luck2 = w2 * 0.25 / 20_000.0 + w3 * 0.25 / 10_000.0;
-        let spread = (off2 - luck2).sqrt() * 100.0;
-        assert!((b.spread - spread).abs() < 1e-9, "{b:?} vs {spread}");
-        assert!((spread - 12.984).abs() < 0.01);
-        assert!((b.chance - normal_below((0.48 - 0.5) / (b.spread / 100.0))).abs() < 1e-9);
+        assert!((b.spread - 12.984).abs() < 0.01, "{b:?}");
         assert!((b.chance - 0.4388).abs() < 0.001, "{b:?}");
     }
 

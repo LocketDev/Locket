@@ -12,19 +12,12 @@ const scene=(()=>{
  // An ability without its frame: the picture fades out at the rim, so it reads as the ability and not as a button.
  function light(a,z,grey){const im=get(spell(a)),id=[a.icon,z|0,grey].join();if(!ok(im))return null;if(cache.has(id))return cache.get(id);
   const cv=sheet(z,z),g=cv.getContext('2d'),c=im.naturalWidth*.05;g.imageSmoothingQuality='high';if(grey)g.filter='grayscale(1)';g.drawImage(im,c,c,im.naturalWidth-2*c,im.naturalWidth-2*c,0,0,z,z);g.filter='none';g.globalCompositeOperation='destination-in';const r=g.createRadialGradient(z/2,z/2,z*.33,z/2,z/2,z*.51);r.addColorStop(0,'#000');r.addColorStop(1,'#0000');g.fillStyle=r;g.fillRect(0,0,z,z);cache.set(id,cv);return cv}
- // Stands in for the app's own curve.
- const CURVE=[[0,.70],[.06,.70],[.11,.80],[.15,.96],[.19,.94],[.24,.84],[.38,.60],[.43,.44],[.47,.22],[.54,.17],[.62,.18],[.74,.12],[.86,.04],[.94,.02],[1,.03]];
- function curve(w,h){const mid=.46,pt=([x,y])=>(x*w).toFixed(1)+','+(y*h).toFixed(1),i=7,t=(mid-CURVE[i-1][1])/(CURVE[i][1]-CURVE[i-1][1]),cut=[CURVE[i-1][0]+(CURVE[i][0]-CURVE[i-1][0])*t,mid],a=[...CURVE.slice(0,i),cut],b=[cut,...CURVE.slice(i)],
-  side=(pts,c,n)=>`<path d="M${pt([pts[0][0],mid])} L${pts.map(pt).join(' L')} L${pt([pts.at(-1)[0],mid])}Z" fill="url(#c${n})"/><polyline points="${pts.map(pt).join(' ')}" fill="none" stroke="${c}" stroke-width="2.6" stroke-linejoin="round"/>`,
-  chip=(x,y,t)=>`<circle cx="${x*w}" cy="${y*h}" r="9.5" fill="#dfe2e5"/><text x="${x*w}" y="${y*h+4}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#141517">${t}</text>`;
-  return`<svg width="${w}" height="${h+16}"><defs><linearGradient id="cu" x2="0" y2="1"><stop stop-color="${UP}" stop-opacity=".7"/><stop offset="1" stop-color="${UP}" stop-opacity=".18"/></linearGradient><linearGradient id="cd" x2="0" y2="1"><stop stop-color="${DOWN}" stop-opacity=".18"/><stop offset="1" stop-color="${DOWN}" stop-opacity=".7"/></linearGradient></defs>${side(a,DOWN,'d')}${side(b,UP,'u')}<line x1="0" x2="${w}" y1="${mid*h}" y2="${mid*h}" stroke="#fff" stroke-opacity=".35"/>${chip(.294,.75,6)}${chip(.47,.22,9)}${[[0,'Level 1','start'],[.294,'6','middle'],[.588,'11','middle'],[.88,'16','middle'],[1,'18','middle']].map(([x,t,k])=>`<text x="${x*w}" y="${h+13}" text-anchor="${k}" font-size="11" fill="#9aa0a6">${t}</text>`).join('')}</svg>`}
-
  const all=new Set;
- function scene(me,foe,{w=640,h=296,zoom=1,at,curve:withCurve=true,place='You',say=['Play safe until level 9','Even lane','51.1% of 4,119 games']}={}){
+ function scene(me,foe,{w=640,h=296,zoom=1,at,curve,place='You',say=['Play safe until level 9','Even lane','51.1% of 4,119 games']}={}){
   const root=document.createElement('div'),list=answers(me,foe),dpr=zoom*(window.devicePixelRatio||1),roomy=w>=760;let on=0,start=performance.now();
   root.className='scene'+(roomy?' roomy':'');root.style.cssText=`--w:${w};--h:${h};zoom:${zoom}`;
-  const aw=w*(w>1000?.34:.37),band=withCurve?h*.625:h*.42,cw=w-2*aw*.86,ch=h-(roomy?232:222);
-  root.innerHTML=`<canvas></canvas>${withCurve?`<div style="position:absolute;left:${aw*.86}px;top:${roomy?66:60}px">${(typeof withCurve=='function'?withCurve:curve)(cw,ch)}</div><div class="top"><b>${say[0]}</b><span><i>${say[1]}</i>${say[2]}</span></div>`:''}<canvas></canvas><div class="who me"><b>${me.name}</b><small>${place}</small></div><div class="who foe"><b>${foe.name}</b><small>Your lane</small></div><div class="do"></div>`;
+  const aw=w*(w>1000?.34:.37),cw=w-2*aw*.86,ch=h-(roomy?232:222),chart=typeof curve=='function'?curve(cw,ch):'',withCurve=!!chart,band=withCurve?h*.625:h*.42;
+  root.innerHTML=`<canvas></canvas>${withCurve?`<div style="position:absolute;left:${aw*.86}px;top:${roomy?66:60}px">${chart}</div><div class="top"><b>${say[0]}</b><span><i>${say[1]}</i>${say[2]}</span></div>`:''}<canvas></canvas><div class="who me"><b>${me.name}</b><small>${place}</small></div><div class="who foe"><b>${foe.name}</b><small>Your lane</small></div><div class="do"></div>`;
   const glow=sheet(1,1),[back,front]=root.querySelectorAll('canvas'),words=root.querySelector('.do');for(const c of[back,front]){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
   const tone=a=>a.tone=='in'||a.tone=='out'?a.tone:'';
   const show=()=>{const a=list[on];words.innerHTML=`<button class="now" aria-label="${a.head}. ${a.say}. Play again"><b class="${tone(a)}">${a.head}</b><span>${a.say}</span></button><div class="also"></div>`;words.firstChild.onclick=()=>start=performance.now();

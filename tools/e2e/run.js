@@ -44,7 +44,7 @@ t.run(async()=>{
   check('full rune pages: own page untouched, items still set',s.pages.length==1&&s.pages[0].id==1&&s.sets.itemSets.some(x=>x.title.includes("Kai'Sa")),s);
   stop()
   fs.writeFileSync('data/hexlite/settings.json','{"runes":true,"items":true,"spells":false,"popup":false}');await step('lobby');start();await until(s=>s.clients==1);
-  s=await step('state');s.pages.length;await step('room');await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);p=ps();
+  s=await step('state');await step('room');await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);p=ps();
   check('popup off: tray imports by itself, no window',mine(s).length==1&&p.length==1&&p[0].mode=='--tray',{p,pages:s.pages});
   // A: room for another page: post the new one first, then delete older hexlite pages.
   await until(s=>s.sets.itemSets.some(x=>x.title=='Hexlite: Ashe Top'),3000);

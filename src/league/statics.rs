@@ -40,7 +40,7 @@ fn text(agent: &ureq::Agent, url: &str, secs: u64) -> Result<String, String> {
 
 /// One of a patch's data files, from disk or else Riot's CDN.
 fn file(agent: &ureq::Agent, version: &str, name: &str) -> Result<Value, String> {
-    match saved(&dir(), version, name).filter(|v| name != "item.json" || priced(v)) { Some(v) => Ok(v), None => fetch(agent, version, name) }
+    match saved(&dir(), version, name) { Some(v) => Ok(v), None => fetch(agent, version, name) }
 }
 
 pub fn fetch(agent: &ureq::Agent, version: &str, name: &str) -> Result<Value, String> {
@@ -54,9 +54,6 @@ pub fn fetch(agent: &ureq::Agent, version: &str, name: &str) -> Result<Value, St
     Ok(v)
 }
 
-/// Item files saved before prices were kept have to be fetched once more.
-fn priced(items: &Value) -> bool { items["data"].as_object().is_some_and(|m| m.values().any(|i| i["gold"]["total"].as_i64().is_some_and(|g| g > 0))) }
-
 pub fn saved(home: &Path, version: &str, name: &str) -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(home.join(version).join(name)).ok()?).ok() }
 
 /// A patch number we can safely use as a folder name.
@@ -67,7 +64,7 @@ impl Statics {
     pub fn saved(home: &Path) -> Option<Statics> {
         let version = std::fs::read_to_string(home.join("patch.txt")).ok().filter(|v| is_patch(v))?;
         let s = Statics::read(&version, |name| saved(home, &version, name).ok_or_else(String::new)).ok()?;
-        if let Some(v) = saved(home, &version, "item.json").filter(priced) { s.set_items(&v) }
+        if let Some(v) = saved(home, &version, "item.json") { s.set_items(&v) }
         Some(s)
     }
 
@@ -165,8 +162,7 @@ pub fn icon(agent: &ureq::Agent, path: &str) -> Option<Vec<u8>> {
     if let Some(b) = saved_icon(path) { return Some(b) }
     let file = icon_file(path);
     let b = agent.get(format!("{CDN}/{path}")).call().ok()?.body_mut().with_config().limit(4 << 20).read_to_vec().ok()?;
-    let _ = std::fs::create_dir_all(file.parent()?);
-    let _ = std::fs::write(&file, &b);
+    let _ = cache::write(&file, &b);
     Some(b)
 }
 
@@ -180,9 +176,7 @@ pub fn hud(agent: &ureq::Agent, name: &str) -> Option<Vec<u8>> {
     if let Some(b) = saved_hud(name) { return Some(b) }
     let folder = if name.ends_with(".otf") { "fonts" } else { "lol" };
     let b = agent.get(format!("https://raw.communitydragon.org/latest/game/assets/ux/{folder}/{name}")).call().ok()?.body_mut().with_config().limit(4 << 20).read_to_vec().ok()?;
-    std::fs::create_dir_all(dir().join("hud")).ok()?;
-    let part = dir().join("hud").join(format!("{name}.part"));
-    std::fs::write(&part, &b).and_then(|_| std::fs::rename(&part, dir().join("hud").join(name))).ok()?;
+    cache::write(&dir().join("hud").join(name), &b).ok()?;
     Some(b)
 }
 
@@ -212,8 +206,6 @@ mod tests {
         let s = Statics::saved(&d).unwrap();
         assert_eq!((s.champion(266), s.item(1055), s.version.as_str()), ("Aatrox", "Doran's Blade", "16.24.1"));
         assert_eq!((s.gold(1055), s.gold(1), s.parts(3071), s.parts(1055)), (Some(450), None, &[3133, 3044][..], &[][..]));
-        put("16.24.1/item.json", r#"{"data": {"1055": {"name": "Doran's Blade"}}}"#);
-        assert!(Statics::saved(&d).unwrap().items.get().is_none(), "saved before prices were kept: fetched again");
         put("16.24.1/champion.json", "{\"data\": ");
         assert!(Statics::saved(&d).is_none(), "damaged files are not used");
         put("patch.txt", "../elsewhere");
