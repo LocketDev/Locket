@@ -1,0 +1,11 @@
+/* The lane, played out by the two portraits at the top of the window. One unit is one pixel of the smallest window. */
+.scene{position:relative;overflow:hidden;color:#eceef0;font-family:App,Barlow,system-ui,sans-serif;font-weight:500;width:calc(var(--w)*1px);height:calc(var(--h)*1px);background:#101214}
+.scene canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.scene svg{position:absolute;overflow:visible}
+.scene .top,.scene .do{position:absolute;left:0;right:0;text-align:center}.scene .top{top:10px}.scene .top b{display:block;font-size:21px;line-height:26px;font-weight:600}.scene.roomy .top b{font-size:26px;line-height:31px}
+.scene .top span{font-size:14px;line-height:19px;color:#9aa0a6}.scene .top i{font-style:normal;color:#eceef0;margin:0 6px}
+.scene .do{bottom:6px;display:flex;flex-direction:column;align-items:center}.scene button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer}.scene button:focus-visible{outline:2px solid #eceef0;outline-offset:3px;border-radius:4px}
+.scene .now b{display:block;font-weight:600;font-size:23px;line-height:26px}.scene.roomy .now b{font-size:27px;line-height:31px}.scene .now span{display:block;font-size:14px;line-height:18px;color:#c9cdd1}
+.scene .in{color:#6fd08c}.scene .out{color:#ff7b6b}
+.scene .also{display:flex;gap:18px;height:24px;margin-top:4px;align-items:center}.scene .also button{display:flex;align-items:center;gap:6px;font-size:14px;opacity:.8}.scene .also button:hover{opacity:1}.scene .also img{width:20px;height:20px;border-radius:4px}
+.scene .who{position:absolute;bottom:9px;width:116px}.scene .who b{display:block;font-weight:600;font-size:21px;line-height:25px;white-space:nowrap}.scene.roomy .who b{font-size:25px;line-height:29px}.scene .who small{display:block;font-size:13px;line-height:16px;color:#9aa0a6;font-weight:400}
+.scene .me{left:16px}.scene .foe{right:16px;text-align:right}.scene.roomy .me{left:28px}.scene.roomy .foe{right:28px}

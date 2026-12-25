@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>hexlite UI</title>
+<style>
+@font-face{font-family:Barlow;font-weight:400;src:url(../barlow-400.woff2)}@font-face{font-family:Barlow;font-weight:500;src:url(../barlow-500.woff2)}@font-face{font-family:Barlow;font-weight:600;src:url(../barlow-600.woff2)}
+/* Glance first: icons and one number. Every explanation is on hover. */
+:root{--ground:#24262c;--raised:#33363e;--slot:#5d626e;--text:#f6f6f7;--dim:#a6aab4;--on:#f6f6f7;--onink:#24262c;--good:#5fd38a;--even:#f6f6f7;--hard:#ff7468;--t8000:#f0c75e;--t8100:#f0636b;--t8200:#a79bff;--t8300:#5cc8dc;--t8400:#7fd47a}
+[data-look=client]{--ground:#0f1d30;--raised:#1d2f47;--slot:#4a607c;--text:#f3ead7;--dim:#98a6b8;--on:#d0ae6c;--onink:#0f1d30;--even:#f3ead7}
+[data-look=light]{--ground:#fafafa;--raised:#e7e8eb;--slot:#a9adb7;--text:#1d1f24;--dim:#5f6470;--on:#1d1f24;--onink:#fff;--good:#11803f;--even:#1d1f24;--hard:#cc2f26;--t8000:#b98200;--t8100:#cf3440;--t8200:#6a58d6;--t8300:#0b8499;--t8400:#2f8a35}
+*{box-sizing:border-box;margin:0;min-width:0}
+body{background:#c9cbd0;color:#1d1f24;font:500 15px/1.2 Barlow,'Segoe UI',sans-serif;min-height:100vh}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}button:focus-visible{outline:2px solid var(--on);outline-offset:2px}
+#bar{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 16px;background:#e4e5e8}#bar div{display:flex;flex-wrap:wrap;gap:3px;align-items:center}#bar span{margin-right:5px;color:#5f6470}
+#bar button{padding:6px 10px;border-radius:5px}#bar button:hover{background:#d2d4d9}#bar .on,#bar .on:hover{background:#1d1f24;color:#fff}#bar button:focus-visible{outline-color:#1d1f24}
+#stage{padding:22px 16px 40px;display:grid;justify-content:center;justify-items:center}
+img{display:block;flex:none}.r{display:flex;align-items:center;gap:8px}.sp{flex:1}.good{color:var(--good)}.even{color:var(--even)}.hard{color:var(--hard)}.dim{color:var(--dim)}
+.win{width:440px;height:690px;max-width:calc(100vw - 32px);resize:both;overflow:auto;scrollbar-width:none;background:var(--ground);color:var(--text);border-radius:8px;box-shadow:0 14px 36px #0005;padding:18px 20px;display:flex;flex-direction:column;gap:18px}.win>*{flex:none}
+.win img,.strip img{border-radius:5px}[data-h]:hover>img,img[data-h]:hover{filter:brightness(1.2)}
+.head{display:flex;align-items:center;gap:10px}.verdict{text-align:right;line-height:1}.verdict b{display:block;font-size:34px;font-weight:600}.verdict span{font-size:15px}
+.foe{position:relative;display:block}.cap{display:inline-block;width:24px;line-height:24px;text-align:center;border-radius:4px;background:var(--raised);font-weight:600;color:var(--text)}.foe .cap{position:absolute;right:-7px;bottom:-7px;background:var(--hard);color:#24262c;box-shadow:0 0 0 3px var(--ground)}[data-look=light] .foe .cap{color:#fff}
+.pages{display:flex;gap:8px}.pages button{display:flex;align-items:center;gap:7px;padding:4px 12px 4px 5px;border-radius:5px;color:var(--dim);background:var(--raised)}.pages img{border-radius:50%!important}.pages .on{background:var(--on);color:var(--onink)}.pages button:not(.on):hover{color:var(--text)}
+.board{display:grid;grid-template-columns:1.16fr 1fr;gap:12px}.map{position:relative}.map svg{position:absolute;left:0;top:0;overflow:visible}.map .p{position:absolute;transform:translate(-50%,-50%)}.map .p img{border-radius:50%}.map .h{position:absolute;width:20px;height:24px;transform:translate(-50%,-50%)}.map .h:hover{background:var(--slot);clip-path:polygon(50% 25%,71% 37%,71% 62%,50% 75%,29% 62%,29% 37%)}
+.map em{position:absolute;right:0;transform:translateY(-50%);font-style:normal;line-height:1.05}.map em.key{display:block;font-size:18px;font-weight:600}
+.row{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600}.row .r{gap:6px}h1{font-size:21px;font-weight:600}
+.bad{color:var(--hard);font-weight:600}.ghost{background:var(--raised);border-radius:5px}
+#tip{position:fixed;z-index:9;max-width:250px;padding:8px 11px;border-radius:5px;background:var(--on);color:var(--onink);line-height:1.3;pointer-events:none;box-shadow:0 5px 16px #0006}#tip b{display:block;font-weight:600}#tip:empty{display:none}
+/* Lane scenes: what they do, then what you do */
+.scenes{display:grid;grid-template-columns:1fr 1fr;gap:12px}.scene{border-radius:6px;overflow:hidden;background:var(--raised)}.stage{position:relative;height:88px;width:194px}
+.stage>*{position:absolute;top:44px;left:var(--x);translate:-50% -50%}.stage img{border-radius:50%!important}.tok{border-radius:50%;border:3px solid transparent}.me{--x:60px}.fo{--x:150px;border-color:var(--hard)}
+.say{display:flex;align-items:center;gap:7px;padding:7px 10px 8px;font-size:15px}.say b{margin-left:auto;font-size:18px;font-weight:600}.say img{border-radius:4px}
+.scene *{animation-duration:4s;animation-iteration-count:infinite;animation-timing-function:ease-in-out}
+.hook{height:4px;width:0;left:134px!important;translate:-100% -50%!important;background:var(--hard);border-radius:2px;animation-name:hook}.hook::before{content:'';position:absolute;left:-3px;top:-6px;width:9px;height:12px;border:4px solid var(--hard);border-right:0;border-radius:8px 0 0 8px;opacity:inherit}
+@keyframes hook{0%,14%{width:0;opacity:0}15%{opacity:1}28%{width:100px;opacity:1}38%{width:0;opacity:1}39%,100%{width:0;opacity:0}}
+.dodge{animation-name:dodge}@keyframes dodge{0%,12%{transform:none;border-color:transparent}24%,44%{transform:translateY(-24px);border-color:transparent}58%,88%{transform:translate(54px,0);border-color:var(--good)}100%{transform:none;border-color:transparent}}
+.go-in{animation-name:goin}@keyframes goin{0%,46%{transform:none;border-color:transparent}60%,88%{transform:translateX(54px);border-color:var(--good)}100%{transform:none;border-color:transparent}}
+.near{--x:104px}.leave{animation-name:leave}@keyframes leave{0%,46%{transform:none;border-color:transparent}64%,90%{transform:translateX(-66px);border-color:var(--hard)}100%{transform:none;border-color:transparent}}
+.dot{width:11px;height:11px;border-radius:6px;background:var(--hard);top:12px!important;animation-name:dot1}.dot.b{animation-name:dot2}.dot.c{animation-name:dot3}
+@keyframes dot1{0%,8%{opacity:.15}10%,92%{opacity:1}100%{opacity:.15}}@keyframes dot2{0%,20%{opacity:.15}22%,92%{opacity:1}100%{opacity:.15}}@keyframes dot3{0%,32%{opacity:.15}34%,92%{opacity:1}100%{opacity:.15}}
+.rush{animation-name:rush}@keyframes rush{0%,8%{transform:none;box-shadow:0 0 0 5px #f0c75e}22%{transform:translateX(-62px);box-shadow:0 0 0 5px #f0c75e}38%{transform:none;box-shadow:0 0 0 5px #f0c75e}42%,100%{transform:none;box-shadow:none}}
+.body{opacity:.35}.ghost2{animation-name:out}@keyframes out{0%,12%{transform:none}28%,90%{transform:translateX(-46px)}100%{transform:none}}.back{animation-name:back}@keyframes back{0%,14%{transform:translateX(-46px)}28%,92%{transform:none}100%{transform:translateX(-46px)}}
+@media(prefers-reduced-motion:reduce){.scene *{animation:none!important}.dot{opacity:1}}
+/* Shop: what, how much, why */
+.shop{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}.shop>div{display:grid;justify-items:center;align-content:start;gap:4px;text-align:center}.shop b{font-size:18px;font-weight:600}.shop small{font-size:14px;color:var(--dim)}.faces{display:flex;gap:3px;height:22px}.shop .faces img{border-radius:50%}
+/* Picking: three champions, three reasons */
+.cmp{display:grid;grid-template-columns:76px 1fr 1fr 1fr;align-items:center;gap:14px 12px}.cmp>*{justify-self:center}.cmp .top{outline:3px solid var(--on);outline-offset:3px;border-radius:5px}.cmp b{font-size:18px;font-weight:600}.bar{width:84px;height:9px;border-radius:5px;background:var(--raised);overflow:hidden}.bar i{display:block;height:100%;background:var(--text)}
+.key{display:flex;gap:6px}.key button{padding:3px;border-radius:50%;opacity:.45}.key .on{opacity:1;box-shadow:0 0 0 2px var(--on)}.key img{border-radius:50%!important}
+.trust{display:block;font-size:14px;font-weight:500;color:var(--dim);margin-top:2px}
+.one{grid-template-columns:1fr}.one .stage{margin:auto}
+.stance{animation-name:stance}@keyframes stance{0%,44%{box-shadow:0 0 0 6px #f0c75e}50%,100%{box-shadow:none}}.stance.up{animation:none;box-shadow:0 0 0 6px #f0c75e}
+.meter{width:46px;height:8px;border-radius:4px;background:var(--ground);--x:150px;top:12px!important;overflow:hidden}.meter::after{content:'';display:block;height:100%;background:var(--hard);animation:meter 4s infinite}@keyframes meter{0%{width:10%}42%,92%{width:var(--m)}100%{width:10%}}
+/* The lane as a line: above the middle you are stronger, below they are */
+.when{display:flex;align-items:center;gap:12px}.when svg{flex:none;overflow:visible}.when text{font-size:13px;fill:var(--dim)}.when b{font-size:18px;font-weight:600;line-height:1.1}.side{display:grid;gap:26px;padding-bottom:18px}.side img{border-radius:50%!important}
+/* Which enemy is in your lane */
+.five{display:flex;gap:10px;align-items:center}.five button{border-radius:6px;opacity:.55}.five button:hover,.five .on{opacity:1}.five .on{box-shadow:0 0 0 2px var(--ground),0 0 0 4px var(--on)}
+.guess{position:relative;display:block}.guess.maybe img{outline:2px dashed var(--on);outline-offset:2px}.guess .q{position:absolute;right:-7px;top:-7px;width:22px;line-height:22px;border-radius:11px;text-align:center;background:var(--on);color:var(--onink);font-weight:600}
+.gear{align-self:flex-end;color:var(--dim)}.gear:hover{color:var(--text)}
+.set{display:flex;align-items:center;gap:12px;min-height:32px;width:100%}.set i{margin-left:auto;width:36px;height:20px;border-radius:10px;background:var(--raised);padding:3px}.set i::after{content:'';display:block;width:14px;height:14px;border-radius:7px;background:var(--dim)}.set[aria-checked=true] i{background:var(--on)}.set[aria-checked=true] i::after{background:var(--onink);margin-left:16px}
+.seg{display:flex;gap:6px}.seg button{padding:7px 12px;border-radius:5px;background:var(--raised);color:var(--dim)}.seg .on{background:var(--on);color:var(--onink)}.legal{font-size:14px;line-height:1.35;color:var(--dim);margin-top:auto}
+/* League's own shop, showing our item set. hexlite is closed by now. */
+.league{width:500px;max-width:calc(100vw - 32px);background:#0a1420;color:#cdbe91;border:2px solid #785a28;padding:16px 20px 20px;display:grid;gap:14px}.league h2{font-size:15px;font-weight:600}.league .r{gap:14px;align-items:flex-start;margin-top:7px}.buy{display:grid;justify-items:center;gap:3px;color:#8d8a78}.buy img{border:1px solid #785a28;filter:brightness(.42) saturate(.5)}.buy.can{color:#f0e6d2}.buy.can img{filter:none;border-color:#c8aa6e}
+.league .ifs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;border-top:1px solid #3c3a2b;padding-top:12px}.league .ifs .r{gap:9px}
+#bar input{width:190px;accent-color:#1d1f24}
+</style></head><body>
+<nav id="bar"></nav><div id="stage"></div><div id="tip" role="tooltip"></div>
+<script src="../data.js"></script><script src="../tips.js"></script><script src="../more.js"></script>
+<script>
+{
+const D=DATA,T=TIPS,$=q=>document.querySelector(q);
+const MOMENT={idle:'Before queue',blind:'Enemy unknown',pick:'Enemy shown',build:'Locked in',game:'In game'};
+const ENEMY=Object.fromEntries([...Object.keys(DATA.vs),'Soraka'].map(n=>[n,n]));
+const SURE={likely:'Likely',maybe:'Not sure'};
+const TROUBLE={none:'None',loading:'Loading',saved:'OP.GG not answering',failed:'Import failed'};
+const LOOK={graphite:'Graphite',client:'League client',light:'Light'};
+let s={moment:'build',enemy:'Darius',lane:'',ask:false,sure:'likely',trouble:'none',page:0,look:'client',gold:1100,runes:true,items:true,spells:true,boot:false,rank:'Emerald+',set:false};
+try{Object.assign(s,JSON.parse(localStorage.hexlite5||'{}'))}catch{}
+const esc=t=>String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+const hov=(t,d='')=>`data-h="${esc(t)}" data-d="${esc(d)}"`;
+const im=(k,n,z,h='')=>`<img src="${ICONS[k]}" alt="${esc(n)}" width="${z}" height="${z}" ${h}>`,ch=(n,z,h='')=>im('c:'+n,n,z,h);
+const face=(n,z)=>ch(n,z,hov(n)),P=T.p,gi=(i,z,d='')=>im('i:'+i,P[i].n,z,hov(P[i].n,d));
+const pc=x=>Math.round(100*x)+'%',num=n=>n.toLocaleString('en-US'),word=a=>a>=.52?'Good':a<.48?'Hard':'Even',cls=a=>word(a).toLowerCase();
+const it=(o,z,why,alts=[])=>{const i=o.ids?o.ids[0]:o;return im('i:'+i,D.items[i],z,hov(D.items[i],why||[T.i[i][1],o.pick&&pc(o.pick)+' buy it',alts[0]&&`Or ${D.items[alts[0].ids[0]]}, ${pc(alts[0].pick)}`].filter(Boolean).join('\n')))};
+// The laner is a guess the player can change; everything below asks foe().
+const foe=()=>s.lane||s.enemy;
+const KIND={Kennen:'AP',Yone:'Mix',Soraka:'AP',Mordekaiser:'AP','Tahm Kench':'AP'};
+const team=()=>[{n:s.enemy,k:KIND[s.enemy]||'AD'},{n:'Vi',k:'AD'},{n:'Ahri',k:'AP'},{n:"Kai'Sa",k:'Mix'},s.enemy=='Soraka'?{n:'Darius',k:'AD'}:{n:'Soraka',k:'AP'}];
+const GAMES={Aatrox:142,Mordekaiser:61,Camille:24,Volibear:8,Riven:3},TOUGH=['Mordekaiser','Volibear'];
+const LANE=['Top','Jungle','Mid','Bot','Support'];
+const M=()=>D.vs[foe()],B=()=>M()||D.vs.Darius;
+const shard={5008:'Adaptive force',5001:'Scaling health',5011:'Health',5005:'Attack speed',5007:'Ability haste',5010:'Move speed',5013:'Tenacity'},SROW=[[5008,5005,5007],[5008,5010,5001],[5011,5013,5001]];
+const hex=(x,y,r)=>`<polygon points="${[0,1,2,3,4,5].map(i=>[x+r*Math.sin(i*Math.PI/3),y-r*Math.cos(i*Math.PI/3)].map(v=>v.toFixed(1)).join()).join(' ')}"/>`;
+// Slots where the client puts them, and a line joining the picks. Empty slots are named on hover.
+function map(rows,color,W){let y=0,svg='',els='',path=[];for(const r of rows){const cy=y+r.h/2,x=i=>(i+.5)*W/r.ids.length;
+ r.ids.forEach((id,i)=>{const h=r.shard?hov(shard[id]):hov(...T.r[id]);if(i==r.at){path.push([x(i),cy]);els+=`<span class="p" style="left:${x(i)}px;top:${cy}px">${im((r.shard?'m:':'r:')+id,r.shard?shard[id]:T.r[id][0],r.z,h)}</span>`;if(!r.shard)els+=`<em class="${r.c||''}" style="left:${W+10}px;top:${cy}px">${T.r[id][0]}</em>`}
+ else{svg+=hex(x(i),cy,r.shard?3:4.5);els+=`<span class="h" ${h} style="left:${x(i)}px;top:${cy}px"></span>`}});y+=r.h}
+ return`<div class="map" style="height:${y}px"><svg width="${W}" height="${y}"><polyline points="${path.map(p=>p.join()).join(' ')}" fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round"/><g fill="none" stroke="var(--slot)" stroke-width="1.5">${svg}</g></svg>${els}</div>`}
+function board(p){const row=(t,r,has,h,z,c)=>{const ids=T.tree[t][r];return{ids,at:ids.findIndex(i=>has.includes(i)),h,z,c}};
+ return`<div class="board">${map([0,1,2,3].map(r=>r?row(p.p,r,p.a,38,32):row(p.p,0,p.a,50,42,'key')),`var(--t${p.p})`,112)}<div>${map([1,2,3].map(r=>row(p.s,r,p.b,36,30)),`var(--t${p.s})`,76)}<div style="height:6px"></div>${map(p.m.map((m,i)=>({ids:SROW[i],at:SROW[i].indexOf(m),h:18,z:17,shard:1})),'none',76)}</div></div>`}
+// One card per champion: [ability, what to watch, what to do, scene]. The scene is drawn from its type, so a new champion is one line here.
+const CARD={
+ Darius:[['E','misses','in','hook'],['P','3 bleeds','out','stack',3,'At 5 his ultimate can hit twice as hard.']],
+ Kennen:[['E','is over','in','rush'],['P','2 marks','out','stack',2,'The third one stuns you.']],
+ Yone:[['E','comes out','out','ghost',0,'He is a ghost for 5 seconds, then snaps back.'],['E','snaps back','in','back']],
+ Jax:[['E','is up','out','up',0,'He dodges your attacks, then stuns you.'],['E','is over','in','stance']],
+ Fiora:[['W','is over','in','stance']],
+ Renekton:[['P','Half bar','out','bar',50,'His next ability hits harder.'],['E','is used','in','rush']],
+ Sett:[['W','misses','in','hook'],['W','Bar full','out','bar',0,'The more you hit him, the harder his punch.']],
+ Gnar:[['P','Bar full','out','bar',0,'He is about to turn big.'],['E','is used','in','rush']],
+ 'Tahm Kench':[['Q','misses','in','hook'],['P','2 stacks','out','stack',2,'At 3 his tongue stuns you.']],
+ Mordekaiser:[['E','misses','in','hook'],['P','2 hits','out','stack',2,'The third one starts his damage ring.']],
+ Camille:[['E','misses','in','hook']]};
+const ACT={in:['Go in','good'],out:['Leave','hard']};
+const tok=c=>'<span class="tok '+c+'">'+ch(/\bfo\b/.test(c)?foe():'Aatrox',38)+'</span>',dots=n=>['','b','c'].slice(0,n).map((c,i)=>'<i class="dot '+c+'" style="--x:'+(104+(i-(n-1)/2)*16)+'px"></i>').join('');
+const DRAW={hook:()=>tok('fo')+'<i class="hook"></i>'+tok('me dodge'),stack:n=>tok('fo')+tok('me near leave')+dots(n),rush:()=>tok('me go-in')+tok('fo rush'),ghost:()=>tok('fo body')+tok('fo ghost2')+tok('me leave'),back:()=>tok('fo body')+tok('fo back')+tok('me go-in'),stance:()=>tok('fo stance')+tok('me go-in'),up:()=>tok('fo stance up')+tok('me near leave'),bar:n=>tok('fo')+tok('me near leave')+'<i class="meter" style="--m:'+(n||100)+'%"></i>'};
+function scenes(){const a=CARD[foe()];return a?'<div class="scenes '+(a[1]?'':'one')+'">'+a.map(([k,w,act,kind,n,why])=>'<div class="scene" '+hov(ACT[act][0],why||'About '+Math.round(MORE.cd[foe()][k])+' seconds until the next one, early on.')+'><div class="stage">'+DRAW[kind](n)+'</div><div class="say">'+im('a:'+foe()+k,w,24)+(/^[a-z]/.test(w)?k+' ':'')+w+'<b class="'+ACT[act][1]+'">'+ACT[act][0]+'</b></div></div>').join('')+'</div>':''}
+// Win rate by game length, both champions compared, centred on this matchup's own result.
+function when(){const a=MORE.gl.Aatrox,b=MORE.gl[foe()],m=M();if(!a||!b||!m||m.play<100)return'';
+ const d=a.map((x,i)=>x-b[i]),mean=d.reduce((x,y)=>x+y)/5,e=d.map(x=>m.adj-.5+x-mean),W=212,H=72,x=i=>8+i*(W-16)/4,y=v=>H/2-Math.max(-1,Math.min(1,v/.045))*H/2,tr=e[0]-(e[3]+e[4])/2;
+ const w=tr>.02?'Win early':tr<-.02?'Play for late':'No rush',seg=(id,yy)=>'<clipPath id="'+id+'"><rect x="-4" y="'+yy+'" width="'+(W+8)+'" height="'+(H/2+4)+'"/></clipPath>',pts=e.map((v,i)=>x(i).toFixed(1)+','+y(v).toFixed(1)).join(' ');
+ const line=(c,col)=>'<g clip-path="url(#'+c+')"><polyline points="'+pts+'" fill="none" stroke="'+col+'" stroke-width="3" stroke-linejoin="round"/>'+e.map((v,i)=>'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="4.5" fill="'+col+'"/>').join('')+'</g>';
+ return'<div class="when" '+hov(w,'Estimate from how both champions do in short and long games.')+'><div class="side">'+ch('Aatrox',22)+ch(foe(),22)+'</div><svg width="'+W+'" height="'+(H+18)+'" role="img" aria-label="'+w+'"><defs>'+seg('up',-4)+seg('dn',H/2)+'</defs><path d="M0 '+H/2+'H'+W+'" stroke="var(--slot)" stroke-width="1.5"/>'+line('up','var(--good)')+line('dn','var(--hard)')+['Early','25','30','35','40 min'].map((l,i)=>'<text x="'+x(i)+'" y="'+(H+16)+'" text-anchor="'+(i==4?'end':'middle')+'" '+(i==4?'dx="12"':'')+'>'+l+'</text>').join('')+'</svg><b>'+w+'</b></div>'}
+const five=()=>s.ask||(s.sure=='maybe'&&!s.lane)?'<div class="five"><span class="dim">Your lane?</span>'+team().map(x=>'<button class="'+(x.n==foe()?'on':'')+'" data-lane="'+x.n+'" aria-label="'+x.n+'" '+hov(x.n)+'>'+ch(x.n,40)+'</button>').join('')+'</div>':'';
+const guess=z=>{const q=s.sure=='maybe'&&!s.lane;return'<button data-ask aria-label="Change lane opponent"><span class="guess '+(q?'maybe':'')+'" '+hov(foe(),'Not your lane? Click to change')+'>'+ch(foe(),z)+(q?'<span class="q">?</span>':'')+'</span></button>'};
+const gold=n=>n.toLocaleString('en-US'),hits=k=>team().filter(x=>x.k==k||x.k=='Mix').map(x=>x.n);
+const firstPart=v=>P[v.slots[0][0].ids[0]].f.slice().sort((a,b)=>P[b].g-P[a].g)[0];
+function shop(){const v=B(),st=v.start[0].ids[0],one=v.slots[0][0].ids[0],part=firstPart(v),bt=v.boots[0].ids[0],arm=bt==3047;
+ const c=(i,l,why,f=[])=>'<div>'+gi(i,50,why)+'<b>'+gold(P[i].g)+'</b><small>'+l+'</small><span class="faces">'+f.slice(0,3).map(n=>face(n,22)).join('')+'</span></div>';
+ return'<div class="shop">'+c(st,'Start','')+c(part,'First trip',(P[part].f[0]?'Short on gold? '+P[P[part].f[0]].n+', '+P[P[part].f[0]].g+'\n':'')+'Turns into '+P[one].n)+c(bt,'Weakens',T.i[bt][1],hits(arm?'AD':'AP'))+c(3123,'Less healing','Cuts healing by 40%',['Soraka'])+'</div>'}
+function verdict(m){const few=!m||m.play<30,low=m&&m.play<100;return few?'<span class="dim" '+hov('Too few games','This is the usual Aatrox build')+'>Too few games</span>':low?'<b class="dim">Few games<span class="trust">'+pc(m.win/m.play)+' of '+m.play+'</span></b>':'<b class="'+cls(m.adj)+'" style="font-size:26px;font-weight:600;line-height:1" '+hov(pc(m.win/m.play)+' won','Emerald and above, patch 16.24')+'>'+word(m.adj)+'<span class="trust">'+num(m.play)+' games</span></b>'}
+function head(){const v=B();return'<div class="head">'+ch('Aatrox',58)+guess(58)+'<span style="width:4px"></span>'+verdict(M())+'<span class="sp"></span>'+(s.trouble=='saved'?'<span class="dim" '+hov('Saved build',"Couldn't reach OP.GG. Patch 16.23")+'>2 days old</span>':s.trouble=='failed'?'<span class="bad" '+hov('Delete a rune page','It imports by itself after that')+'>Rune pages full</span>':s.trouble=='loading'||v.pages.length<2?'':'<div class="key">'+v.pages.map((q,i)=>'<button class="'+(i==s.page?'on':'')+'" data-page="'+i+'" aria-label="'+T.r[q.a[0]][0]+'" '+hov(T.r[q.a[0]][0],pc(q.win/q.play)+' won, '+num(q.play)+' games')+'>'+im('r:'+q.a[0],'',30)+'</button>').join('')+'</div>')+'</div>'+five()}
+function build(){if(s.trouble=='loading')return head()+scenes()+[74,168,110].map(h=>'<div class="ghost" style="height:'+h+'px"></div>').join('');const v=B();return head()+scenes()+(five()?'':when())+board(v.pages[s.page]||v.pages[0])+shop()}
+// Champions you know come first; an unfamiliar one loses up to 10 points.
+const bar=n=>'<span class="bar" '+hov(GAMES[n]+' games')+'><i style="width:'+Math.max(6,Math.min(100,GAMES[n]))+'%"></i></span>';
+const shield='<svg width="26" height="28" viewBox="0 0 26 28" fill="var(--good)"><path d="M13 1 24 5v9c0 7-5 11-11 13C7 25 2 21 2 14V5z"/></svg>';
+function picks(){const known=s.moment=='pick',I=known&&D.into[foe()],rank=x=>(I?x.adj:1-x.hard/2)-.1*(1-Math.min(GAMES[x.n],20)/20)+(TOUGH.includes(x.n)?.003:0);
+ const L=(I?I.mine:D.safe).slice().sort((a,b)=>rank(b)-rank(a)).slice(0,3);
+ const col=x=>I?'<b class="'+cls(x.adj)+'" '+hov(pc(x.win/x.play)+' won',num(x.play)+' games')+'>'+word(x.adj)+'<span class="trust">'+num(x.play)+' games</span></b>':known?'<span class="dim">No data</span>':'<span class="r" style="gap:5px">'+D.safe.find(y=>y.n==x.n).fears.map(f=>face(f,34)).join('')+'</span>';
+ return(known?five():'')+'<div class="cmp" style="margin:auto 0"><span></span><b>You</b>'+(known?guess(52):'<b class="hard">Avoid</b>')+'<b>Team</b>'+L.map((x,i)=>'<button data-lock="'+x.n+'" class="'+(i?'':'top')+'">'+ch(x.n,i?60:76,hov(x.n))+'</button>'+bar(x.n)+col(x)+(TOUGH.includes(x.n)?'<span class="r" '+hov('Tough','Your team has nobody who can take hits')+'>'+shield+'</span>':'<span></span>')).join('')+'</div>'}
+const tog=(k,n)=>'<button class="set" role="switch" aria-checked="'+s[k]+'" data-t="'+k+'">'+n+'<i></i></button>';
+const idle=()=>s.set?'<div class="r"><h1>Settings</h1><span class="sp"></span><button data-set class="dim">Done</button></div><div><div class="dim" style="margin-bottom:4px">Put into League</div>'+tog('runes','Runes')+tog('items','Items')+tog('spells','Spells')+'</div><div><div class="dim" style="margin-bottom:8px">Builds from</div><div class="seg">'+['Emerald+','My rank','All ranks'].map(x=>'<button class="'+(s.rank==x?'on':'')+'" data-rank="'+x+'">'+x+'</button>').join('')+'</div></div>'+tog('boot','Start with Windows')+"<p class=\"legal\">hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>"
+ :'<button class="gear" data-set aria-label="Settings" '+hov('Settings')+'><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button><div style="margin:auto;display:grid;justify-items:center;gap:18px"><h1>Ready</h1><div class="r">'+D.safe.map(x=>face(x.n,52)).join('')+'</div></div>';
+// In game hexlite is closed. League's shop shows our item set; its rows cover what can change, and the player picks the row.
+function game(){const v=B(),part=firstPart(v),sub=P[part].f[0],b=i=>'<span class="buy '+(P[i].g<=s.gold?'can':'')+'" '+hov(P[i].n)+'>'+im('i:'+i,P[i].n,48)+gold(P[i].g)+'</span>',row=(n,a)=>'<div><h2>'+n+'</h2><div class="r">'+a.map(b).join('')+'</div></div>',one=v.slots.map(x=>x[0].ids[0]);
+ return'<div class="league">'+row('Start',v.start[0].ids)+row('First trip',[part,sub,'1001'])+row('Then, in order',[one[0],v.boots[0].ids[0],one[1],one[2]])+'<div class="ifs">'+row('Attacks hurt',[3047,6333])+row('Magic hurts',[3111,3156])+row('They heal a lot',[3123])+'</div></div>'}
+function draw(){const g=(n,o,k)=>`<div><span>${n}</span>${Object.entries(o).map(([v,l])=>`<button class="${s[k]==v?'on':''}" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`;
+ document.body.dataset.look=s.look;$('#tip').innerHTML='';
+ $('#bar').innerHTML=g('Colours',LOOK,'look')+g('Moment',MOMENT,'moment')+g('Enemy',ENEMY,'enemy')+(s.moment=='game'?`<div><span>Your gold</span><input type="range" min="0" max="3500" step="50" value="${s.gold}" aria-label="Your gold"><b id="g">${s.gold}</b><span>This is League's own shop. hexlite is closed.</span></div>`:s.moment=='build'?g('Lane guess',SURE,'sure')+g('Problem',TROUBLE,'trouble'):s.moment=='pick'?g('Lane guess',SURE,'sure'):'');
+ $('#stage').innerHTML=s.moment=='game'?game():`<main class="win">${s.moment=='idle'?idle():s.moment=='build'?build():picks()}</main>`;
+ try{localStorage.hexlite5=JSON.stringify(s)}catch{}}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.k){s[d.k]=d.v;s.ask=false;if(d.k=='enemy'||d.k=='sure')s.page=0,s.lane='';if(d.k=='moment')s.set=false;if(d.k=='moment')s.trouble='none'}else if(d.page)s.page=+d.page;
+ else if(d.t)s[d.t]=!s[d.t];else if(d.rank)s.rank=d.rank;else if('set'in d)s.set=!s.set;else if('ask'in d)s.ask=!s.ask;else if(d.lane){s.lane=d.lane;s.ask=false;s.page=0}else if(d.lock=='Aatrox')s.moment='build';else return;draw()});
+document.addEventListener('input',e=>{if(e.target.type!='range')return;s.gold=+e.target.value;$('#g').textContent=s.gold;$('#stage').innerHTML=game()});
+const show=e=>{const h=e.target.closest?.('[data-h]')||e.target.querySelector?.(':scope>[data-h]'),t=$('#tip');if(!h)return t.innerHTML='';
+ t.innerHTML=`<b>${esc(h.dataset.h)}</b>${esc(h.dataset.d).replace(/\n/g,'<br>')}`;const a=h.getBoundingClientRect(),b=t.getBoundingClientRect();
+ t.style.left=Math.max(8,Math.min(innerWidth-b.width-8,a.left+a.width/2-b.width/2))+'px';t.style.top=(a.top-b.height-8<8?a.bottom+8:a.top-b.height-8)+'px'};
+document.addEventListener('mouseover',show);document.addEventListener('focusin',show);
+draw();
+}
+</script></body></html>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>hexlite UI</title>
+<style>
+@font-face{font-family:Barlow;font-weight:400;src:url(../barlow-400.woff2)}@font-face{font-family:Barlow;font-weight:500;src:url(../barlow-500.woff2)}@font-face{font-family:Barlow;font-weight:600;src:url(../barlow-600.woff2)}
+/* Glance first: icons and one number. Every explanation is on hover. */
+:root{--ground:#24262c;--raised:#33363e;--slot:#5d626e;--text:#f6f6f7;--dim:#a6aab4;--on:#f6f6f7;--onink:#24262c;--good:#5fd38a;--even:#f6f6f7;--hard:#ff7468;--t8000:#f0c75e;--t8100:#f0636b;--t8200:#a79bff;--t8300:#5cc8dc;--t8400:#7fd47a}
+[data-look=client]{--ground:#0f1d30;--raised:#1d2f47;--slot:#4a607c;--text:#f3ead7;--dim:#98a6b8;--on:#d0ae6c;--onink:#0f1d30;--even:#f3ead7}
+[data-look=light]{--ground:#fafafa;--raised:#e7e8eb;--slot:#a9adb7;--text:#1d1f24;--dim:#5f6470;--on:#1d1f24;--onink:#fff;--good:#11803f;--even:#1d1f24;--hard:#cc2f26;--t8000:#b98200;--t8100:#cf3440;--t8200:#6a58d6;--t8300:#0b8499;--t8400:#2f8a35}
+*{box-sizing:border-box;margin:0;min-width:0}
+body{background:#c9cbd0;color:#1d1f24;font:500 15px/1.2 Barlow,'Segoe UI',sans-serif;min-height:100vh}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}button:focus-visible{outline:2px solid var(--on);outline-offset:2px}
+#bar{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 16px;background:#e4e5e8}#bar div{display:flex;flex-wrap:wrap;gap:3px;align-items:center}#bar span{margin-right:5px;color:#5f6470}
+#bar button{padding:6px 10px;border-radius:5px}#bar button:hover{background:#d2d4d9}#bar .on,#bar .on:hover{background:#1d1f24;color:#fff}#bar button:focus-visible{outline-color:#1d1f24}
+#stage{padding:22px 16px 40px;display:grid;justify-content:center;justify-items:center}
+img{display:block;flex:none}.r{display:flex;align-items:center;gap:8px}.sp{flex:1}.good{color:var(--good)}.even{color:var(--even)}.hard{color:var(--hard)}.dim{color:var(--dim)}
+.win{width:440px;height:540px;max-width:calc(100vw - 32px);resize:both;overflow:auto;scrollbar-width:none;background:var(--ground);color:var(--text);border-radius:8px;box-shadow:0 14px 36px #0005;padding:18px 20px;display:flex;flex-direction:column;gap:18px}.win>*{flex:none}
+.win img,.strip img{border-radius:5px}[data-h]:hover>img,img[data-h]:hover{filter:brightness(1.2)}
+.head{display:flex;align-items:center;gap:10px}.verdict{text-align:right;line-height:1}.verdict b{display:block;font-size:34px;font-weight:600}.verdict span{font-size:15px}
+.foe{position:relative;display:block}.cap{display:inline-block;width:24px;line-height:24px;text-align:center;border-radius:4px;background:var(--raised);font-weight:600;color:var(--text)}.foe .cap{position:absolute;right:-7px;bottom:-7px;background:var(--hard);color:#24262c;box-shadow:0 0 0 3px var(--ground)}[data-look=light] .foe .cap{color:#fff}
+.pages{display:flex;gap:8px}.pages button{display:flex;align-items:center;gap:7px;padding:4px 12px 4px 5px;border-radius:5px;color:var(--dim);background:var(--raised)}.pages img{border-radius:50%!important}.pages .on{background:var(--on);color:var(--onink)}.pages button:not(.on):hover{color:var(--text)}
+.board{display:grid;grid-template-columns:1.16fr 1fr;gap:12px}.map{position:relative}.map svg{position:absolute;left:0;top:0;overflow:visible}.map .p{position:absolute;transform:translate(-50%,-50%)}.map .p img{border-radius:50%}.map .h{position:absolute;width:20px;height:24px;transform:translate(-50%,-50%)}.map .h:hover{background:var(--slot);clip-path:polygon(50% 25%,71% 37%,71% 62%,50% 75%,29% 62%,29% 37%)}
+.map em{position:absolute;right:0;transform:translateY(-50%);font-style:normal;line-height:1.05}.map .key{font-size:18px;font-weight:600}
+.path{position:relative;display:flex;justify-content:space-between}.path::before{content:'';position:absolute;left:10px;right:10px;top:50%;height:2px;background:var(--slot)}.path img{position:relative;box-shadow:0 0 0 5px var(--ground)}
+.team{display:flex;gap:9px;margin-top:auto;align-items:flex-start}.team .u{display:grid;justify-items:center;gap:4px;color:var(--dim)}.team .me img{outline:2px solid var(--on);outline-offset:2px}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.tiles .u{display:grid;justify-items:center;gap:5px;font-size:19px;font-weight:600}
+.row{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600}.row .r{gap:6px}h1{font-size:21px;font-weight:600}
+.bad{color:var(--hard);font-weight:600}.ghost{background:var(--raised);border-radius:5px}
+#tip{position:fixed;z-index:9;max-width:250px;padding:8px 11px;border-radius:5px;background:var(--on);color:var(--onink);line-height:1.3;pointer-events:none;box-shadow:0 5px 16px #0006}#tip b{display:block;font-weight:600}#tip:empty{display:none}
+/* The game is only drawn to scale, to judge what the strip covers. */
+.game{position:relative;width:min(1366px,calc(100vw - 32px));aspect-ratio:1366/768;container-type:inline-size;overflow:hidden;border-radius:6px;background:radial-gradient(ellipse 60% 30% at 55% 60%,#8a7a55 0 40%,transparent 70%),linear-gradient(118deg,#40603c 0 34%,#8d7d58 42% 55%,#466a45 63%)}
+.hud{position:absolute;background:#15181dd9;color:#b9bdc6;display:grid;place-items:center;font-size:max(11px,1.05cqw)}
+.strip{background:var(--ground);color:var(--text);border-radius:6px;padding:9px;display:grid;justify-items:center;gap:7px}.strip .foe{margin-bottom:8px}.strip .gap{height:3px}
+.game .strip{position:absolute;top:9%;zoom:min(1,calc(100cqw / 1366px));box-shadow:0 4px 14px #0007}.game .left{left:8px}.game .rightside{right:8px}
+.second{background:var(--ground);color:var(--text);border-radius:6px;padding:34px 40px;display:flex;align-items:center;gap:26px;border-bottom:14px solid #858993}.second .cap{width:38px;line-height:38px;font-size:21px}.second .foe .cap{right:-12px;bottom:-12px}.second .r{gap:12px}.second img{border-radius:7px}
+</style></head><body>
+<nav id="bar"></nav><div id="stage"></div><div id="tip" role="tooltip"></div>
+<script src="../data.js"></script><script src="../tips.js"></script>
+<script>
+{
+const D=DATA,T=TIPS,$=q=>document.querySelector(q);
+const MOMENT={idle:'Before queue',blind:'Enemy unknown',pick:'Enemy shown',build:'Locked in',game:'In game'};
+const ENEMY={Darius:'Darius',Kennen:'Kennen',Yone:'Yone',Soraka:'Soraka (no data)'};
+const TROUBLE={none:'None',loading:'Loading',saved:'OP.GG not answering',failed:'Import failed'};
+const LOOK={graphite:'Graphite',client:'League client',light:'Light'};
+let s={moment:'build',enemy:'Darius',trouble:'none',page:0,place:'left',look:'graphite'};
+try{Object.assign(s,JSON.parse(localStorage.hexlite3||'{}'))}catch{}
+const esc=t=>String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+const hov=(t,d='')=>`data-h="${esc(t)}" data-d="${esc(d)}"`;
+const im=(k,n,z,h='')=>`<img src="${ICONS[k]}" alt="${esc(n)}" width="${z}" height="${z}" ${h}>`,ch=(n,z,h='')=>im('c:'+n,n,z,h);
+const pc=x=>Math.round(100*x)+'%',num=n=>n.toLocaleString('en-US'),word=a=>a>=.52?'Good':a<.48?'Hard':'Even',cls=a=>word(a).toLowerCase();
+const it=(o,z,why,alts=[])=>{const i=o.ids?o.ids[0]:o;return im('i:'+i,D.items[i],z,hov(D.items[i],why||[T.i[i][1],o.pick&&pc(o.pick)+' buy it',alts[0]&&`Or ${D.items[alts[0].ids[0]]}, ${pc(alts[0].pick)}`].filter(Boolean).join('\n')))};
+const team=()=>[{n:s.enemy,k:{Darius:'AD',Kennen:'AP',Yone:'Mix',Soraka:'AP'}[s.enemy]},{n:'Vi',k:'AD'},{n:'Ahri',k:'AP'},{n:"Kai'Sa",k:'Mix'},s.enemy=='Soraka'?{n:'Darius',k:'AD'}:{n:'Soraka',k:'AP'}];
+const LANE=['Top','Jungle','Mid','Bot','Support'];
+const M=()=>D.vs[s.enemy],B=()=>M()||D.vs.Darius;
+const shard={5008:'Adaptive force',5001:'Scaling health',5011:'Health',5005:'Attack speed',5007:'Ability haste',5010:'Move speed',5013:'Tenacity'},SROW=[[5008,5005,5007],[5008,5010,5001],[5011,5013,5001]];
+const hex=(x,y,r)=>`<polygon points="${[0,1,2,3,4,5].map(i=>[x+r*Math.sin(i*Math.PI/3),y-r*Math.cos(i*Math.PI/3)].map(v=>v.toFixed(1)).join()).join(' ')}"/>`;
+// Slots where the client puts them, and a line joining the picks. Empty slots are named on hover.
+function map(rows,color,W){let y=0,svg='',els='',path=[];for(const r of rows){const cy=y+r.h/2,x=i=>(i+.5)*W/r.ids.length;
+ r.ids.forEach((id,i)=>{const h=r.shard?hov(shard[id]):hov(...T.r[id]);if(i==r.at){path.push([x(i),cy]);els+=`<span class="p" style="left:${x(i)}px;top:${cy}px">${im((r.shard?'m:':'r:')+id,r.shard?shard[id]:T.r[id][0],r.z,h)}</span>`;if(!r.shard)els+=`<em class="${r.c||''}" style="left:${W+10}px;top:${cy}px">${T.r[id][0]}</em>`}
+ else{svg+=hex(x(i),cy,r.shard?3:4.5);els+=`<span class="h" ${h} style="left:${x(i)}px;top:${cy}px"></span>`}});y+=r.h}
+ return`<div class="map" style="height:${y}px"><svg width="${W}" height="${y}"><polyline points="${path.map(p=>p.join()).join(' ')}" fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round"/><g fill="none" stroke="var(--slot)" stroke-width="1.5">${svg}</g></svg>${els}</div>`}
+function board(p){const row=(t,r,has,h,z,c)=>{const ids=T.tree[t][r];return{ids,at:ids.findIndex(i=>has.includes(i)),h,z,c}};
+ return`<div class="board">${map([0,1,2,3].map(r=>r?row(p.p,r,p.a,38,32):row(p.p,0,p.a,50,42,'key')),`var(--t${p.p})`,112)}<div>${map([1,2,3].map(r=>row(p.s,r,p.b,36,30)),`var(--t${p.s})`,76)}<div style="height:6px"></div>${map(p.m.map((m,i)=>({ids:SROW[i],at:SROW[i].indexOf(m),h:18,z:17,shard:1})),'none',76)}</div></div>`}
+// The one enemy ability worth respecting: the first one the matchup tip names.
+const danger=()=>M()?.tip.match(/\(([QWER])\)/)?.[1];
+const foe=z=>{const m=M(),k=danger();return`<span class="foe" ${hov(s.enemy,m?m.tip:'')}>${ch(s.enemy,z)}${k?`<i class="cap" style="font-style:normal">${k}</i>`:''}</span>`};
+const maxed=v=>['Q','W','E'].map(k=>[k,v.skills.map((x,i)=>x==k?i:-1).filter(i=>i>=0)]).sort((a,b)=>(a[1][4]??99)-(b[1][4]??99)).map(x=>`<b class="cap">${x[0]}</b>`).join('');
+function counters(){const t=team(),n=k=>t.filter(x=>x.k==k||x.k=='Mix').length;return[[3123,"Cuts Soraka's healing"],n('AD')>=3&&[6333,`Armor, ${n('AD')} of 5 deal AD`],n('AP')>=3&&[3156,`Magic resist, ${n('AP')} of 5 deal AP`]].filter(Boolean)}
+function head(){const m=M();return`<div class="head">${ch('Aatrox',58)}<button data-next aria-label="Change lane opponent">${foe(58)}</button><span class="sp"></span>${s.trouble=='saved'?`<span class="dim" ${hov('Saved build',"Couldn't reach OP.GG. Patch 16.23")}>2 days old</span>`:''}<div class="verdict ${m?cls(m.adj):'dim'}" ${m?hov(num(m.play)+' games'):hov('Too few games','General build')}>${m?`<b>${pc(m.win/m.play)}</b><span>${word(m.adj)}</span>`:'<span>No data</span>'}</div></div>`}
+function build(){if(s.trouble=='loading')return head()+[38,170,46,24].map(h=>`<div class="ghost" style="height:${h}px"></div>`).join('');
+ const v=B(),p=v.pages[s.page]||v.pages[0],sl=v.slots;
+ return head()+`<div class="pages">${v.pages.map((q,i)=>`<button class="${q==p?'on':''}" data-page="${i}" ${hov(T.r[q.a[0]][0],num(q.play)+' games')}>${im('r:'+q.a[0],T.r[q.a[0]][0],28)}${pc(q.win/q.play)}</button>`).join('')}<span class="sp"></span>${s.trouble=='failed'?`<span class="r bad" ${hov('Delete a rune page','It imports by itself after that')}>Rune pages full</span>`:''}</div>`
+ +board(p)+`<div class="path">${v.start[0].ids.slice(0,1).map(i=>it(i,46)).join('')}${it(v.boots[0],46,'',v.boots.slice(1))}${sl.map(x=>it(x[0],46,'',x.slice(1))).join('')}</div>
+ <div class="r">${v.spells.map(i=>im('s:'+i,D.spells[i],30,hov(D.spells[i]))).join('')}<span class="sp"></span><div class="r" style="gap:5px" ${hov('Max order',v.skills.join(' '))}>${maxed(v)}</div></div>`+teamRow()}
+function teamRow(){return`<div class="team">${team().map((x,i)=>`<span class="u ${i?'':'me'}" ${hov(x.n,LANE[i])}>${ch(x.n,36)}${x.k}</span>`).join('')}<span class="sp"></span>${counters().map(([i,w])=>it(i,36,w)).join('')}</div>`}
+function picks(){const known=s.moment=='pick';
+ if(!known)return`<div class="r"><h1>Safest</h1><span class="sp"></span><span class="dim">Loses to</span></div>${D.safe.map(x=>`<div class="row">${ch(x.n,56,hov(x.n,`${x.count} hard matchups of ${x.of}`))}${x.n}<span class="sp"></span><span class="r">${x.fears.map(f=>ch(f,38,hov(f))).join('')}</span></div>`).join('')}`;
+ const I=D.into[s.enemy],tile=(x,z)=>`<button class="u ${cls(x.adj)}" data-lock="${x.n}" ${hov(x.n,`${word(x.adj)}, ${num(x.play)} games`)}>${ch(x.n,z)}${pc(x.win/x.play)}</button>`;
+ return`<div class="r" style="gap:14px"><button data-next aria-label="Change lane opponent"><span class="foe" ${hov(s.enemy,'Click if this is not your lane')}>${ch(s.enemy,58)}</span></button><h1>Into ${s.enemy}</h1></div>`+(I?`<div class="dim">Yours</div><div class="tiles">${I.mine.map(x=>tile(x,68)).join('')}</div><div class="dim">Others</div><div class="tiles">${I.best.map(x=>tile(x,68)).join('')}</div>`:'<p class="dim">No data</p>')+teamRow()}
+const idle=()=>`<div style="margin:auto;display:grid;justify-items:center;gap:18px"><h1>Ready</h1><div class="r">${D.safe.map(x=>ch(x.n,52,hov(x.n))).join('')}</div></div>`;
+function game(){const v=B(),its=z=>[v.boots[0],...v.slots.map(x=>x[0])].map(o=>it(o,z)).join(''),c=counters()[0];
+ if(s.place=='second')return`<div class="second">${foe(84)}<div class="r">${its(64)}</div>${it(c[0],64,c[1])}<div class="r" style="gap:6px">${maxed(v)}</div></div>`;
+ return`<div class="game"><div class="hud" style="right:0;bottom:0;width:19%;aspect-ratio:1">Minimap</div><div class="hud" style="left:33%;bottom:0;width:32%;height:16%">Abilities, items</div><div class="hud" style="right:0;top:0;width:21%;height:5%">Score</div><div class="hud" style="left:1%;bottom:3%;width:22%;height:14%">Chat</div><div class="strip ${s.place=='left'?'left':'rightside'}">${foe(38)}${its(34)}<i class="gap"></i>${it(c[0],34,c[1])}<i class="gap"></i>${maxed(v)}</div></div>`}
+function draw(){const g=(n,o,k)=>`<div><span>${n}</span>${Object.entries(o).map(([v,l])=>`<button class="${s[k]==v?'on':''}" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`;
+ document.body.dataset.look=s.look;$('#tip').innerHTML='';
+ $('#bar').innerHTML=g('Colours',LOOK,'look')+g('Moment',MOMENT,'moment')+g('Enemy',ENEMY,'enemy')+(s.moment=='game'?g('Strip',{left:'Left',right:'Right',second:'Second screen'},'place'):s.moment=='build'?g('Problem',TROUBLE,'trouble'):'');
+ $('#stage').innerHTML=s.moment=='game'?game():`<main class="win">${s.moment=='idle'?idle():s.moment=='build'?build():picks()}</main>`;
+ try{localStorage.hexlite3=JSON.stringify(s)}catch{}}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.k){s[d.k]=d.v;if(d.k=='enemy')s.page=0;if(d.k=='moment')s.trouble='none'}else if(d.page)s.page=+d.page;
+ else if('next'in d){const k=Object.keys(ENEMY);s.enemy=k[(k.indexOf(s.enemy)+1)%k.length];s.page=0}else if(d.lock=='Aatrox')s.moment='build';else return;draw()});
+const show=e=>{const h=e.target.closest?.('[data-h]')||e.target.querySelector?.(':scope>[data-h]'),t=$('#tip');if(!h)return t.innerHTML='';
+ t.innerHTML=`<b>${esc(h.dataset.h)}</b>${esc(h.dataset.d).replace(/\n/g,'<br>')}`;const a=h.getBoundingClientRect(),b=t.getBoundingClientRect();
+ t.style.left=Math.max(8,Math.min(innerWidth-b.width-8,a.left+a.width/2-b.width/2))+'px';t.style.top=(a.top-b.height-8<8?a.bottom+8:a.top-b.height-8)+'px'};
+document.addEventListener('mouseover',show);document.addEventListener('focusin',show);
+draw();
+}
+</script></body></html>

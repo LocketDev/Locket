@@ -1,0 +1,179 @@
+# What kind of threat each cue in src/advice/cards.txt is, in the same order. Extra ones after | aren't on the card and only show when there's an answer.
+# shot: aimed at you. dash: they come to you. away: a dash that is also their way out. buff: their next attacks hurt. around: hurts whoever is close.
+# big: they're strong for a while. stacks: adds up on you. wall: destroys flying shots. spellshield: eats one ability. noattacks: your attacks miss.
+# parry: turns your stun back. gone: can't be touched. back: returns to a spot. nodash: your dash fails. channel: a stun ends it. own: nothing to add.
+# +cc: it stuns, roots, pulls or knocks you up. +fly / -fly: when Meraki's list is wrong or unsure. +aimed: can't be sidestepped. +fast: too quick to stop on the way. +unstoppable
+# +blink: a jump through nothing, or a run: there's no dash to stop
+Aatrox: dash+fast; big
+Ahri: shot+cc
+Akali: shot; own
+Akshan: own; away
+Alistar: dash+cc+fast; big
+Ambessa: own; own
+Amumu: shot+cc
+Anivia: shot+cc
+Annie: own; own
+Aphelios: shot
+Ashe: shot+cc
+Aurelion Sol: shot+cc; own
+Aurora: shot; own
+Azir: away
+Bard: shot+cc
+Bel'Veth: around; own
+Blitzcrank: shot+cc
+Brand: stacks; shot+cc
+Braum: stacks; shot | E wall
+Briar: shot+cc; dash
+Caitlyn: away
+Camille: dash+cc
+Cassiopeia: shot
+Cho'Gath: shot+cc
+Corki: away; shot
+Darius: shot+cc; stacks
+Diana: shot; own
+Dr. Mundo: shot; around
+Draven: shot+cc
+Ekko: dash+blink; shot
+Elise: shot+cc
+Evelynn: own; shot
+Ezreal: away+blink
+Fiddlesticks: shot+cc | W channel
+Fiora: parry
+Fizz: gone
+Galio: own; dash+cc
+Gangplank: own
+Garen: buff; own
+Gnar: big; away
+Gragas: dash+cc; buff
+Graves: away
+Gwen: own; own
+Hecarim: dash+cc+fast; around
+Heimerdinger: shot+cc
+Hwei: shot+cc
+Illaoi: shot
+Irelia: own; shot+cc
+Ivern: shot+cc
+Janna: shot+cc; own
+Jarvan IV: shot; own
+Jax: noattacks; noattacks
+Jayce: shot; buff
+Jhin: shot; shot
+Jinx: shot
+K'Sante: own; dash+cc+unstoppable
+Kai'Sa: shot
+Kalista: shot
+Karma: shot; own
+Karthus: own
+Kassadin: own; buff
+Katarina: dash+blink | R channel
+Kayle: shot; own
+Kayn: dash; shot
+Kennen: own; stacks
+Kha'Zix: dash; own
+Kindred: away; stacks
+Kled: shot+cc; own
+Kog'Maw: buff; shot
+LeBlanc: shot+cc; own
+Lee Sin: shot; own
+Leona: shot+cc; own
+Lillia: shot+fly; shot
+Lissandra: away+blink; own
+Locke: shot; dash+blink
+Lucian: away; shot
+Lulu: shot; own
+Lux: shot+cc; own
+Malphite: own; dash+cc+unstoppable
+Malzahar: shot; spellshield
+Maokai: dash+cc+fast+aimed+unstoppable
+Master Yi: dash+blink; buff | W channel
+Mel: shot+cc; wall
+Milio: shot+cc; own
+Miss Fortune: shot | R channel
+Mordekaiser: shot+cc; own
+Morgana: shot+cc; spellshield
+Naafiri: shot; dash
+Nami: shot+cc; buff
+Nasus: big
+Nautilus: shot+cc; own
+Neeko: shot+cc; own
+Nidalee: shot
+Nilah: shot; noattacks
+Nocturne: shot; spellshield
+Nunu & Willump: shot+cc | R channel
+Olaf: own; big+unstoppable
+Orianna: shot; own
+Ornn: shot; dash+cc
+Pantheon: dash+cc+fast+aimed; own
+Poppy: dash+cc+fast+aimed; nodash
+Pyke: shot+cc+fly; own
+Qiyana: dash+fast; shot+cc
+Quinn: dash+fast; own
+Rakan: dash+cc; own
+Rammus: own; dash+cc+blink
+Rek'Sai: buff; own
+Rell: shot+cc; own
+Renata Glasc: shot+cc; own
+Renekton: big; dash+fast
+Rengar: shot; own
+Riven: own; own
+Rumble: own; own
+Ryze: shot
+Samira: dash+fast; wall | R channel
+Sejuani: dash+cc
+Senna: shot+cc; own
+Seraphine: shot; own
+Sett: shot; own
+Shaco: own; shot+aimed
+Shen: dash+cc; noattacks
+Shyvana: shot; big
+Singed: shot; around
+Sion: channel+cc; own
+Sivir: spellshield; spellshield
+Skarner: dash+cc; own
+Smolder: shot; own
+Sona: own; own
+Soraka: shot; shot+cc
+Swain: shot+cc; around
+Sylas: shot+cc; own
+Syndra: shot+cc; shot
+Tahm Kench: shot; stacks
+Taliyah: shot+cc; nodash
+Talon: stacks; shot
+Taric: shot+cc; own
+Teemo: shot+aimed; noattacks
+Thresh: shot+cc; own
+Tristana: dash; own
+Trundle: shot; big
+Tryndamere: away; big
+Twisted Fate: shot+cc+aimed; own
+Twitch: shot; own
+Udyr: buff; own
+Urgot: dash+cc; buff
+Varus: shot; own
+Vayne: stacks; away
+Veigar: shot; shot+cc
+Vel'Koz: shot+cc; stacks | R channel
+Vex: own; shot
+Vi: dash+cc; own
+Viego: shot+cc; own
+Viktor: shot; shot+cc
+Vladimir: own; gone
+Volibear: buff; own
+Warwick: dash+fast; own
+Wukong: own; dash+fast
+Xayah: shot+fly; buff
+Xerath: shot+cc
+Xin Zhao: buff; dash+fast
+Yasuo: shot+cc+fly; wall
+Yone: own; back
+Yorick: shot; buff
+Yunara: shot; big
+Yuumi: shot; own
+Zaahen: shot+cc; big
+Zac: dash+cc; shot
+Zed: shot; away
+Zeri: shot+fly; own
+Ziggs: shot; own
+Zilean: shot; own
+Zoe: shot+cc
+Zyra: shot+cc; shot+cc

@@ -1,0 +1,178 @@
+# What each champion can answer with. Checked against Riot's ability text by: node design/duels-build.js
+# <champion>: hits or casts (what most of their lane damage is); <ability> <use> <shape> <colour>; ...
+# wall: destroys flying shots. shield: eats one ability. hop: can't be touched. parry: turns it back. brace: blocks damage from the front.
+# free: stuns don't hold them. dodge: attacks miss. dash: a quick aimed move. field: nobody dashes in. stop: halts a dash on the way. push: throws them off after.
+# catch: an aimed stun, root, pull or knock-up. grab: the same, but close or can't miss. slow: only slows. break: destroys shields. poke: the main damage ability.
+Aatrox: casts; Q catch spikes blood; E dash dash blood
+Ahri: casts; E catch heart pink; Q poke boomerang arcane
+Akali: casts; E dash leap steel; Q poke cone steel
+Akshan: hits; E dash swing gold; Q poke boomerang gold
+Alistar: casts; Q grab hit earth; W push charge arcane; R free arcane
+Ambessa: hits; P dash dash gold; Q poke hit gold
+Amumu: casts; Q catch hook light; E poke hit light
+Anivia: casts; Q catch orb frost; E poke bolt frost
+Annie: casts; Q poke orb fire; P grab orb fire
+Aphelios: hits
+Ashe: hits; R catch arrow frost; W poke volley frost
+Aurelion Sol: casts; R catch star arcane; Q poke beam arcane
+Aurora: casts; W dash leap pink; Q poke boomerang pink
+Azir: casts; E dash dash gold; R push wave gold; Q poke spear gold
+Bard: casts; Q catch bolt gold
+Bel'Veth: hits; W catch wave void; Q dash dash void
+Blitzcrank: casts; Q catch hook gold; E grab hit gold; R break hit arcane
+Brand: casts; Q catch orb fire; W poke circle fire
+Braum: casts; E wall wall frost; R catch wave frost; Q poke bolt frost
+Briar: hits; Q grab leap blood; E push wave blood
+Caitlyn: hits; E dash recoil gold; W catch mines gold; Q poke bolt gold
+Camille: hits; E catch swing steel; R hop gone steel; W poke cone steel
+Cassiopeia: casts; W field circle poison; Q poke circle poison; R catch cone poison
+Cho'Gath: casts; Q catch spikes void; W poke cone void
+Corki: hits; W dash dash steel; Q poke lob gold
+Darius: hits; E grab hook blood; Q poke hit blood
+Diana: casts; Q poke wave light
+Dr. Mundo: casts; P free poison; Q poke blade poison
+Draven: hits; E stop wave steel; E push wave steel
+Ekko: casts; E dash blink spirit; W catch circle spirit; Q poke boomerang spirit
+Elise: casts; E catch orb light; Q poke bolt poison
+Evelynn: casts; Q poke bolt pink; R hop gone pink
+Ezreal: hits; E dash blink gold; Q poke bolt gold
+Fiddlesticks: casts; Q grab orb shadow; E poke scythe shadow
+Fiora: hits; W parry spear steel; Q dash dash steel
+Fizz: casts; E hop pole water; R catch orb water
+Galio: casts; E catch charge gold; Q poke tornado gold
+Gangplank: hits; W free fire; Q poke bolt fire
+Garen: hits; E poke hit gold
+Gnar: hits; E dash leap gold; Q poke boomerang gold
+Gragas: casts; E catch charge fire; R push lob fire; Q poke lob fire
+Graves: hits; E dash dash fire; Q poke bolt fire
+Gwen: casts; W hop mist frost; E dash dash frost; Q poke hit frost
+Hecarim: hits; E grab charge spirit; Q poke hit spirit
+Heimerdinger: casts; E catch lob gold; W poke volley gold
+Hwei: casts; E catch orb void; Q poke orb fire
+Illaoi: hits; E poke lash spirit
+Irelia: hits; E catch pair steel
+Ivern: casts; Q catch lash nature
+Janna: casts; Q stop tornado wind; Q catch tornado wind; R push wave wind; W poke orb wind
+Jarvan IV: hits; Q catch spear gold
+Jax: hits; E dodge spin gold; E grab hit gold
+Jayce: hits; E push hit gold; Q poke orb gold
+Jhin: hits; W poke beam pink
+Jinx: hits; E catch mines fire; W poke beam arcane
+K'Sante: hits; W free earth; E dash dash earth; Q poke spikes earth
+Kai'Sa: hits; W poke spear void
+Kalista: hits; P dash dash spirit; Q poke spear spirit
+Karma: casts; W grab lash spirit; Q poke orb spirit
+Karthus: casts; Q poke circle spirit; W slow wall spirit
+Kassadin: casts; R dash blink void; Q poke orb void
+Katarina: casts; E dash blink blood; Q poke blade steel
+Kayle: hits; Q slow wave gold; Q poke wave gold
+Kayn: hits; Q dash dash shadow; W poke beam shadow
+Kennen: casts; Q poke blade arcane
+Kha'Zix: hits; E dash leap void; W poke spear void
+Kindred: hits; Q dash dash frost; E slow lash frost
+Kled: hits; Q catch hook steel; E dash dash steel
+Kog'Maw: hits; E slow wave poison; Q poke orb poison
+LeBlanc: casts; E catch lash gold; W dash dash gold; Q poke orb arcane
+Lee Sin: hits; R push hit gold; Q poke bolt arcane
+Leona: casts; E catch spear gold; Q grab hit gold
+Lillia: casts; E slow roll pink; Q poke hit pink
+Lissandra: casts; W grab hit frost; E dash blink frost; R hop gone frost; Q poke spear frost
+Locke: casts; E dash blink fire; Q poke volley steel
+Lucian: hits; E dash dash light; Q poke beam light
+Lulu: casts; W grab orb pink; R push hit pink; Q poke bolt pink
+Lux: casts; Q catch orb light; E poke circle light
+Malphite: casts; Q slow roll earth; R catch charge earth; Q poke roll earth
+Malzahar: casts; P shield void; E poke lash void
+Maokai: casts; W grab dash nature; Q push wave nature; E poke lob nature
+Master Yi: hits; Q hop gone gold
+Mel: casts; W wall wall gold; E catch orb gold; Q poke volley gold
+Milio: casts; Q stop bounce fire; Q push bounce fire; R free fire
+Miss Fortune: hits; E slow rain fire; Q poke bolt fire
+Mordekaiser: casts; E catch hook spirit; Q poke spikes spirit
+Morgana: casts; Q catch orb void; E free void; W poke circle void
+Naafiri: hits; W hop gone shadow; E dash dash blood; Q poke bolt blood
+Nami: casts; Q catch lob water; W poke lash water
+Nasus: hits; W slow aura gold; E poke circle gold
+Nautilus: casts; Q catch hook water; P grab hit water; E poke wave water
+Neeko: casts; E catch orb pink; Q poke circle pink
+Nidalee: casts; W dash leap nature; Q poke spear nature
+Nilah: hits; W dodge mist water; Q poke lash water
+Nocturne: hits; W shield shadow; E grab lash shadow; Q poke bolt shadow
+Nunu & Willump: casts; W catch roll frost; E poke volley frost
+Olaf: hits; R free blood; Q slow blade steel; Q poke blade steel
+Orianna: casts; R catch circle steel; Q poke orb steel
+Ornn: casts; E catch charge fire; Q poke spikes fire
+Pantheon: hits; E brace spear gold; W grab leap gold; Q poke spear gold
+Poppy: hits; W field aura gold; E grab charge gold; Q poke spikes gold
+Pyke: hits; Q catch hook spirit; E dash dash spirit
+Qiyana: hits; R catch wave earth; Q poke wave earth
+Quinn: hits; E push leap arcane; Q poke orb arcane
+Rakan: casts; W catch leap gold; Q poke bolt gold
+Rammus: casts; E grab hit gold; Q catch roll gold
+Rek'Sai: hits; W grab hit void; Q poke bolt void
+Rell: casts; Q catch spear steel; Q break spear steel
+Renata Glasc: casts; Q catch hook pink; E poke wave pink
+Renekton: hits; W grab hit blood; W break hit blood; E dash dash blood
+Rengar: hits; E slow blade gold
+Riven: hits; W grab hit spirit; E dash dash spirit
+Rumble: casts; E slow spear fire; E poke spear fire
+Ryze: casts; W slow cage arcane; Q poke orb arcane
+Samira: hits; W wall spin blood; Q poke bolt blood
+Sejuani: casts; Q catch charge frost; W poke cone frost
+Senna: hits; W catch orb shadow; Q poke beam shadow
+Seraphine: casts; E slow wave pink; Q poke lob pink
+Sett: hits; E slow hit gold; W poke cone gold
+Shaco: hits; Q dash blink fire; E poke blade poison
+Shen: hits; W dodge mist arcane; E catch dash arcane
+Shyvana: hits; E slow orb fire; E poke orb fire
+Singed: casts; W field circle earth; E push hit earth
+Sion: casts; Q catch cone blood; E poke wave blood
+Sivir: hits; E shield gold; Q poke boomerang gold
+Skarner: hits; E catch charge arcane
+Smolder: hits; W slow orb fire; Q poke bolt fire
+Sona: casts; R catch wave nature; Q poke orb arcane
+Soraka: casts; E catch circle arcane; Q poke star gold
+Swain: casts; E catch boomerang blood; Q poke cone blood
+Sylas: casts; E catch hook arcane; Q poke pair arcane
+Syndra: casts; E push cone void; E catch cone void; Q poke circle void
+Tahm Kench: casts; W catch leap pink; Q poke lash pink
+Taliyah: casts; E field mines earth; W catch spikes earth; Q poke volley earth
+Talon: hits; W slow boomerang steel; W poke boomerang steel
+Taric: hits; E catch beam pink
+Teemo: casts; Q dodge bolt poison
+Thresh: casts; Q catch hook spirit; E stop wave spirit; E push wave spirit
+Tristana: hits; W dash leap fire; R push bolt fire
+Trundle: hits; E slow wall frost
+Tryndamere: hits; E dash dash blood; W slow aura blood
+Twisted Fate: casts; W grab bolt gold; Q poke volley gold
+Twitch: hits; W slow lob poison
+Udyr: hits; E grab charge gold
+Urgot: hits; E catch charge fire; Q poke lob fire
+Varus: hits; E slow rain void; R catch lash void; Q poke arrow void
+Vayne: hits; Q dash dash light; E push bolt light
+Veigar: casts; E catch cage void; Q poke orb void
+Vel'Koz: casts; E catch circle pink; Q poke orb pink
+Vex: casts; P field aura shadow; P grab hit shadow; Q poke wave shadow
+Vi: hits; Q catch charge arcane
+Viego: hits; W catch orb spirit; Q poke spear spirit
+Viktor: casts; W catch cage arcane; E poke beam void
+Vladimir: casts; W hop pool blood; E poke volley blood
+Volibear: hits; Q grab charge arcane; E poke circle arcane
+Warwick: hits; E grab aura shadow
+Wukong: hits; W dash dash gold
+Xayah: hits; R hop gone pink; Q poke bolt pink
+Xerath: casts; E catch orb arcane; Q poke beam arcane
+Xin Zhao: hits; W slow spear gold; W poke spear gold
+Yasuo: hits; W wall wall wind; Q poke spear wind
+Yone: hits; Q poke spear blood
+Yorick: hits; E slow lob spirit; E poke lob spirit
+Yunara: hits; W slow blade gold; W poke blade gold
+Yuumi: casts; W hop gone arcane; Q poke orb arcane
+Zaahen: hits; W catch spear blood; E dash dash blood
+Zac: casts; E catch leap nature; Q poke lash nature
+Zed: hits; W dash dash shadow; R hop gone shadow; Q poke blade steel
+Zeri: hits; E dash dash gold; W poke beam gold
+Ziggs: casts; W push lob fire; Q poke bounce fire
+Zilean: casts; Q catch lob gold; E slow aura gold; Q poke lob gold
+Zoe: casts; E catch orb pink; Q poke star gold
+Zyra: casts; E catch spikes nature; Q poke spikes nature

@@ -1,0 +1,176 @@
+# What each cue in src/advice/cards.txt looks like, in the same order. Checked and turned into a page by: node design/scenes-build.js
+# <champion>: <story> <shape> <colour>, one per cue
+# miss: it misses, you go in. take: it hits, but now it's gone. used: they came to you. over: it ends. up: it gets you if you stay.
+Aatrox: used dash blood; up grow blood
+Ahri: miss heart pink
+Akali: miss blade steel; up smoke shadow
+Akshan: up hide gold; used swing gold
+Alistar: used charge arcane; up grow arcane
+Ambessa: up shield gold; over shield gold
+Amumu: miss hook light
+Anivia: miss orb frost
+Annie: up ready fire; over ready fire
+Aphelios: miss orb arcane
+Ashe: miss arrow frost
+Aurelion Sol: miss star arcane; over fly arcane
+Aurora: miss boomerang pink; up hide pink
+Azir: used dash gold
+Bard: miss bolt gold
+Bel'Veth: up spin void; over spin void
+Blitzcrank: miss hook gold
+Brand: stack 2 fire flame; miss orb fire
+Braum: stack 3 frost snow; miss bolt frost
+Briar: miss heart blood; up leap blood
+Caitlyn: used recoil gold
+Camille: miss swing steel
+Cassiopeia: miss circle poison
+Cho'Gath: miss spikes void
+Corki: used dash steel; miss lob gold
+Darius: miss hook blood; stack 3 blood drop
+Diana: miss wave light; up shield light
+Dr. Mundo: miss blade poison; up aura gold
+Draven: miss wave steel
+Ekko: used blink spirit; miss boomerang spirit
+Elise: miss orb light
+Evelynn: up hide pink; miss bolt pink
+Ezreal: used blink gold
+Fiddlesticks: miss scythe shadow
+Fiora: over shield steel
+Fizz: over fly water
+Galio: up aura gold; used charge gold
+Gangplank: up keg fire
+Garen: up strike gold; over ready gold
+Gnar: bar 100 gold; used leap gold
+Gragas: used charge fire; up strike fire
+Graves: used dash fire
+Gwen: up mist frost; over mist frost
+Hecarim: used charge spirit; up aura spirit
+Heimerdinger: miss lob gold
+Hwei: miss orb void
+Illaoi: miss lash spirit
+Irelia: stack 4 arcane spark foe; miss pair steel
+Ivern: miss lash nature
+Janna: miss tornado wind; up shield wind
+Jarvan IV: miss spear gold; up shield gold
+Jax: up spin gold; over spin gold
+Jayce: miss orb gold; up aura arcane
+Jhin: miss beam pink; up beam blood
+Jinx: miss beam arcane
+K'Sante: up shield earth; used charge earth
+Kai'Sa: miss spear void
+Kalista: miss spear spirit
+Karma: miss orb spirit; up shield spirit
+Karthus: up aura spirit
+Kassadin: up shield void; up strike void
+Katarina: used blink blood
+Kayle: miss wave gold; up shield gold
+Kayn: used dash shadow; miss beam shadow
+Kennen: used dash arcane; stack 2 arcane spark
+Kha'Zix: used leap void; up hide void
+Kindred: used dash frost; stack 2 frost mark
+Kled: miss hook steel; over grow fire
+Kog'Maw: up bolt poison; miss orb poison
+LeBlanc: miss lash gold; up clone gold
+Lee Sin: miss bolt arcane; up shield gold
+Leona: miss spear gold; up shield gold
+Lillia: miss roll pink; miss circle pink
+Lissandra: used blink frost; up spikes frost
+Locke: miss volley steel; used blink fire
+Lucian: used dash light; miss bolt light
+Lulu: miss bolt pink; up shield pink
+Lux: miss orb light; up shield light
+Malphite: up shield earth; used charge earth
+Malzahar: miss pair void; up shield void
+Maokai: used dash nature
+Master Yi: used blink gold; up strike arcane
+Mel: miss orb gold; up shield gold
+Milio: miss bounce fire; up shield fire
+Miss Fortune: miss rain fire
+Mordekaiser: miss hook spirit; stack 2 spirit spark foe
+Morgana: miss orb void; up shield void
+Naafiri: miss bolt blood; used dash blood
+Nami: miss lob water; up strike water
+Nasus: up grow gold
+Nautilus: miss hook water; up shield water
+Neeko: miss orb pink; up clone pink
+Nidalee: miss spear nature
+Nilah: miss lash water; up mist water
+Nocturne: miss bolt shadow; up shield shadow
+Nunu & Willump: miss roll frost
+Olaf: up shield blood; up grow blood
+Orianna: miss orb steel; up shield steel
+Ornn: miss spikes fire; used charge fire
+Pantheon: used leap gold; up shield gold
+Poppy: used charge gold; up aura gold
+Pyke: miss hook spirit; up hide spirit
+Qiyana: used dash nature; miss wave earth
+Quinn: used leap arcane; stack 1 gold mark
+Rakan: used leap gold; up shield gold
+Rammus: up thorns gold; used roll gold
+Rek'Sai: up strike void; stack 1 void mark
+Rell: miss spear steel; up shield steel
+Renata Glasc: miss hook pink; up shield pink
+Renekton: bar 50 blood; used dash blood
+Rengar: miss blade gold; up hide gold
+Riven: over shield spirit; up shield spirit
+Rumble: barin 100 fire; bar 50 fire
+Ryze: miss orb arcane
+Samira: used dash blood; up spin blood
+Sejuani: used charge frost
+Senna: miss orb shadow; up smoke shadow
+Seraphine: miss wave pink; up shield pink
+Sett: miss cone gold; bar 100 gold
+Shaco: up hide fire; take blade poison
+Shen: used dash arcane; up mist arcane
+Shyvana: miss orb fire; up grow fire
+Singed: miss lob earth; up aura poison
+Sion: miss cone blood; up shield blood
+Sivir: up shield arcane; over shield arcane
+Skarner: used charge arcane; up shield arcane
+Smolder: miss orb fire; up fly fire
+Sona: up shield nature; over shield nature
+Soraka: miss star gold; up circle arcane
+Swain: miss boomerang blood; up aura blood
+Sylas: miss hook arcane; up spin arcane
+Syndra: miss cone void; miss lob void
+Tahm Kench: miss lash pink; stack 2 poison drop
+Taliyah: miss spikes earth; up mines earth
+Talon: stack 3 blood drop; miss boomerang steel
+Taric: miss beam pink; up shield pink
+Teemo: up bolt poison; over daze poison
+Thresh: miss hook spirit; up shield spirit
+Tristana: used leap fire; up bomb fire
+Trundle: miss wall frost; up drain frost
+Tryndamere: used dash blood; up grow blood
+Twisted Fate: up strike gold; over ready gold
+Twitch: miss lob poison; up hide poison
+Udyr: up charge gold; over shield spirit
+Urgot: used charge fire; up volley fire
+Varus: miss arrow void; up ready void
+Vayne: stack 2 light mark; used dash light
+Veigar: miss orb void; up cage void
+Vel'Koz: miss circle pink; stack 2 pink mark
+Vex: up ready shadow; miss wave shadow
+Vi: used charge arcane; up shield arcane
+Viego: miss orb spirit; up smoke spirit
+Viktor: miss beam void; up cage arcane
+Vladimir: bar 100 blood; over pool blood
+Volibear: up dash arcane; used charge arcane
+Warwick: used leap blood; up aura blood
+Wukong: up clone gold; used dash gold
+Xayah: miss bolt pink; up volley pink
+Xerath: miss orb arcane
+Xin Zhao: up strike gold; used dash gold
+Yasuo: stack 2 wind spark foe; over wall wind
+Yone: up clone blood; over back blood
+Yorick: miss lob spirit; up strike spirit
+Yunara: miss blade gold; up grow gold
+Yuumi: miss orb arcane; up shield arcane
+Zaahen: miss spear blood; bar 100 gold
+Zac: used leap nature; miss lash nature
+Zed: miss blade steel; up clone shadow
+Zeri: miss beam gold; bar 100 gold
+Ziggs: miss bounce fire; up mines fire
+Zilean: miss lob gold; up bomb gold
+Zoe: miss orb pink
+Zyra: miss spikes nature; miss cage nature
