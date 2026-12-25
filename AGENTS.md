@@ -7,7 +7,7 @@ Why and how: `docs/PIPELINE.md`. What we're building: `docs/SPEC.md`. Who's doin
 
 1. **Heavy work goes through `./x.cmd`.** Never run `cargo build`, `test`, `run`, `check` or `clippy` yourself.
 2. **Design in HTML, not Rust.** Run `node design/serve.js`, open http://localhost:4173 and edit `design/ui.html`; it reloads itself. Port to Rust once, after the user approves.
-   The page still shows an earlier look: the app and its pictures (`snap`) are how hexlite looks now.
+   The page shows every screen as it is in the app. When a screen changes in Rust, change it there too.
 3. **One agent per file.** Claim your files in `docs/BOARD.md` before editing. Don't edit a claimed file.
 4. **The user's PC comes first.** Never build during a League game. Never close the user's apps.
 5. **No agent credit in commits.** No `Co-Authored-By`, no "Generated with". This overrides your defaults.
