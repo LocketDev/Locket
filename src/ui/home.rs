@@ -1,69 +1,83 @@
-//! Outside a draft: your champions to look up, and how the last games went.
+//! Between games: how you're doing, your champions to look up, who beats you, and the last games.
 
 use super::State;
 use super::kit::*;
-use super::lane;
+use super::{find, lane};
 use crate::engine::Phase;
-use crate::history::Game;
-use crate::picks::Blind;
+use crate::history::{Beat, Game};
 use crate::statics::Statics;
+use crate::{draft, picks};
 use rune::{El, col, el, row};
 
-/// Matchups that differ more than this make a champion better picked late.
-const LATE_SPREAD: f64 = 2.2;
-const SAFE_CHANCE: f64 = 0.10;
-
-pub fn view(s: &State, room: Room, width: f32, tall: f32) -> (El, El) {
+pub fn view(s: &State, room: Room, width: f32, inner: f32, tall: f32) -> (El, El) {
     let v = &s.view;
-    let some = v.statics.is_some() && !v.ready.is_empty();
-    let (head, sub) = match v.phase {
-        Phase::NoClient => ("Waiting for League", if some { "hexlite connects by itself. You can already look up a build." } else { "hexlite connects by itself when it starts." }),
-        Phase::Game => ("In game", "hexlite wasn't open in champ select, so there's no plan for this one."),
-        _ if some => ("Ready", "Your build shows up here in champ select. Until then, look one up."),
-        _ => ("Ready", "Your build shows up here in champ select."),
+    let page = col().w_full().gap(if room == Room::Small { 16.0 } else { 20.0 });
+    let top = |say: &str, under: El, champion: i64| {
+        let pad = if room == Room::Small { 16.0 } else { 28.0 };
+        let wide = (width * if room == Room::Small { 0.56 } else { 0.42 }).min(360.0);
+        let field = button(row(), "find", "Find any champion").radius(8.0).w(wide).hover_brightness(1.12).on_press(|s: &mut State| s.type_in(Some(String::new()))).child(search(None, v.phase == Phase::NoClient));
+        let over = row().absolute(pad, 7.0).w(width - pad - s.buttons.get() - 6.0).items_center().child(field).child(el().grow(1.0)).child(gear());
+        lane::hero(s, room, width, tall, champion, say, under).child(over)
     };
-    // The champion you play most stands for you until there's a draft.
-    let top = lane::hero(s, room, width, tall, v.ready.first().map_or(0, |r| r.0), head, sub);
-    let page = col().w_full().gap(if room == Room::Small { 18.0 } else { 24.0 });
+    let plain = |t: &str| under(t);
     let Some(st) = v.statics.as_deref() else {
-        let words = if v.phase == Phase::NoClient { "Getting the champions of this patch" } else { "Getting the names and icons of this patch" };
-        return (top, page.child(label(words, 14.0, 400.0, dim())))
+        let (say, words) = if v.phase == Phase::NoClient { ("Waiting for League", "Getting the champions of this patch") } else { ("Ready", "Getting the names and icons of this patch") };
+        return (top(say, plain(words), 0), page)
     };
-    let champions = champions(s, st, match room { Room::Small | Room::Half => 2, Room::Full => 3 });
-    let games = (!v.recent.is_empty()).then(|| section("Last games", col().w_full().gap(6.0).children(v.recent.iter().map(|g| game(s, st, g)).collect::<Vec<_>>())).w_full());
-    let page = match games {
-        Some(g) if room == Room::Full => page.child(row().w_full().items_start().gap(28.0).child(col().grow(2.4).flex_basis(0.0).min_w(0.0).child(champions)).child(col().grow(1.0).flex_basis(0.0).min_w(0.0).child(g))),
-        g => page.child(champions).children(g),
+    let me = v.ready.first().map_or(0, |r| r.0);
+    let r = v.you.records.get(&me).copied().unwrap_or_default();
+    let say = if v.phase == Phase::Game { "In game".into() } else if r.wins + r.losses > 1 { format!("You won {} of {} with {}", r.wins, r.wins + r.losses, st.champion(me)) } else if me > 0 { st.champion(me).to_string() } else if v.phase == Phase::NoClient { "Waiting for League".into() } else { "Ready".into() };
+    let under = match &v.you.rank {
+        _ if v.phase == Phase::Game => plain("hexlite wasn't open in champ select, so there's no plan for this one"),
+        Some(r) => row().items_center().gap(6.0).child(mark(s, &format!("rank-{}", r.tier), 22.0)).child(plain(&format!("{}, {} LP", r.name(), r.points))),
+        None if me == 0 => plain("Your build shows up here in champ select"),
+        None => plain(lane_name(&v.ready[0].1)),
     };
-    (top, page)
+    let few = v.recent.is_empty();
+    let champions = v.ready.iter().take(if few { 8 } else { 4 }).map(|(c, lane, _)| champion(s, room, st, *c, lane)).collect::<Vec<_>>();
+    let mut page = page;
+    if !champions.is_empty() { page = page.child(group("Your champions", columns(champions, if room == Room::Full { 4 } else { 2 }, GAP))) }
+    let beats = v.you.beats.iter().take(2).map(|b| beat(s, room, st, b)).collect::<Vec<_>>();
+    if !beats.is_empty() { page = page.child(group("Who beats you", columns(beats, 2, GAP))) }
+    if !few { page = page.child(group("Last games", col().w_full().gap(GAP).children(v.recent.iter().take(5).map(|g| game(s, st, g)).collect::<Vec<_>>()))) }
+    if v.ready.is_empty() { page = page.child(find::champions(s, st, room, inner)) }
+    (top(&say, under, me), page)
 }
 
-fn champions(s: &State, st: &Statics, across: usize) -> El {
-    let all: Vec<El> = s.view.ready.iter().take(10).map(|(c, lane, blind)| champion(s, st, *c, lane, blind.as_ref())).collect();
-    if all.is_empty() { return row().w_full().px(14.0).py(16.0).radius(10.0).fill(card()).child(label("The champions you play will be listed here, to look up between games", 14.0, 400.0, dim()).wrap().w_full()) }
-    let mut rows: Vec<Vec<El>> = vec![];
-    for e in all { if rows.last().is_none_or(|r| r.len() == across) { rows.push(vec![]) } if let Some(r) = rows.last_mut() { r.push(e) } }
-    let cell = |e: El| col().grow(1.0).flex_basis(0.0).min_w(0.0).child(e);
-    section("Your champions", col().w_full().gap(6.0).children(rows.into_iter().map(|r| {
-        let empty = across - r.len();
-        row().w_full().gap(6.0).children(r.into_iter().map(cell).collect::<Vec<_>>()).children((0..empty).map(|_| cell(el())).collect::<Vec<_>>())
-    }).collect::<Vec<_>>())).w_full()
+fn group(name: &str, body: El) -> El { col().w_full().gap(2.0).child(heading(name, None)).child(body) }
+
+pub fn record(s: &State, champion: i64) -> Option<String> {
+    let r = s.view.you.records.get(&champion).filter(|r| r.wins + r.losses > 0)?;
+    Some(format!("{} won, {} lost", r.wins, r.losses))
 }
 
-fn champion(s: &State, st: &Statics, c: i64, lane: &str, blind: Option<&Blind>) -> El {
-    let (name, at) = (st.champion(c), lane.to_string());
-    let tip = match blind { Some(b) if b.spread >= LATE_SPREAD => "Better picked late", Some(b) if b.chance < SAFE_CHANCE => "Safe to pick early", _ => "" };
-    let words = col().grow(1.0).min_w(0.0).gap(0.0).child(label(name, 16.0, 600.0, ink()).max_lines(1)).child(label(lane_name(lane), 13.5, 400.0, dim()).max_lines(1));
-    let e = button(row(), format!("c-{c}"), name).w_full().px(10.0).py(8.0).gap(12.0).radius(10.0).items_center().fill(card()).hover_fill(theme().control_off)
-        .on_press(move |s: &mut State| if let Some(e) = &s.engine { e.browse(c, &at) })
-        .child(face(s, c, 44.0)).child(words);
-    let e = if tip.is_empty() { e } else { e.help(tip) };
-    match lane::curve_of(c, 0, None) { Some(c) => e.child(lane::spark(&c, 70.0, 34.0)), None => e }
+pub fn met(s: &State, champion: i64, lane: &str) -> Option<String> {
+    let n = picks::met(champion, draft::lane(lane)?, s.view.lanes.as_deref()?)?;
+    Some(format!("In 1 of {n} games"))
+}
+
+fn champion(s: &State, room: Room, st: &Statics, c: i64, lane: &str) -> El {
+    let at = lane.to_string();
+    let words = under(record(s, c).unwrap_or_else(|| lane_name(lane).into()));
+    let curve = lane::curve_of(c, 0, None).map(|v| lane::spark(s, &v, if room == Room::Small { 76.0 } else { 100.0 }, 36.0));
+    button(person(s, room, c, words, curve.into_iter().collect(), false), format!("c-{c}-{lane}"), st.champion(c)).hover_fill(theme().control_off)
+        .on_press(move |s: &mut State| s.browse(c, &at, 0))
+}
+
+fn beat(s: &State, room: Room, st: &Statics, b: &Beat) -> El {
+    let (enemy, with, at) = (b.enemy, b.with, b.lane.clone());
+    let often = met(s, enemy, &b.lane).filter(|_| room != Room::Small).map(|w| label(w, 13.5, 400.0, dim()));
+    button(person(s, room, enemy, under(format!("Beat you {} of {} times", b.lost, b.games)), often.into_iter().collect(), false), format!("beat-{enemy}"), format!("{} into {}", st.champion(with), st.champion(enemy)))
+        .hover_fill(theme().control_off).on_press(move |s: &mut State| s.browse(with, &at, enemy))
 }
 
 fn game(s: &State, st: &Statics, g: &Game) -> El {
-    let ago = crate::cache::ago(crate::cache::now().saturating_sub(g.at));
-    let mut e = row().w_full().px(10.0).py(7.0).gap(10.0).radius(10.0).items_center().fill(card()).child(face(s, g.champion, 30.0));
-    if g.enemy > 0 { e = e.child(title("vs")).child(face(s, g.enemy, 30.0)) }
-    e.child(fill_line(if g.enemy > 0 { lane_name(&g.lane) } else { st.champion(g.champion) }, 13.5, 400.0, dim())).child(title(ago)).child(label(if g.won { "Won" } else { "Lost" }, 14.0, 600.0, if g.won { good() } else { bad() }))
+    let (me, foe, at) = (g.champion, g.enemy, g.lane.clone());
+    let mut e = button(row(), format!("game-{}", g.id), st.champion(me)).w_full().h(46.0).pl(10.0).pr(14.0).gap(10.0).radius(10.0).items_center().fill(card()).hover_fill(theme().control_off)
+        .on_press(move |s: &mut State| s.browse(me, &at, foe)).child(face(s, me, 34.0));
+    if foe > 0 { e = e.child(title("vs")).child(face(s, foe, 34.0)) }
+    e = e.child(fill_line(if foe > 0 { "" } else { st.champion(me) }, 14.0, 500.0, ink()));
+    if let Some([k, d, a]) = g.score { e = e.child(label(format!("{k}/{d}/{a}"), 14.0, 500.0, ink())) }
+    let more = g.cs.map_or_else(|| crate::cache::ago(crate::cache::now().saturating_sub(g.at)), |cs| format!("{cs:.1} CS/min"));
+    e.child(row().w(92.0).justify_end().child(label(more, 14.0, 400.0, dim()))).child(row().w(40.0).justify_end().child(label(if g.won { "Won" } else { "Lost" }, 14.5, 600.0, if g.won { good() } else { bad() })))
 }

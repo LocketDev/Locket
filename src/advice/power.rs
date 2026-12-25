@@ -18,14 +18,15 @@ fn line(text: &'static str) -> Option<(i64, Power)> {
     Some((id, Power { parts: parts.try_into().ok()?, spikes, plan: f.next()? }))
 }
 
-pub fn power(champion: i64) -> Option<&'static Power> {
+fn all() -> &'static HashMap<i64, Power> {
     static ALL: OnceLock<HashMap<i64, Power>> = OnceLock::new();
-    ALL.get_or_init(|| include_str!("power.txt").lines().filter(|l| !l.starts_with('#')).filter_map(line).collect()).get(&champion)
+    ALL.get_or_init(|| include_str!("power.txt").lines().filter(|l| !l.starts_with('#')).filter_map(line).collect())
 }
+
+pub fn power(champion: i64) -> Option<&'static Power> { all().get(&champion) }
 
 /// Who is stronger at each half level, from level 1 to 18: above 0 it's you.
 pub type Curve = [f32; 35];
-pub const TICKS: [f32; 5] = [1.0, 6.0, 11.0, 16.0, 18.0];
 pub fn level(i: usize) -> f32 { 1.0 + i as f32 / 2.0 }
 
 impl Spike {
@@ -41,12 +42,18 @@ fn strength(p: &Power, level: f32) -> f32 {
     base + p.spikes.iter().map(|s| { let x = level - s.at(); if x < 0.0 { 0.7 * (1.0 + x).max(0.0) } else { 0.7 * (-x / 3.0).exp() } }).sum::<f32>()
 }
 
-/// You against `them`, or against a middling champion. `edge` is how much more of these lanes you really win, 0.02 being
+/// The average of all champions at each half level.
+fn middling() -> &'static Curve {
+    static MEAN: OnceLock<Curve> = OnceLock::new();
+    MEAN.get_or_init(|| { let all = all(); std::array::from_fn(|i| all.values().map(|p| strength(p, level(i))).sum::<f32>() / all.len().max(1) as f32) })
+}
+
+/// You against `them`, or against the average champion. `edge` is how much more of these lanes you really win, 0.02 being
 /// a good one; that counts most early, as it's the lane it was measured in.
 pub fn curve(me: &Power, them: Option<&Power>, edge: f64) -> Curve {
     let raw: Curve = std::array::from_fn(|i| {
         let l = level(i);
-        strength(me, l) - them.map_or(3.4, |t| strength(t, l)) + (edge as f32 * 45.0).clamp(-1.6, 1.6) * (1.0 - (l - 1.0) / 26.0)
+        strength(me, l) - them.map_or_else(|| middling()[i], |t| strength(t, l)) + (edge as f32 * 45.0).clamp(-1.6, 1.6) * (1.0 - (l - 1.0) / 26.0)
     });
     std::array::from_fn(|i| (raw[i.saturating_sub(1)] + 2.0 * raw[i] + raw[(i + 1).min(34)]) / 4.0)
 }
@@ -63,56 +70,69 @@ fn sides(c: &Curve) -> Vec<(bool, usize, usize)> {
 }
 
 /// The one thing to do about it.
-pub fn advice(c: &Curve) -> String {
+pub fn advice(c: &Curve) -> String { words(&sides(c)).0 }
+
+/// That, and the levels in it.
+fn words(sides: &[(bool, usize, usize)]) -> (String, Vec<i32>) {
     let at = |i: usize| level(i).round() as i32;
-    match sides(c)[..] {
-        [] => "Even all game".into(),
-        [(true, a, b)] if a <= 6 && b >= 28 => "You're stronger all game".into(),
-        [(false, a, b)] if a <= 6 && b >= 28 => "They're stronger all game".into(),
-        [(true, a, b)] | [(false, _, _), (true, a, b), (false, _, _), ..] if a > 4 && b < 30 => format!("Your time: level {} to {}", at(a), at(b)),
-        [(true, a, _)] if a > 4 => format!("You take over at level {}", at(a)),
-        [(true, _, b)] => format!("Win before level {}", at(b + 1)),
-        [(false, a, b)] | [(true, _, _), (false, a, b), (true, _, _), ..] if a > 4 && b < 30 => format!("Careful from level {} to {}", at(a), at(b)),
-        [(false, a, _)] if a > 4 => format!("Win before level {}", at(a)),
-        [(false, _, b)] => format!("Play safe until level {}", at(b + 1)),
-        [(true, _, _), (false, a, _), ..] => format!("Win before level {}", at(a)),
-        [(false, _, _), (true, a, _), ..] => format!("Play safe until level {}", at(a)),
+    let one = |say: &str, i: usize| (format!("{say} level {}", at(i)), vec![at(i)]);
+    let two = |say: &str, a: usize, b: usize| (format!("{say} level {} to {}", at(a), at(b)), vec![at(a), at(b)]);
+    match sides[..] {
+        [] => ("Even all game".into(), vec![]),
+        [(true, a, b)] if a <= 6 && b >= 28 => ("You're stronger all game".into(), vec![]),
+        [(false, a, b)] if a <= 6 && b >= 28 => ("They're stronger all game".into(), vec![]),
+        [(true, a, b)] | [(false, _, _), (true, a, b), (false, _, _), ..] if a > 4 && b < 30 => two("Your time:", a, b),
+        [(true, a, _)] if a > 4 => one("You take over at", a),
+        [(true, _, b)] => one("Win before", b + 1),
+        [(false, a, b)] | [(true, _, _), (false, a, b), (true, _, _), ..] if a > 4 && b < 30 => two("Careful from", a, b),
+        [(false, a, _)] if a > 4 => one("Win before", a),
+        [(false, _, b)] => one("Play safe until", b + 1),
+        [(true, _, _), (false, a, _), ..] => one("Win before", a),
+        [(false, _, _), (true, a, _), ..] => one("Play safe until", a),
         _ => unreachable!("two sides next to each other always differ"),
     }
 }
 
-/// The curve to draw, cut where it crosses the middle: each piece with whose it is and its points, as level and
-/// height from 0 at the top to 1 at the bottom.
-pub struct Drawn { pub middle: f32, pub pieces: Vec<(bool, Vec<[f32; 2]>)> }
-
-pub fn drawn(c: &Curve) -> Drawn {
-    // One side can take most of the room, but a small difference has to look small.
-    let (mut top, mut bottom) = c.iter().fold((0.5_f32, -0.5_f32), |(t, b), v| (t.max(*v), b.min(*v)));
-    let short = (2.4 - (top - bottom)).max(0.0) / 2.0;
-    (top, bottom) = (top + short, bottom - short);
-    let y = |v: f32| (top - v) / (top - bottom);
-    let mut all: Vec<(bool, Vec<[f32; 2]>)> = vec![];
-    for (i, &v) in c.iter().enumerate() {
-        let (up, at) = (v >= 0.0, [level(i), y(v)]);
-        match all.last_mut() {
-            Some(l) if l.0 == up => l.1.push(at),
-            Some(l) => {
-                let cross = [level(i - 1) + 0.5 * c[i - 1] / (c[i - 1] - v), y(0.0)];
-                l.1.push(cross);
-                all.push((up, vec![cross, at]));
-            }
-            None => all.push((up, vec![at])),
-        }
-    }
-    Drawn { middle: y(0.0), pieces: all }
+/// The curve as it's drawn. It's made from the same stretches as the sentence, so the two can't disagree, and has no
+/// wiggles: nobody plays half a level differently.
+pub struct Light {
+    /// From 0 at the top to 1 at the bottom. In the middle nobody is ahead.
+    pub y: Curve,
+    /// Whose it is: 1 yours, -1 theirs, 0 even.
+    pub whose: Curve,
+    /// The levels in the sentence.
+    pub turns: Vec<i32>,
 }
 
-/// About the level a solo laner is by a time in seconds, in half levels so the panel seldom has to redraw.
-pub fn level_by(seconds: f64) -> f32 {
-    const AT: [(f64, f64); 7] = [(90.0, 1.0), (180.0, 3.0), (420.0, 6.0), (870.0, 11.0), (1500.0, 16.0), (1950.0, 18.0), (f64::MAX, 18.0)];
-    let i = AT.iter().position(|a| seconds < a.0).unwrap_or(6);
-    let l = if i == 0 { 1.0 } else { let (a, b) = (AT[i - 1], AT[i]); a.1 + (b.1 - a.1) * ((seconds - a.0) / (b.0 - a.0)) };
-    ((l * 2.0).round() / 2.0) as f32
+pub fn light(c: &Curve) -> Light {
+    let sides = sides(c);
+    let of = |i: usize| sides.iter().find(|s| (s.1..=s.2).contains(&i)).map(|s| if s.0 { 1.0 } else { -1.0 });
+    let flat: Curve = std::array::from_fn(|i| of(i).map_or(0.0, |side| side * (side * c[i]).max(0.5)));
+    let mix = |v: &Curve, i: usize, wide: f32| {
+        let (sum, all) = (-5..=5_i32).fold((0.0, 0.0), |(s, n), d| { let k = (-(d * d) as f32 / wide).exp(); (s + v[(i as i32 + d).clamp(0, 34) as usize] * k, n + k) });
+        sum / all
+    };
+    let soft: Curve = std::array::from_fn(|i| mix(&flat, i, 9.0));
+    // A small lead has to look small.
+    let most = soft.iter().fold(1.3_f32, |m, v| m.max(v.abs()));
+    let whose: Curve = std::array::from_fn(|i| of(i).unwrap_or(0.0));
+    Light { y: soft.map(|v| 0.5 - 0.5 * v.signum() * (v.abs() / most).powf(0.8)), whose: std::array::from_fn(|i| mix(&whose, i, 1.2)), turns: words(&sides).1 }
+}
+
+/// A curve's value at any level.
+pub fn at(c: &Curve, level: f32) -> f32 {
+    let i = ((level - 1.0) * 2.0).clamp(0.0, 34.0);
+    let (a, b) = (i as usize, (i as usize + 1).min(34));
+    c[a] + (c[b] - c[a]) * i.fract()
+}
+
+/// The same without corners, for a curve drawn large. It never leaves what's between the two points around it.
+pub fn smooth(c: &Curve, level: f32) -> f32 {
+    let i = ((level - 1.0) * 2.0).clamp(0.0, 34.0);
+    let (n, t) = (i as usize, i.fract());
+    let [a, b, d, e] = [n.saturating_sub(1), n, (n + 1).min(34), (n + 2).min(34)].map(|k| c[k]);
+    let v = b + 0.5 * t * (d - a + t * (2.0 * a - 5.0 * b + 4.0 * d - e + t * (3.0 * (b - d) + e - a)));
+    v.clamp(b.min(d), b.max(d))
 }
 
 #[cfg(test)]
@@ -157,16 +177,30 @@ mod tests {
             assert!(c.iter().all(|v| v.is_finite() && v.abs() < 6.5));
             let s = advice(&c);
             assert!(s.len() <= 28, "{s}");
-            let d = drawn(&c);
-            let fits = |up: bool, y: f32| (0.0..=1.0).contains(&y) && if up { y <= d.middle + 1e-4 } else { y >= d.middle - 1e-4 };
-            assert!((0.07..=0.93).contains(&d.middle) && d.pieces.iter().all(|p| p.1.len() >= 2 && p.1.iter().all(|[l, y]| (1.0..=18.0).contains(l) && fits(p.0, *y))), "{:?}", d.pieces);
+            let l = light(&c);
+            assert!(l.y.iter().all(|y| (0.0..=1.0).contains(y)) && l.turns.len() <= 2);
+            assert!(l.turns.iter().all(|t| (2..=17).contains(t) && s.contains(&t.to_string())), "{s} {:?}", l.turns);
+            // What it shows is what it says. It can be even for a while before it turns.
+            if s.starts_with("Win before") { assert!(at(&l.whose, l.turns[0] as f32 - 2.0) > -0.5 && l.whose[4] > -0.5 && at(&l.whose, l.turns[0] as f32 + 0.5) < 0.5, "{s} {:?}", l.whose) }
+            if s.starts_with("Play safe") { assert!(l.whose[0] < 0.5 && l.y[0] >= 0.5, "{s} {:?}", l.whose) }
             *said.entry(s.split(" level").next().unwrap_or("").into()).or_default() += 1;
         } }
         assert!(said["Even all game"] < all.len() * all.len() / 5, "{said:?}");
     }
 
     #[test]
-    fn the_clock_gives_about_the_right_level() {
-        assert_eq!([0.0, 180.0, 420.0, 870.0, 1500.0, 3000.0].map(level_by), [1.0, 3.0, 6.0, 11.0, 16.0, 18.0]);
+    fn without_an_enemy_its_against_the_average_champion() {
+        let say = |c| advice(&curve(power(c).unwrap(), None, 0.0));
+        assert_eq!(say(103), "Win before level 16", "Ahri is best in the middle and just under the average at the end");
+        assert!(say(122).starts_with("Win before level"), "Darius: {}", say(122));
+        assert!(say(45).starts_with("Play safe until level"), "Veigar: {}", say(45));
+        for i in 0..35 { let sum: f32 = all().values().map(|p| curve(p, None, 0.0)[i]).sum(); assert!((sum / all().len() as f32).abs() < 0.01) }
+    }
+
+    #[test]
+    fn a_smooth_curve_goes_through_its_points() {
+        let c: Curve = std::array::from_fn(|i| (i as f32 / 4.0).sin());
+        for (i, v) in c.iter().enumerate() { assert!((smooth(&c, level(i)) - v).abs() < 1e-5) }
+        assert!((smooth(&c, 5.25) - at(&c, 5.25)).abs() < 0.03);
     }
 }

@@ -1,7 +1,7 @@
-//! What goes into League, whose builds, and when hexlite shows itself.
+//! Settings.
 
 use super::kit::*;
-use super::{Delete, State};
+use super::{Delete, State, use_borderless};
 use crate::engine::Rank;
 use rune::{El, col, el, row};
 
@@ -17,16 +17,19 @@ pub fn view(s: &State) -> El {
     ])).w_full();
     let show = section("Show hexlite", rows(vec![
         switch("popup", "In champ select", "Off: it works from the tray, without a window", set.popup, |s| { s.settings.popup = !s.settings.popup; s.push_settings() }),
-        switch("show", "In game", "A small panel above the minimap", set.show, |s| { s.settings.show = !s.settings.show; s.push_settings() }),
+        switch("show", "In game", if s.covered { "Hidden now: League is in full screen" } else { "Ranks while it loads, then your next item and skill" }, set.show, |s| { s.settings.show = !s.settings.show; s.push_settings() }),
         switch("windows", "Start with Windows", "Waits in the tray for League", s.boot, |s| { let want = !s.boot; if crate::win::start_with_windows(want) { s.boot = want } }),
-    ])).w_full();
+    ])).w_full().children((s.can_uncover() && set.show).then(|| row().w_full().pl(12.0).gap(12.0).items_center().child(label("It fills your screen too", 13.0, 400.0, dim()).grow(1.0).min_w(0.0)).child(use_borderless())));
     let now = match set.rank { Rank::Emerald => "emerald", Rank::Mine => "mine", Rank::All => "all" };
     let rank = section("Builds from", tabs("rank", &RANKS, now, |s, id| { s.settings.rank = match id { "mine" => Rank::Mine, "all" => Rank::All, _ => Rank::Emerald }; s.push_settings() })).w_full();
-    let history = section("Your results and notes, kept on this PC only", row().child(delete(s))).w_full();
+    let history = section("Your results, kept on this PC only", row().child(delete(s))).w_full();
     let half = |all: Vec<El>| col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(20.0).children(all);
-    let page = col().w_full().gap(20.0).child(label("Settings", 26.0, 600.0, ink()));
+    let page = col().w_full().gap(20.0).child(row().items_center().gap(12.0).child(back_button(State::back)).child(label("Settings", 26.0, 600.0, ink())));
     let page = page.child(row().w_full().items_start().gap(28.0).child(half(vec![into, rank])).child(half(vec![show, history])));
-    page.child(label(LEGAL, 12.0, 400.0, dim()).wrap().w_full())
+    let about = row().w_full().items_center().gap(12.0).child(mark(s, "logo", 34.0))
+        .child(col().grow(1.0).min_w(0.0).gap(1.0).child(label(concat!("hexlite ", env!("CARGO_PKG_VERSION")), 15.0, 600.0, ink())).child(label("Closing the window keeps it in the tray, by the clock", 13.0, 400.0, dim()).max_lines(1)))
+        .child(text_button("quit", "Quit hexlite", |_, tx| tx.quit()));
+    page.child(about).child(label(LEGAL, 12.0, 400.0, dim()).wrap().w_full())
 }
 
 fn rows(all: Vec<El>) -> El {
@@ -45,7 +48,7 @@ fn switch(key: &'static str, name: &'static str, about: &'static str, on: bool, 
 
 fn delete(s: &State) -> El {
     let name = match s.delete { Delete::Idle => "Delete them", Delete::Confirm => "Really delete?", Delete::Done(true) => "Deleted", Delete::Done(false) => "Couldn't delete" };
-    text_button("delete", name, |s| s.delete = match s.delete {
+    text_button("delete", name, |s, _| s.delete = match s.delete {
         Delete::Idle => Delete::Confirm,
         Delete::Confirm => Delete::Done(s.engine.as_ref().is_some_and(|e| e.forget())),
         Delete::Done(_) => Delete::Idle,

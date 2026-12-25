@@ -1,49 +1,44 @@
-//! hexlite: imports OP.GG runes, items and spells into League, and stays out of the game's way.
-//!
-//! One exe, two modes, one running at a time. The window (Rune, GPU) is for champ select. The
-//! tray watcher has no window, renderer or timers: it sleeps on the League client's socket.
-//! Each starts the other and exits, so nothing of the window is left in memory during a game.
+//! hexlite: imports OP.GG runes, items and spells into League.
 
 #![windows_subsystem = "windows"]
 
-/// What to do: pure rules and tables, no network and no window.
-mod advice { pub mod cards; pub mod counter; pub mod draft; pub mod duels; pub mod history; pub mod matchup; pub mod notes; pub mod picks; pub mod pool; pub mod power; pub mod styles; }
-/// The outside: the League client, OP.GG, Riot's game data, and what is saved of them.
-mod league { pub mod cache; pub mod lcu; pub mod opgg; pub mod statics; pub mod words; }
-/// The panel over the game.
-mod game { pub mod live; pub mod overlay; pub mod panel; pub mod scene; }
+mod advice { pub mod cards; pub mod counter; pub mod draft; pub mod duels; pub mod history; pub mod matchup; pub mod picks; pub mod play; pub mod pool; pub mod power; pub mod styles; }
+mod league { pub mod cache; pub mod lcu; pub mod opgg; pub mod players; pub mod riot; pub mod statics; pub mod words; }
+mod game { pub mod hud; pub mod live; pub mod overlay; pub mod panel; }
 mod engine;
 mod ui;
 mod win;
 
-use advice::{cards, counter, draft, history, matchup, notes, picks, pool, power, styles};
-use game::{live, overlay, panel, scene};
-use league::{cache, lcu, opgg, statics, words};
+use advice::{cards, counter, draft, duels, history, matchup, picks, play, pool, power, styles};
+use game::{hud, live, overlay, panel};
+use league::{cache, lcu, opgg, players, riot, statics, words};
 
 use engine::{Engine, Phase, Settings};
 use rune::{Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
-/// Set when the user quits, so closing the window doesn't leave the watcher behind.
 static QUIT: AtomicBool = AtomicBool::new(false);
+
+const LOGO: &[u8] = include_bytes!("../assets/logo/32.png");
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("--tray") => watcher(),
-        Some("--window") => window(),
+        Some("--open") => window(),
         Some("--demo") => demo(),
-        None if win::show_running_watcher() => {}
+        None if { rune::allow_foreground(None); win::show_running_watcher() } => {}
         _ => window(),
     }
 }
 
 fn start(mode: &str) {
+    rune::allow_foreground(None);
     if let Ok(exe) = std::env::current_exe() { let _ = std::process::Command::new(exe).arg(mode).spawn(); }
 }
 
 fn tray(open: impl Fn() + Send + Sync + 'static, quit: impl Fn() + Send + Sync + 'static) -> Option<Tray> {
-    let spec = TraySpec::new("hexlite", "hexlite", TrayIcon::rgba(32, 32, hexagon(32))).tooltip("hexlite")
+    let spec = TraySpec::new("hexlite", "hexlite", TrayIcon::from_png(LOGO).ok()?).tooltip("hexlite")
         .menu(vec![TrayItem::action("open", "Open hexlite"), TrayItem::action("quit", "Quit")]);
     Tray::new(spec, move |e| match e {
         TrayEvent::Activate { .. } => open(),
@@ -58,29 +53,30 @@ fn watcher() {
     win::eco();
     let settings = Settings::load();
     let icon = tray(move || show.set(), move || { QUIT.store(true, SeqCst); show.set() });
-    // With the popup on, the window it opens does the importing.
     let mine = if settings.popup { Settings { runes: false, items: false, spells: false, popup: true, ..settings } } else { settings };
     Engine::start(mine, true, move |v| {
-        overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), settings.live);
+        overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), settings.hud);
         if settings.popup && v.phase == Phase::Select { show.set() }
     });
     show.wait();
     drop(icon);
-    if !QUIT.load(SeqCst) { start("--window") }
+    if !QUIT.load(SeqCst) { start("--open") }
 }
 
 fn window() {
+    rune::set_app_icon_resource(1);
     let app = ui::app();
-    if !rune::is_headless() && !rune::single_instance("hexlite") { return }
+    if !rune::is_headless() && !rune::single_instance(win::id()) { return }
     let handle = app.handle();
     app.on_ready(move |_| {
         let (open, quit, feed) = (handle.clone(), handle.clone(), handle.clone());
         let icon = tray(move || open.open(), move || { QUIT.store(true, SeqCst); quit.quit() });
-        let last = std::sync::Mutex::new(Phase::NoClient);
+        let (last, going) = (std::sync::Mutex::new(Phase::NoClient), AtomicBool::new(false));
         let engine = Engine::start(Settings::load(), true, move |v| {
             let before = std::mem::replace(&mut *last.lock().unwrap_or_else(|p| p.into_inner()), v.phase);
-            // A window opened during a game stays; one left over from champ select goes.
-            if v.phase == Phase::Game && matches!(before, Phase::Select | Phase::Idle) { feed.close() }
+            if v.phase == Phase::Game && matches!(before, Phase::Select | Phase::Idle) { going.store(true, SeqCst); feed.close() }
+            if !going.load(SeqCst) { let s = Settings::load(); overlay::follow(s.show && v.phase == Phase::Game, v.statics.as_ref(), s.hud) }
+            if v.phase == Phase::Select && before != Phase::Select && Settings::load().popup { win::raise() }
             feed.update(move |s, _| s.show(v));
         });
         handle.update(move |s, _| { s.engine = Some(engine); s.tray = icon });
@@ -89,9 +85,8 @@ fn window() {
     .run();
 }
 
-/// Every screen with a random but usual matchup, without League. It imports nothing, keeps its files
-/// apart and doesn't mind the real hexlite running beside it.
 fn demo() {
+    rune::set_app_icon_resource(1);
     let app = ui::app();
     let handle = app.handle();
     app.on_ready(move |_| {
@@ -101,17 +96,12 @@ fn demo() {
     }).run();
 }
 
-/// The tray icon: a gold hexagon with a dark centre, antialiased by supersampling.
-fn hexagon(n: u32) -> Vec<u8> {
-    let inside = |x: f32, y: f32, r: f32| { let (x, y) = (x.abs(), y.abs()); x <= r * 0.866 && y <= r - x * 0.577 };
-    (0..n * n).flat_map(|i| {
-        let (mut a, mut gold) = (0, 0);
-        for s in 0..16 {
-            let at = |v: u32, o: u32| (v as f32 + (o as f32 + 0.5) / 4.0) / n as f32 * 2.0 - 1.0;
-            let (x, y) = (at(i % n, s % 4), at(i / n, s / 4));
-            if inside(x, y, 0.98) { a += 1; if !inside(x, y, 0.62) || inside(x, y, 0.3) { gold += 1 } }
-        }
-        let mix = |g: u32, d: u32| (g * gold + d * (a - gold)).checked_div(a).unwrap_or(0) as u8;
-        [mix(226, 18), mix(184, 24), mix(92, 38), (a * 255 / 16) as u8]
-    }).collect()
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_exes_details_name_this_version() {
+        let wide: Vec<u8> = env!("CARGO_PKG_VERSION").encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        assert!(include_bytes!("../assets/logo/hexlite.res").windows(wide.len()).any(|w| w == wide), "run node tools/logo.js");
+        assert!(rune::TrayIcon::from_png(super::LOGO).is_ok());
+    }
 }

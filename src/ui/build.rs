@@ -1,89 +1,84 @@
-//! Your champion's build: the lane at the top, then runes, items and skills.
-//! In champ select, while looking a champion up, and during the game.
+//! Your champion's build: the lane at the top, then runes, what to buy and skills.
 
 use super::State;
+use super::draft::{here, place};
 use super::kit::*;
-use super::lane::{self, FEW, TOO_FEW, Top, odds, percent, verdict};
+use super::lane::{self, TOO_FEW, Top, odds, percent, verdict};
 use super::runes;
 use super::tip::about;
-use crate::counter::Reason;
-use crate::engine::Look;
+use crate::engine::{Look, Phase};
 use crate::live::{self, Plan};
 use crate::opgg::Build;
-use crate::power;
 use crate::statics::Statics;
 use crate::words::What;
+use crate::{picks, power};
 use rune::{El, col, el, row};
 
-pub fn view(s: &State, room: Room, full: f32, width: f32, tall: f32) -> (El, El) {
-    let Some(st) = s.view.statics.as_deref() else { return (el(), el()) };
+pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f32) -> (El, El) {
     let v = &s.view;
     let shown = v.shown();
-    let (b, gap, apart) = (shown.as_ref(), if room == Room::Small { 12.0 } else { 18.0 }, if room == Room::Small { 18.0 } else { 24.0 });
-    let me = v.pick.champion;
-    let head = s.still("head", (full, tall), || head(s, st, b, room, full, tall));
+    let (b, small) = (shown.as_ref(), room == Room::Small);
+    let (gap, apart) = (if small { 12.0 } else { 14.0 }, if small { 14.0 } else { 28.0 });
+    let head = head(s, st, b, room, full, tall);
 
     let mut top = col().w_full().gap(gap);
-    if v.mode == "ranked" && (s.ask_lane || v.pick.position.is_empty() && v.look == Look::No) { top = top.child(tabs("lanes", &LANES, here(s), State::set_lane)) }
-    let beside = room == Room::Full && b.is_some() && s.enemy() > 0;
-    if !beside { top = top.children(lane::opponents(s, false)) }
+    if v.mode == "ranked" && (s.ask_lane || v.pick.position.is_empty() && v.look == Look::No) { top = top.child(lane_tabs(s, here(v), State::set_lane)) }
     top = top.children(bench(s));
-
+    let foes = lane::foes(s, 28.0);
     let Some(b) = b else {
-        // The page's shape, still, so nothing jumps while a slow connection answers.
         let blank = |h: f32| el().w_full().h(h).radius(12.0).fill(track());
-        let rest = if v.loading { col().w_full().gap(gap).child(blank(190.0)).child(blank(60.0)).child(blank(56.0)) } else { col() };
-        return (head, top.children(lane::cues(s, st, me, width, false)).child(rest).children(lane::team(s)).children(lane::note(s, false)));
+        let rest = if v.loading { col().w_full().gap(gap).child(blank(50.0)).child(blank(210.0)).child(blank(60.0)) } else { col() };
+        return (head, top.children(foes).child(rest).children(lane::note(s)));
     };
+    let cards = |down: bool| runes::cards(s, st, b, small, down);
+    let any = runes::count(v) > 1;
     let column = |w: f32, all: Vec<El>| col().w(w).gap(gap).children(all);
-    let levels = || skills(s, st, b);
-    let body = match room {
-        Room::Small | Room::Half => {
-            let small = room == Room::Small;
-            let left = (width - apart) * if small { 0.51 } else { 0.52 };
-            let mut one = vec![s.still("runes", (left, 0.0), || runes::board(s, st, b, left, if small { 0.8 } else { 1.08 })), first_buys(s, st, b, !small)];
-            if !small { one.extend(levels()) }
-            one.extend(lane::team(s));
-            let two: Vec<El> = [s.still("path", (width, 0.0), || path(s, st, b, small))].into_iter().chain(lane::note(s, false).filter(|_| !small)).collect();
-            top.children(lane::cues(s, st, me, width, false)).children(lane::note(s, true).filter(|_| small)).children(levels().filter(|_| small)).child(row().w_full().items_start().gap(apart).child(column(left, one)).child(column(width - apart - left, two)))
-        }
-        Room::Full => {
-            let fight: Vec<El> = lane::opponents(s, true).filter(|_| beside).into_iter().chain(lane::cues(s, st, me, (width - 2.0 * apart) * 0.31, true)).chain(lane::team(s)).chain(lane::note(s, false)).collect();
-            let space = width - if fight.is_empty() { apart } else { 2.0 * apart };
-            let (w1, w2) = if fight.is_empty() { (0.0, space * 0.5) } else { (space * 0.31, space * 0.37) };
-            let one: Vec<El> = [s.still("runes", (w2, 0.0), || runes::board(s, st, b, w2, 1.12)), first_buys(s, st, b, true)].into_iter().chain(levels()).collect();
-            let all = row().w_full().items_start().gap(apart);
-            let all = if fight.is_empty() { all } else { all.child(column(w1, fight)) };
-            top.child(all.child(column(w2, one)).child(column(space - w1 - w2, vec![s.still("path", (width, 0.0), || path(s, st, b, false))])))
-        }
+    let board = |w: f32, u: f32| s.still("runes", (w, 0.0), || runes::board(s, st, b, w, u));
+    let order = order(s, v.pick.champion, b);
+    let buy = |w: f32| s.still("path", (w, 0.0), || col().w_full().child(heading("Buy, in order", None).h(24.0)).child(list(s, st, b, &order, v.pick.champion, room, false, 9)));
+    let extremes = extremes(s, st);
+    let body = if room == Room::Full {
+        let space = width - 2.0 * apart;
+        let first: Vec<El> = [any.then(|| title("Runes, most used first")), foes, any.then(|| cards(true))].into_iter().flatten().collect();
+        let (w1, w2) = if first.is_empty() { (0.0, space * 0.46) } else { (space * 0.225, space * 0.395) };
+        let all = row().w_full().items_start().gap(apart);
+        let all = if first.is_empty() { all } else { all.child(col().w(w1).gap(10.0).children(first)) };
+        let more = row().w_full().gap(20.0).child(small_things(s, st, b, 32.0)).child(skills(s, st, b, 32.0));
+        all.child(column(w2, vec![board(w2, 1.12), more])).child(column(space - w1 - w2, vec![buy(space - w1 - w2)]))
+    } else {
+        let left = (width - apart) * if small { 0.51 } else { 0.485 };
+        let z = if small { 30.0 } else { 34.0 };
+        if any || foes.is_some() { top = top.child(col().w_full().child(heading(if any { "Runes, most used first" } else { "" }, foes)).children(any.then(|| cards(false)))) }
+        let one = vec![board(left, if small { 0.8 } else { 1.04 }), small_things(s, st, b, z), skills(s, st, b, z)];
+        row().w_full().items_start().gap(apart).child(column(left, one)).child(column(width - apart - left, vec![buy(width - apart - left)]))
     };
-    (head, body)
+    (head, top.child(body).children(extremes).children(lane::note(s)))
 }
-
-fn here(s: &State) -> &str { if s.view.position.is_empty() { &s.view.pick.position } else { &s.view.position } }
 
 fn mode_name(mode: &str) -> &'static str { match mode { "aram" => "ARAM", "urf" => "URF", "nexus_blitz" => "Nexus Blitz", _ => "" } }
 
 fn head(s: &State, st: &Statics, b: Option<&Build>, room: Room, width: f32, tall: f32) -> El {
     let v = &s.view;
-    let (me, lane) = (v.pick.champion, here(s));
-    let back = |e: El| if v.look == Look::Browse || s.can_list() { e.child(back_button(State::back).absolute(14.0, 12.0)) } else { e };
+    let me = v.pick.champion;
+    let back = |e: El| if v.look == Look::Browse { e.child(back_button(State::back).absolute(10.0, 7.0)) } else { e };
     if v.mode != "ranked" {
-        // ARAM has no lane to win, so there's only you.
         let won = b.filter(|b| b.rune_games >= TOO_FEW).map_or(String::new(), |b| format!(", {} won in {} games", percent(b.rune_games, b.rune_wins), thousands(b.rune_games)));
-        return back(lane::hero(s, room, width, tall * 0.8, me, st.champion(me), &format!("{}{won}", mode_name(&v.mode))));
+        return s.still("head", (width, tall), || back(lane::hero(s, room, width, tall * 0.62, me, st.champion(me), under(format!("{}{won}", mode_name(&v.mode))))));
     }
-    let what: String = if lane.is_empty() { "Finding its lane".into() } else { lane_name(lane).into() };
-    // A lane swap is one press away, without the tabs always taking room.
-    let place = label(what, 13.0, 400.0, dim());
-    let mut sub = row().items_center().gap(8.0).child(if !v.pick.position.is_empty() {
-        button(row(), "lane", "Change lane").help("Change lane").radius(4.0).hover_fill(theme().control_off).on_press(|s: &mut State| s.ask_lane = !s.ask_lane).child(place)
-    } else { place });
+    let foe = s.enemy();
+    let top = || lane::face_off(s, st, room, width, if foe > 0 { tall } else { tall * 0.86 }, (me, foe), || top(s, st, b, room));
+    if foe > 0 { back(top()) } else { s.still("head", (width, tall), || back(top())) }
+}
+
+fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
+    let v = &s.view;
+    let me = v.pick.champion;
+    let mut sub = row().items_center().gap(8.0).child(place(s, "Finding its lane"));
     if let Some(age) = v.note.as_ref().and_then(|n| old_age(&n.1)) { sub = sub.child(label(age, 13.0, 500.0, bad()).help("The build server doesn't answer, so this is the last saved build")) }
     let left = col().gap(0.0).child(label(st.champion(me), lane::name_size(room), 600.0, ink()).max_lines(1)).child(sub);
     let versus = v.advice.versus.as_ref();
     let foe = versus.map_or(0, |e| e.enemy.champion);
-    let small = |words: String, colour| label(words, 15.0, 500.0, colour).max_lines(1);
+    let small = |words: String, colour| label(words, 14.0, 500.0, colour).max_lines(1);
     let mut under = row().items_center().gap(7.0);
     let curve = lane::curve_of(me, foe, versus.and_then(|e| e.matchup));
     let mut say = curve.as_ref().map(power::advice).unwrap_or_default();
@@ -96,20 +91,17 @@ fn head(s: &State, st: &Statics, b: Option<&Build>, room: Room, width: f32, tall
         if r.wins + r.losses > 0 { under = under.child(small(format!("You won {} of {}", r.wins, r.wins + r.losses), ink())) }
         if e.matchup.is_some_and(|m| m.unsure()) { under = under.help_row("Mostly from how strong the two champions are") }
     } else {
-        if let Some(p) = power::power(me) { say = p.plan.into() }
-        if let Some(b) = b.filter(|b| b.rune_games > 0) {
-            let (n, few) = (b.rune_games, b.rune_games < FEW);
-            let won = if n < TOO_FEW { "Too few games to tell".into() } else { format!("{} won", percent(n, b.rune_wins)) };
-            if say.is_empty() { say = won } else { under = under.child(small(won, if few { dim() } else { ink() })) }
-            if n >= TOO_FEW { under = under.child(small(format!("{} games", thousands(n)), dim())) }
-            under = under.help("Won with these runes").help_row(if b.rank.is_empty() { "All ranks" } else { &b.rank });
+        if say.is_empty() { say = st.champion(me).into() }
+        let lane = lane_name(here(v));
+        if v.phase == Phase::Select && !lane.is_empty() { under = under.child(small(format!("Enemy {} hasn't picked", lane.to_lowercase()), dim())) }
+        if let Some(b) = b.filter(|b| b.rune_games >= TOO_FEW) {
+            under = under.child(small(format!("{} of {} games", percent(b.rune_games, b.rune_wins), thousands(b.rune_games)), ink())).help("Won with these runes").help_row(if b.rank.is_empty() { "All ranks" } else { &b.rank });
         }
     }
-    let right = match versus { Some(e) => lane::foe_name(st, foe, e.enemy.likely, room), None => lane::fears(s, me).unwrap_or_else(el) };
-    back(lane::face_off(s, st, room, width, tall, Top { me, foe, say, under, left, right, curve }, b))
+    let right = versus.map_or_else(el, |e| lane::foe_name(st, foe, e.enemy.likely, room, false));
+    Top { say, under, left, right, curve, foot: if foe > 0 { None } else { lane::hardest(s, me, room) } }
 }
 
-/// ARAM: what you could swap to, the best first.
 fn bench(s: &State) -> Option<El> {
     let all = &s.view.advice.bench;
     if all.len() < 2 { return None }
@@ -120,77 +112,113 @@ fn bench(s: &State) -> Option<El> {
     }).collect::<Vec<_>>())).w_full())
 }
 
-fn item(s: &State, st: &Statics, id: i64, size: f32) -> El {
-    pic(s, Some(st.item_icon(id)), size, size / 5.5).role("img").label(st.item(id).to_string())
+fn item(s: &State, st: &Statics, id: i64, size: f32) -> El { pic(s, Some(st.item_icon(id)), size, size / 5.5).role("img").label(st.item(id).to_string()) }
+
+pub fn spell(s: &State, st: &Statics, id: i64, size: f32) -> El {
+    about(pic(s, st.spell_icon(id), size, size / 5.5).role("img").label(st.spells.get(&id).map_or("", |x| &x.0).to_string()), What::Spell(id), "spell", "")
 }
 
-/// Spells, the start, boots, and the one item this enemy calls for.
-/// Without room the last one is left to the list next to it.
-fn first_buys(s: &State, st: &Statics, b: &Build, into: bool) -> El {
-    let items = |ids: &[i64], place: &str| row().gap(5.0).children(ids.iter().take(3).map(|&id| about(item(s, st, id, 36.0), What::Item(id), place, "")).collect::<Vec<_>>());
-    let mut all = row().w_full().gap(18.0);
-    if !b.spells.is_empty() { all = all.child(section("Spells", row().gap(5.0).children(b.spells.iter().map(|&id| about(pic(s, st.spell_icon(id), 36.0, 6.5).role("img").label(st.spells.get(&id).map_or("", |x| &x.0).to_string()), What::Spell(id), "spell", "")).collect::<Vec<_>>()))) }
-    if !b.starter.is_empty() { all = all.child(section("Start", items(&b.starter, "start"))) }
-    if !b.boots.is_empty() { all = all.child(section("Boots", items(&b.boots[..1], "boots"))) }
-    let good = &s.view.advice.good;
-    if let Some(g) = good.iter().find(|g| g.reason.is_some()).or(good.first()).filter(|_| into && s.enemy() > 0) {
-        let why = match g.reason { Some(Reason::Armour) => "Armour", Some(Reason::MagicResist) => "Magic resist", Some(Reason::AntiHeal) => "Cuts healing", None => st.item(g.item) };
-        all = all.child(section(format!("Into {}", st.champion(s.enemy())), row().items_center().gap(7.0).child(about(item(s, st, g.item, 36.0), What::Item(g.item), "into", format!("Bought in {} of these games", thousands(g.games)))).child(label(why, 13.5, 500.0, ink()).grow(1.0).min_w(0.0).wrap().max_lines(2))).grow(1.0).min_w(0.0));
+fn small_things(s: &State, st: &Statics, b: &Build, z: f32) -> El {
+    let mut all = row().gap(if z < 34.0 { 16.0 } else { 22.0 });
+    if !b.spells.is_empty() { all = all.child(section("Spells", row().gap(5.0).children(b.spells.iter().map(|&id| spell(s, st, id, z)).collect::<Vec<_>>()))) }
+    let mut start = b.starter.clone();
+    start.dedup();
+    if !start.is_empty() { all = all.child(section("Start", row().gap(5.0).children(start.iter().take(3).map(|&id| about(item(s, st, id, z), What::Item(id), "start", "")).collect::<Vec<_>>()))) }
+    all
+}
+
+fn skills(s: &State, st: &Statics, b: &Build, z: f32) -> El {
+    if b.skills.len() < 3 { return el() }
+    let me = s.view.pick.champion;
+    let one = |k: char, place: &str, note: &str| {
+        let key = row().absolute(z - 13.0, z - 12.0).size(16.0, 16.0).radius(4.0).center().fill(light()).child(label(k.to_string(), 12.0, 600.0, theme().bg));
+        let e = el().size(z + 4.0, z + 4.0).child(lane::ability(s, st, me, k, z));
+        about(if lane::drawn(s, st, me, k) { e.child(key) } else { e }, What::Ability(me, k), place, note)
+    };
+    let first = b.skills.iter().take(3).enumerate().filter_map(|(i, k)| Some(one(k.chars().next()?, &format!("level {i}"), ""))).collect::<Vec<_>>();
+    let mut max = row().items_center().gap(4.0);
+    for (i, k) in b.max_order().chars().filter(|k| "QWE".contains(*k)).enumerate() {
+        if i > 0 { max = max.child(label("›", 15.0, 500.0, dim())) }
+        max = max.child(one(k, "max", ["Max this first", "Max this second", "Max this last"][i.min(2)]));
+    }
+    row().gap(if z < 34.0 { 16.0 } else { 22.0 }).role("img").label(format!("Level by level: {}", b.skills.join(", "))).child(section("Levels 1 to 3", row().gap(4.0).children(first))).child(section("Then max", max))
+}
+
+pub fn order(s: &State, me: i64, b: &Build) -> Vec<i64> {
+    let mut list = live::path(&b.core, &b.boots, &called(s, me), &b.late);
+    list.truncate(6);
+    list
+}
+
+fn called(s: &State, me: i64) -> Vec<i64> {
+    let gone = |i: i64| s.view.swaps.iter().any(|x| x.0 == i);
+    if s.view.pick.champion == me { s.view.advice.good.iter().filter(|g| g.reason.is_some() && !gone(g.item)).map(|g| g.item).collect() } else { vec![] }
+}
+
+fn trip(st: &Statics, list: &[i64]) -> Option<i64> { list.first().and_then(|&i| st.parts(i).iter().copied().max_by_key(|&p| st.gold(p))) }
+
+const HIGH: [(f32, f32); 2] = [(45.0, 52.0), (41.0, 47.0)];
+
+pub fn list_high(st: &Statics, b: &Build, list: &[i64], tight: bool, max: usize) -> f32 {
+    let (low, tall) = HIGH[tight as usize];
+    let trip = trip(st, list).is_some() as usize;
+    trip as f32 * low + list.iter().take(max - trip).map(|i| if b.core.contains(i) { tall } else { low }).sum::<f32>()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn list(s: &State, st: &Statics, b: &Build, list: &[i64], me: i64, room: Room, tight: bool, max: usize) -> El {
+    let small = room == Room::Small;
+    let (low, tall) = HIGH[tight as usize];
+    let (large, less) = match (small, tight) { (true, _) => (36.0, 29.0), (_, true) => (40.0, 33.0), _ => (43.0, 34.0) };
+    let a = &s.view.advice;
+    let plan = Plan { enemy: s.enemy(), foes: if s.view.look == Look::Browse { vec![s.enemy()] } else { a.enemies.clone() }, ..Default::default() };
+    let line = |id: i64, big: bool, under: Option<El>, others: Vec<El>| row().w_full().h(if big { tall } else { low }).gap(if small { 9.0 } else { 12.0 }).items_center()
+        .child(row().w(large).justify_center().child(about(item(s, st, id, if big { large } else { less }), What::Item(id), "buy", "")))
+        .child(col().grow(1.0).min_w(0.0).gap(0.0).child(label(st.item(id), if big && !small { 16.0 } else { 14.5 }, if big { 600.0 } else { 400.0 }, ink()).max_lines(1)).children(under))
+        .child(row().gap(4.0).children(others))
+        .child(row().w(if small { 32.0 } else { 38.0 }).justify_end().child(label(st.gold(id).map(thousands).unwrap_or_default(), if small { 13.0 } else { 14.0 }, 400.0, dim())));
+    let mut all = col().w_full();
+    let first = trip(st, list);
+    if let Some(p) = first { all = all.child(line(p, false, Some(label("First trip", 13.0, 400.0, dim())), vec![])) }
+    for &id in list.iter().take(max - first.is_some() as usize) {
+        let against = live::against(id, &plan, st);
+        let why = (!against.is_empty()).then(|| row().items_center().gap(4.0).child(label("Good against", 13.0, 400.0, dim()).mr(2.0)).children(against.iter().take(if small { 1 } else { 3 }).map(|&c| face(s, c, 18.0)).collect::<Vec<_>>()));
+        let z = if small { 22.0 } else { 26.0 };
+        let others = if me != s.view.pick.champion { vec![] } else { others(s, st, b, list, id) }.into_iter().map(|(i, share)| {
+            let note = share.map_or(String::new(), |p| format!("{p}% buy it here"));
+            let e = item(s, st, i, z);
+            if tight { return about(e.opacity(0.6), What::Item(i), "or", note) }
+            let e = button(row(), format!("swap-{id}-{i}"), format!("Buy {} instead", st.item(i))).size(z, z).radius(z / 5.5).hover_brightness(1.8).on_press(move |s: &mut State| s.swap(id, i)).child(e.opacity(0.6));
+            row().child(about(e, What::Item(i), "or", note))
+        }).collect();
+        all = all.child(line(id, b.core.contains(&id), why, others));
     }
     all
 }
 
-/// The items after the first three, the most built one first.
-fn later(b: &Build) -> Vec<(&'static str, Vec<i64>)> {
-    // OP.GG also lists core items here, for games that built them later.
-    ["4th", "5th", "6th"].into_iter().zip(&b.late).map(|(n, l)| (n, l.iter().copied().filter(|i| !b.core.contains(i)).take(3).collect::<Vec<_>>())).filter(|l| !l.1.is_empty()).collect()
+fn others(s: &State, st: &Statics, b: &Build, list: &[i64], id: i64) -> Vec<(i64, Option<i64>)> {
+    let new = |i: &i64| !list.contains(i) && !list.iter().any(|&l| st.parts(l).contains(i));
+    if b.boots.first() == Some(&id) { return b.boots[1..].iter().copied().filter(new).take(2).map(|i| (i, None)).collect() }
+    if let Some(n) = b.core.iter().position(|c| *c == id) {
+        let Some(slot) = s.view.advice.slots.get(n).filter(|_| s.view.style.is_none()) else { return vec![] };
+        let all: i64 = slot.iter().map(|x| x.1).sum();
+        return slot.iter().filter(|x| x.1 >= TOO_FEW && new(&x.0) && !b.boots.contains(&x.0)).take(2).map(|x| (x.0, Some(100 * x.1 / all.max(1)))).collect()
+    }
+    b.late.iter().find(|l| l.contains(&id)).map_or(vec![], |l| l.iter().copied().filter(new).take(2).map(|i| (i, None)).collect())
 }
 
-/// Everything to buy, one line each: with the price, and what an item is for.
-fn path(s: &State, st: &Statics, b: &Build, small: bool) -> El {
-    let (large, less, wide) = if small { (36.0, 28.0, 36.0) } else { (42.0, 32.0, 42.0) };
-    let a = &s.view.advice;
-    let called: Vec<i64> = a.good.iter().filter(|g| g.reason.is_some()).map(|g| g.item).collect();
-    let plan = Plan { enemy: s.enemy(), foes: a.enemies.clone(), ..Default::default() };
-    let list = live::path(&b.core, &b.boots, &called, &b.late);
-    let first = list.first().and_then(|&i| st.parts(i).iter().copied().max_by_key(|&p| st.gold(p))).filter(|_| s.view.look != Look::Browse);
-    let later = later(b);
-    let line = |id: i64, big: bool, under: Option<El>| row().w_full().h(if big { large + 5.0 } else { less + 8.0 }).gap(if small { 10.0 } else { 12.0 }).items_center()
-        .child(row().w(wide).justify_center().child(about(item(s, st, id, if big { large } else { less }), What::Item(id), "buy", "")))
-        .child(col().grow(1.0).min_w(0.0).gap(0.0).child(label(st.item(id), if big && !small { 16.0 } else { 14.5 }, if big { 600.0 } else { 400.0 }, ink()).max_lines(1)).children(under))
-        .child(label(st.gold(id).map(thousands).unwrap_or_default(), 14.0, 500.0, dim()));
-    let mut all = col().w_full().gap(4.0);
-    if let Some(p) = first { all = all.child(line(p, false, Some(label("First trip", 13.0, 400.0, dim())))) }
-    for &id in list.iter().take(6) {
-        let against = live::reason(id, &plan, st).1;
-        // The other items people finish a build with, where this one is a choice.
-        let or: Vec<i64> = later.iter().find(|l| l.1[0] == id && !called.contains(&id)).map_or(vec![], |l| l.1[1..].iter().copied().filter(|i| !list.contains(i)).collect());
-        let tell = |name: &str, all: Vec<El>| (!all.is_empty()).then(|| row().items_center().gap(4.0).child(label(name.to_string(), 13.0, 400.0, dim()).mr(2.0)).children(all));
-        let under = tell("Good against", against.iter().map(|&c| face(s, c, 18.0)).collect()).or_else(|| tell("or", or.iter().map(|&i| about(item(s, st, i, 22.0), What::Item(i), "or", "")).collect()));
-        all = all.child(line(id, b.core.contains(&id), under));
-    }
-    section("Buy, in order", all).w_full()
-}
-
-/// What to max first, then one cell a level. The first ability to max stands out from the other two; R is lightest.
-fn skills(s: &State, st: &Statics, b: &Build) -> Option<El> {
-    if b.skills.is_empty() { return None }
-    let (t, order, me) = (theme(), b.max_order(), s.view.pick.champion);
-    let mut first = row().items_center().gap(5.0);
-    for (i, k) in order.chars().filter(|k| "QWER".contains(*k)).enumerate() {
-        if i > 0 { first = first.child(label(">", 14.0, 600.0, dim())) }
-        let key = row().absolute(17.0, 17.0).size(16.0, 16.0).radius(4.0).center().fill(if i == 0 { light() } else { t.indicator }).child(label(k.to_string(), 12.0, 600.0, if i == 0 { t.bg } else { t.text }));
-        first = first.child(about(el().size(33.0, 33.0).child(lane::ability(s, st, me, k, 29.0)).child(key), What::Ability(me, k), "max", ["Max this first", "Max this second", "Max this last"][i.min(2)]));
-    }
-    let cells = row().grow(1.0).min_w(0.0).gap(2.0).children(b.skills.iter().map(|k| {
-        let (fill, ink) = if k == "R" { (light(), t.bg) } else if order.starts_with(k.as_str()) { (t.indicator, t.text) } else { (t.control_track, t.text_secondary) };
-        row().grow(1.0).flex_basis(0.0).h(24.0).radius(4.0).center().fill(fill).child(label(k.clone(), 13.0, 600.0, ink))
+fn extremes(s: &State, st: &Statics) -> Option<El> {
+    let v = &s.view;
+    let table = v.advice.tables.get(&v.pick.champion).filter(|_| v.look == Look::Browse)?;
+    let [best, worst] = picks::extremes(table, 4);
+    if best.is_empty() { return None }
+    let side = |name: &str, all: &[(i64, i64, i64)], colour| col().grow(1.0).flex_basis(0.0).min_w(0.0).child(heading(name, None)).children(all.iter().map(|&(c, games, wins)| {
+        button(row(), format!("into-{c}"), st.champion(c)).w_full().h(42.0).gap(12.0).radius(8.0).items_center().hover_fill(card()).on_press(move |s: &mut State| s.look_into(c)).child(face(s, c, 30.0)).child(fill_line(st.champion(c), 14.5, 400.0, ink())).child(label(thousands(games), 13.5, 400.0, dim())).child(label(percent(games, wins), 14.5, 600.0, colour))
     }).collect::<Vec<_>>());
-    Some(row().w_full().items_center().gap(14.0).child(first).child(cells.role("img").label(format!("Level by level: {}", b.skills.join(", ")))))
+    Some(row().w_full().gap(28.0).child(side("Best against", &best, good())).child(side("Hardest against", &worst, bad())))
 }
 
-/// `2 days old`, from a note that says the build was saved a while ago.
-fn old_age(note: &str) -> Option<String> {
+pub fn old_age(note: &str) -> Option<String> {
     let rest = note.split("Build saved ").nth(1)?;
     let ago = rest.split(", patch").next()?.trim_end_matches('.');
     Some(ago.strip_suffix(" ago").map_or_else(|| ago.to_string(), |s| format!("{s} old")))

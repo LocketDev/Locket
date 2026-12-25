@@ -116,12 +116,8 @@ impl Lcu {
         (!list.is_empty()).then_some(list)
     }
 
-    /// The player's solo queue rank in OP.GG's names; `None` when unranked or unknown.
-    #[allow(dead_code)]
-    pub fn tier(&self) -> Option<&'static str> {
-        let v = self.get("/lol-ranked/v1/current-ranked-stats").ok()?;
-        rank_name(v["queueMap"]["RANKED_SOLO_5x5"]["tier"].as_str()?)
-    }
+    /// The player's solo queue rank; `None` when unranked or unknown.
+    pub fn rank(&self) -> Option<Rank> { Rank::read(&self.get("/lol-ranked/v1/current-ranked-stats").ok()?["queueMap"]["RANKED_SOLO_5x5"]) }
 
     /// The end-of-game stats block, when the client gives one as an object.
     #[allow(dead_code)]
@@ -199,6 +195,20 @@ fn rank_name(tier: &str) -> Option<&'static str> {
     })
 }
 
+/// A solo queue rank. `tier` is OP.GG's name for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rank { pub tier: &'static str, /** `II`, empty where there's only one. */ pub division: String, pub points: i64 }
+
+impl Rank {
+    pub fn read(v: &Value) -> Option<Rank> {
+        let tier = rank_name(v["tier"].as_str()?)?;
+        let division = v["division"].as_str().filter(|d| matches!(*d, "I" | "II" | "III" | "IV") && !matches!(tier, "master" | "grandmaster" | "challenger")).unwrap_or("");
+        Some(Rank { tier, division: division.into(), points: v["leaguePoints"].as_i64().unwrap_or(0) })
+    }
+    /// `Gold II`
+    pub fn name(&self) -> String { let (first, rest) = self.tier.split_at(1); format!("{}{rest} {}", first.to_uppercase(), self.division).trim_end().into() }
+}
+
 /// What champ select says about the local player.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pick { pub champion: i64, pub locked: bool, pub position: String, pub spells: (i64, i64) }
@@ -254,6 +264,10 @@ pub mod tests {
             let _ = write!(s, "HTTP/1.1 {code} X\r\n{header}content-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len());
         });
         url
+    }
+
+    impl Lcu {
+        pub fn test(base: String) -> Lcu { Lcu { agent: ureq::Agent::config_builder().http_status_as_error(false).build().new_agent(), base, port: 0, auth: "x".into() } }
     }
 
     /// A League client with rune pages, item sets and spells.
@@ -384,13 +398,14 @@ pub mod tests {
         }
         for raw in ["", "NONE", "gold", "UNRANKED"] { assert_eq!(rank_name(raw), None) }
         let (lcu, c) = Client::start(vec![], 3);
-        assert_eq!(lcu.tier(), None);
-        c.lock().unwrap().ranked = json!({"queueMap": {"RANKED_SOLO_5x5": {"tier": "GOLD"}}});
-        assert_eq!(lcu.tier(), Some("gold"));
+        assert_eq!(lcu.rank(), None);
+        c.lock().unwrap().ranked = json!({"queueMap": {"RANKED_SOLO_5x5": {"tier": "GOLD", "division": "II", "leaguePoints": 64}}});
+        assert_eq!(lcu.rank().map(|r| (r.name(), r.points)), Some(("Gold II".into(), 64)));
+        assert_eq!(Rank::read(&json!({"tier": "MASTER", "division": "I", "leaguePoints": 210})).unwrap().name(), "Master");
         c.lock().unwrap().ranked = json!({"queueMap": {"RANKED_SOLO_5x5": {"tier": "NONE"}}});
-        assert_eq!(lcu.tier(), None);
+        assert_eq!(lcu.rank(), None);
         c.lock().unwrap().ranked = json!({"queueMap": {}});
-        assert_eq!(lcu.tier(), None);
+        assert_eq!(lcu.rank(), None);
     }
 
     #[test]
@@ -407,6 +422,6 @@ pub mod tests {
     fn new_endpoints_give_nothing_when_the_client_refuses() {
         let base = serve(|_, _| (500, "", "{}".into()));
         let lcu = Lcu { agent: ureq::Agent::config_builder().http_status_as_error(false).build().new_agent(), base, port: 0, auth: "x".into() };
-        assert_eq!((lcu.pickable(), lcu.tier(), lcu.results()), (None, None, None));
+        assert_eq!((lcu.pickable(), lcu.rank(), lcu.results()), (None, None, None));
     }
 }

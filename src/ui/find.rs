@@ -1,0 +1,71 @@
+//! Looking up any champion: type a few letters, or pick one from a lane.
+
+use super::State;
+use super::kit::*;
+use crate::draft::{self, Lanes};
+use crate::statics::Statics;
+use rune::{El, col, row};
+
+pub fn view(s: &State, st: &Statics, room: Room, width: f32) -> El {
+    let typed = s.find.as_deref().unwrap_or("");
+    col().w_full().gap(14.0).child(row().w_full().pr(s.buttons.get()).child(search(Some(typed), false))).child(champions(s, st, room, width))
+}
+
+pub fn champions(s: &State, st: &Statics, room: Room, width: f32) -> El {
+    let typed = s.find.as_deref().unwrap_or("");
+    let lanes = s.view.lanes.as_deref();
+    let list = list(st, lanes, s.find_lane, typed);
+    let across = ((width + 8.0) / 92.0).floor().max(4.0) as usize;
+    let win = |c: i64| lanes.zip(draft::lane(s.find_lane)).filter(|_| typed.is_empty()).and_then(|(l, lane)| l.win_rate(c, lane));
+    let cells = list.iter().map(|&c| {
+        let e = button(col(), format!("find-{c}"), st.champion(c)).w_full().py(4.0).gap(3.0).radius(8.0).items_center().hover_fill(card()).on_press(move |s: &mut State| s.open(c))
+            .child(face(s, c, 58.0)).child(label(st.champion(c), 13.0, 400.0, ink()).max_lines(1));
+        match win(c) { Some(w) => e.child(label(format!("{:.1}%", w * 100.0), 13.0, 400.0, dim())), None => e }
+    }).collect::<Vec<_>>();
+    let mut page = col().w_full().gap(14.0);
+    if typed.is_empty() {
+        page = page.child(lane_tabs(s, s.find_lane, |s, l| (s.find_lane, s.news) = (l, s.news + 1)));
+        if !s.view.ready.is_empty() {
+            let mut yours: Vec<i64> = vec![];
+            for r in s.view.ready.iter() { if !yours.contains(&r.0) { yours.push(r.0) } }
+            page = page.child(row().w_full().items_center().gap(8.0).child(title("You play").mr(4.0)).children(yours.into_iter().take(if room == Room::Small { 8 } else { 10 }).map(|c| button(row(), format!("mine-{c}"), st.champion(c)).radius(7.0).hover_brightness(1.2).on_press(move |s: &mut State| s.open(c)).child(face(s, c, 38.0))).collect::<Vec<_>>()));
+        }
+    }
+    if cells.is_empty() { return page.child(label("No champion by that name", 14.0, 400.0, dim())) }
+    page.child(columns(cells, across, 8.0))
+}
+
+fn flat(name: &str) -> String { name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
+
+pub fn list(st: &Statics, lanes: Option<&Lanes>, lane: &str, typed: &str) -> Vec<i64> {
+    let q = flat(typed);
+    let mut all: Vec<(i64, String)> = st.champions.iter().map(|(id, c)| (*id, flat(&c.0))).collect();
+    all.sort_by(|a, b| a.1.cmp(&b.1));
+    if !q.is_empty() {
+        all.retain(|c| c.1.contains(&q));
+        all.sort_by_key(|c| !c.1.starts_with(&q));
+    } else if let (Some(l), Some(lane)) = (lanes, draft::lane(lane)) {
+        all.retain(|c| l.share(c.0, lane) > 0.005);
+        all.sort_by(|a, b| l.win_rate(b.0, lane).unwrap_or(0.0).total_cmp(&l.win_rate(a.0, lane).unwrap_or(0.0)));
+    }
+    all.into_iter().map(|c| c.0).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_few_letters_find_a_champion() {
+        let mut st = Statics::default();
+        for (id, name) in [(103, "Ahri"), (145, "Kai'Sa"), (266, "Aatrox"), (1, "Annie"), (31, "Cho'Gath"), (36, "Dr. Mundo")] { st.champions.insert(id, (name.into(), String::new())); }
+        let find = |q: &str| list(&st, None, "mid", q);
+        assert_eq!(find("kais"), [145]);
+        assert_eq!(find("Dr M"), [36]);
+        assert_eq!(find("a")[..3], [266, 103, 1], "the ones that start with it first");
+        assert!(find("zzz").is_empty());
+        let mut lanes = Lanes::default();
+        for (c, games, wins) in [(103, 1000, 510), (1, 900, 480), (266, 2, 2)] { lanes.0.insert(c, [(0, 0), (games, wins), (0, 0), (0, 0), (0, 0)]); }
+        assert_eq!(list(&st, Some(&lanes), "mid", ""), [1, 103], "by games won, without the odd ones");
+    }
+}

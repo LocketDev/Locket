@@ -170,6 +170,22 @@ pub fn icon(agent: &ureq::Agent, path: &str) -> Option<Vec<u8>> {
     Some(b)
 }
 
+/// League's own fonts and HUD art, for what's drawn over the game. They're Riot's, so they're fetched and never shipped.
+pub const HUD: [&str; 3] = ["beaufortforlol-bold.otf", "spiegel-regular.otf", "clarity_hudatlas.png"];
+
+pub fn saved_hud(name: &str) -> Option<Vec<u8>> { std::fs::read(dir().join("hud").join(name)).ok() }
+
+/// One of those, from disk or else CommunityDragon, which publishes the game's files.
+pub fn hud(agent: &ureq::Agent, name: &str) -> Option<Vec<u8>> {
+    if let Some(b) = saved_hud(name) { return Some(b) }
+    let folder = if name.ends_with(".otf") { "fonts" } else { "lol" };
+    let b = agent.get(format!("https://raw.communitydragon.org/latest/game/assets/ux/{folder}/{name}")).call().ok()?.body_mut().with_config().limit(4 << 20).read_to_vec().ok()?;
+    std::fs::create_dir_all(dir().join("hud")).ok()?;
+    let part = dir().join("hud").join(format!("{name}.part"));
+    std::fs::write(&part, &b).and_then(|_| std::fs::rename(&part, dir().join("hud").join(name))).ok()?;
+    Some(b)
+}
+
 /// The client for everything but League itself: Windows' own TLS and certificate store.
 pub fn web() -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};

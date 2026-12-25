@@ -2,23 +2,20 @@
 
 use super::State;
 use rune::tok::{self, TextStyle, Theme};
-use rune::{Color, Cursor, El, Shape, SurfaceFit, LineCap, Path, col, el, row, text};
+use rune::{Color, Cursor, El, Shape, SurfaceFit, LineCap, Path, Tx, col, el, row, text};
 
 pub const LANES: [(&str, &str); 5] = [("top", "Top"), ("jungle", "Jungle"), ("mid", "Mid"), ("adc", "Bot"), ("support", "Support")];
 pub fn lane_name(lane: &str) -> &'static str { LANES.iter().find(|l| l.0 == lane).map_or("", |l| l.1) }
 
-/// How much room there is. A small window is one column, half a screen two, a full one three.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Room { Small, Half, Full }
 
 impl Room {
     pub fn of(width: f32) -> Room { if width < 760.0 { Room::Small } else if width < 1180.0 { Room::Half } else { Room::Full } }
 
-    /// Bigger windows are for looking from further away, so everything grows until the screen fills them.
-    /// A `light` screen has less on it than the build, so it can grow more.
-    pub fn zoom(self, w: f32, h: f32, light: bool) -> f32 {
-        let (fits_w, fits_h) = match (self, light) { (Room::Small, _) => return 1.0, (Room::Half, false) => (780.0, 780.0), (Room::Full, false) => (1240.0, 640.0), (Room::Half, true) => (780.0, 680.0), (Room::Full, true) => (1060.0, 620.0) };
-        ((w / fits_w).min(h / fits_h).clamp(1.0, 1.8) * 20.0 + 0.01).floor() / 20.0 // A hair more, so 1.19999 stays 1.2.
+    pub fn zoom(self, w: f32, h: f32) -> f32 {
+        let (fits_w, fits_h) = match self { Room::Small => return 1.0, Room::Half => (780.0, 780.0), Room::Full => (1240.0, 640.0) };
+        ((w / fits_w).min(h / fits_h).clamp(1.0, 1.8) * 20.0 + 0.01).floor() / 20.0
     }
 }
 
@@ -29,10 +26,9 @@ pub fn card() -> Color { theme().card }
 pub fn track() -> Color { theme().control_track }
 pub fn good() -> Color { rune::oklch(0.78, 0.13, 152.0) }
 pub fn bad() -> Color { rune::oklch(0.74, 0.15, 32.0) }
-/// The light fill of whatever is chosen.
+pub fn gold() -> Color { tree(8000) }
 pub fn light() -> Color { rune::oklch(0.90, 0.005, 265.0) }
 
-/// A rune tree's own colour, as in the League client. Nothing else in the window uses these.
 pub fn tree(style: i64) -> Color {
     match style {
         8100 => rune::oklch(0.72, 0.15, 22.0),
@@ -45,7 +41,6 @@ pub fn tree(style: i64) -> Color {
 
 pub fn label(s: impl Into<String>, size: f32, weight: f32, color: Color) -> El { text(s.into()).font(TextStyle::new(size, weight)).color(color) }
 pub fn title(s: impl Into<String>) -> El { label(s, 13.0, 500.0, dim()) }
-/// Text that takes the room left in a row and ends in "…" when that's too little.
 pub fn fill_line(s: impl Into<String>, size: f32, weight: f32, color: Color) -> El { label(s, size, weight, color).grow(1.0).min_w(0.0).max_lines(1) }
 
 pub fn section(name: impl Into<String>, body: El) -> El { col().gap(6.0).child(title(name)).child(body) }
@@ -62,10 +57,41 @@ pub fn icon(s: &State, path: Option<String>, name: &str, size: f32, radius: f32)
     pic(s, path, size, radius).role("img").label(name.to_string()).help(name.to_string())
 }
 
-/// A champion's face.
 pub fn face(s: &State, champion: i64, size: f32) -> El {
     let Some(st) = &s.view.statics else { return el().size(size, size) };
     icon(s, st.champion_icon(champion), st.champion(champion), size, size / 5.5)
+}
+
+pub fn mark(s: &State, name: &str, size: f32) -> El { pic(s, Some(format!("riot/{name}")), size, 0.0) }
+
+pub fn faces(s: &State, all: &[i64], size: f32) -> El { row().gap(size / 6.0).children(all.iter().map(|&c| face(s, c, size)).collect::<Vec<_>>()) }
+
+pub const ROW: f32 = 62.0;
+pub const GAP: f32 = 6.0;
+pub const HEAD: f32 = 36.0;
+
+pub fn rows_high(n: usize) -> f32 { HEAD + n as f32 * (ROW + GAP) - GAP }
+
+pub fn heading(name: impl Into<String>, end: Option<El>) -> El { row().w_full().h(HEAD).items_center().gap(8.0).child(title(name).max_lines(1).grow(1.0).min_w(0.0)).children(end) }
+
+pub fn person(s: &State, room: Room, champion: i64, under: El, end: Vec<El>, on: bool) -> El {
+    let small = room == Room::Small;
+    let name = s.view.statics.as_ref().map_or("", |st| st.champion(champion));
+    let words = col().grow(1.0).min_w(0.0).gap(0.0).child(label(name, if small { 15.0 } else { 16.0 }, 600.0, ink()).max_lines(1)).child(under);
+    let e = row().w_full().h(ROW).pl(if small { 8.0 } else { 10.0 }).pr(12.0).gap(if small { 9.0 } else { 12.0 }).radius(10.0).fill(card()).items_center().child(face(s, champion, if small { 40.0 } else { 46.0 })).child(words).children(end);
+    if on { e.border(1.5, light()) } else { e }
+}
+
+pub fn under(words: impl Into<String>) -> El { label(words, 13.5, 400.0, dim()).max_lines(1) }
+
+pub fn columns(all: Vec<El>, across: usize, gap: f32) -> El {
+    let mut lines: Vec<Vec<El>> = vec![];
+    for e in all { if lines.last().is_none_or(|l| l.len() == across) { lines.push(vec![]) } if let Some(l) = lines.last_mut() { l.push(e) } }
+    let cell = |e: El| col().grow(1.0).flex_basis(0.0).min_w(0.0).child(e);
+    col().w_full().gap(gap).children(lines.into_iter().map(|l| {
+        let empty = across - l.len();
+        row().w_full().gap(gap).children(l.into_iter().map(cell).collect::<Vec<_>>()).children((0..empty).map(|_| cell(el())).collect::<Vec<_>>())
+    }).collect::<Vec<_>>())
 }
 
 pub fn thousands(n: i64) -> String {
@@ -73,12 +99,10 @@ pub fn thousands(n: i64) -> String {
     d.char_indices().flat_map(|(i, c)| (i > 0 && (d.len() - i) % 3 == 0).then_some(',').into_iter().chain([c])).collect()
 }
 
-/// Something to press: the hand, the focus ring and its name for screen readers.
 pub fn button(e: El, key: impl Into<String>, name: impl Into<String>) -> El {
     e.key(key.into()).role("button").label(name.into()).focusable(true).focus_ring(2.0, 2.0, light()).cursor(Cursor::Pointer)
 }
 
-/// A few choices side by side, one of them on.
 pub fn tabs(key: &'static str, items: &[(&'static str, &'static str)], on: &str, press: fn(&mut State, &'static str)) -> El {
     let t = theme();
     row().key(key).w_full().px(3.0).py(3.0).radius(8.0).fill(t.control_track).children(items.iter().map(|&(id, name)| {
@@ -88,9 +112,29 @@ pub fn tabs(key: &'static str, items: &[(&'static str, &'static str)], on: &str,
     }).collect::<Vec<_>>())
 }
 
-pub fn text_button(key: &'static str, name: &'static str, press: impl Fn(&mut State) + 'static) -> El {
+pub fn lane_tabs(s: &State, on: &str, press: fn(&mut State, &'static str)) -> El {
     let t = theme();
-    button(row(), key, name).h(30.0).px(12.0).radius(7.0).items_center().fill(t.control_off).hover_fill(t.indicator).on_press(move |s: &mut State| press(s)).child(label(name, 13.5, 600.0, t.text))
+    row().key("lanes").w_full().px(3.0).py(3.0).radius(8.0).fill(card()).children(LANES.iter().map(|&(id, name)| {
+        let e = button(row(), id, name).a11y_selected(on == id).grow(1.0).flex_basis(0.0).h(30.0).gap(7.0).radius(6.0).center().on_press(move |s: &mut State| press(s, id));
+        let e = if on == id { e.fill(t.indicator) } else { e.hover_fill(t.control_off) };
+        e.child(mark(s, &format!("lane-{id}"), 17.0).opacity(if on == id { 1.0 } else { 0.45 })).child(label(name, 14.0, 500.0, if on == id { t.text } else { t.text_secondary }))
+    }).collect::<Vec<_>>())
+}
+
+pub fn search(typed: Option<&str>, closed: bool) -> El {
+    let c = dim();
+    let glass = Shape::new().stroke_path(&circle(8.0, 8.0, 5.6), 1.9, LineCap::Round, c).line([12.2, 12.2], [16.5, 16.5], 2.0, LineCap::Round, c);
+    let words = match typed { Some(t) if !t.is_empty() => label(t, 15.0, 400.0, ink()).max_lines(1), _ => label("Find any champion", 15.0, 400.0, dim()).max_lines(1) };
+    let caret = || el().size(1.5, 19.0).fill(light());
+    let line = match typed { Some("") => row().items_center().gap(3.0).child(caret()).child(words), Some(_) => row().items_center().gap(2.0).child(words).child(caret()), None => row().child(words) };
+    let e = row().w_full().h(34.0).px(12.0).gap(9.0).radius(8.0).fill(card()).items_center().child(el().size(18.0, 18.0).shape(glass)).child(line.grow(1.0).min_w(0.0));
+    let e = if closed { e.child(label("League is closed", 13.5, 400.0, dim())) } else { e };
+    if typed.is_some() { e.border(1.5, light()).role("searchbox").label("Find any champion") } else { e }
+}
+
+pub fn text_button(key: &'static str, name: &'static str, press: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    let t = theme();
+    button(row(), key, name).h(30.0).px(12.0).radius(7.0).items_center().fill(t.control_off).hover_fill(t.indicator).on_press(move |s: &mut State, tx: &mut Tx| press(s, tx)).child(label(name, 13.5, 600.0, t.text))
 }
 
 fn circle(cx: f32, cy: f32, r: f32) -> Path {
@@ -104,7 +148,7 @@ fn circle(cx: f32, cy: f32, r: f32) -> Path {
 }
 
 pub fn gear() -> El {
-    let c = dim();
+    let c = light();
     let sliders = Shape::new()
         .line([3.0, 6.0], [10.0, 6.0], 1.8, LineCap::Round, c).line([16.0, 6.0], [17.0, 6.0], 1.8, LineCap::Round, c).stroke_path(&circle(13.0, 6.0, 2.6), 1.8, LineCap::Round, c)
         .line([3.0, 14.0], [4.0, 14.0], 1.8, LineCap::Round, c).line([10.0, 14.0], [17.0, 14.0], 1.8, LineCap::Round, c).stroke_path(&circle(7.0, 14.0, 2.6), 1.8, LineCap::Round, c);
@@ -112,9 +156,9 @@ pub fn gear() -> El {
 }
 
 pub fn back_button(press: impl Fn(&mut State) + 'static) -> El {
-    let c = dim();
-    let arrow = Shape::new().line([12.0, 4.0], [6.0, 10.0], 2.0, LineCap::Round, c).line([6.0, 10.0], [12.0, 16.0], 2.0, LineCap::Round, c);
-    button(row(), "back", "Back").help("Back").size(28.0, 28.0).radius(6.0).center().hover_fill(theme().control_off).on_press(move |s: &mut State| press(s)).child(el().size(20.0, 20.0).shape(arrow))
+    let c = ink();
+    let arrow = Shape::new().line([12.0, 4.0], [6.0, 10.0], 2.2, LineCap::Round, c).line([6.0, 10.0], [12.0, 16.0], 2.2, LineCap::Round, c);
+    button(row(), "back", "Back").help("Back").size(34.0, 34.0).radius(8.0).center().fill(card().alpha(0.85)).hover_fill(theme().control_off).on_press(move |s: &mut State| press(s)).child(el().size(20.0, 20.0).shape(arrow))
 }
 
 pub fn shield(size: f32) -> El {
@@ -130,19 +174,19 @@ mod tests {
     fn every_window_size_gets_its_columns_and_keeps_them_when_zoomed() {
         for (w, h, room) in [(420.0, 420.0, Room::Small), (759.0, 1000.0, Room::Small), (960.0, 1040.0, Room::Half), (1179.0, 700.0, Room::Half), (1366.0, 728.0, Room::Full), (1920.0, 1040.0, Room::Full), (3840.0, 2100.0, Room::Full)] {
             assert_eq!(Room::of(w), room, "{w}");
-            for light in [false, true] { let k = room.zoom(w, h, light); assert!((1.0..=1.8).contains(&k), "{w}: {k}") }
+            let k = room.zoom(w, h);
+            assert!((1.0..=1.8).contains(&k), "{w}: {k}");
         }
-        assert!(Room::Full.zoom(1920.0, 1040.0, false) > 1.3);
+        assert!(Room::Full.zoom(1920.0, 1040.0) > 1.3);
     }
 
     #[test]
     fn the_zoom_never_wobbles_between_two_values() {
         for w in (420..3840).step_by(4) { for h in (420..2160).step_by(20) {
             let (w, h) = (w as f32, h as f32);
-            let k = Room::of(w).zoom(w, h, false);
-            // As the view reads it back: divided by the zoom, then multiplied again.
+            let k = Room::of(w).zoom(w, h);
             let (again_w, again_h) = (w / k * k, h / k * k);
-            assert_eq!(Room::of(again_w).zoom(again_w, again_h, false), k, "{w} x {h}");
+            assert_eq!(Room::of(again_w).zoom(again_w, again_h), k, "{w} x {h}");
         } }
     }
 }
