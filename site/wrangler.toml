@@ -3,6 +3,9 @@ compatibility_date = "2026-12-23"
 workers_dev = true
 
 routes = [
+  # The website. Everything else on gspil.dev is the personal site on GitHub Pages: never route more than this.
+  { pattern = "gspil.dev/hexlite*", zone_id = "f051689931581d646536131a4d062b9b" },
+  # The old address: sends visitors on (`_redirects`) and keeps riot.txt, which Riot checks there.
   # The custom domain (and its DNS record) shares a zone with a wildcard route for personal-website.
   # The explicit route is what sends this hostname to hexlite-site instead of that wildcard.
   { pattern = "hexlite.gspil.dev", custom_domain = true },
