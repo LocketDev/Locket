@@ -6,9 +6,10 @@ param([Parameter(Position = 0)][string]$Task = 'status', [Parameter(Position = 1
 $root = Split-Path $PSScriptRoot
 $out = Join-Path $root 'target\x'
 $jobs = 6          # of 16 threads, so the PC stays usable
-# GB free needed to start. A build from nothing was measured using 3.4 GB, one after an edit about 1.5.
-$warm = Test-Path (Join-Path $root 'target\debug\deps')
-$minRam = if ($Task -eq 'release' -or -not $warm) { 4.5 } else { 2.5 }
+# GB free needed to start. Measured in use: a build from nothing 3.4 (release 4.1), one after an edit about 1.5 (release 1.8).
+$release = $Task -eq 'release'
+$warm = Test-Path (Join-Path $root "target\$(if ($release) { 'release' } else { 'debug' })\deps\librune-*.rlib")
+$minRam = if ($warm) { if ($release) { 3.2 } else { 2.5 } } else { if ($release) { 5 } else { 4.5 } }
 $stopRam = 0.8     # GB free at which a running job is stopped
 $minDisk = 15      # GB free needed to start
 $waitSec = 90      # how long to queue behind another agent
