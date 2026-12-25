@@ -55,6 +55,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tip-rune", tip_rune),
     ("tip-ability", tip_ability),
     ("tip-lane", tip_lane),
+    ("tip-game", tip_game),
     ("duel", duel),
 ];
 
@@ -146,7 +147,7 @@ fn lanes() -> Option<Arc<Lanes>> {
 fn you() -> Arc<You> {
     let r = |wins, losses| Record { wins, losses };
     let beat = |enemy, lost, games| Beat { enemy, lane: "mid".into(), lost, games, with: AHRI };
-    Arc::new(You { rank: Some(crate::lcu::Rank { tier: "gold", division: "II".into(), points: 64 }), records: [(AHRI, r(5, 2)), (LISSANDRA, r(3, 2)), (VEX, r(2, 2)), (VEIGAR, r(1, 0)), (XERATH, r(1, 1))].into(), beats: vec![beat(KATARINA, 3, 4), beat(YASUO, 2, 3)] })
+    Arc::new(You { rank: Some(crate::lcu::Rank { tier: "gold", division: "II".into(), points: 64 }), records: [(AHRI, r(5, 2)), (LISSANDRA, r(3, 2)), (VEX, r(2, 2)), (VEIGAR, r(1, 0)), (XERATH, r(1, 1))].into(), beats: vec![beat(KATARINA, 3, 4), beat(YASUO, 2, 3)], first: [("mid".into(), 630)].into() })
 }
 
 /// Your champions while the enemy is hidden, and what the rest of the team plays.
@@ -164,6 +165,9 @@ fn blind(chance: f64, spread: f64, fears: Vec<i64>) -> Option<Blind> { Some(Blin
 
 fn played(champion: i64, enemy: i64, won: bool, hours: u64) -> Game { Game { id: hours as i64, at: crate::cache::now() - hours * 3600, champion, lane: "mid".into(), enemy, won, score: Some(if won { [8, 3, 7] } else { [2, 6, 4] }), cs: Some(if won { 7.4 } else { 6.1 }), ..Game::default() } }
 
+/// The same with what a newer hexlite keeps: the build, the first item's second and who killed you early.
+fn kept(items: &[i64], first: i64, minutes: i64, early: usize, g: Game) -> Game { Game { keystone: 8112, first: Some((items[0], first)), items: items.to_vec(), minutes: Some(minutes), early: Some(vec![g.enemy; early]), ..g } }
+
 fn ready(s: &mut State) {
     s.settings = defaults();
     let pool = vec![
@@ -175,7 +179,14 @@ fn ready(s: &mut State) {
         (SORAKA, "support".into(), None),
         (266, "top".into(), blind(0.04, 1.4, vec![122])),
     ];
-    s.show(View { phase: Phase::Idle, statics: Some(statics()), ready: Arc::new(pool), you: you(), lanes: lanes(), recent: Arc::new(vec![played(AHRI, ZED, true, 1), played(AHRI, YASUO, false, 3), played(LISSANDRA, AHRI, true, 26), played(VEX, YASUO, true, 27), Game { score: None, cs: None, ..played(AHRI, 112, true, 50) }]), ..View::default() });
+    s.show(View { phase: Phase::Idle, statics: Some(statics()), ready: Arc::new(pool), you: you(), lanes: lanes(), recent: Arc::new(vec![
+        kept(&[3118, 3020, 3157, 4645, 3089, 3135], 560, 31, 0, played(AHRI, ZED, true, 2)),
+        kept(&[3118, 3020, 3157, 1058], 730, 24, 3, Game { cs: Some(5.3), ..played(AHRI, YASUO, false, 3) }),
+        kept(&[6655, 3020, 3157, 4645], 610, 27, 1, played(LISSANDRA, AHRI, true, 26)),
+        kept(&[6655, 3020, 4645, 3157, 3089], 650, 34, 0, Game { cs: Some(5.9), score: Some([12, 10, 14]), ..played(VEX, 4, true, 27) }),
+        // Kept by an older hexlite.
+        played(AHRI, 112, false, 50),
+    ]), ..View::default() });
 }
 
 /// Looking for a champion, and with a few letters typed.
@@ -280,9 +291,10 @@ fn duel(s: &mut State) {
     (s.answer, s.loop_at) = (answer as usize, want.next().and_then(|w| w.parse().ok()));
 }
 
-fn tip_lane(s: &mut State) { build(s); s.tip = Some(tip::Tip { what: None, at: "how to play it".into(), note: s.view.advice.versus.as_ref().unwrap().tip.clone().unwrap() }) }
+fn tip_lane(s: &mut State) { build(s); s.tip = Some(tip::Tip { at: "how to play it".into(), note: s.view.advice.versus.as_ref().unwrap().tip.clone().unwrap(), ..Default::default() }) }
+fn tip_game(s: &mut State) { ready(s); s.tip = Some(tip::Tip { at: "game-3".into(), game: Some(3), ..Default::default() }) }
 
-fn tip(s: &mut State, what: What, place: &str) { build(s); s.tip = Some(tip::Tip { what: Some(what), at: format!("{place} {what:?}"), note: String::new() }) }
+fn tip(s: &mut State, what: What, place: &str) { build(s); s.tip = Some(tip::Tip { what: Some(what), at: format!("{place} {what:?}"), ..Default::default() }) }
 fn tip_item(s: &mut State) { tip(s, What::Item(3157), "buy") }
 fn tip_rune(s: &mut State) { tip(s, What::Rune(8112), "rune") }
 fn tip_ability(s: &mut State) { tip(s, What::Ability(ZED, 'W'), "theirs") }

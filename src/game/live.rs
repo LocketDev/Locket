@@ -226,6 +226,25 @@ impl Pace {
     }
 }
 
+/// Boots and parts cost less than this, finished items more.
+const BIG: i64 = 2000;
+
+/// The first big item and the second it was there. Only when it was seen coming: hexlite may have started late.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct First { before: bool, at: Option<(i64, i64)> }
+
+impl First {
+    pub fn seen(&mut self, now: &Now, statics: &Statics) -> Option<(i64, i64)> {
+        let big = now.items.iter().copied().find(|&i| !statics.parts(i).is_empty() && statics.gold(i).is_some_and(|g| g >= BIG));
+        match big {
+            None => self.before = true,
+            Some(i) if self.before && self.at.is_none() => self.at = Some((i, now.time as i64)),
+            _ => {}
+        }
+        self.at
+    }
+}
+
 /// Items League turns into another one by itself.
 const GROWN: [(i64, i64); 3] = [(3004, 3042), (3003, 3040), (3119, 3121)];
 
@@ -315,6 +334,14 @@ mod tests {
         assert_eq!(of(0, &[3071, 3174, 3123], "xxx..."), n(3, 3004, 2900), "upgraded boots are still boots");
         assert_eq!(of(0, &[3071, 3174, 3123, 3042], "xxxx.."), None, "Manamune became Muramana");
         assert_eq!(of(0, &[3071], "xxxxxx"), None, "nowhere to show it");
+    }
+
+    #[test]
+    fn the_first_big_item_counts_once_and_only_when_seen_coming() {
+        let s = shop();
+        let run = |all: &[(f64, &[i64])]| { let mut f = First::default(); all.iter().map(|&(t, items)| f.seen(&at(t, 0, items), &s)).collect::<Vec<_>>() };
+        assert_eq!(run(&[(300.0, &[3044, 3047]), (611.8, &[3071, 3047]), (900.0, &[3071, 3004])]), [None, Some((3071, 611)), Some((3071, 611))]);
+        assert_eq!(run(&[(900.0, &[3071]), (960.0, &[3071, 3004])]), [None, None], "hexlite came in late");
     }
 
     #[test]

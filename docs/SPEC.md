@@ -349,7 +349,16 @@ The moment: the ban timer is running and you're hovering the champion you want t
 
 ### F10. Personal record and notes
 
-- Save result, champion, enemy laner, style and patch. No names of other players.
+- Save result, champion, enemy laner, style and patch, and for the last games: score, minions a minute, items, length, early deaths and
+  when the first big item was there. No names of other players.
+- **Last games** on the first screen: a row each with keystone and items, first item, CS/min, KDA and the result. The small window leaves out the build
+  and the first item. Hovering says what each number is compared with. Games saved by an older hexlite keep those places empty.
+  - CS/min is green from 85% of what the champion's best players get, red under 70% (`assets/farm.json`, Master and up). That number is for all lanes together,
+    so there's no colour for supports, for champions with under 4 a minute, or in a lane where less than half of their counted games are played
+    (80% for a champion that's farmed differently from lane to lane).
+  - The first item is anything with parts that costs 2,000 gold or more. Green a minute sooner than your average in that lane, red a minute later, from three games.
+    The process behind the marks (F16) sees it bought, so a game where hexlite came in after that has none.
+  - Two or more deaths to enemy champions before 14:00 show in red in place of "KDA".
 - Show the record next to the global number, never mixed into it. It's a memory, not a verdict: a coin flip gets 3–1 or better
   31% of the time. So no colour, no "Good", and it never changes the order of picks. It does feed bans (F9).
 - One note per matchup, 140 characters. It shows next to hexlite's own answer (F8), and comes before the record. Settings has "Delete them".

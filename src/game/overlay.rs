@@ -61,10 +61,13 @@ fn run(st: &Arc<Statics>, size: f32) {
 
 fn ask(st: &Statics, found: &Found, home: &Path) {
     let client = Client::new();
-    let mut early = None;
+    let (mut kept, mut first) = (None, live::First::default());
     while PLAYING.load(SeqCst) {
         let now = client.now(st);
-        if let Some(n) = &now && early.as_ref() != Some(&n.early) && remember(home, n) { early = Some(n.early.clone()) }
+        if let Some(n) = &now {
+            let new = (n.early.clone(), first.seen(n, st));
+            if kept.as_ref() != Some(&new) && remember(home, n, new.1) { kept = Some(new) }
+        }
         let wait = wait(now.as_ref());
         // One missed answer is no reason to blink.
         if now.is_some() { *lock(&found.now) = now }
@@ -149,12 +152,14 @@ fn fetch(plan: &Plan, st: &Statics) -> Option<std::thread::JoinHandle<()>> {
     (hud || !icons.is_empty()).then(|| std::thread::spawn(move || { let web = statics::web(); for f in statics::HUD { statics::hud(&web, f); } for p in icons { if statics::icon(&web, &p).is_none() { break } } }))
 }
 
-/// Leave the early deaths where the result will find them.
-fn remember(home: &Path, now: &Now) -> bool {
+/// Leave the early deaths and the first big item where the result will find them.
+fn remember(home: &Path, now: &Now, first: Option<(i64, i64)>) -> bool {
     let file = home.join("playing.json");
     let Some(mut v) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return false };
     if v["champion"] != now.champion { return true } // Another game than the one we know.
     v["early"] = json!(now.early);
+    // hexlite can start again in the middle of a game; what it saw before that still counts.
+    if history::first(&v["first"]).is_none_or(|f| f.1 > now.time as i64) { v["first"] = json!(first) }
     crate::cache::write(&file, &v.to_string()).is_ok()
 }
 
@@ -231,14 +236,19 @@ mod tests {
     #[test]
     fn early_deaths_are_left_for_the_result() {
         let d = crate::cache::tests::home("early");
-        let now = Now { champion: 266, early: vec![122, 122], ..Default::default() };
-        assert!(!remember(&d, &now), "no game known yet");
+        let now = Now { time: 700.0, champion: 266, early: vec![122, 122], ..Default::default() };
+        assert!(!remember(&d, &now, None),"no game known yet");
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("playing.json"), r#"{"champion": 266, "lane": "top"}"#).unwrap();
-        assert!(remember(&d, &now));
-        let v: Value = serde_json::from_str(&std::fs::read_to_string(d.join("playing.json")).unwrap()).unwrap();
+        let read = || serde_json::from_str::<Value>(&std::fs::read_to_string(d.join("playing.json")).unwrap()).unwrap();
+        assert!(remember(&d, &now, Some((3071, 650))));
+        let v = read();
         assert_eq!((&v["early"], &v["lane"]), (&json!([122, 122]), &json!("top")));
-        remember(&d, &Now { champion: 1, ..now });
+        remember(&d, &now, None);
+        assert_eq!(read()["first"], json!([3071, 650]), "a restart keeps it");
+        remember(&d, &Now { time: 90.0, ..now.clone() }, None);
+        assert_eq!(read()["first"], json!(null), "left from another game");
+        remember(&d, &Now { champion: 1, ..now }, None);
         assert!(std::fs::read_to_string(d.join("playing.json")).unwrap().contains("122"));
         let _ = std::fs::remove_dir_all(d);
     }

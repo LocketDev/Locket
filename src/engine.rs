@@ -101,7 +101,7 @@ pub struct Advice {
 
 /// What's known about you, from this PC and the client.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct You { pub rank: Option<crate::lcu::Rank>, pub records: HashMap<i64, Record>, pub beats: Vec<history::Beat> }
+pub struct You { pub rank: Option<crate::lcu::Rank>, pub records: HashMap<i64, Record>, pub beats: Vec<history::Beat>, /** Your usual first big item in each lane, in seconds. */ pub first: HashMap<String, i64> }
 
 /// Everything the window shows.
 #[derive(Clone, Default)]
@@ -442,7 +442,10 @@ impl Engine {
                 let (lane, enemy, keystone) = if same { (last["lane"].as_str().unwrap_or(""), last["enemy"].as_i64().unwrap_or(0), last["keystone"].as_i64().unwrap_or(0)) } else { ("", 0, 0) };
                 let patch = self.lock().view.statics.as_ref().map_or(String::new(), |s| s.version.clone());
                 if let Some(mut g) = history::finished(&stats, lane, enemy, keystone, &patch, cache::now()) {
-                    if same { g.early = last["early"].as_array().map(|l| l.iter().filter_map(Value::as_i64).collect()) }
+                    if same {
+                        g.early = last["early"].as_array().map(|l| l.iter().filter_map(Value::as_i64).collect());
+                        g.first = history::first(&last["first"]).filter(|f| g.minutes.is_none_or(|m| f.1 < (m + 1) * 60));
+                    }
                     history::add(&self.home, g);
                     self.list_ready();
                 }
@@ -475,12 +478,12 @@ impl Engine {
             (c, lane, blind)
         }).collect();
         let mut recent = history::load(&self.home);
-        let (records, beats) = (history::records(&recent), history::beats(&recent));
+        let (records, beats, first) = (history::records(&recent), history::beats(&recent), history::usual_first(&recent));
         recent.sort_by_key(|g| std::cmp::Reverse(g.at));
         recent.truncate(6);
         self.change(|i| {
             (i.view.ready, i.view.recent) = (Arc::new(list), Arc::new(recent));
-            i.view.you = Arc::new(You { rank: i.view.you.rank.clone(), records, beats });
+            i.view.you = Arc::new(You { rank: i.view.you.rank.clone(), records, beats, first });
             i.view.lanes = i.lanes.as_ref().map(|l| l.0.clone());
         });
     }
@@ -1922,10 +1925,15 @@ mod tests {
         // The tray, a new process, sees the game end.
         c.lock().unwrap().eog = json!({"gameId": 77, "gameMode": "CLASSIC", "localPlayer": {"championId": AHRI, "detectedTeamPosition": ""},
             "teams": [{"isPlayerTeam": true, "isWinningTeam": true, "players": [{"championId": AHRI}]}, {"isPlayerTeam": false, "isWinningTeam": false, "players": [{"championId": ZED}]}]});
+        // And has seen the first item during it.
+        let mut p: Value = serde_json::from_str(&std::fs::read_to_string(d.join("playing.json")).unwrap()).unwrap();
+        p["first"] = json!([3118, 640]);
+        std::fs::write(d.join("playing.json"), p.to_string()).unwrap();
         let e = mids(&d, DEAD);
         e.result(&lcu);
         e.result(&lcu);
         let g = history::load(&d);
+        assert_eq!(g[0].first, Some((3118, 640)));
         assert_eq!(g.iter().map(|g| (g.champion, g.lane.as_str(), g.enemy, g.won, g.keystone)).collect::<Vec<_>>(), [(AHRI, "mid", ZED, true, 8010)]);
     }
 

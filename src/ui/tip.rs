@@ -1,40 +1,75 @@
-//! The card next to an item, rune, spell or ability while the mouse is on it: what it does.
+//! The card next to an item, rune, spell or ability while the mouse is on it: what it does. And for a finished game,
+//! what its numbers are compared with.
 
 use super::State;
 use super::kit::*;
-use crate::words::{Line, What};
+use crate::farm::{Mark, farming, pace};
+use crate::history::Game;
 use crate::riot;
+use crate::statics::Statics;
+use crate::words::{Line, What};
 use rune::{Color, Cx, El, col, el, row};
 
-#[derive(Clone)]
-pub struct Tip { /** Without one it's only words. */ pub what: Option<What>, /** The key of what the mouse is on. */ pub at: String, /** Why it's in this build, if there's something to say. */ pub note: String }
+#[derive(Clone, Default)]
+pub struct Tip { /** Without one it's only words. */ pub what: Option<What>, /** The key of what the mouse is on. */ pub at: String, /** Why it's in this build, if there's something to say. */ pub note: String, /** One of your last games instead, by League's number for it. */ pub game: Option<i64> }
 
 const WIDE: f32 = 290.0;
 
 /// Tells what this is while the mouse is on it. `place` keeps the same item in two places apart.
 pub fn about(e: El, what: What, place: &str, note: impl Into<String>) -> El {
-    hover(e, Tip { what: Some(what), at: format!("{place} {what:?}"), note: note.into() })
+    hover(e, Tip { what: Some(what), at: format!("{place} {what:?}"), note: note.into(), game: None }, None)
 }
 
 /// The same card with only words in it.
-pub fn saying(e: El, place: &str, words: impl Into<String>) -> El { hover(e, Tip { what: None, at: place.into(), note: words.into() }) }
+pub fn saying(e: El, place: &str, words: impl Into<String>) -> El { hover(e, Tip { at: place.into(), note: words.into(), ..Tip::default() }, None) }
 
-fn hover(e: El, tip: Tip) -> El {
+/// What a finished game's numbers are measured against. The things in its row have cards of their own.
+pub fn game(e: El, id: i64) -> El { hover(e, of_game(id), None) }
+pub fn in_game(e: El, what: What, id: i64, n: usize) -> El { hover(e, Tip { what: Some(what), at: format!("game-{id} {n}"), ..Tip::default() }, Some(id)) }
+fn of_game(id: i64) -> Tip { Tip { at: format!("game-{id}"), game: Some(id), ..Tip::default() } }
+
+/// `row` is the game this is in: its card comes back once the mouse is on the rest of the row again.
+fn hover(e: El, tip: Tip, row: Option<i64>) -> El {
     e.key(tip.at.clone()).on_hover_change(move |s: &mut State, on, tx| {
         tx.instant(); // Or every change is drawn for most of a second more.
-        if on { s.tip = Some(tip.clone()) } else if s.tip.as_ref().is_some_and(|t| t.at == tip.at) { s.tip = None }
+        let open = s.tip.as_ref().map_or("", |t| &t.at);
+        let inside = tip.game.is_some() && open.strip_prefix(tip.at.as_str()).is_some_and(|t| t.starts_with(' '));
+        if on { if !inside { s.tip = Some(tip.clone()) } } else if inside || open == tip.at { s.tip = row.map(of_game).filter(|r| tx.is_hovered(&r.at)) }
     })
+}
+
+/// A number's own line and what it's compared with under it.
+fn against(name: &str, number: String, mark: Mark, words: String) -> El {
+    let head = row().w_full().items_center().gap(10.0).child(fill_line(name, 14.0, 600.0, ink())).child(label(number, 14.0, 600.0, colour(mark)));
+    col().w_full().mt(3.0).child(head).children((!words.is_empty()).then(|| label(words, 13.5, 400.0, dim()).wrap().w_full()))
+}
+
+fn played(s: &State, st: &Statics, g: &Game) -> Vec<El> {
+    let who = if g.enemy > 0 { format!("{} against {}", st.champion(g.champion), st.champion(g.enemy)) } else { st.champion(g.champion).into() };
+    let mut all = vec![row().w_full().items_center().gap(10.0).child(label(who, 16.0, 600.0, ink()).wrap().max_lines(2).grow(1.0).min_w(0.0)).children(g.minutes.map(|m| label(format!("{m} min"), 13.5, 400.0, dim())))];
+    if let Some(cs) = g.cs {
+        let (mark, words) = farming(g.champion, &g.lane, cs).map_or((Mark::Fair, String::new()), |(m, best)| (m, format!("{} farming. The best {} players get {best:.1}", match m { Mark::Good => "Good", Mark::Fair => "Fair", Mark::Bad => "Low" }, st.champion(g.champion))));
+        all.push(against("CS/min", format!("{cs:.1}"), mark, words));
+    }
+    if let Some((item, at)) = g.first {
+        let (mark, words) = s.view.you.first.get(&g.lane).map_or((Mark::Fair, String::new()), |&usual| { let m = pace(at, usual); (m, format!("{}. Yours is {} in {}", match m { Mark::Good => "Faster than usual", Mark::Fair => "About as usual", Mark::Bad => "Slower than usual" }, clock(usual), lane_name(&g.lane).to_lowercase())) });
+        all.push(against(st.item(item), clock(at), mark, words));
+    }
+    if let Some(n) = g.early.as_ref().map(Vec::len).filter(|n| *n > 0) { all.push(against("Died before 14:00", if n == 1 { "once".into() } else { format!("{n} times") }, if n > 1 { Mark::Bad } else { Mark::Fair }, String::new())) }
+    all
 }
 
 /// `w` and `h` are the window's, `k` its zoom.
 pub fn card(s: &State, cx: &mut Cx<State>, w: f32, h: f32) -> Option<El> {
     let (tip, st) = (s.tip.as_ref()?, s.view.statics.as_deref()?);
-    let [x, y, wide, _] = cx.layout(&tip.at)?;
+    let [x, y, wide, high] = cx.layout(&tip.at)?;
     let tall = cx.layout_size("tip").map_or(160.0, |s| s[1]);
-    // Beside it, on the side with room, and never over the edge.
-    let left = if x + wide + 10.0 + WIDE <= w - 8.0 { x + wide + 10.0 } else { x - 10.0 - WIDE }.clamp(8.0, (w - WIDE - 8.0).max(8.0));
-    let top = (y - 8.0).min(h - tall - 8.0).max(8.0);
+    // Beside it, on the side with room, and never over the edge. A game's row is as wide as the page, so its card goes
+    // under the numbers, or over them where the window ends.
+    let left = if tip.game.is_some() { x + wide - WIDE } else if x + wide + 10.0 + WIDE <= w - 8.0 { x + wide + 10.0 } else { x - 10.0 - WIDE }.clamp(8.0, (w - WIDE - 8.0).max(8.0));
+    let top = if tip.game.is_none() { y - 8.0 } else if y + high + 6.0 + tall <= h - 8.0 { y + high + 6.0 } else { y - 6.0 - tall }.min(h - tall - 8.0).max(8.0);
     let look = |all: El| all.key("tip").absolute(left, top).w(WIDE).px(14.0).py(12.0).gap(5.0).radius(8.0).fill(rune::oklch(0.24, 0.006, 265.0)).border(1.0, Color::WHITE.alpha(0.10)).shadow(10.0, 30.0, Color::BLACK.alpha(0.55));
+    if let Some(id) = tip.game { return Some(look(col()).children(played(s, st, s.view.recent.iter().find(|g| g.id == id)?))) }
     let Some(what) = tip.what else { return Some(look(col()).child(label(tip.note.clone(), 14.0, 500.0, ink()).wrap().w_full())) };
     let told = s.told(what);
     let name = match (&told, what) {

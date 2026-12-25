@@ -73,6 +73,9 @@ fn counted() -> &'static HashMap<i64, [u32; 5]> {
     ALL.get_or_init(|| serde_json::from_str(include_str!("../../assets/lanes.json")).unwrap_or_default())
 }
 
+/// How much of this champion's counted games were in this lane.
+pub fn played_in(champion: i64, lane: usize) -> f64 { counted().get(&champion).map_or(0.0, |g| g[lane] as f64 / g.iter().sum::<u32>().max(1) as f64) }
+
 /// The enemy champions locked in so far. One they only hover may still change, so it doesn't count.
 /// Where nobody picks in turns, as in blind pick or ARAM, there's nothing to go by and all of them count.
 pub fn enemies(session: &Value) -> Vec<i64> {
