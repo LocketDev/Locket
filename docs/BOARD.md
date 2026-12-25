@@ -19,7 +19,7 @@ A claim whose thread is no longer running can be taken over: read the changes fi
 
 ## Done
 
-- 25 Dec: matchup advice in the app's code, without a screen. The trial with Riot's ability clips is dropped: `design/clips*`, `tools/clips/`, `clips.yml` and branch `ability-loops` are only kept until the user says to delete them.
+- 25 Dec: matchup advice in the app's code, without a screen. The trial with Riot's ability clips is dropped and deleted; its files are in git at `c67ffe8`.
 - 25 Dec: website and shared cache moved to `gspil.dev/hexlite`, live. `hexlite.gspil.dev` still answers for Riot's `riot.txt` and older copies of the app. Every address checked, 147 unit tests pass; the app itself isn't rebuilt yet, so the exe still uses the old cache address.
 - 24 Dec: Riot's ability clips cut to short loops for ten champions, looked at frame by frame. Nothing published, nothing in the app. A champion with two forms has a second clip (`Q2`): Jayce's 1 is the cannon, 2 the hammer; the other form-changers are not checked.
 - 24 Dec: matchup answers for all 173 champions as an HTML page, not in the app yet. All 29,756 pairs were run and all 8,329 drawings checked for staying on the stage and looping; about 70 were looked at. Tags checked against Riot's ability text by `node design/duels-build.js <championFull.json> <meraki champions.json>`. Abilities redrawn with wind-up, trail and impact. No good player has checked the advice.
