@@ -2,7 +2,7 @@
 //! Once you're locked in, while looking a champion up, and during the game.
 
 use super::State;
-use super::draft::{here, place};
+use super::draft::{here, place, unseen};
 use super::kit::*;
 use super::lane::{self, TOO_FEW, Top, odds, percent, verdict};
 use super::runes;
@@ -25,7 +25,8 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f3
     let mut top = col().w_full().gap(gap);
     if v.mode == "ranked" && (s.ask_lane || v.pick.position.is_empty() && v.look == Look::No) { top = top.child(lane_tabs(s, here(v), State::set_lane)) }
     top = top.children(bench(s));
-    let foes = lane::foes(s, 28.0);
+    // Until it's clear who's in your lane, the enemies are at the top.
+    let foes = lane::foes(s, 28.0).filter(|_| s.enemy() > 0);
     let Some(b) = b else {
         // The page's shape, still, so nothing jumps while a slow connection answers.
         let blank = |h: f32| el().w_full().h(h).radius(12.0).fill(track());
@@ -41,7 +42,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f3
     let extremes = extremes(s, st);
     let body = if room == Room::Full {
         let space = width - 2.0 * apart;
-        let first: Vec<El> = [any.then(|| title("Most used runes first")), foes, any.then(|| cards(true))].into_iter().flatten().collect();
+        let first: Vec<El> = [foes, any.then(|| title("Most used runes first")), any.then(|| cards(true))].into_iter().flatten().collect();
         // Without a choice or an enemy there's nothing for a column of its own.
         let (w1, w2) = if first.is_empty() { (0.0, space * 0.46) } else { (space * 0.225, space * 0.395) };
         let all = row().w_full().items_start().gap(apart);
@@ -70,8 +71,8 @@ fn head(s: &State, st: &Statics, b: Option<&Build>, room: Room, width: f32, tall
         return s.still("head", (width, tall), || back(lane::hero(s, room, width, tall * 0.62, me, st.champion(me), row().items_center().gap(10.0).child(under(format!("{}{won}", mode_name(&v.mode)))).children(imported(s)))));
     }
     let foe = s.enemy();
-    let top = || lane::face_off(s, st, room, width, if foe > 0 { tall } else { tall * 0.86 }, (me, foe), || top(s, st, b, room));
-    if foe > 0 { back(top()) } else { s.still("head", (width, tall), || back(top())) }
+    if foe > 0 { return back(lane::face_off(s, st, room, width, tall, (me, foe), || top(s, st, b, room))) }
+    s.still("head", (width, tall), || back(lane::alone(s, st, room, width, tall * 0.86, (me, 0), top(s, st, b, room))))
 }
 
 /// What's said around the two champions.
@@ -83,7 +84,7 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
     if let Some(age) = v.note.as_ref().and_then(|n| old_age(&n.1)) { sub = sub.child(label(age, 13.0, 500.0, bad()).help("The build server doesn't answer, so this is the last saved build")) }
     let left = col().gap(0.0).child(label(st.champion(me), lane::name_size(room), 600.0, ink()).max_lines(1)).child(sub);
     let versus = v.advice.versus.as_ref();
-    let foe = versus.map_or(0, |e| e.enemy.champion);
+    let foe = versus.map_or(0, |e| e.enemy);
     let small = |words: String, colour| label(words, 14.0, 500.0, colour).max_lines(1);
     let mut under = row().items_center().gap(7.0);
     let curve = lane::curve_of(me, foe, versus.and_then(|e| e.matchup));
@@ -98,14 +99,14 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
         if e.matchup.is_some_and(|m| m.unsure()) { under = under.help_row("Based on champion strength") }
     } else {
         if say.is_empty() { say = st.champion(me).into() }
-        let lane = lane_name(here(v));
-        if v.phase == Phase::Select && !lane.is_empty() { under = under.child(small(format!("Enemy {} hasn't picked", lane.to_lowercase()), dim())) }
+        let unseen = unseen(v);
+        if v.phase == Phase::Select && !unseen.is_empty() { under = under.child(small(unseen, dim())) }
         if let Some(b) = b.filter(|b| b.rune_games >= TOO_FEW) {
             under = under.child(small(format!("{} of {} games", percent(b.rune_games, b.rune_wins), thousands(b.rune_games)), ink())).help("Won with these runes").help_row(if b.rank.is_empty() { "All ranks" } else { &b.rank });
         }
     }
-    let right = versus.map_or_else(el, |e| lane::foe_name(st, foe, e.enemy.likely, room, false));
-    Top { say, under, left, right, curve, foot: if foe > 0 { None } else { lane::hardest(s, me, room) } }
+    let right = versus.map_or_else(el, |e| lane::foe_name(st, e.enemy, room));
+    Top { say, under, left, right, curve, foot: if foe > 0 { None } else if !v.advice.chances.is_empty() { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }) } else if v.phase == Phase::Select { None } else { lane::hardest(s, me, room) } }
 }
 
 /// It worked: a tick, with what went into League on hover. What went wrong has a line of its own.
@@ -228,7 +229,8 @@ fn others(s: &State, st: &Statics, b: &Build, list: &[i64], id: i64) -> Vec<(i64
     let new = |i: &i64| !list.contains(i) && !list.iter().any(|&l| st.parts(l).contains(i));
     if b.boots.first() == Some(&id) { return b.boots[1..].iter().copied().filter(new).take(2).map(|i| (i, None)).collect() }
     if let Some(n) = b.core.iter().position(|c| *c == id) {
-        let Some(slot) = s.view.advice.slots.get(n).filter(|_| s.view.style.is_none()) else { return vec![] };
+        let slots = s.view.slots();
+        let Some(slot) = slots.get(n) else { return vec![] };
         let all: i64 = slot.iter().map(|x| x.1).sum();
         return slot.iter().filter(|x| x.1 >= TOO_FEW && new(&x.0) && !b.boots.contains(&x.0)).take(2).map(|x| (x.0, Some(100 * x.1 / all.max(1)))).collect()
     }

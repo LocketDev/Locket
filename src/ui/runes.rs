@@ -122,10 +122,13 @@ pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool) -> El 
     } else {
         let usual = v.build.as_deref().unwrap_or(b);
         let first = (usual.primary.first().copied(), usual.sub_style, usual.rune_games, usual.rune_wins, None);
+        let signs = v.signs(&[None].into_iter().chain(alt_pages(v).into_iter().map(Some)).collect::<Vec<_>>());
         [first].into_iter().chain(alt_pages(v).into_iter().map(|p| (p.primary.first().copied(), p.sub_style, p.games, p.wins, Some(p)))).enumerate().map(|(i, (key, sub, games, wins, page))| {
             let key = key.unwrap_or(0);
             let on = match (&v.page, &page) { (None, None) => true, (Some(a), Some(b)) => a.primary.first() == b.primary.first() && a.sub_style == b.sub_style, _ => false };
-            one(format!("page-{i}"), format!("{} and {}", name(key), name(sub)), key, Some(pic(s, st.rune_icon(sub), 18.0, 0.0)), won(games, wins), on).help(format!("{} and {}", name(key), name(sub))).on_press(move |s: &mut State| s.apply_page(page.clone()))
+            let item = signs.as_ref().map(|all| all[i]).map(|i| pic(s, Some(st.item_icon(i)), z - 8.0, 4.0));
+            let second = row().gap(8.0).items_center().child(pic(s, st.rune_icon(sub), 18.0, 0.0)).children(item);
+            one(format!("page-{i}"), format!("{} and {}", name(key), name(sub)), key, Some(second), won(games, wins), on).help(format!("{} and {}", name(key), name(sub))).on_press(move |s: &mut State| s.apply_page(page.clone()))
         }).collect()
     };
     let across = if down { 1 } else { all.len() };

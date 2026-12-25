@@ -146,6 +146,26 @@ pub fn early(pool: &[i64], lane: usize, tables: &Tables, lanes: &Lanes) -> Vec<C
     rated
 }
 
+/// How a champion does in this lane, on average over whoever may turn up there.
+fn usual(champion: i64, lane: usize, table: &[(i64, i64, i64)], lanes: &Lanes) -> Option<f64> {
+    let mine = lanes.win_rate(champion, lane)?;
+    let (sum, all) = table.iter().fold((0.0, 0.0), |(sum, all), &(enemy, games, wins)| {
+        let often = lanes.share(enemy, lane);
+        (sum + often * matchup::adjusted(games, wins, Some(mine), lanes.win_rate(enemy, lane)), all + often)
+    });
+    (all > 0.0).then(|| sum / all)
+}
+
+/// The win rate to expect while it isn't clear who the enemy laner is (F6): every enemy counts for as much as they're
+/// likely to be the one, and someone who hasn't picked yet for the rest.
+pub fn weighed(champion: i64, chances: &[(i64, f64)], lane: usize, tables: &Tables, lanes: &Lanes) -> Option<f64> {
+    let table = tables.get(&champion)?;
+    let (usual, mine) = (usual(champion, lane, table, lanes)?, lanes.win_rate(champion, lane));
+    let into = |enemy: i64| { let (games, wins) = table.iter().find(|x| x.0 == enemy).map_or((0, 0), |x| (x.1, x.2)); matchup::adjusted(games, wins, mine, lanes.win_rate(enemy, lane).or(mine)) };
+    let known: f64 = chances.iter().map(|c| c.1).sum();
+    Some(chances.iter().map(|&(enemy, chance)| chance * into(enemy)).sum::<f64>() + (1.0 - known).max(0.0) * usual)
+}
+
 /// Champions you know come first (F6): an unfamiliar one loses up to ten points of win rate, as in `design/ui.html`.
 /// `score` is the adjusted win rate, or the same scale for an early pick. Unrated ones stay last.
 pub fn known_first(list: &mut [Choice], games: &HashMap<i64, i64>, score: &dyn Fn(&Choice) -> Option<f64>) {
@@ -497,6 +517,23 @@ mod tests {
         ]);
         assert!(bans(0, &[], MID, &tables, &lanes, &[], &[], &[]).is_empty());
         assert!(bans(0, &[4], MID, &tables, &lanes, &[], &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn while_its_unclear_every_enemy_counts_for_their_chance() {
+        let lanes = lanes_mid(&[(1, 10_000, 5_000), (2, 10_000, 5_000), (3, 10_000, 5_000), (4, 10_000, 5_000)]);
+        let flat = |c: i64, wins: [i64; 2]| (c, vec![(3, 100_000, wins[0]), (4, 100_000, wins[1])]);
+        // One is great into the likelier enemy and awful into the other; two is a little good into both.
+        let tables: Tables = [flat(1, [56_000, 40_000]), flat(2, [51_000, 51_000])].into();
+        let best = |chances: &[(i64, f64)]| [1, 2].into_iter().max_by(|&a, &b| { let w = |c| weighed(c, chances, MID, &tables, &lanes).unwrap(); w(a).total_cmp(&w(b)) }).unwrap();
+        assert_eq!(best(&[(3, 0.79), (4, 0.01)]), 1, "it's likely enough");
+        assert_eq!(best(&[(3, 0.55), (4, 0.45)]), 2, "going by the likeliest alone would say one");
+        // Nobody of these is in the lane: what's left is how it does against anyone.
+        let anyone = weighed(1, &[], MID, &tables, &lanes).unwrap();
+        assert!((anyone - 0.48).abs() < 0.002, "{anyone}");
+        // An enemy it has no games against counts as average, and without a table there's nothing to say.
+        assert!((weighed(2, &[(2, 1.0)], MID, &tables, &lanes).unwrap() - 0.5).abs() < 0.001);
+        assert_eq!(weighed(9, &[(3, 1.0)], MID, &tables, &lanes), None);
     }
 
     #[test]

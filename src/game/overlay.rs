@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, Once};
 use std::thread::sleep;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 static PLAYING: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -61,18 +61,20 @@ fn run(st: &Arc<Statics>, size: f32) {
 
 fn ask(st: &Statics, found: &Found, home: &Path) {
     let client = Client::new();
-    let (mut early, mut since) = (None, None);
+    let mut early = None;
     while PLAYING.load(SeqCst) {
         let now = client.now(st);
         if let Some(n) = &now && early.as_ref() != Some(&n.early) && remember(home, n) { early = Some(n.early.clone()) }
-        // Once a point is spent League's buttons go at once, so our light on them has to as well.
-        since = if now.as_ref().is_some_and(Now::unspent) { since.or(Some(Instant::now())) } else { None };
-        let wait = match (&now, since) { (None, _) => 500, (_, Some(t)) if t.elapsed().as_secs() < 10 => 250, _ => 1000 };
+        let wait = wait(now.as_ref());
         // One missed answer is no reason to blink.
         if now.is_some() { *lock(&found.now) = now }
         sleep(Duration::from_millis(wait));
     }
 }
+
+/// Once a point is spent League's buttons go at once, so a waiting point is read four times a second for as long as
+/// it waits. That also keeps the mark on it from lingering after it's spent.
+fn wait(now: Option<&Now>) -> u64 { match now { None => 500, Some(n) if n.unspent() => 250, _ => 1000 } }
 
 /// Everyone's rank for the loading screen, and how many minions you usually get.
 fn look_up(st: &Statics, found: &Found, plan: &Plan, fresh: bool, home: &Path) {
@@ -193,10 +195,19 @@ mod tests {
     #[test]
     fn the_size_of_the_hud_comes_from_leagues_own_settings() {
         let s = Screen::read("[General]\nWindowMode=1\n[HUD]\nGlobalScale=1.0000\n", 0.0);
-        assert!((s.hud - 1.08).abs() < 1e-3 && s.shows);
-        assert_eq!(Screen::read("GlobalScale=0.0000\r\nMinimapScale=1.2", 0.0).hud, 0.78);
+        assert!((s.hud - 1.0).abs() < 1e-3 && s.shows);
+        assert_eq!(Screen::read("GlobalScale=0.0000\r\nMinimapScale=1.2", 0.0).hud, 1.0, "unset/old 0 is League's 100%");
+        assert_eq!(Screen::read("GlobalScale=0.8000", 0.0).hud, 0.8);
         assert_eq!(Screen::read("GlobalScale=0.0000", 0.91).hud, 0.91, "set by hand");
         assert!(!Screen::read("WindowMode=0\r\n", 0.0).shows);
+    }
+
+    #[test]
+    fn a_waiting_point_is_read_four_times_a_second_for_as_long_as_it_waits() {
+        let spent = Now { champion: 266, level: 3, ranks: [1, 1, 1, 0], ..Default::default() };
+        let waiting = Now { level: 4, ..spent.clone() };
+        assert!(!spent.unspent() && waiting.unspent());
+        assert_eq!([wait(None), wait(Some(&spent)), wait(Some(&waiting))], [500, 1000, 250]);
     }
 
     #[test]

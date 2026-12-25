@@ -68,8 +68,9 @@ impl Pen {
 /// League's font sizes are in points on its grid.
 const PT: f32 = 4.0 / 3.0;
 
-/// How large League draws its HUD by its own size setting, from 0 to 1. To be measured on real pictures.
-pub fn size(setting: f32) -> f32 { 0.78 + 0.30 * setting.clamp(0.0, 1.0) }
+/// How large League draws its HUD by its own size setting. The grid is 1600 by 1200 at 100%; `GlobalScale` is a
+/// multiplier on that, and 0 is League's unset/old default, which still draws at 100% (the client's default is 1.0).
+pub fn size(setting: f32) -> f32 { if setting <= 0.0 { 1.0 } else { setting.clamp(0.5, 1.5) } }
 
 /// Two lines about as long as each other: "Play safe" and "until level 12".
 fn halves(say: &str) -> [&str; 2] {
@@ -179,16 +180,25 @@ pub mod tests {
 
     #[test]
     fn marks_sit_on_leagues_hud() {
-        let all = playing((1920.0, 1080.0), 8.0 / 9.0, &full());
+        let all = playing((1920.0, 1080.0), size(0.0), &full());
         let at = |key| all.iter().find(|p| p.key == key).map(|p| (p.x, p.y, p.w, p.h)).unwrap();
-        // The mockup's own numbers at 1080p: the grid's step is .8, its corner at 320, 120 for what hangs from the bottom.
-        assert_eq!(at(22), (1153, 1001, 41, 41));
-        assert_eq!(at(20), (560, 907, 144, 37));
+        // League's PlayerFrame layout on its 1600 by 1200 grid at 1080p and the default 100%: the step is .9,
+        // the bottom grid's corner is 240, 0, and the level-up buttons sit at 547, 621, 695, 768 by 995.
+        assert_eq!(at(21), (723, 886, 270, 69));
+        assert_eq!(at(22), (1177, 991, 46, 46));
+        assert_eq!(at(20), (510, 885, 162, 42));
         assert_eq!(at(23).1, 3);
         assert!(at(23).0 > 1800 && at(23).0 + at(23).2 <= 1920);
-        assert_eq!(at(24).0, 912);
+        assert_eq!(at(24).0, 906);
         assert_eq!(all.iter().map(says).collect::<Vec<_>>(), [vec!["Play safe", "until level 12"], vec![], vec!["650"], vec!["+6"], vec!["-475", "-1,100", "+50", "+1,550", "-975"]], "an even lane says nothing");
         assert_eq!(all[1].ops.len(), 3, "E can't be levelled, so it's left alone");
+        // The lit R button's screen corner: 960 + (768 - 800) * .9, 1080 + (995 - 1200) * .9 = 931.2, 895.5.
+        let Op::Lit { x, y, w, h } = *all[1].ops.last().unwrap() else { panic!("the best button is lit") };
+        assert!((all[1].x as f32 + x - 931.2).abs() < 0.2 && (all[1].y as f32 + y - 895.5).abs() < 0.2);
+        assert!((w - 58.0 * 0.9).abs() < 0.01 && (h - 56.0 * 0.9).abs() < 0.01);
+        assert_eq!(size(0.0), 1.0, "League's unset/old value draws at 100%");
+        assert_eq!(size(1.0), 1.0);
+        assert_eq!(size(0.8), 0.8);
         assert!(playing((1920.0, 1080.0), 1.0, &Look::default()).is_empty());
     }
 
@@ -196,7 +206,7 @@ pub mod tests {
     fn marks_stay_inside_the_game() {
         let (teams, plan, lane) = ten();
         for (w, h) in [(1280, 720), (1366, 768), (1920, 1080), (1920, 1200), (2560, 1440), (3440, 1440), (3840, 2160)] {
-            for hud in [size(0.0), size(1.0)] {
+            for hud in [size(0.0), size(0.5), size(1.5)] {
                 for p in playing((w as f32, h as f32), hud, &full()).iter().chain(&loading((w as f32, h as f32), &teams, &plan, &lane)) {
                     assert!(p.x >= 0 && p.y >= 0 && p.x + p.w <= w && p.y + p.h <= h, "{w}x{h}: {} at {},{} {}x{}", p.key, p.x, p.y, p.w, p.h);
                 }

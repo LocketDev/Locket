@@ -802,7 +802,7 @@ mod tests {
         let mut p = painter();
         let mut timing = String::new();
         for (w, h) in [(1920, 1080), (1366, 768)] {
-            for (name, pieces) in all(w, h, 8.0 / 9.0) {
+            for (name, pieces) in all(w, h, hud::size(0.0)) {
                 let mut whole = Image { width: w, height: h, pixels: vec![0; (w * h) as usize] };
                 let start = std::time::Instant::now();
                 for q in &pieces {

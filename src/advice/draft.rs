@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 pub const LANES: [&str; 5] = ["top", "mid", "jungle", "adc", "support"];
 
@@ -32,11 +33,22 @@ impl Lanes {
         (!list.is_empty()).then(|| Lanes(list.into_iter().collect()))
     }
 
-    /// The share of this champion's games played in each lane. Never quite zero: people play odd things.
+    /// The share of this champion's games played in each lane. OP.GG leaves out the lanes a champion is rarely played in,
+    /// so those come from counted games. Never quite zero: people play odd things.
     fn shares(&self, champion: i64) -> [f64; 5] {
-        let Some(l) = self.0.get(&champion) else { return [0.2; 5] };
-        let all = l.iter().map(|x| x.0).sum::<i64>().max(1) as f64;
-        l.map(|x| (x.0 as f64 / all).max(0.003))
+        let listed = self.0.get(&champion).map_or([0.0; 5], |l| l.map(|x| x.0 as f64));
+        let all: f64 = listed.iter().sum();
+        // What's listed counts for as much as ten games, so that a handful of counted ones can't run off with it.
+        let main = if all > 0.0 { listed.map(|n| (n / all).max(RARE)) } else { [0.2; 5] };
+        let scale = 10.0 / main.iter().sum::<f64>();
+        let games = counted().get(&champion);
+        let seen: [f64; 5] = std::array::from_fn(|l| games.map_or(0.0, |g| g[l] as f64) + main[l] * scale);
+        let total: f64 = seen.iter().sum();
+        let seen = seen.map(|n| n / total * (1.0 - 5.0 * RARE) + RARE);
+        if all <= 0.0 { return seen }
+        let gap = |l: usize| if games.is_some() { seen[l] } else { 0.01 };
+        let gaps: f64 = (0..5).filter(|&l| listed[l] <= 0.0).map(gap).sum();
+        std::array::from_fn(|l| if listed[l] > 0.0 { listed[l] / all * (1.0 - gaps) } else { gap(l) })
     }
 
     pub fn win_rate(&self, champion: i64, lane: usize) -> Option<f64> {
@@ -52,9 +64,24 @@ impl Lanes {
     }
 }
 
-/// The enemy champions shown so far in champ select.
+/// No lane is less likely than this.
+const RARE: f64 = 0.002;
+
+/// Champion → how often it turned up in each lane, out of 6,611 ranked games (`tools/lanes.js`).
+fn counted() -> &'static HashMap<i64, [u32; 5]> {
+    static ALL: OnceLock<HashMap<i64, [u32; 5]>> = OnceLock::new();
+    ALL.get_or_init(|| serde_json::from_str(include_str!("../../assets/lanes.json")).unwrap_or_default())
+}
+
+/// The enemy champions locked in so far. One they only hover may still change, so it doesn't count.
+/// Where nobody picks in turns, as in blind pick or ARAM, there's nothing to go by and all of them count.
 pub fn enemies(session: &Value) -> Vec<i64> {
-    session["theirTeam"].as_array().into_iter().flatten().filter_map(|p| p["championId"].as_i64()).filter(|&c| c > 0).collect()
+    let picks: Vec<&Value> = session["actions"].as_array().into_iter().flatten().flat_map(|r| r.as_array().into_iter().flatten()).filter(|a| a["type"] == "pick").collect();
+    let hovering = |p: &Value| {
+        let mut own = picks.iter().filter(|a| p["cellId"].is_i64() && a["actorCellId"] == p["cellId"]).peekable();
+        own.peek().is_some() && own.all(|a| a["completed"] != true)
+    };
+    session["theirTeam"].as_array().into_iter().flatten().filter(|p| !hovering(p)).filter_map(|p| p["championId"].as_i64()).filter(|&c| c > 0).collect()
 }
 
 /// What champ select says about both teams, besides your own pick.
@@ -81,9 +108,8 @@ pub fn board(session: &Value) -> Board {
     }
     for c in session["benchChampions"].as_array().into_iter().flatten() { if let Some(id) = c["championId"].as_i64() { add(&mut b.bench, id) } }
     let empty: &[Value] = &[];
-    let their = session["theirTeam"].as_array().map_or(empty, Vec::as_slice);
     let my = session["myTeam"].as_array().map_or(empty, Vec::as_slice);
-    for p in their { if let Some(id) = p["championId"].as_i64() { add(&mut b.taken, id) } }
+    for id in enemies(session) { add(&mut b.taken, id) }
     let picks: Vec<&Value> = actions.iter().copied().filter(|a| a["type"] == "pick").collect();
     for p in my.iter().filter(|p| !mine(p)) {
         let cell = p["cellId"].as_i64();
@@ -104,12 +130,14 @@ pub fn board(session: &Value) -> Board {
     b
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Laner { pub champion: i64, /** There's a clear winner; otherwise it's a "maybe". */ pub likely: bool }
+/// How sure it has to be who the enemy laner is before they're named.
+const CLEAR: f64 = 0.8;
+/// Under this it's not worth showing: more likely they haven't picked yet.
+pub const MAYBE: f64 = 0.1;
 
-/// The enemy most likely in `lane`: every way to spread the enemies over the lanes counts for as
-/// much as those champions are really played there. `None` while their laner probably hasn't picked.
-pub fn laner(enemies: &[i64], lane: usize, lanes: &Lanes) -> Option<Laner> {
+/// How likely each of these enemies is to be in `lane`: every way to spread them over the lanes counts for as
+/// much as those champions are really played there. What's missing from 1 is the chance that their laner hasn't picked.
+pub fn chances(enemies: &[i64], lane: usize, lanes: &Lanes) -> Vec<f64> {
     fn spread(at: usize, used: u8, weight: f64, who: usize, lane: usize, shares: &[[f64; 5]], out: &mut (f64, Vec<f64>)) {
         if at == shares.len() {
             out.0 += weight;
@@ -120,13 +148,16 @@ pub fn laner(enemies: &[i64], lane: usize, lanes: &Lanes) -> Option<Laner> {
             spread(at + 1, used | 1 << l, weight * shares[at][l], if l == lane { at } else { who }, lane, shares, out);
         }
     }
-    if enemies.is_empty() || enemies.len() > 5 { return None }
+    if enemies.is_empty() || enemies.len() > 5 { return vec![0.0; enemies.len()] }
     let shares: Vec<_> = enemies.iter().map(|&c| lanes.shares(c)).collect();
     let mut out = (0.0, vec![0.0; enemies.len()]);
     spread(0, 0, 1.0, usize::MAX, lane, &shares, &mut out);
-    let (who, weight) = out.1.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1))?;
-    let sure = weight / out.0;
-    (sure >= 0.4 || enemies.len() == 5).then_some(Laner { champion: enemies[who], likely: sure >= 0.8 })
+    out.1.iter().map(|w| w / out.0).collect()
+}
+
+/// The enemy in `lane`, once it's clear who that is.
+pub fn laner(enemies: &[i64], lane: usize, lanes: &Lanes) -> Option<i64> {
+    enemies.iter().copied().zip(chances(enemies, lane, lanes)).find(|c| c.1 >= CLEAR).map(|c| c.0)
 }
 
 /// The other half of a bot lane.
@@ -158,22 +189,23 @@ pub mod tests {
         ].map(|(c, l)| (c, l.map(|g: i64| (g, g / 2)))).into())
     }
 
-    fn who(enemies: &[i64], name: &str) -> Option<(i64, bool)> { laner(enemies, lane(name).unwrap(), &real()).map(|l| (l.champion, l.likely)) }
+    fn who(enemies: &[i64], name: &str) -> Option<i64> { laner(enemies, lane(name).unwrap(), &real()) }
+    fn odds(enemies: &[i64], name: &str) -> Vec<f64> { chances(enemies, lane(name).unwrap(), &real()) }
 
     #[test]
     fn a_full_team_sorts_itself_out() {
         let team = [JINX, AHRI, AATROX, THRESH, LEE];
-        for (l, c) in [("top", AATROX), ("mid", AHRI), ("jungle", LEE), ("adc", JINX), ("support", THRESH)] { assert_eq!(who(&team, l), Some((c, true)), "{l}") }
+        for (l, c) in [("top", AATROX), ("mid", AHRI), ("jungle", LEE), ("adc", JINX), ("support", THRESH)] { assert_eq!(who(&team, l), Some(c), "{l}") }
     }
 
     #[test]
     fn flex_picks_go_where_the_others_leave_room() {
         // Yasuo is mostly mid, but Ahri only plays mid; with Aatrox top and no marksman, he's bot.
-        assert_eq!(who(&[YASUO, AHRI, AATROX, THRESH, LEE], "adc"), Some((YASUO, true)));
-        assert_eq!(who(&[YASUO, AHRI, SION, THRESH, LEE], "mid"), Some((AHRI, true)));
+        assert_eq!(who(&[YASUO, AHRI, AATROX, THRESH, LEE], "adc"), Some(YASUO));
+        assert_eq!(who(&[YASUO, AHRI, SION, THRESH, LEE], "mid"), Some(AHRI));
         // Sylas with Lee Sin in the jungle is mid; without, he can be either.
-        assert_eq!(who(&[SYLAS, LEE], "mid"), Some((SYLAS, false)));
-        assert_eq!(who(&[SYLAS, LEE, AATROX, JINX, THRESH], "mid"), Some((SYLAS, true)));
+        assert_eq!(who(&[SYLAS, LEE], "mid"), None);
+        assert_eq!(who(&[SYLAS, LEE, AATROX, JINX, THRESH], "mid"), Some(SYLAS));
     }
 
     #[test]
@@ -181,10 +213,37 @@ pub mod tests {
         assert_eq!(who(&[], "top"), None);
         assert_eq!(who(&[THRESH, JINX], "top"), None);
         assert_eq!(who(&[SWAIN], "mid"), None);
-        assert_eq!(who(&[YASUO], "mid"), Some((YASUO, false)));
+        assert_eq!(who(&[YASUO], "mid"), None);
         // A champion released today: no games anywhere, so only the last free lane tells.
         assert_eq!(who(&[9999], "top"), None);
-        assert_eq!(who(&[9999, AHRI, LEE, JINX, THRESH], "top"), Some((9999, true)));
+        assert_eq!(who(&[9999, AHRI, LEE, JINX, THRESH], "top"), Some(9999));
+    }
+
+    #[test]
+    fn everyone_has_a_chance_and_the_rest_is_that_nobody_picked_yet() {
+        let few = odds(&[YASUO, LEE], "mid");
+        assert!(few[0] > 0.4 && few[0] < 0.8 && few[1] < 0.02, "{few:?}");
+        assert!(few.iter().sum::<f64>() < 0.8, "mid may still be open: {few:?}");
+        let all = odds(&[YASUO, SYLAS, SION, SWAIN, JINX], "mid");
+        assert!((all.iter().sum::<f64>() - 1.0).abs() < 1e-9 && all.iter().all(|c| *c > 0.0), "{all:?}");
+        assert!(odds(&[], "mid").is_empty());
+    }
+
+    #[test]
+    fn a_lane_opgg_leaves_out_comes_from_counted_games() {
+        let v: Value = serde_json::from_str(include_str!("../../tests/drafts.json")).unwrap();
+        let lanes = Lanes::load(&v["lanes"].to_string()).unwrap();
+        for c in lanes.0.keys() {
+            let s = lanes.shares(*c);
+            assert!((s.iter().sum::<f64>() - 1.0).abs() < 1e-9 && s.iter().all(|x| *x >= 0.0015), "{c} {s:?}");
+        }
+        // OP.GG lists Ahri in mid only. Counted: now and then top, never in the jungle.
+        let ahri = real().shares(AHRI);
+        assert!(ahri[1] > 0.9 && ahri[0] > 0.02 && ahri[2] < 0.005, "{ahri:?}");
+        // Nobody has counted a champion that came out later, so its other lanes get a hundredth each.
+        let new = Lanes([(9999, [(0, 0), (500, 250), (0, 0), (0, 0), (0, 0)])].into()).shares(9999);
+        assert!(new[0] == 0.01 && (new[1] - 0.96).abs() < 1e-9);
+        assert!(counted().len() > 150 && counted().values().all(|l| l.iter().sum::<u32>() > 0));
     }
 
     /// 90 real ranked teams. Shares come from all ranked games that day, not from these.
@@ -193,21 +252,28 @@ pub mod tests {
         let v: Value = serde_json::from_str(include_str!("../../tests/drafts.json")).unwrap();
         let lanes = Lanes::load(&v["lanes"].to_string()).unwrap();
         let teams: Vec<[i64; 5]> = serde_json::from_value(v["teams"].clone()).unwrap();
-        // (right, said) for "likely" and "maybe", with the whole team known and with every set of three.
-        let (mut full, mut early) = ([(0, 0); 2], [(0, 0); 2]);
+        // The likeliest of the whole team, and (right, said) for the ones it names, with the whole team known and with every set of three.
+        let (mut best, mut full, mut early) = (0, (0, 0), (0, 0));
         for t in &teams { for l in 0..5 {
-            let ask = |seen: &[i64], out: &mut [(i32, i32); 2]| if let Some(x) = laner(seen, l, &lanes) {
-                let o = &mut out[!x.likely as usize];
-                o.1 += 1;
-                if x.champion == t[l] { o.0 += 1 }
-            };
+            let odds = chances(t, l, &lanes);
+            if (0..5).max_by(|&a, &b| odds[a].total_cmp(&odds[b])) == Some(l) { best += 1 }
+            let ask = |seen: &[i64], out: &mut (i32, i32)| if let Some(c) = laner(seen, l, &lanes) { out.1 += 1; if c == t[l] { out.0 += 1 } };
             ask(t, &mut full);
             for a in 0..5 { for b in a + 1..5 { ask(&(0..5).filter(|&i| i != a && i != b).map(|i| t[i]).collect::<Vec<_>>(), &mut early) } }
         } }
-        let rate = |o: &[(i32, i32)]| o.iter().map(|x| x.0).sum::<i32>() as f64 / o.iter().map(|x| x.1).sum::<i32>() as f64;
-        // Measured 404 of 450, and 375 of 392 when it says "likely".
-        assert!(rate(&full) >= 0.89, "{full:?} {early:?}");
-        assert!(rate(&full[..1]) >= 0.95 && rate(&early[..1]) >= 0.9, "{full:?} {early:?}");
+        let rate = |o: (i32, i32)| o.0 as f64 / o.1 as f64;
+        // Measured 406 of 450. It names 370 of them and is right for 362, and with three enemies showing for 1731 of 1833.
+        assert!(best >= 404 && rate(full) >= 0.95 && full.1 >= 360 && rate(early) >= 0.93, "{best} {full:?} {early:?}");
+    }
+
+    #[test]
+    fn an_enemy_who_only_hovers_is_neither_an_opponent_nor_taken() {
+        let pick = |cell: i64, champion: i64, completed: bool| json!({"actorCellId": cell, "type": "pick", "completed": completed, "championId": champion});
+        let s = json!({"localPlayerCellId": 0, "myTeam": [{"cellId": 0}],
+            "theirTeam": [{"cellId": 5, "championId": YASUO}, {"cellId": 6, "championId": ZED}, {"cellId": 7, "championId": LEE}],
+            "actions": [[{"actorCellId": 6, "type": "ban", "completed": true, "championId": SION}], [pick(5, YASUO, true)], [pick(6, ZED, false)]]});
+        // Lee Sin has no turn of his own, as in blind pick.
+        assert_eq!((enemies(&s), board(&s).taken), (vec![YASUO, LEE], vec![YASUO, LEE]));
     }
 
     #[test]
