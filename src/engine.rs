@@ -1026,17 +1026,29 @@ mod tests {
         }
     }
 
-    #[test]
-    fn with_opgg_down_the_saved_build_stays_and_says_how_old_it_is() {
-        let d = home("down");
+    /// OP.GG out of reach, with Aatrox top saved two days ago.
+    fn down(name: &str) -> Arc<Engine> {
+        let d = home(name);
         save_old(&d, &key(266, "ranked", "top"), "16.23.1", AATROX, 50 * 3600);
         save_old(&d, "lane-266", "16.23.1", "top", 50 * 3600);
-        let e = engine(&d, DEAD);
+        engine(&d, DEAD)
+    }
+
+    #[test]
+    fn with_opgg_down_the_saved_build_stays_and_says_how_old_it_is() {
+        let e = down("down");
         e.picked(Pick { position: String::new(), ..pick(266) }); // No lane given: the saved main lane.
         let v = settled(&e);
         assert_eq!((v.build.is_some(), v.position.as_str()), (true, "top"));
         assert_eq!(v.note, Some((false, "Couldn't reach OP.GG. Build saved 2 days ago, patch 16.23".into())));
-        // Another champion never gets this one's build.
+    }
+
+    // Apart from the one above, so they run at once: Windows takes 2 s to give up on a closed port.
+    #[test]
+    fn with_opgg_down_another_champion_never_gets_a_saved_build() {
+        let e = down("down-other");
+        e.picked(Pick { position: String::new(), ..pick(266) });
+        assert!(e.lock().view.build.is_some());
         e.picked(pick(267));
         assert!(e.lock().view.build.is_none());
         let v = settled(&e);
@@ -1069,12 +1081,15 @@ mod tests {
     #[test]
     fn only_passing_trouble_is_tried_once_more() {
         let busy = |code, header| move |n| if n == 0 { (code, header, String::new()) } else { (200, "", AATROX.to_string()) };
-        for (name, code, header, ok, asks) in [("500", 500, "", true, 2), ("429", 429, "", true, 2), ("drop", 0, "", true, 2), ("wait", 429, "retry-after: 60\r\n", false, 1)] {
-            let (url, count) = fake(busy(code, header));
-            let e = engine(&home(name), &url);
-            e.picked(pick(266));
-            assert_eq!((settled(&e).build.is_some(), count.load(SeqCst)), (ok, asks), "{name}");
-        }
+        // At once: nearly all of the time goes to waiting before the second try.
+        std::thread::scope(|s| for (name, code, header, ok, asks) in [("500", 500, "", true, 2), ("429", 429, "", true, 2), ("drop", 0, "", true, 2), ("wait", 429, "retry-after: 60\r\n", false, 1)] {
+            s.spawn(move || {
+                let (url, count) = fake(busy(code, header));
+                let e = engine(&home(name), &url);
+                e.picked(pick(266));
+                assert_eq!((settled(&e).build.is_some(), count.load(SeqCst)), (ok, asks), "{name}");
+            });
+        });
         let (url, count) = fake(|_| (200, "", "not a build".into()));
         let e = engine(&home("never"), &url);
         e.picked(pick(266));
@@ -1404,7 +1419,8 @@ mod tests {
         c.lock().unwrap().spells = json!("their own");
         let p = Page { primary_style: 8100, sub_style: 8200, primary: vec![8112, 8139, 8140, 8106], secondary: vec![8210, 8237], shards: vec![5008, 5008, 5001], games: 300, wins: 150 };
         e.set_page(Some(p));
-        for _ in 0..200 { if c.lock().unwrap().pages.last().unwrap()["selectedPerkIds"][0] == 8112 { break } std::thread::sleep(Duration::from_millis(10)) }
+        // The new page is there a moment before the old one goes.
+        for _ in 0..200 { { let c = c.lock().unwrap(); if c.names().len() == 2 && c.pages.last().unwrap()["selectedPerkIds"][0] == 8112 { break } } std::thread::sleep(Duration::from_millis(10)) }
         let c = c.lock().unwrap();
         assert_eq!(c.pages.last().unwrap()["selectedPerkIds"][0], 8112);
         assert_eq!((c.names(), &c.spells), (vec!["Mine", TITLE], &json!("their own")));

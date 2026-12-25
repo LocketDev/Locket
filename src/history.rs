@@ -230,8 +230,11 @@ mod tests {
         assert!(!add(&d, a.clone()), "same game twice");
         assert_eq!(std::fs::read_to_string(file(&d, HISTORY)).unwrap(), before);
         assert_eq!(load(&d), [a, b], "read back from disk");
-        for n in 3..403 { assert!(add(&d, game(n, 1, 2, "mid", true))) }
-        assert_eq!(load(&d).len(), 402, "no cap on kept games");
+        // One more on top of many. Adding them all one by one rewrote the file 400 times.
+        let many: Vec<Value> = (3..403).map(|n| value(&game(n, 1, 2, "mid", true))).collect();
+        cache::write(&file(&d, HISTORY), &json!(many).to_string()).unwrap();
+        assert!(add(&d, game(403, 1, 2, "mid", true)));
+        assert_eq!(load(&d).len(), 401, "no cap on kept games");
         let _ = std::fs::remove_dir_all(d);
     }
 
