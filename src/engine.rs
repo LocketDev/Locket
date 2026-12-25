@@ -149,6 +149,9 @@ impl View {
     }
 }
 
+/// Said when an automatic import left the player's own version of the page alone.
+pub const KEPT: &str = "Kept your changes to the rune page";
+
 /// How much of the build to import. `Auto` leaves alone what the player changed; the rest are asked for.
 #[derive(Clone, Copy, PartialEq)]
 enum Import { Auto, Runes, Items, /** Another style: runes and items. */ Style }
@@ -621,6 +624,9 @@ impl Engine {
         if self.lock().view.pick.locked { self.import_later(Import::Runes) }
     }
 
+    /// Put the rune page back as it's shown, over what the player changed on it.
+    pub fn import_again(self: &Arc<Self>) { if self.lock().view.pick.locked { self.import_later(Import::Runes) } }
+
     /// Play it this way, or with `None` the popular way, and import it if you're locked in.
     pub fn set_style(self: &Arc<Self>, style: Option<Style>) {
         self.choose(style.as_ref().map(|s| Chosen::Style(s.name.into())));
@@ -1016,12 +1022,19 @@ impl Engine {
         Ok(Some(s))
     }
 
-    /// Look for a new patch now and then, only outside champ select and games.
+    /// Look for a new patch now and then, only outside champ select and games. Without any names and icons yet,
+    /// as when the first download failed, that's what is tried again.
     fn check_patch(self: &Arc<Self>) {
         {
             let mut i = self.lock();
-            if i.view.statics.is_none() || i.next_check.is_some_and(|t| Instant::now() < t) { return }
-            i.next_check = Some(Instant::now() + Duration::from_secs(3 * 3600));
+            if i.next_check.is_some_and(|t| Instant::now() < t) { return }
+            let none = i.view.statics.is_none();
+            i.next_check = Some(Instant::now() + if none { Duration::from_secs(30) } else { Duration::from_secs(3 * 3600) });
+            if none {
+                let me = self.clone();
+                std::thread::spawn(move || if let Ok(s) = me.statics() { s.load_items(&me.web); me.change(|_| {}) });
+                return
+            }
         }
         let me = self.clone();
         std::thread::spawn(move || if me.newer_statics().is_err() { me.lock().next_check = Some(Instant::now() + Duration::from_secs(600)) });
@@ -1075,7 +1088,7 @@ impl Engine {
         let fine = failed.is_empty();
         let mut said = vec![];
         if !done.is_empty() { said.push(capital(&format!("{} imported", list(&done)))) }
-        if kept { said.push("Kept your changes to the rune page".into()) }
+        if kept { said.push(KEPT.into()) }
         while let Some((_, e)) = failed.first().cloned() {
             let (these, rest): (Vec<_>, Vec<_>) = failed.into_iter().partition(|f| f.1 == e);
             said.push(format!("Couldn't import {}: {e}", list(&these.iter().map(|f| f.0).collect::<Vec<_>>())));

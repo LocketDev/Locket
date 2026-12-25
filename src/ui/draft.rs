@@ -40,13 +40,14 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
         };
         let head = lane::hero(s, room, full, tall, who, &say, under(why));
         let mut left = col().w_full();
-        if !bans.is_empty() { left = left.child(heading("Worst for you", None)).child(col().w_full().gap(GAP).children(bans.iter().map(|b| ban(s, st, room, b, b.champion == who)).collect::<Vec<_>>())) }
+        if !bans.is_empty() { left = left.child(heading("Worst for you", (v.mode == "ranked" && !v.pick.position.is_empty()).then(|| place(s, "")))).child(col().w_full().gap(GAP).children(bans.iter().map(|b| ban(s, st, room, b, b.champion == who)).collect::<Vec<_>>())) }
         if !a.mates.is_empty() { left = left.child(heading("Your team wants to play", None).mt(12.0)).child(faces(s, &a.mates, 40.0)) }
         return (head, page.child(two(left, mine(s, st, room, &known, 0))))
     }
     let Some(now) = current(s, &known) else {
         let sub = if v.mode != "ranked" { "Hover a champion to see its build" } else if here(v).is_empty() { "Which lane are you?" } else { lane_name(here(v)) };
-        return (lane::hero(s, room, full, 230.0, 0, "Your pick", under(sub)), page.child(mine(s, st, room, &known, 0)))
+        let sub = if v.mode == "ranked" && !here(v).is_empty() { row().child(place(s, "")) } else { under(sub) };
+        return (lane::hero(s, room, full, 230.0, 0, "Your pick", sub), page.child(mine(s, st, room, &known, 0)))
     };
     let me = now.0.champion;
     let b = build_of(s, me);

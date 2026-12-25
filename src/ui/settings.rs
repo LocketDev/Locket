@@ -22,7 +22,7 @@ pub fn view(s: &State) -> El {
     ])).w_full().children((s.can_uncover() && set.show).then(|| row().w_full().pl(12.0).gap(12.0).items_center().child(label("Borderless fills the screen", 13.0, 400.0, dim()).grow(1.0).min_w(0.0)).child(use_borderless())));
     let now = match set.rank { Rank::Emerald => "emerald", Rank::Mine => "mine", Rank::All => "all" };
     let rank = section("Builds from", tabs("rank", &RANKS, now, |s, id| { s.settings.rank = match id { "mine" => Rank::Mine, "all" => Rank::All, _ => Rank::Emerald }; s.push_settings() })).w_full();
-    let history = section("Your results", row().child(delete(s))).w_full();
+    let history = section("Your results", delete(s)).w_full();
     let half = |all: Vec<El>| col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(20.0).children(all);
     let page = col().w_full().gap(20.0).child(row().items_center().gap(12.0).child(back_button(State::back)).child(label("Settings", 26.0, 600.0, ink())));
     let page = page.child(row().w_full().items_start().gap(28.0).child(half(vec![into, rank])).child(half(vec![show, history])));
@@ -47,10 +47,12 @@ fn switch(key: &'static str, name: &'static str, about: &'static str, on: bool, 
 }
 
 fn delete(s: &State) -> El {
+    // The way out comes where the first press was, so pressing twice by accident deletes nothing.
+    let keep = (s.delete == Delete::Confirm).then(|| text_button("keep", "Keep them", |s, _| s.delete = Delete::Idle));
     let name = match s.delete { Delete::Idle => "Delete them", Delete::Confirm => "Really delete?", Delete::Done(true) => "Deleted", Delete::Done(false) => "Couldn't delete" };
-    text_button("delete", name, |s, _| s.delete = match s.delete {
+    row().gap(8.0).children(keep).child(text_button("delete", name, |s, _| s.delete = match s.delete {
         Delete::Idle => Delete::Confirm,
         Delete::Confirm => Delete::Done(s.engine.as_ref().is_some_and(|e| e.forget())),
         Delete::Done(_) => Delete::Idle,
-    })
+    }))
 }

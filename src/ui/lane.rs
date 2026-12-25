@@ -309,7 +309,7 @@ pub fn hero(s: &State, room: Room, width: f32, high: f32, champion: i64, say: &s
 pub fn foe_name(st: &Statics, enemy: i64, likely: bool, room: Room, ask: bool) -> El {
     let e = if ask { button(col(), "enemy", "Change lane opponent").help("Press to change the lane opponent").radius(6.0).hover_brightness(1.15).on_press(|s: &mut State| s.ask_enemy = !s.ask_enemy) } else { col() }.items_end().gap(0.0);
     let ask = (!likely).then(|| row().size(20.0, 20.0).radius(10.0).center().fill(light()).child(label("?", 13.0, 600.0, theme().bg)));
-    e.child(row().items_center().gap(6.0).children(ask).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1))).child(label("Your lane", 13.0, 400.0, dim()))
+    e.child(row().items_center().gap(6.0).children(ask).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1))).child(label("In your lane", 13.0, 400.0, dim()))
 }
 
 pub fn name_size(room: Room) -> f32 { if room == Room::Small { 21.0 } else { 27.0 } }
@@ -349,7 +349,7 @@ pub fn hardest(s: &State, me: i64, room: Room) -> Option<El> {
     let (n, z) = if small { (3, 28.0) } else { (4, 34.0) };
     let all = draft::hard(s, me, n);
     if all.is_empty() { return None }
-    Some(row().items_center().gap(if small { 10.0 } else { 16.0 }).child(label("Hardest", 13.5, 400.0, dim())).children(all.iter().map(|&(c, games, wins)| row().items_center().gap(7.0).child(face(s, c, z)).child(label(percent(games, wins), 14.0, 600.0, ink()))).collect::<Vec<_>>()))
+    Some(row().items_center().gap(if small { 10.0 } else { 16.0 }).child(label("Hardest", 13.5, 400.0, dim())).children(all.iter().map(|&(c, games, wins)| row().items_center().gap(7.0).child(face(s, c, z).help_row(format!("{} games", thousands(games)))).child(label(percent(games, wins), 14.0, 600.0, ink()))).collect::<Vec<_>>()))
 }
 
 fn path(s: &State, st: &Statics, champion: i64, key: char) -> Option<String> { st.ability(champion, key).or_else(|| s.told(What::Ability(champion, key))?.icon.clone()) }
