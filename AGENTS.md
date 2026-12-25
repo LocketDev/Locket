@@ -58,6 +58,7 @@ They work in PowerShell and Git Bash.
 
 ## Code
 
+- **Use the file tools, not the shell, for edits and searches.** No heredocs, `Out-File` or `sed -i`; no shell `grep` or recursive `Get-ChildItem`. In history they cost about 10x the edit, Grep and Glob tools.
 - Match the existing style: compact, few comments, no new crate when 20 lines will do.
 - `src/advice/` decides (no network, no window), `src/league/` talks to League, OP.GG and the disk, `src/game/` is the
   panel over the game, `src/ui/` is the window with one file per screen, and `engine.rs` ties them together.
