@@ -10,7 +10,7 @@ Status: draft, 23 December 2026. Describes what hexlite should become. Section 2
 2. How do I build and play it into this enemy?
 3. Can I trust that number?
 
-Then it puts the answer into League, and keeps the few facts you need in one small panel while you play.
+Then it puts the answer into League, and keeps the few facts you need on League's own screen while you play.
 
 ### Principles
 
@@ -20,7 +20,7 @@ Then it puts the answer into League, and keeps the few facts you need in one sma
 - **Highlight, don't dictate.** Show the decisions that matter with the choices around them; never pick, ban or act for the player. Riot allows highlighting with multiple choices and forbids dictating (section 9).
 - **Never touch what's yours.** Only pages and item sets that start with `hexlite` are replaced, and not if you edited them.
 - **Instant.** Champ select should never wait for OP.GG if hexlite has seen the champion before.
-- **One panel over the game, and it stays small.** It shows what was decided before the game plus your own gold and items. It never comments on what the enemy is doing (F16).
+- **Over the game you shouldn't notice it's hexlite.** A few marks in League's own fonts, colours and gaps, each where you already look (F16). Never an enemy's cooldown.
 
 ### Why use this instead of the others
 
@@ -41,7 +41,7 @@ Import, early fetching and the tray were seen working in the real client on 23 D
 - Builds and game data are saved: shown from disk first, refreshed after 12 hours or a new patch.
 - Reads the draft: enemy laner, verdict, tip, items for this enemy with reasons, up to three rune pages (F4–F8, F12).
 - Two ways to play for eight champions, and your choice is remembered (F14).
-- Lane scenes for all 173 champions, on the Build page and in the game panel. A good player still has to check the cards.
+- What to do against the enemy laner, from both champions, for all 173: acted out by the two portraits at the top of the window, and in two lines on the loading screen. A good player still has to check the cards.
 - Shows who is stronger in the lane, level by level, as a curve between the two champions (F17).
 - Runes on a board laid out like the client's, with the picks joined by a line.
 - Hover any item, rune, spell or ability for what it does, its price or its cooldown.
@@ -49,13 +49,21 @@ Import, early fetching and the tray were seen working in the real client on 23 D
 - Between games, press one of your champions to look up its build. Nothing is imported.
 - Opened during a game, the window shows that game's plan with what to buy.
 - `./x.cmd demo` shows all of it with a random usual matchup, without League.
-- Game panel (F16): built, off by default, not yet tried over a real game.
+- Marks over the game (F16): ranks on the loading screen, then the next skill, next item, minions and gold leads. On by default, not yet tried over a real game.
+- No Windows title bar: the art runs to the top edge, with Windows' own three buttons on it.
 - Ranks your champions for the lane, says when one is better picked late, and suggests bans with a reason (F6, F9).
 - Keeps your results and notes on this PC and shows your record (F10).
 - Compares the ARAM bench by win rate (F15).
 - Builds from Emerald+, your own rank or all ranks (F13). Starts with Windows if you want (F11).
 - Lane switcher, import toggles, tray, and "Open in champ select".
 - One exe with two modes. The tray has no window and doesn't use the GPU.
+- When a game starts the window goes to the tray. Opening hexlite again, from its exe or the tray icon, puts the window in front.
+  The one that comes by itself in champ select goes over the other windows too, but leaves the keyboard to League.
+- Opened during a game the window stays, and so do the marks over the game (F16).
+- One logo, the gold hexagon, in the exe, taskbar, tray, Settings and website. `tools/logo.js` makes them all, with the version Windows shows.
+- Settings shows the version, says that closing the window keeps hexlite in the tray, and has a button to quit.
+- With League in full screen nothing can show over the game, so the first screen and Settings offer **Use Borderless**. It changes one line of League's `game.cfg`
+  (`WindowMode` 0 to 2), only when pressed and never during a game. During a game the window says where to change it by hand.
 
 Problems to fix, found while writing this spec:
 
@@ -133,36 +141,27 @@ Zed figures and game counts are real (OP.GG, patch 16.24). Your record and the b
 - **Switching style re-imports straight away.**
 - **If the enemy laner appears after you lock in,** the verdict and items update. Your runes do not change by themselves; a "Use runes for Zed" button appears if there's enough data.
 
-### In game: one panel above the minimap
+### In game: marks on League's own HUD
 
-You spend most of your time here, so this is where the locked-in answers must live. The window closes;
-one small panel takes over. It has one place, one width (the minimap's) and grows upwards only when you can look.
+You spend most of your time here. The window closes, and a few marks join League's HUD, each in the place
+your eyes already go to. They use League's fonts, colours and art, so you forget they're an overlay.
+The design is in `design/overlay.js`; its pictures are laid over a copy of the HUD.
 
-```
-┌──────────────────────────┐
-│ ▢ E misses         Go in │
-│ ▢ 3 bleeds         Leave │
-│ ──────────────────────── │
-│ ▣ 2,000 more      ▢ 875  │   next item filling with your gold · the part you can afford
-└──────────────────────────┘
-        (minimap)
-```
-
-| Moment | Your question | What the panel shows |
+| Moment | Your question | What you see, and where |
 |---|---|---|
-| Loading screen | What does this champion do to me? | The two lane scenes, moving, in the middle of the screen |
-| Playing the lane | Can I go in? What am I saving for? | Two cues, the next item, one affordable part. No movement, no sound |
-| Dead | What went wrong, what do I buy? | The full card: scenes, next item, the three after it and why, next five skill levels |
-| Holding Tab | Remind me | The same full card, gone when you let go |
-| After the lane (14:00) | Who do I watch for in fights? | Five enemy faces, each with the one ability to respect, and the next item |
+| Loading screen | Who are these people? | On every card above League's name: rank, how much they win, and one thing about them ("Only plays Zed", "Lost last 4") |
+| Loading screen | What does my opponent do to me? | On their card: "Hold your E / Until their W is used" |
+| The lane | Can I fight? | By your portrait: "Play safe until level 12". Gone at that level, and after 14:00 |
+| Level up | Which one? | League's own button for it is lit; the others step back |
+| Any time | What am I saving for? | The next item, faint, in the first free place of your inventory, with the gold still missing |
+| Farming | Am I behind? | After League's minion number: "+6" against your own usual by this time |
+| Holding Tab | Who's ahead? | Between the two sides: gold in items, each lane and the team. Plus and blue is yours, minus and red is theirs |
 | In the shop | What next? | League's own shop shows our item set, as today |
 
-- **From the locked-in screen into the game:** scenes, cues, item path with prices and reasons, skill order.
 - **Left out:** runes and the starting item (already chosen), the verdict and win rates (nothing left to decide with them).
-- **Bought items disappear,** and parts you own lower the price.
 - **Never over the game:** enemy cooldowns or ultimates, "buy now" or "fight now" messages, power-spike alerts, guesses
-  about waves or the jungler, player names or stats, ads, sounds. Timers and gold that League already shows aren't repeated.
-- **Off switch:** "Show in game" in Settings. Off means today's behaviour: window closed, item set in the shop.
+  about waves or the jungler, names, ads, sounds.
+- **Off switch:** "In game" in Settings.
 
 ### After the game: remember
 
@@ -175,7 +174,7 @@ The user's notes on the first build of the app. They outrank older text in this 
 
 1. **Items are one thing, like Blitz.** The app split them into Start, First trip, Boots, Build, Fourth, Fifth and Sixth. Show one row, as the mockup does. The item set in League's shop holds the rest.
 2. **Too basic, too little information.** The app had dropped things the mockup shows: how well you know each champion, who your team needs, and the font. More information means more to see, not more sentences.
-3. **The in-game panel is a main part, not an extra.** It's where players spend their time. It's on by default, and it gets the same care as Pick and Build.
+3. **What's shown in game is a main part, not an extra.** It's where players spend their time. It's on by default, and it gets the same care as Pick and Build.
 4. **Check the app against the design and this spec, with pictures.** See section 8.
 
 ## 4. Features
@@ -199,7 +198,7 @@ The user's notes on the first build of the app. They outrank older text in this 
 | F13 | Choice of rank | P3 | League client + OP.GG |
 | F14 | Build styles | P3 | Matchup guide, our own list |
 | F15 | ARAM bench help | P3 | OP.GG |
-| F16 | In-game panel | P1, after its trial | Saved build + Live Client Data |
+| F16 | Marks over the game | P1 | Saved build, Live Client Data, League client |
 
 ### F1. Instant builds, even when OP.GG is slow
 
@@ -310,14 +309,16 @@ chance = normal curve below 48%, centred on my lane win rate, as wide as spread
 - "Into others" is the average over the champion's other saved matchups. With fewer than three saved, show plain popularity and don't claim it's a counter.
 - Give a reason only when a simple rule supports it: armour into physical damage, magic resist into magic damage, anti-heal into heavy healing. No rule means no reason shown.
 - Healing champions come from a small reviewed list in the app.
-- At most three items, added as their own block in the item set. The window shows one of them, in the same row as the rest.
+- At most three items, in the same row as the rest of the build in the item set, with the other suggested items and without starting items. The window shows one of them, in the same row as the rest.
 
 ### F8. Matchup tip
 
-- Every matchup shows one short line of our own, made from the two champion cards: "Keep your E until Zed uses W." `advice/notes.rs` writes it, with no network. If you've saved your own note, that shows instead.
-- Hovering that line shows OP.GG's tip for the matchup, word for word. It is never stored rewritten. The source isn't named there: it's no use to a player with 30 seconds left. The website credits OP.GG.
-- Some matchups have no OP.GG tip (Swain into Zed, for example). Then there's nothing to hover, and our own line still shows.
-- Guidelines are decided before the game. The in-game panel (F16) repeats them word for word and never reacts to what the enemy does.
+- Every matchup shows one answer of our own in a few words, made from both champions: "Hold your E. Until their W is used." `advice/duels.rs` decides it, with no network. Other answers wait in a small row under it; a press plays one.
+- The two portraits at the top act it out: they lean in, sidestep, light up when hit and go grey when stunned, with Riot's own ability icons flying between them. There's no box, no footage and no ability drawn by us. It plays three times (13 s), then stands still at the moment that explains it. It never moves when Windows asks for less motion.
+- Your own saved note shows as well, further down.
+- Hovering the answer shows OP.GG's tip for the matchup, word for word. It is never stored rewritten. The source isn't named there: it's no use to a player with 30 seconds left. The website credits OP.GG.
+- Some matchups have no OP.GG tip (Swain into Zed, for example). Then there's nothing to hover, and our own answer still shows.
+- Guidelines are decided before the game. The marks over the game (F16) repeat them word for word and never react to what the enemy does.
 - Ignore OP.GG's "lane advantage" field for now. For Swain into Zed it named Zed while also calling the lane "even".
 
 ### F9. Ban suggestions
@@ -328,7 +329,7 @@ The moment: the ban timer is running and you're hovering the champion you want t
   1. **Who kills you early** (before 14:00): "Kills you early" for your laner, "Ganks you early" for anyone else. At least two games against them,
      and one early death a game more than you usually have. If you die early to everyone, no ban fixes that. One game's result depends on nine other
      players; how your lane went depends mostly on two, so this shows a weakness in fewer games. Dying late or losing late never becomes a ban.
-     Known only for games with the panel on (F16), from Riot's local game data.
+     Known only for games with "In game" on (F16), from Riot's local game data.
   2. **Your own results:** a laner that beat you in at least two games, and more often than not. "Beat you 3 of 4".
   3. **The champion you're hovering:** `pick share × (50% − adjusted)`, so a rare nightmare doesn't beat a common problem. "Hard for Yasuo, common".
   4. **Your pool,** when nothing is hovered: the same sum, averaged over your champions.
@@ -342,7 +343,7 @@ The moment: the ban timer is running and you're hovering the champion you want t
 - Save result, champion, enemy laner, style and patch. No names of other players.
 - Show the record next to the global number, never mixed into it. It's a memory, not a verdict: a coin flip gets 3–1 or better
   31% of the time. So no colour, no "Good", and it never changes the order of picks. It does feed bans (F9).
-- One note per matchup, 140 characters. It replaces hexlite's own line (F8), and comes before the record. Settings has "Delete my history".
+- One note per matchup, 140 characters. It shows next to hexlite's own answer (F8), and comes before the record. Settings has "Delete them".
 
 ### F11. Start with Windows
 
@@ -387,57 +388,50 @@ The moment: a champion lands on the bench and you have seconds to decide whether
 - Swapping happens in League. Augment win rates are off the table: Riot forbids showing them.
 - ARAM: Mayhem uses the same bench as far as we know; not checked in the client.
 
-### F16. In-game panel
+### F16. Marks over the game
 
-Section 3 says what it shows and when. This is how it works and what must be proved first.
+Section 3 says what shows and when. This is how it works and what must still be proved.
 
-**Data.** Only Riot's Live Client Data API (`https://127.0.0.1:2999/liveclientdata`), read on this PC once a second:
-your gold, items, level, whether you're dead, and the game clock. Everything else is fixed at lock-in.
-No memory reading, no screen reading, no injection, no internet.
+**Data.** Riot's Live Client Data API (`https://127.0.0.1:2999/liveclientdata`) once a second, and four times a second
+while a skill point waits: your gold, levels, items and minions, and everyone's items from the scoreboard. While the game loads, the
+League client on this PC gives each player's rank and last 20 games. No memory reading, no screen reading, no injection.
 
-**Two versions, so Riot's answer can't sink it:**
+- **People.** Names are never read or shown. Accounts and ranks stay in memory and are gone after the loading screen. Someone without an account in the client's answer gets no marks.
+- The client often says others have no losses. Then it's "Won 12 of last 20" instead of a season's share.
+- "Only plays" is 7 of 10 of their last games, "main" 4 of 10. A streak counts from 3.
+- **Minions.** Your usual is from your saved games in that lane, or your last games in the client; at least three. League tells other programs only every tenth minion, so the difference is taken when the number moves. Not for supports.
+- **Skills.** The build's order, corrected for what you really took. Only buttons that can be pressed are touched.
+- **Leads** count what items cost, not gold in the pocket, which League doesn't tell.
 
-| | Fixed facts only | With your gold and items |
-|---|---|---|
-| Cues, scenes, enemy faces | Yes | Yes |
-| Skills | Which to max first | Next five levels |
-| Items | Next three, with prices | Next item fills up; bought items disappear |
-| Opens when you die | No, hold Tab | Yes |
-| Riot's rules | Closest to "static data that is available prior to the game", which Riot approves | Not named in any rule. **Ask Riot first** |
+**League's own look.** Two fonts and one picture of HUD parts (0.5 MB) come from CommunityDragon the first time and are kept in `hud/`.
+They're Riot's, so they're never in the exe or in git. Without them Barlow stands in and the lit button stays away.
 
-Build the fixed version first. The second one ships only after Riot says yes.
+**Places** are on League's own grid (1600 by 1200, anchored like its HUD; 1920 by 1440 for the loading screen), taken from its
+layout files. League's HUD size comes from `GlobalScale` in `game.cfg`. **How that number maps to a size isn't documented:**
+`hud::size` is a guess until it's measured on a real picture. The loading screen's size and its upper row are measured on one from 25 December. `"hud": 0.9` in `settings.json` sets it by hand.
 
-**Window.** Always on top, ignores the mouse, never takes focus. Needs League in borderless or windowed mode;
-in full screen, say so once before the game and stay hidden. It sits above the ally portraits. Follow the minimap's
-size and side, and let the player drag it in Settings, because both can be changed in League.
+**Windows.** One small layered window for each mark, drawn on the processor and only when it changes. Always on top, ignores the mouse, never
+takes focus. Needs League in borderless or windowed mode. In full screen nothing shows: tried on 25 December with a DirectX 11 stand-in, a window
+on top of everything never reached the monitor. Drawing from inside League would work, but that is what cheats do and Vanguard looks for. Changed during a game, they come within 5 seconds.
 
-**Built, waiting for the trial.** The plain-image panel is on by default ("Show in game"). The gold and items version
-is hidden until Riot answers.
+**Decided 25 December:** the user wants everything on without waiting for Riot, as other apps have the same features. Registration still comes before a public release (section 9).
 
-**Trial first.** One evening with a dummy panel in Practice Tool. Stop and rethink if any of these fail:
+**Still to try in a real game.** Rethink if any of these fail:
 
 1. Frame rate on the user's laptop drops by more than 2%. A window on top can take away a game's fastest way of drawing.
 2. Vanguard complains, or League loses focus or a click.
-3. It covers something League draws: ally portraits, the scoreboard, the shop.
-4. Tab can't be noticed without swallowing the key. Then use death and a click-free alternative.
-
-**Lightest option to try first:** draw the panel to a plain image and let the tray show it in a simple Windows layered
-window. No GPU, and most seconds nothing changes. The Rune window (about 65 MB) is the fallback.
-
-**Glance test.** Show it to five players for 2 seconds: "what would you do?" If they can't say, cut something.
-
-**Every champion** needs one card: up to two lines of ability, trigger and answer. About 61 for top lane first, 173 in all.
-No card means no cues; the panel shows only items. Cards are checked by a person each patch when an ability changes.
+3. A mark isn't exactly where it belongs: HUD size, the order of the loading screen's cards, the scoreboard's rows.
+4. Tab isn't noticed, or somebody plays with another key for the scoreboard.
 
 ### F17. When you're strong
 
 **Moment:** picking ("do I want a late champion here?"), locked in, and in game ("do I fight now or wait?").
 
 - Each champion has a strength from 1 to 5 for early, mid and late, the levels or items it jumps at, and a plan of a few words. All 173 are in `src/advice/power.txt`.
-- Against a known enemy it's one curve over levels 1 to 18, between the two champions' art: green above the line where you're stronger, red below where they are. Levels 6 and 9 or your first item are marked where you jump. The lane's win rate moves the early part.
+- Against a known enemy it's one curve over levels 1 to 18, between the two champions' art: a light that's green and high where you're stronger, red and low where they are, and grey where it's even. It has no axis. The only marks are the levels where it turns, the same ones as in the sentence. What makes each of you jump is on hover. The lane's win rate moves the early part. In a window under about 600 high there's no room for it, and the sentence stays.
 - One line above it says what to do: "Play safe until level 9".
 - While picking, each of your champions has a small curve of its own against this enemy.
-- The game panel has the same curve with a mark for now. The clock alone places that mark.
+- In game the same sentence stands by your portrait until its last level.
 - **It's judgement, not a statistic.** OP.GG has no win rate by game length, and that would mix up strength with who was already ahead. So the curve has no scale and the screen never shows a number for it. A good player still has to check the table.
 
 ## 5. Game modes
@@ -520,14 +514,14 @@ Baseline numbers were measured with the simulated client.
 |---|---|---|
 | Tray CPU, idle or in game | 0.000 s over 15 s | Same |
 | Tray private memory | about 7 MB | Under 10 MB |
-| Window memory | about 40 MB, 50 MB maximised | Under 80 MB |
+| Window memory | about 50 MB, 68 MB maximised, while a lane plays | Under 80 MB |
 | Window CPU, idle | 0.000 s over 8 s | Same |
 | Open and import | about 0.5 s CPU | Under 0.7 s |
-| Lane scenes, first 12 s after an enemy shows | about 6% of one core | Under 10% |
+| The lane playing, first 13 s after an enemy shows | 6–7% of one core, 8–9% maximised (1920x1200) | Under 10% |
 | Saved build on screen | Not possible | Under 100 ms after the pick |
 | New build, no saved copy | No limit under 20 s | Answer or clear error within 5 s |
 | Data per champ select, saved pool | Not measured | Under 30 KB, without new icons |
-| hexlite processes in game | 1 | 1, or 2 if the panel can't live in the tray |
+| hexlite processes in game | 1 | 1 |
 | Panel: extra memory in game | – | Under 25 MB, 80 MB with the Rune fallback |
 | Panel: CPU in game | – | Under 0.5% of one core |
 | Panel: frame rate | – | No more than 2% lower |
@@ -542,8 +536,8 @@ Baseline numbers were measured with the simulated client.
 6. **Icons never block text.** Show the name until the icon arrives.
 7. **Trim game data.** `item.json` is 100 KB of the 149 KB start-up download. Fetch it in the background once per patch and save only names and types.
 8. **Read only the fields we need** from champ select messages, which arrive about once a second.
-9. **No internet in game.** The pool refresh runs only when the client is open and no game is on. The panel reads only this PC.
-10. **The panel draws only when something changes.** Scenes move only while loading, dead or holding Tab.
+9. **No internet in game.** The pool refresh runs only when the client is open and no game is on. The marks read only this PC; pictures they lack are fetched while the game loads.
+10. **A mark is drawn only when it changes.** Nothing moves.
 11. **The window draws on the processor** (`CpuFirst::Only`). The graphics driver alone took 60 MB, and the CPU use is the same.
 12. **Moving things go in fixed steps, and state changes are instant.** Rune otherwise animates every change for 0.7 s at full speed.
 
@@ -560,14 +554,15 @@ notification. Measured CPU use is already zero.
 - **Colour is never the only signal.** Verdicts always have a word: Good, Even or Hard.
 - **Keyboard:** Tab reaches everything, Enter activates, and 1–3 switches styles.
 - **Hover** any item, rune, spell or ability, on every screen and at every size, for a card with its name, price or cooldown, stats and what it does. The words come from Riot's data for the patch.
-- **Settings** sit behind one button: imports, Flash key, rank, pool, start with Windows, delete history.
+- **Settings** sit behind one button: imports, rank, when hexlite shows itself, start with Windows, delete results, quit.
 - **Focus:** opening the window must not steal focus while you type in champ select chat. Check what Rune allows.
 - **New things join an existing screen.** Each belongs to one moment in section 3: before queue, picking, after picking or after the game. A new screen needs a moment that Pick and Build can't serve.
 - **Something has to give.** The main answer must still read in two seconds at 640 × 720. If an addition slows that down, shorten it, move detail to hover or leave it out.
 - **Reuse before inventing.** Use the current fonts, colours, icons and layouts. A new pattern replaces an old one; it doesn't sit beside it.
-- **The look:** neutral dark greys, Barlow, champion art at the top, white for what matters. Green and red only mean good and bad. Every group has a small label, and runes and core items have their names. The game panel looks the same.
+- **The look:** neutral dark greys, Barlow, champion art at the top, white for what matters. Green and red only mean good and bad. Every group has a small label, and runes and core items have their names. Over the game it's League's own look instead (F16).
+- **The window has no title bar of its own.** Windows' three buttons lie on the art, in a line 48 high that moves the window. Search and settings share that line. Once the page scrolls, the line is solid.
 - **The app is the reference.** `design/ui.html` still shows the earlier navy and gold look.
-- **Not done until looked at.** After any change to a screen, run `./x.cmd snap` at 640x720, 960x1000 and 1920x1040. For the panel, use the pictures in `target/x/panel/`.
+- **Not done until looked at.** After any change to a screen, run `./x.cmd snap` at 640x720, 960x1000 and 1920x1040. For the marks over the game, `./x.cmd test` puts pictures in `target/x/panel/`.
 - **One look at a time.** When a design is approved, update sections 3 and 8 with it. Until then, this spec decides what hexlite does, and the mockup only how it might look.
 
 | State | What it says |
@@ -587,10 +582,10 @@ From Riot's developer policies, read 23 December 2026. Riot says it's rewriting 
 | Rule | What hexlite does |
 |---|---|
 | Don't dictate decisions; offer several choices | Always shows alternatives; never picks or bans |
-| Don't identify hidden players | Never shows or looks up names from champ select |
-| Don't track enemy cooldowns | Never shown or estimated. The panel names an ability, not when it's ready |
-| Overlays may show "static data that is available prior to the game" | The panel's fixed version is only that |
-| No "drawing conclusions for you during gameplay" (Riot support) | Cues never react to the game. Live gold and items wait for Riot's answer (F16) |
+| Don't identify hidden players | Never shows or looks up names. Ranks only once the game loads, when League itself shows who's playing |
+| Don't track enemy cooldowns | Never shown or estimated |
+| Overlays may show "static data that is available prior to the game" | The lane tip and item order are. The rest isn't: your next item and skill, minions, and gold leads from the scoreboard. The user decided to have them (F16); say so when registering |
+| No "drawing conclusions for you during gameplay" (Riot support) | Marks show numbers and the plan made before the game, not what to do about the enemy |
 | Don't show win rates for augments or Arena items | Neither is shown |
 | No game memory access (blocked since 6 October 2026) | Uses only the local client API |
 | Register products that serve players | **To do: blocks release** |
@@ -599,7 +594,7 @@ From Riot's developer policies, read 23 December 2026. Riot says it's rewriting 
 **hexlite will be shared publicly.** Riot registration is the release blocker; steps are in
 [SHARING.md](SHARING.md). All provider code stays behind one interface so the source can be swapped.
 
-**Not planned:** enemy timers, live fight or buy commands, auto-accept, auto-pick, player lookup, accounts, telemetry, ads.
+**Not planned:** enemy timers, live fight or buy commands, auto-accept, auto-pick, player profiles, accounts, telemetry, ads.
 
 ## 10. How it fits the code
 
@@ -613,12 +608,14 @@ Two processes, one exe. `engine.rs` ties these together:
 | `advice/matchup.rs`, `picks.rs`, `counter.rs` | Verdicts, counterpicks and bans, item reasons. No network either |
 | `advice/history.rs` | Record and notes |
 | `advice/cards.rs` | One card per champion: ability, trigger, answer. Data, no network |
-| `advice/notes.rs` | The one-line matchup note, made from two cards. No network |
+| `advice/duels.rs`, `play.rs` | What to do against the enemy laner, from both champions, and how it moves. No network |
 | `advice/power.rs` | When each champion is strong. Data, no network |
 | `league/words.rs` | What an item, rune, spell or ability does, from Riot's data |
-| `game/live.rs` | Reads your gold, items, level and death in game; works out the next item |
-| `game/panel.rs`, `overlay.rs` | Draws the panel over the game, and shows it |
-| `ui/home.rs`, `draft.rs`, `build.rs`, `settings.rs` | One file per screen; `lane.rs` has the face-off and curve, `runes.rs` the rune board, `tip.rs` the hover card, `kit.rs` the shared parts, `demo.rs` the made-up scenes |
+| `league/players.rs` | Rank and form of everyone in the game, for the loading screen |
+| `game/live.rs` | Reads the running game; works out the next skill and item, minions and leads |
+| `game/hud.rs` | Where each mark goes on League's HUD. No window |
+| `game/panel.rs`, `overlay.rs` | Draws the marks, and shows them |
+| `ui/home.rs`, `draft.rs`, `build.rs`, `settings.rs` | One file per screen; `lane.rs` has the face-off and curve, `looks.rs` the pictures made ready for it, `runes.rs` the rune board, `tip.rs` the hover card, `kit.rs` the shared parts, `demo.rs` the made-up scenes |
 
 - `opgg.rs` gains the guide and lane-list calls. `lcu.rs` gains the enemy team, mastery and results.
 - `engine.rs` replaces a thread per hover with one worker.
@@ -630,6 +627,7 @@ League client endpoints to add. All exist in the published client schema, but no
 - `/lol-champ-select/v1/pickable-champion-ids` – what can be picked
 - `/lol-end-of-game/v1/eog-stats-block` – result
 - `/lol-ranked/v1/current-ranked-stats` – your rank
+- `/lol-gameflow/v1/session` – who's in the game; `/lol-ranked/v1/ranked-stats/{puuid}` and `/lol-match-history/v1/products/lol/{puuid}/matches` – their rank and last games
 - `PUT /lol-perks/v1/pages/{id}` – update a page in place
 
 ## 11. Plan
@@ -653,10 +651,10 @@ data.
 - With a saved pool, counterpicks update within 100 ms of an enemy pick.
 - No verdict anywhere is shown with under 100 games.
 
-**M2b. In-game panel (F16).** Trial, then the fixed version, then Riot's answer, then live gold. Done when:
+**M2b. Marks over the game (F16).** Built; the trial is next. Done when:
 - The trial passes all four checks on the user's laptop.
-- Loading, playing, dead and Tab all work in a Practice Tool game, with League never losing focus.
-- The section 7 panel targets hold over a full game.
+- Loading, playing and Tab all work in a Practice Tool game, with League never losing focus.
+- The section 7 targets in game hold over a full game.
 
 **M3. Personal (F9–F13).** Done when results survive a restart, and "Delete my history" removes them all.
 
@@ -670,11 +668,10 @@ Every step re-measures the section 7 targets. A feature that breaks the tray or 
 
 1. Does the real client show the enemy team early enough in each queue for F5 to help?
 2. Can a Rune window open without taking focus?
-3. Does Riot accept a panel that shows your own gold towards the next item, and drops items you've bought? Ask through the
-   Developer Portal, with pictures of both versions (F16).
+3. Does Riot accept the marks over the game (F16)? Ask through the Developer Portal, with pictures, when registering.
 4. Does League's Tab key reach hexlite without a hook that Vanguard dislikes? (F16 trial)
 5. Is the strength table (F17) right? It was written by hand. MachineLoLing has real curves; using them needs his permission.
-6. Your own notes can be shown but not typed: Rune's `text-edit` feature is off, and turning it on rebuilds everything once. Not needed now that hexlite writes a line itself (F8).
+6. Your own notes can be shown but not typed: Rune's `text-edit` feature is off, and turning it on rebuilds everything once. Not needed now that hexlite has an answer itself (F8).
 7. Are the 173 cards, and the lines made from them, right? A good player should check them.
 
 ## 13. Where this came from

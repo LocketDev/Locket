@@ -7,18 +7,22 @@ A claim whose thread is no longer running can be taken over: read the changes fi
 
 | Thread | Doing | Files claimed | Since |
 |---|---|---|---|
-| Champion matchup animations | Second design (the portraits act it out, no boxes) in `design/duels-play.html`, waiting for the user's approval. Nothing ported yet | `design/duels*`, `design/serve.js` (css type), `src/advice/duels.*`, `src/ui/lane.rs`, `src/game/scene.rs`, `docs/SPEC.md` (F8) | 25 Dec |
 
 ## Next, in order
 
 | # | Task | Files | Needs |
 |---|---|---|---|
 | 9 | Real client, still to check: full rune slots, an edited page, and how early enemy picks show in a real draft queue | – | User plays |
-| 12 | Matchup answers in the app. Decided 25 Dec: **no real footage** and no drawings of our own; animations made from good League assets that explain what to do. The advice itself is ported and matches the page for all 29,756 pairs (`src/advice/duels.rs`, no screen uses it yet) | `src/ui/lane.rs`, `src/game/scene.rs` | User approves the animations in HTML |
-| 11 | In-game panel trial: turn on "Show in game" in Practice Tool, four checks (F16) | – | User's laptop, a free evening |
+| 11 | The marks over a real game (F16): two screenshots, the loading screen and holding Tab in a game, to check size and order | – | User plays |
 
 ## Done
 
+- 25 Dec: **Use Borderless** on the first screen and in Settings takes League out of full screen with one press. Marks over real full screen were tried and can't be done without going inside League. `release` built; `game` and `e2e` run on it. Not run: whether real League keeps the setting.
+- 25 Dec: `./x.cmd game` plays a fake game on a hidden desktop and takes pictures of the marks; `e2e` runs there too, beside an open hexlite. It found two bugs, both fixed: text over the game could vanish once League's own font arrived, and the loading screen's upper row of ranks was 25 px too high (measured on the user's screenshot). 164 unit tests, `game` and `e2e` pass on a debug build. Only a real game can tell: HUD size, frame rate, Vanguard.
+- 25 Dec: a review of the whole app. The gold hexagon is the logo everywhere (exe, taskbar, tray, Settings, website). hexlite says so when League is in full screen, where the marks can't show. The marks stay while the window is open, the window comes to the front, Settings has Quit and the version, "Delete them" also clears the home screen, a new player's first screen shows the champions, and the website and README match the app. 163 unit tests pass and the screens were looked at; the window's and the exe's icon were read back from a running demo. Not run: `release`, and a real game.
+- 25 Dec: the item set in League's shop is one row like Blitz: no starting items, main build first, then the other suggested items (other boots, core-slot and late alternatives, enemy-specific items). The shop item-set dropdown was keyed by a non-UUID `uid` (`hexlite-<champion>`); imports now use a fresh UUID like Riot's own and LaneSense's sets. 164 unit tests pass; `e2e` and the real client still need a check.
+- 25 Dec: the level curve as a light between the portraits (F17), chosen by the user from two designs in `design/curve.html`. In the window, the lists, the home screen and the game panel, all from `power::light`. Colours follow the same stretches as the sentence, with grey for even. 154 unit tests pass and 18 screens and the panel's pictures were looked at. 6–7% of a core while the lane plays, 8–9% maximised, at most 69 MB. The strength scores themselves are unchanged and still need a good player. `e2e` not run again: importing didn't change.
+- 25 Dec: the matchup animations in the app, as approved in HTML (F8). 153 unit tests and the full `e2e` pass, all 86,496 compared moments match the page, and the screens were looked at in all sizes. 6–7% of a core while it plays, 8–11% maximised, at most 68 MB. Left out for speed: trails behind a dash, the outline of where you stood, and the faint glow behind abilities. `advice/notes.rs` is gone: the answers replace its line. Not run: the real client, hovering with a real mouse, and no good player has checked the advice.
 - 25 Dec: matchup advice in the app's code, without a screen. The trial with Riot's ability clips is dropped and deleted; its files are in git at `c67ffe8`.
 - 25 Dec: website and shared cache moved to `gspil.dev/hexlite`, live. `hexlite.gspil.dev` still answers for Riot's `riot.txt` and older copies of the app. Every address checked, 147 unit tests pass; the app itself isn't rebuilt yet, so the exe still uses the old cache address.
 - 24 Dec: Riot's ability clips cut to short loops for ten champions, looked at frame by frame. Nothing published, nothing in the app. A champion with two forms has a second clip (`Q2`): Jayce's 1 is the cannon, 2 the hammer; the other form-changers are not checked.

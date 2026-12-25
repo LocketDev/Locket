@@ -1,10 +1,10 @@
-//! The rune page the way the client shows it: every rune in its own place, the chosen ones lit and joined.
+//! The rune board.
 
 use super::kit::*;
-use super::lane::percent;
+use super::lane::{TOO_FEW, percent};
 use super::tip::about;
 use super::{State, alt_pages, ways};
-use crate::engine::Look;
+use crate::engine::View;
 use crate::opgg::Build;
 use crate::statics::Statics;
 use crate::words::What;
@@ -24,13 +24,11 @@ fn shard(id: i64) -> (&'static str, &'static str) {
     }
 }
 
-/// The tree a rune belongs to, from the folder of its icon. Three sit under another tree's in Riot's files.
 fn style_of(icon: &str, id: i64) -> Option<i64> {
     if let Some(s) = match id { 8410 => Some(8300), 8299 => Some(8000), 8242 => Some(8400), _ => None } { return Some(s) }
     match icon.strip_prefix("perk-images/Styles/")?.split('/').next()? { "Precision" => Some(8000), "Domination" => Some(8100), "Sorcery" => Some(8200), "Inspiration" => Some(8300), "Resolve" => Some(8400), _ => None }
 }
 
-/// One row of a tree: the runes in the client's order, and which one is chosen.
 fn tree_row(st: &Statics, style: i64, row: usize, chosen: &[i64]) -> (Vec<i64>, Option<usize>) {
     let mut ids: Vec<i64> = st.runes.iter().filter(|(id, r)| r.2 == row && **id != style && style_of(&r.1, **id) == Some(style)).map(|(id, _)| *id).collect();
     ids.sort_by_key(|id| (st.rune_place.get(id).copied(), *id));
@@ -40,9 +38,8 @@ fn tree_row(st: &Statics, style: i64, row: usize, chosen: &[i64]) -> (Vec<i64>, 
     (ids, at)
 }
 
-struct Line { /** The rune, unless it's a shard, with its icon and name. */ icons: Vec<(Option<i64>, Option<String>, String)>, at: Option<usize>, y: f32, on: f32, off: f32 }
+struct Line { icons: Vec<(Option<i64>, Option<String>, String)>, at: Option<usize>, y: f32, on: f32, off: f32 }
 
-/// A column of the board. The chosen ones are joined by a line in the tree's colour.
 fn column(s: &State, lines: &[Line], from: Option<[f32; 2]>, w: f32, h: f32, colour: Option<Color>) -> El {
     let x = |i: usize, n: usize| (i as f32 + 0.5) * w / n as f32;
     let mut out = el().size(w, h);
@@ -54,9 +51,7 @@ fn column(s: &State, lines: &[Line], from: Option<[f32; 2]>, w: f32, h: f32, col
         for (i, (id, path, name)) in l.icons.iter().enumerate() {
             let on = l.at == Some(i);
             let z = if on { l.on } else { l.off };
-            // A rune has a card with what it does; a shard is only its name.
             let e = if id.is_some() { pic(s, path.clone(), z, z / 2.0).role("img").label(name.clone()) } else { icon(s, path.clone(), name, z, z / 2.0) };
-            // Its own ground, so that the line ends at the edge of the rune.
             let e = if on { let ground = el().size(z, z).radius(z / 2.0).fill(card()).child(e); if colour.is_some() && z < 40.0 { ground.outline(2.0, 0.0, colour.unwrap_or(ink())) } else { ground } } else { e.opacity(0.3) };
             let e = match id { Some(id) => about(e, What::Rune(*id), "rune", ""), None => e };
             out = out.child(e.absolute(x(i, l.icons.len()) - z / 2.0, l.y - z / 2.0));
@@ -65,7 +60,6 @@ fn column(s: &State, lines: &[Line], from: Option<[f32; 2]>, w: f32, h: f32, col
     out
 }
 
-/// `u` is how big: 1 in a small window.
 pub fn board(s: &State, st: &Statics, b: &Build, width: f32, u: f32) -> El {
     let name = |id: i64| st.runes.get(&id).map_or("", |r| r.0.as_str());
     let rune = |id: i64| (Some(id), st.rune_icon(id), name(id).to_string());
@@ -87,34 +81,46 @@ pub fn board(s: &State, st: &Statics, b: &Build, width: f32, u: f32) -> El {
     let right = column(s, &second, Some([w2 / 2.0, y(0)]), w2, h, Some(tree(b.sub_style)))
         .child(el().absolute((w2 - emblem) / 2.0, y(0) - emblem / 2.0).size(emblem, emblem).radius(emblem / 2.0).fill(card()).child(icon(s, st.rune_icon(b.sub_style), name(b.sub_style), emblem, 0.0)));
     let head = |w: f32, id: i64, style: i64, size: f32| row().w(w).h(22.0).items_center().justify_center().child(label(name(id), size, 600.0, tree(style)).max_lines(1));
-    let names = row().w_full().justify_between().items_center().child(head(w1, b.primary.first().copied().unwrap_or(0), b.primary_style, if u < 1.0 { 14.5 } else { 16.0 })).child(head(w2, b.sub_style, b.sub_style, if u < 1.0 { 13.0 } else { 14.0 })).child(row().w(w3).h(22.0).justify_center().items_center().children(choices(s, st, b, u).filter(|_| s.view.look != Look::Game)));
+    let names = row().w_full().justify_between().items_center().child(head(w1, b.primary.first().copied().unwrap_or(0), b.primary_style, if u < 1.0 { 14.5 } else { 16.0 })).child(head(w2, b.sub_style, b.sub_style, if u < 1.0 { 13.0 } else { 14.0 })).child(row().w(w3));
     let maps = row().w_full().justify_between().child(column(s, &first, None, w1, h, Some(tree(b.primary_style)))).child(right).child(column(s, &shards, None, w3, h, None));
     col().w(width).px(pad).pt(10.0).pb(8.0).gap(4.0).radius(12.0).fill(card()).child(names).child(maps)
 }
 
-/// Other pages that are played into this enemy, or the champion's two ways to play.
-fn choices(s: &State, st: &Statics, b: &Build, u: f32) -> Option<El> {
-    let (v, z) = (&s.view, if u < 1.0 { 19.0 } else { 24.0 });
-    let pill = |key: String, path: Option<String>, name: &str, on: bool| {
-        let e = button(row(), key, name).size(z, z).radius(z / 2.0).center().help(name).hover_brightness(1.3).child(pic(s, path, z - 4.0, z / 2.0 - 2.0));
-        if on { e.outline(2.0, 0.0, light()) } else { e.opacity(0.6) }
+pub fn count(v: &View) -> usize { let ways = ways(v).len(); if ways > 0 { ways } else { 1 + alt_pages(v).len() } }
+
+pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool) -> El {
+    let v = &s.view;
+    let name = |id: i64| st.runes.get(&id).map_or("", |r| r.0.as_str());
+    let z = if small { 28.0 } else { 34.0 };
+    let one = |key: String, say: String, rune: i64, second: Option<El>, words: El, on: bool| {
+        let e = button(row(), key, say).a11y_selected(on).w_full().h(if small { 44.0 } else { 50.0 }).px(if small { 8.0 } else { 12.0 }).gap(8.0).radius(10.0).items_center().fill(card()).hover_fill(theme().control_off)
+            .child(pic(s, st.rune_icon(rune), z, z / 2.0)).children(second).child(el().grow(1.0)).child(words);
+        if on { e.border(1.5, light()) } else { e }
     };
-    let line = |all: Vec<El>| row().gap(if u < 1.0 { 3.0 } else { 5.0 }).children(all);
+    let won = |games: i64, wins: i64| {
+        if games < TOO_FEW { return label("Few games", 13.5, 400.0, dim()) }
+        row().gap(4.0).items_center().child(label(percent(games, wins), if small { 13.5 } else { 14.5 }, 600.0, ink())).child(label(format!("of {}", thousands(games)), if small { 13.0 } else { 14.0 }, 400.0, dim()))
+    };
     let ways = ways(v);
-    if !ways.is_empty() {
+    let all: Vec<El> = if !ways.is_empty() {
         let now = v.style.as_ref().map(|x| x.name);
-        return Some(line(ways.into_iter().enumerate().map(|(i, (set, way))| pill(format!("way-{i}"), way.core.first().map(|&i| st.item_icon(i)), way.name, now == set.as_ref().map(|x| x.name))
-            .on_press(move |s: &mut State| s.apply_style(set.clone()))).collect()))
-    }
-    let other = alt_pages(v);
-    if other.is_empty() { return None }
-    let usual = v.build.as_deref().unwrap_or(b);
-    let pages = [(usual.primary.first().copied(), usual.rune_games, usual.rune_wins, None)].into_iter().chain(other.into_iter().map(|p| (p.primary.first().copied(), p.games, p.wins, Some(p))));
-    Some(line(pages.enumerate().map(|(i, (key, games, wins, page))| {
-        let key = key.unwrap_or(0);
-        let on = match (&v.page, &page) { (None, None) => true, (Some(a), Some(b)) => a.primary.first() == b.primary.first() && a.sub_style == b.sub_style, _ => false };
-        pill(format!("page-{i}"), st.rune_icon(key), st.runes.get(&key).map_or("", |r| &r.0), on).help_row(format!("{} won, {} games", percent(games, wins), thousands(games))).on_press(move |s: &mut State| s.apply_page(page.clone()))
-    }).collect()))
+        ways.into_iter().enumerate().map(|(i, (set, way))| {
+            let on = now == set.as_ref().map(|x| x.name);
+            let key = way.page.as_ref().map_or(&b.primary, |p| &p.primary).first().copied().unwrap_or(0);
+            let core = way.core.first().map(|&i| pic(s, Some(st.item_icon(i)), z - 8.0, 4.0));
+            one(format!("way-{i}"), way.name.into(), key, core, label(way.name, 14.5, 600.0, ink()), on).on_press(move |s: &mut State| s.apply_style(set.clone()))
+        }).collect()
+    } else {
+        let usual = v.build.as_deref().unwrap_or(b);
+        let first = (usual.primary.first().copied(), usual.sub_style, usual.rune_games, usual.rune_wins, None);
+        [first].into_iter().chain(alt_pages(v).into_iter().map(|p| (p.primary.first().copied(), p.sub_style, p.games, p.wins, Some(p)))).enumerate().map(|(i, (key, sub, games, wins, page))| {
+            let key = key.unwrap_or(0);
+            let on = match (&v.page, &page) { (None, None) => true, (Some(a), Some(b)) => a.primary.first() == b.primary.first() && a.sub_style == b.sub_style, _ => false };
+            one(format!("page-{i}"), format!("{} and {}", name(key), name(sub)), key, Some(pic(s, st.rune_icon(sub), 18.0, 0.0)), won(games, wins), on).help(format!("{} and {}", name(key), name(sub))).on_press(move |s: &mut State| s.apply_page(page.clone()))
+        }).collect()
+    };
+    let across = if down { 1 } else { all.len() };
+    columns(all, across, 8.0)
 }
 
 #[cfg(test)]

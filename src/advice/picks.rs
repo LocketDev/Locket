@@ -82,6 +82,36 @@ pub fn blind(champion: i64, lane: usize, table: &[(i64, i64, i64)], lanes: &Lane
     Some(Blind { chance, spread, fears: fears.into_iter().map(|f| f.0).collect() })
 }
 
+/// Whom you'd least like to meet with this champion: how often they're met times how badly it goes. The hardest first.
+pub fn hardest(champion: i64, lane: usize, table: &[(i64, i64, i64)], lanes: &Lanes, n: usize) -> Vec<(i64, i64, i64)> {
+    let mine = lanes.win_rate(champion, lane);
+    let mut all: Vec<_> = table.iter().filter(|t| t.1 >= 30).filter_map(|&t| {
+        let cost = lanes.share(t.0, lane) * (0.5 - matchup::adjusted(t.1, t.2, mine, lanes.win_rate(t.0, lane)));
+        (cost > 0.0).then_some((t, cost))
+    }).collect();
+    all.sort_by(|a, b| b.1.total_cmp(&a.1));
+    all.truncate(n);
+    let mut all: Vec<_> = all.into_iter().map(|a| a.0).collect();
+    all.sort_by(|a, b| rate(a).total_cmp(&rate(b)));
+    all
+}
+
+/// The best and the hardest matchups of a champion, among those with enough games to say so.
+pub fn extremes(table: &[(i64, i64, i64)], n: usize) -> [Vec<(i64, i64, i64)>; 2] {
+    let mut all: Vec<_> = table.iter().copied().filter(|t| t.1 >= 500).collect();
+    all.sort_by(|a, b| rate(b).total_cmp(&rate(a)));
+    if all.len() < 2 * n { return Default::default() }
+    [all[..n].to_vec(), all.iter().rev().take(n).copied().collect()]
+}
+
+fn rate(t: &(i64, i64, i64)) -> f64 { t.2 as f64 / t.1.max(1) as f64 }
+
+/// A champion is met in one of this many games in a lane.
+pub fn met(champion: i64, lane: usize, lanes: &Lanes) -> Option<i64> {
+    let share = lanes.share(champion, lane);
+    (share > 0.001).then(|| (1.0 / share).round() as i64)
+}
+
 /// Your champions into a known enemy laner: best adjusted win rate first (F6).
 pub fn against(pool: &[i64], enemy: i64, lane: usize, tables: &Tables, lanes: &Lanes) -> Vec<Choice> {
     let theirs = lanes.win_rate(enemy, lane);
@@ -219,6 +249,18 @@ mod tests {
     }
 
     fn tables_mid(rows: &[(i64, Vec<(i64, i64, i64)>)]) -> Tables { rows.iter().cloned().collect() }
+
+    #[test]
+    fn whom_to_fear_weighs_how_often_you_meet_them() {
+        let lanes = lanes_mid(&[(1, 1000, 500), (2, 6000, 3000), (3, 200, 100), (4, 2800, 1400)]);
+        // The rare one is the worst lane, but the common one costs more games.
+        let table = [(2, 4000, 1800), (3, 4000, 1600), (4, 4000, 2200)];
+        assert_eq!(hardest(1, MID, &table, &lanes, 1), [(2, 4000, 1800)]);
+        assert_eq!(hardest(1, MID, &table, &lanes, 4), [(3, 4000, 1600), (2, 4000, 1800)], "shown the hardest first, without the good ones");
+        assert_eq!((met(4, MID, &lanes), met(99, MID, &lanes)), (Some(4), None));
+        assert_eq!(extremes(&table, 1), [vec![(4, 4000, 2200)], vec![(3, 4000, 1600)]]);
+        assert_eq!(extremes(&table, 2), [vec![], vec![]], "three can't be two best and two worst");
+    }
 
     #[test]
     fn a_champion_you_know_beats_a_slightly_better_stranger() {

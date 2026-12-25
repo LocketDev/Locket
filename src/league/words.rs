@@ -27,8 +27,9 @@ pub fn lines(html: &str) -> Vec<Line> {
         match (tag.0, tag.1.as_str()) {
             (_, "br" | "li" | "stats" | "maintext") => {
                 let text = now.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").split_whitespace().collect::<Vec<_>>().join(" ");
-                // Numbers Riot fills in by itself are left as `{{ this }}` or `@this@`.
-                if text.chars().any(char::is_alphanumeric) && !text.contains("{{") && !text.contains('@') { all.push(if stats { Line::Stat(text) } else if named { Line::Name(text) } else { Line::Text(text) }) }
+                // Numbers Riot fills in by itself are left as `{{ this }}` or `@this@`. A line all in quotes is a story.
+                let story = text.len() > 1 && text.starts_with(['\'', '"', '‘', '“']) && text.ends_with(['\'', '"', '’', '”']);
+                if !story && text.chars().any(char::is_alphanumeric) && !text.contains("{{") && !text.contains('@') { all.push(if stats { Line::Stat(text) } else if named { Line::Name(text) } else { Line::Text(text) }) }
                 (now, named) = (String::new(), true);
                 if tag.1 == "stats" { stats = !tag.0 }
             }
@@ -83,6 +84,7 @@ mod tests {
         assert_eq!(say("While Flash is on cooldown it is <i>Hexflash</i>.<br><br><i>Hexflash</i>: Channel for 2s."), ["While Flash is on cooldown it is Hexflash.", "Hexflash: Channel for 2s."]);
         assert_eq!(say("Deals {{ damage }} more.<br><passive>Sear:</passive> burns &amp; slows"), ["Sear: burns & slows"]);
         assert_eq!(say("Gain <lol-uikit-tooltipped-keyword key='X'>adaptive</lol-uikit-tooltipped-keyword> force"), ["Gain adaptive force"]);
+        assert_eq!(say("Cooldown: 20s<br><br><i>'We called them the Thunderlords.'</i>"), ["Cooldown: 20s"]);
         assert!(say("").is_empty());
     }
 }

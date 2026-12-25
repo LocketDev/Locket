@@ -1,6 +1,5 @@
 //! What to do about each ability of the enemy laner with your own kit, decided before the game (F8).
 //! Worked out in `design/duels.js` first; `duels.txt` holds what every champion can do, and is written by `design/duels-build.js`.
-#![allow(dead_code)] // No screen uses it yet.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -16,14 +15,24 @@ pub struct Answer {
     /// "Your W stuns them instead"
     pub say: String,
     /// The ability of theirs this is about, and yours to use on it, in order.
-    pub theirs: char,
-    pub yours: Vec<char>,
+    pub theirs: &'static Threat,
+    pub yours: Vec<&'static Tool>,
+    /// You hit from a distance.
+    pub far: bool,
+    /// How `play` acts it out: `PLAIN` when nothing of yours helps.
+    pub scene: &'static str,
     score: i32,
-    scene: &'static str,
 }
 
-struct Tool { key: char, does: &'static str, shape: &'static str, cd: u32, flies: bool }
-struct Threat { key: char, back: u32, flies: bool, extra: bool, story: &'static str, what: &'static str, is: Vec<&'static str>, when: &'static str }
+#[derive(Debug, PartialEq)]
+pub struct Tool { pub key: char, does: &'static str, pub shape: &'static str, cd: u32, flies: bool }
+
+/// `story` is what happens to it, `what` what it looks like, or how many it stacks.
+#[derive(Debug, PartialEq)]
+pub struct Threat { pub key: char, pub back: u32, flies: bool, extra: bool, pub story: &'static str, pub what: &'static str, is: Vec<&'static str>, when: &'static str }
+
+impl Threat { pub fn is(&self, kind: &str) -> bool { self.is.contains(&kind) } }
+
 struct Kit { far: bool, casts: bool, tools: Vec<Tool>, threats: Vec<Threat> }
 
 fn read(line: &'static str) -> Option<(i64, Kit)> {
@@ -59,27 +68,27 @@ fn spell(say: &str) -> String {
 }
 
 /// The answers to one ability, collected with the best not yet first.
-struct Found { theirs: char, cc: bool, all: Vec<Answer> }
+struct Found { theirs: &'static Threat, far: bool, cc: bool, all: Vec<Answer> }
 
 impl Found {
-    fn add(&mut self, scene: &'static str, score: i32, tone: Tone, head: impl Into<String>, say: impl AsRef<str>, yours: &[&Tool]) {
-        self.all.push(Answer { tone, head: head.into(), say: spell(say.as_ref()), theirs: self.theirs, yours: yours.iter().map(|t| t.key).collect(), score: score + if self.cc { 4 } else { 0 }, scene });
+    fn add(&mut self, scene: &'static str, score: i32, tone: Tone, head: impl Into<String>, say: impl AsRef<str>, yours: &[&'static Tool]) {
+        self.all.push(Answer { tone, head: head.into(), say: spell(say.as_ref()), theirs: self.theirs, yours: yours.to_vec(), far: self.far, scene, score: score + if self.cc { 4 } else { 0 } });
     }
 }
 
-fn options(me: &Kit, enemy: i64, foe: &Kit, t: &Threat) -> Vec<Answer> {
+fn options(me: &'static Kit, enemy: i64, foe: &Kit, t: &'static Threat) -> Vec<Answer> {
     use Tone::*;
-    let is = |w: &str| t.is.contains(&w);
+    let is = |w: &str| t.is(w);
     let (cc, k, only) = (is("cc"), t.key, t.key == 'R');
     let soon = |x: &Tool| x.cd * 10 <= t.back * 22;
     // No long cooldown for a small poke.
     let worth = |x: &Tool| (x.key != 'R' || only) && (cc || only || t.back == 0 || soon(x));
-    let own = |uses: &[&str]| -> Vec<&Tool> { uses.iter().flat_map(|u| me.tools.iter().filter(move |x| x.does == *u)).collect() };
+    let own = |uses: &[&str]| -> Vec<&'static Tool> { uses.iter().flat_map(|u| me.tools.iter().filter(move |x| x.does == *u)).collect() };
     let one = |uses: &[&str]| own(uses).into_iter().find(|x| worth(x));
     let basic = |uses: &[&str]| own(uses).into_iter().find(|x| x.key != 'R');
     let (poke, aim) = (basic(&["poke"]), basic(&["catch", "grab"]));
     let any = aim.or_else(|| own(&["catch", "grab"]).first().copied());
-    let mut f = Found { theirs: k, cc, all: vec![] };
+    let mut f = Found { theirs: t, far: me.far, cc, all: vec![] };
 
     let defend = |f: &mut Found| {
         if let Some(x) = one(&["shield"]) { f.add("shield", 88, Beat, "Shield it", format!("Your {} soaks up their {k}", x.key), &[x]) }
@@ -171,14 +180,14 @@ fn options(me: &Kit, enemy: i64, foe: &Kit, t: &Threat) -> Vec<Answer> {
         if let Some(d) = d { f.add("nodash", 72, Wait, "Keep your dash", format!("Your {} fails in their {k}", d.key), &[d]) }
     }
     f.all.sort_by_key(|a| -a.score);
-    f.all.push(plain(foe, t));
+    f.all.push(plain(me.far, foe, t));
     f.all
 }
 
-const PLAIN: &str = "";
+pub const PLAIN: &str = "";
 
 /// Nothing of yours helps: what to do about the ability itself.
-fn plain(foe: &Kit, t: &Threat) -> Answer {
+fn plain(far: bool, foe: &Kit, t: &'static Threat) -> Answer {
     use Tone::*;
     let (k, back) = (t.key, t.back);
     let both = foe.threats.iter().any(|o| !std::ptr::eq(o, t) && o.key == k && o.story == "over");
@@ -194,7 +203,7 @@ fn plain(foe: &Kit, t: &Threat) -> Answer {
         (_, "shield" | "mist") => (42, Wait, "Save your damage", format!("Their {k} takes it now")),
         (_, "thorns") => (44, Wait, "Stop hitting", format!("Their {k} hurts you back")),
         (_, "hide" | "smoke") => (43, Out, "Back off", format!("Their {k} hides them")),
-        (_, "clone") if t.is.contains(&"away") => (43, Out, "Watch the shadow", format!("They can swap to it after {k}")),
+        (_, "clone") if t.is("away") => (43, Out, "Watch the shadow", format!("They can swap to it after {k}")),
         (_, "clone") => (43, Wait, "One is a fake", "Look before you use anything".into()),
         (_, "grow" | "aura") => (44, Out, "Keep your distance", format!("Until their {k} ends")),
         (_, "strike" | "ready") => (45, Out, "Step out", if k == 'P' { "Their next hit hurts".into() } else { format!("Their next hit in {k} hurts") }),
@@ -202,8 +211,12 @@ fn plain(foe: &Kit, t: &Threat) -> Answer {
         (_, "bomb") => (45, Out, "Step away", format!("Their {k} on you is about to blow")),
         _ => (44, Out, "Step out", format!("Their {k} is ready")),
     };
-    Answer { tone, head: head.into(), say: spell(&say), theirs: k, yours: vec![], score, scene: PLAIN }
+    Answer { tone, head: head.into(), say: spell(&say), theirs: t, yours: vec![], far, scene: PLAIN, score }
 }
+
+/// Every champion there's something to say about.
+#[cfg(test)]
+pub fn everyone() -> Vec<i64> { include_str!("duels.txt").lines().filter(|l| !l.starts_with('#')).map(|l| read(l).unwrap_or_else(|| panic!("{l}")).0).collect() }
 
 /// What to do in this matchup, the most useful first: at most three.
 pub fn answers(me: i64, enemy: i64) -> Vec<Answer> {
@@ -213,10 +226,10 @@ pub fn answers(me: i64, enemy: i64) -> Vec<Answer> {
     let (mut used, mut out): (Vec<char>, Vec<Answer>) = (vec![], vec![]);
     for (t, all) in found {
         // One row per ability, unless there's more to say.
-        if out.iter().any(|o| o.theirs == t.key && (all[0].scene == PLAIN || o.scene == all[0].scene)) { continue }
-        let Some(a) = all.into_iter().find(|a| a.yours.first().is_none_or(|k| !used.contains(k))) else { continue };
-        if a.scene == PLAIN && (t.extra || t.is.contains(&"nodash") && !out.is_empty()) { continue }
-        used.extend(a.yours.first());
+        if out.iter().any(|o| o.theirs.key == t.key && (all[0].scene == PLAIN || o.scene == all[0].scene)) { continue }
+        let Some(a) = all.into_iter().find(|a| a.yours.first().is_none_or(|x| !used.contains(&x.key))) else { continue };
+        if a.scene == PLAIN && (t.extra || t.is("nodash") && !out.is_empty()) { continue }
+        used.extend(a.yours.first().map(|x| x.key));
         out.push(a);
     }
     out.sort_by_key(|a| -a.score);
@@ -235,7 +248,7 @@ mod tests {
     const YASUO: i64 = 157;
     const SIVIR: i64 = 15;
 
-    fn first(me: i64, enemy: i64) -> (String, char, Vec<char>) { let a = answers(me, enemy).remove(0); (format!("{}. {}", a.head, a.say), a.theirs, a.yours) }
+    fn first(me: i64, enemy: i64) -> (String, char, Vec<char>) { let a = answers(me, enemy).remove(0); (format!("{}. {}", a.head, a.say), a.theirs.key, a.yours.iter().map(|t| t.key).collect()) }
 
     #[test]
     fn the_answer_comes_from_both_kits() {
@@ -249,16 +262,16 @@ mod tests {
     /// Every pair, written down so it can be laid beside what `design/duels-build.js` says.
     #[test]
     fn every_pair_has_something_short_to_say() {
-        let ids: Vec<i64> = include_str!("duels.txt").lines().filter(|l| !l.starts_with('#')).map(|l| read(l).unwrap_or_else(|| panic!("{l}")).0).collect();
+        let ids = everyone();
         assert_eq!(ids.len(), 173);
         let mut lines = vec![];
         for &me in &ids { for &enemy in ids.iter().filter(|e| **e != me) {
             let all = answers(me, enemy);
             assert!((1..=3).contains(&all.len()), "{me} into {enemy}");
-            let key = |a: &Answer, i: usize| a.yours.get(i).copied().unwrap_or('-');
+            let key = |a: &Answer, i: usize| a.yours.get(i).map_or('-', |t| t.key);
             lines.push(std::iter::once(format!("{me}|{enemy}")).chain(all.iter().map(|a| {
                 assert!(a.head.len() <= 23 && a.say.len() <= 40, "{a:?}");
-                format!("{}/{}/{}/{}/{}/{}", a.theirs, if a.tone == Tone::Beat { "answer".into() } else { format!("{:?}", a.tone).to_lowercase() }, a.head, a.say, key(a, 0), key(a, 1))
+                format!("{}/{}/{}/{}/{}/{}", a.theirs.key, if a.tone == Tone::Beat { "answer".into() } else { format!("{:?}", a.tone).to_lowercase() }, a.head, a.say, key(a, 0), key(a, 1))
             })).collect::<Vec<_>>().join("|"));
         } }
         lines.sort();

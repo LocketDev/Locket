@@ -1,208 +1,45 @@
-//! The in-game panel (F16): a small click-through window over League, drawn by GDI+ without the
-//! GPU or Rune. It never takes focus, never takes a click, never plays a sound and never hooks.
-//! The tray process shows it; drawing and layout are pure enough to test without League.
+//! The marks over the game (F16): small click-through windows over League, drawn by GDI+ without the
+//! GPU or Rune. They never take focus, never take a click, never play a sound and never hook.
+//! The tray process shows them. What they show and where is decided in `hud`.
 
-use crate::cards::{Act, Cue, Scene};
-use crate::scene::{self, Mark};
-use crate::live::{Frame, Later, Next, Show, Strong};
-use crate::power;
+use crate::hud::{Face, Op, Piece, Side};
 use std::collections::HashMap;
 use std::ffi::c_void;
 #[cfg(test)]
 use std::path::Path;
 
-// ---------------------------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------------------------
-
-/// An image the panel asks for; the caller hands back PNG bytes, or `None` while it has none.
+/// A picture a mark needs; the caller hands back the file's bytes, or `None` while it has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Icon {
-    Champion(i64),
-    Item(i64),
-    Ability(i64, char),
-}
+pub enum Pic { Item(i64), /** League's own atlas of HUD art. */ Hud }
 
 /// Premultiplied BGRA pixels, top row first.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Image {
-    pub width: i32,
-    pub height: i32,
-    pub pixels: Vec<u32>,
-}
+pub struct Image { pub width: i32, pub height: i32, pub pixels: Vec<u32> }
 
 pub struct Game {
     /// Client area on screen: left, top, right, bottom, physical pixels.
     pub rect: (i32, i32, i32, i32),
 }
 
-const PANEL_W: f32 = 259.0; // the minimap's width on the 1366 x 768 mockup
-const PAD_X: f32 = 12.0;
-const PAD_Y: f32 = 10.0;
-const CONTENT_W: f32 = PANEL_W - 2.0 * PAD_X; // 235
-const GAP: f32 = 10.0;
-const CUE_H: f32 = 24.0;
-const CUE_GAP: f32 = 6.0;
-const FOES_H: f32 = 43.0; // 38 face + 5 for the key cap hanging below
-const BUY_LINE: f32 = 1.0;
-const BUY_PAD: f32 = 10.0;
-const BUY_PRICES_H: f32 = 30.0;
-const BUY_SAVING_H: f32 = 40.0;
-const SCENE_STAGE_H: f32 = scene::HEIGHT;
-const SCENE_SAY_H: f32 = 34.0;
-const SCENE_H: f32 = SCENE_STAGE_H + SCENE_SAY_H; // 96
-const SCENE_GAP: f32 = 8.0;
-const REST_COL_GAP: f32 = 6.0;
-const REST_ICON: f32 = 34.0;
-const REST_PRICE_H: f32 = 18.0; // 15 px * 1.2
-const REST_SMALL_H: f32 = 16.2; // 13.5 px * 1.2
-const REST_FACES_H: f32 = 18.0;
-const REST_GAP: f32 = 2.0;
-const SKILLS_H: f32 = 24.0;
-const STRONG_H: f32 = 28.0;
-const BARS_H: f32 = 64.0;
-const LOADING_W: f32 = 440.0;
-const LOADING_PAD: f32 = 14.0;
-const LOADING_RING: f32 = 6.0;
-const LOADING_CARD_W: f32 = (LOADING_W - 2.0 * LOADING_RING - 2.0 * LOADING_PAD - SCENE_GAP) / 2.0; // 196
-const LOADING_BOX_H: f32 = 2.0 * LOADING_PAD + SCENE_H; // 124
-const LOADING_H: f32 = 2.0 * LOADING_RING + LOADING_BOX_H; // 136, and more with the bars
-const LOADING_EMPTY_H: f32 = 2.0 * LOADING_RING + 2.0 * LOADING_PAD; // 40
+/// League's own fonts, as files, when they're on this PC.
+#[derive(Default, PartialEq)]
+pub struct Fonts { pub league: Option<Vec<u8>>, pub small: Option<Vec<u8>> }
 
-fn cues_h(n: usize) -> f32 { let n = n.min(2) as f32; if n <= 0.0 { 0.0 } else { n * CUE_H + (n - 1.0) * CUE_GAP } }
-
-fn buy_h(next: &Next) -> f32 {
-    let content = match next {
-        Next::Prices(v) => if v.is_empty() { 0.0 } else { BUY_PRICES_H },
-        Next::Saving { .. } => BUY_SAVING_H,
-    };
-    BUY_LINE + BUY_PAD + content
-}
-
-fn rest_cell_h(l: &Later) -> f32 {
-    let mut h = REST_ICON + REST_GAP + REST_PRICE_H;
-    if !l.why.is_empty() {
-        h += REST_GAP + REST_SMALL_H;
-        if !l.against.is_empty() { h += REST_GAP + REST_FACES_H; }
-    }
-    h
-}
-
-fn rest_h(later: &[Later]) -> f32 { later.iter().take(3).map(rest_cell_h).fold(0.0, f32::max) }
-
-fn scenes_h(n: usize) -> f32 { let n = n.min(2) as f32; if n <= 0.0 { 0.0 } else { n * SCENE_H + (n - 1.0) * SCENE_GAP } }
-
-fn stacked_h(blocks: &[f32]) -> f32 { 2.0 * PAD_Y + blocks.iter().sum::<f32>() + GAP * blocks.len().saturating_sub(1) as f32 }
-
-fn small_blocks(frame: &Frame) -> Vec<f32> {
-    let mut hs = vec![];
-    if !frame.cues.is_empty() { hs.push(cues_h(frame.cues.len())); }
-    else if !frame.foes.is_empty() { hs.push(FOES_H); }
-    if frame.strong.is_some() { hs.push(STRONG_H); }
-    if let Some(n) = &frame.next { hs.push(buy_h(n)); }
-    hs
-}
-
-fn full_blocks(frame: &Frame) -> Vec<f32> {
-    let mut hs = vec![];
-    if !frame.cues.is_empty() { hs.push(scenes_h(frame.cues.len())); }
-    if frame.strong.is_some() { hs.push(STRONG_H); }
-    if let Some(n) = &frame.next { hs.push(buy_h(n)); }
-    if !frame.later.is_empty() { hs.push(rest_h(&frame.later)); }
-    if frame.skills.is_some() { hs.push(SKILLS_H); }
-    hs
-}
-
-/// Width and height of the panel for this frame, in physical pixels.
-pub fn size(frame: &Frame, scale: f32) -> (i32, i32) {
-    let s = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
-    let h = match frame.show {
-        Show::Loading => if frame.cues.is_empty() { LOADING_EMPTY_H } else { LOADING_H + if frame.strong.is_some() { SCENE_GAP + BARS_H } else { 0.0 } },
-        Show::Small => stacked_h(&small_blocks(frame)),
-        Show::Full => stacked_h(&full_blocks(frame)),
-    };
-    let w = if frame.show == Show::Loading { LOADING_W } else { PANEL_W };
-    ((w * s).round().max(1.0) as i32, (h * s).round().max(1.0) as i32)
-}
-
-/// 1.0 at 768 px high with the minimap 259 px wide. `minimap` scales the panel with a resized minimap.
-pub fn scale(game_height: i32, minimap: f32) -> f32 {
-    let h = if game_height > 0 { game_height as f32 / 768.0 } else { 1.0 };
-    let m = if minimap.is_finite() && minimap > 0.0 { minimap } else { 1.0 };
-    (h * m).max(0.05)
-}
-
-/// Where the panel sits inside the game's client area (left, top, right, bottom, physical pixels).
-/// Flush with the minimap's side, above the ally portraits, growing upwards; Loading is centred.
-pub fn place(show: Show, size: (i32, i32), game: (i32, i32, i32, i32), minimap: f32, left: bool) -> (i32, i32) {
-    let (gl, gt, gr, gb) = game;
-    let gw = (gr - gl).max(1);
-    let gh = (gb - gt).max(1);
-    let (w, h) = size;
-    let m = if minimap.is_finite() && minimap > 0.0 { minimap } else { 1.0 };
-    let (x, y) = match show {
-        Show::Loading => (gl + (gw - w) / 2, gt + (gh - h) / 2),
-        Show::Small | Show::Full => {
-            let hs = gh as f32 / 768.0;
-            // 312/768 of the height above the bottom in the mockup; more if the minimap is bigger.
-            let base = 312.0 * hs;
-            let above_minimap = (259.0 * m + 53.0) * hs;
-            let bottom_gap = base.max(above_minimap).round() as i32;
-            let x = if left { gl } else { gr - w };
-            (x, gb - bottom_gap - h)
-        }
-    };
-    let x = x.clamp(gl, (gr - w).max(gl));
-    let y = y.clamp(gt, (gb - h).max(gt));
-    (x, y)
-}
+struct Family { family: GpFontFamily, /** How high letters stand, for a size of 1. */ up: f32 }
 
 pub struct Painter {
-    fonts: HashMap<(i32, bool), GpFont>,
-    icons: HashMap<(Icon, i32), GpImage>,
+    fonts: HashMap<(i32, Face), GpFont>,
+    /// Pictures at the size they're drawn: the picture, then pixels wide and high.
+    pics: HashMap<(Pic, i32, i32), GpImage>,
     format: GpStringFormat,
-    regular: Option<GpFontFamily>,
-    semibold: Option<GpFontFamily>,
-    _faces: Faces, // after the families made from it
-    _token: Token, // last: GDI+ shuts down after every object above is gone
+    league: Family,
+    small: Family,
 }
 
 pub struct Panel {
     hwnd: isize,
     /// Window handles belong to the thread that made them; this stops Panel moving between threads.
     _thread: std::marker::PhantomData<*mut c_void>,
-}
-
-// ---------------------------------------------------------------------------------------------
-// The window's colours (ARGB, as GDI+ wants them)
-// ---------------------------------------------------------------------------------------------
-
-const GROUND: u32 = 0xFF121315;
-const RAISED: u32 = 0xFF232428;
-const RAISED_DARK: u32 = 0xFF18191C;
-const TEXT: u32 = 0xFFEFF0F2;
-const DIM: u32 = 0xFFA3A6AC;
-const ACCENT: u32 = 0xFFDDDEE1;
-const INK: u32 = 0xFF121315;
-const GOOD: u32 = 0xFF72CF90;
-const HARD: u32 = 0xFFF9836B;
-const GOLD: u32 = 0xFFE2BE72;
-const LOAD_RING: u32 = 0xFF0A0B0C;
-
-fn fade(color: u32, a: f32) -> u32 {
-    let alpha = ((color >> 24) as f32 * a.clamp(0.0, 1.0)).round().clamp(0.0, 255.0) as u32;
-    (color & 0x00FF_FFFF) | (alpha << 24)
-}
-
-/// "2,000" from 2000.
-fn gold(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(','); }
-        out.push(c);
-    }
-    if n < 0 { format!("-{out}") } else { out }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -270,6 +107,8 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn SetThreadDpiAwarenessContext(ctx: isize) -> isize;
     fn GetForegroundWindow() -> isize;
+    fn FindWindowW(class: *const u16, title: *const u16) -> isize;
+    fn GetWindowTextW(hwnd: isize, buf: *mut u16, max: i32) -> i32;
     fn GetClassNameW(hwnd: isize, buf: *mut u16, max: i32) -> i32;
     fn IsIconic(hwnd: isize) -> i32;
     fn GetClientRect(hwnd: isize, rect: *mut Rect) -> i32;
@@ -315,7 +154,7 @@ const UNIT_PIXEL: i32 = 2;
 const SMOOTHING_ANTIALIAS: i32 = 4;
 const PIXEL_OFFSET_HIGH_QUALITY: i32 = 2;
 const INTERPOLATION_HIGH_QUALITY_BICUBIC: i32 = 7;
-const TEXT_RENDER_ANTIALIAS_GRID_FIT: i32 = 3;
+const TEXT_RENDER_ANTIALIAS: i32 = 4;
 const COMPOSITING_SOURCE_OVER: i32 = 0;
 const COMPOSITING_QUALITY_HIGH: i32 = 2;
 const FLUSH_SYNC: i32 = 1;
@@ -332,21 +171,6 @@ struct ColorMatrix { m: [[f32; 5]; 5] }
 #[repr(C)]
 struct Guid { data1: u32, data2: u16, data3: u16, data4: [u8; 8] }
 
-const IDENTITY_MATRIX: ColorMatrix = ColorMatrix { m: [
-    [1.0, 0.0, 0.0, 0.0, 0.0],
-    [0.0, 1.0, 0.0, 0.0, 0.0],
-    [0.0, 0.0, 1.0, 0.0, 0.0],
-    [0.0, 0.0, 0.0, 1.0, 0.0],
-    [0.0, 0.0, 0.0, 0.0, 1.0],
-] };
-// CSS filter: grayscale(1) brightness(.5): grey luminance times one half.
-const GRAY_MATRIX: ColorMatrix = ColorMatrix { m: [
-    [0.1063, 0.3576, 0.0361, 0.0, 0.0],
-    [0.1063, 0.3576, 0.0361, 0.0, 0.0],
-    [0.1063, 0.3576, 0.0361, 0.0, 0.0],
-    [0.0, 0.0, 0.0, 1.0, 0.0],
-    [0.0, 0.0, 0.0, 0.0, 1.0],
-] };
 #[cfg(test)]
 // Windows' PNG encoder, {557CF406-1A04-11D3-9A73-0000F81EF32E}.
 const PNG_ENCODER: Guid = Guid { data1: 0x557C_F406, data2: 0x1A04, data3: 0x11D3, data4: [0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E] };
@@ -372,37 +196,21 @@ unsafe extern "system" {
     fn GdipFlush(graphics: *mut c_void, intention: i32) -> i32;
     fn GdipCreateSolidFill(color: u32, brush: *mut *mut c_void) -> i32;
     fn GdipDeleteBrush(brush: *mut c_void) -> i32;
-    fn GdipCreatePen1(color: u32, width: f32, unit: i32, pen: *mut *mut c_void) -> i32;
-    fn GdipDeletePen(pen: *mut c_void) -> i32;
-    fn GdipCreatePath(fill_mode: i32, path: *mut *mut c_void) -> i32;
-    fn GdipDeletePath(path: *mut c_void) -> i32;
-    fn GdipAddPathArc(path: *mut c_void, x: f32, y: f32, width: f32, height: f32, start: f32, sweep: f32) -> i32;
-    fn GdipAddPathLine(path: *mut c_void, x1: f32, y1: f32, x2: f32, y2: f32) -> i32;
-    fn GdipAddPathEllipse(path: *mut c_void, x: f32, y: f32, width: f32, height: f32) -> i32;
-    fn GdipAddPathRectangle(path: *mut c_void, x: f32, y: f32, width: f32, height: f32) -> i32;
-    fn GdipClosePathFigure(path: *mut c_void) -> i32;
-    fn GdipDrawPath(graphics: *mut c_void, pen: *mut c_void, path: *mut c_void) -> i32;
-    fn GdipFillPath(graphics: *mut c_void, brush: *mut c_void, path: *mut c_void) -> i32;
     fn GdipFillRectangle(graphics: *mut c_void, brush: *mut c_void, x: f32, y: f32, width: f32, height: f32) -> i32;
-    fn GdipFillEllipse(graphics: *mut c_void, brush: *mut c_void, x: f32, y: f32, width: f32, height: f32) -> i32;
-    fn GdipDrawEllipse(graphics: *mut c_void, pen: *mut c_void, x: f32, y: f32, width: f32, height: f32) -> i32;
-    fn GdipSetClipPath(graphics: *mut c_void, path: *mut c_void, combine: i32) -> i32;
-    fn GdipSetClipRect(graphics: *mut c_void, x: f32, y: f32, width: f32, height: f32, combine: i32) -> i32;
-    fn GdipResetClip(graphics: *mut c_void) -> i32;
     fn GdipDrawImageRectRectI(graphics: *mut c_void, image: *mut c_void, dx: i32, dy: i32, dw: i32, dh: i32, sx: i32, sy: i32, sw: i32, sh: i32, unit: i32, attrs: *mut c_void, callback: *mut c_void, data: *mut c_void) -> i32;
     fn GdipCreateImageAttributes(attrs: *mut *mut c_void) -> i32;
     fn GdipDisposeImageAttributes(attrs: *mut c_void) -> i32;
     fn GdipSetImageAttributesColorMatrix(attrs: *mut c_void, kind: i32, enable: i32, matrix: *const ColorMatrix, gray: *const ColorMatrix, flags: i32) -> i32;
     fn GdipCreateFontFamilyFromName(name: *const u16, collection: *mut c_void, family: *mut *mut c_void) -> i32;
     fn GdipNewPrivateFontCollection(collection: *mut *mut c_void) -> i32;
-    fn GdipDeletePrivateFontCollection(collection: *mut *mut c_void) -> i32;
     fn GdipPrivateAddMemoryFont(collection: *mut c_void, memory: *const c_void, length: i32) -> i32;
+    fn GdipGetCellAscent(family: *const c_void, style: i32, ascent: *mut u16) -> i32;
+    fn GdipGetEmHeight(family: *const c_void, style: i32, em: *mut u16) -> i32;
     fn GdipDeleteFontFamily(family: *mut c_void) -> i32;
     fn GdipCreateFont(family: *const c_void, em_size: f32, style: i32, unit: i32, font: *mut *mut c_void) -> i32;
     fn GdipDeleteFont(font: *mut c_void) -> i32;
     fn GdipMeasureString(graphics: *mut c_void, text: *const u16, length: i32, font: *const c_void, layout: *const RectF, format: *const c_void, bounds: *mut RectF, fitted: *mut i32, lines: *mut i32) -> i32;
     fn GdipDrawString(graphics: *mut c_void, text: *const u16, length: i32, font: *const c_void, layout: *const RectF, format: *const c_void, brush: *const c_void) -> i32;
-    fn GdipCreateStringFormat(flags: i32, language: u16, format: *mut *mut c_void) -> i32;
     fn GdipSetStringFormatFlags(format: *mut c_void, flags: i32) -> i32;
     fn GdipCloneStringFormat(format: *const c_void, cloned: *mut *mut c_void) -> i32;
     fn GdipDeleteStringFormat(format: *mut c_void) -> i32;
@@ -412,6 +220,7 @@ unsafe extern "system" {
 }
 
 // RAII wrappers so every GDI+ object is freed on every path, including early returns.
+
 struct Token(usize);
 impl Drop for Token { fn drop(&mut self) { /* SAFETY: token came from GdiplusStartup and is shut down once. */ unsafe { GdiplusShutdown(self.0); } } }
 struct GpImage(*mut c_void);
@@ -420,16 +229,10 @@ struct GpGraphics(*mut c_void);
 impl Drop for GpGraphics { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ graphics context, deleted once. */ unsafe { GdipDeleteGraphics(self.0); } } } }
 struct GpBrush(*mut c_void);
 impl Drop for GpBrush { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ brush, deleted once. */ unsafe { GdipDeleteBrush(self.0); } } } }
-struct GpPen(*mut c_void);
-impl Drop for GpPen { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ pen, deleted once. */ unsafe { GdipDeletePen(self.0); } } } }
-struct GpPath(*mut c_void);
-impl Drop for GpPath { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ path, deleted once. */ unsafe { GdipDeletePath(self.0); } } } }
 struct GpFont(*mut c_void);
 impl Drop for GpFont { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ font, deleted once. */ unsafe { GdipDeleteFont(self.0); } } } }
 struct GpFontFamily(*mut c_void);
 impl Drop for GpFontFamily { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ font family, deleted once. */ unsafe { GdipDeleteFontFamily(self.0); } } } }
-struct Faces(*mut c_void);
-impl Drop for Faces { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live private font collection, deleted once, after its families. */ unsafe { GdipDeletePrivateFontCollection(&mut self.0); } } } }
 struct GpStringFormat(*mut c_void);
 impl Drop for GpStringFormat { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live cloned GDI+ format, deleted once. */ unsafe { GdipDeleteStringFormat(self.0); } } } }
 struct GpAttrs(*mut c_void);
@@ -438,33 +241,41 @@ impl Drop for GpAttrs { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: l
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
 // ---------------------------------------------------------------------------------------------
-// Icons: decode PNG bytes once and keep a scaled copy per (icon, pixel size)
+// Pictures
 // ---------------------------------------------------------------------------------------------
 
-fn scale_bitmap(src: *mut c_void, px: i32) -> Option<GpImage> {
-    let (mut w, mut h) = (0u32, 0u32);
-    // SAFETY: src is a live GDI+ bitmap; w and h are valid out-pointers.
-    if unsafe { GdipGetImageWidth(src, &mut w) } != 0 || unsafe { GdipGetImageHeight(src, &mut h) } != 0 || w == 0 || h == 0 { return None; }
-    let mut raw: *mut c_void = std::ptr::null_mut();
-    // SAFETY: creates a px by px PARGB bitmap owned by GDI+ (scan0 null) or fails.
-    if unsafe { GdipCreateBitmapFromScan0(px, px, px * 4, PIXEL_FORMAT_PARGB, std::ptr::null_mut(), &mut raw) } != 0 || raw.is_null() { return None; }
-    let dst = GpImage(raw);
-    let mut gfx_raw: *mut c_void = std::ptr::null_mut();
-    // SAFETY: dst is live; GDI+ returns a graphics context or fails.
-    if unsafe { GdipGetImageGraphicsContext(dst.0, &mut gfx_raw) } != 0 || gfx_raw.is_null() { return None; }
-    let gfx = GpGraphics(gfx_raw);
-    // SAFETY: live graphics, source bitmap and target; enum values are the documented GDI+ ones.
+/// The lit level-up button in League's atlas: left, top, width, height.
+const LIT: [i32; 4] = [541, 197, 58, 56];
+
+/// Colour times `tint`, opacity times `alpha`.
+fn tinted(tint: f32, alpha: f32) -> ColorMatrix { ColorMatrix { m: std::array::from_fn(|r| std::array::from_fn(|c| if r != c { 0.0 } else { [tint, tint, tint, alpha, 1.0][r] })) } }
+/// Only its outline, all in one colour.
+fn flat(rgb: u32, alpha: f32) -> ColorMatrix {
+    let mut m = tinted(0.0, alpha);
+    for i in 0..3 { m.m[4][i] = (rgb >> (16 - 8 * i) & 255) as f32 / 255.0 }
+    m
+}
+
+/// A part of `src`, all of it without `from`, at a new size.
+fn scaled(src: *mut c_void, from: Option<[i32; 4]>, w: i32, h: i32) -> Option<GpImage> {
+    let (mut sw, mut sh, mut raw, mut gfx): (u32, u32, *mut c_void, *mut c_void) = (0, 0, std::ptr::null_mut(), std::ptr::null_mut());
+    // SAFETY: src is a live bitmap and the out-pointers are valid; both new objects are owned by their wrappers.
     unsafe {
+        if GdipGetImageWidth(src, &mut sw) != 0 || GdipGetImageHeight(src, &mut sh) != 0 || sw == 0 || sh == 0 { return None }
+        if GdipCreateBitmapFromScan0(w, h, w * 4, PIXEL_FORMAT_PARGB, std::ptr::null_mut(), &mut raw) != 0 || raw.is_null() { return None }
+        let dst = GpImage(raw);
+        if GdipGetImageGraphicsContext(dst.0, &mut gfx) != 0 || gfx.is_null() { return None }
+        let gfx = GpGraphics(gfx);
+        let [x, y, fw, fh] = from.unwrap_or([0, 0, sw as i32, sh as i32]);
+        if x + fw > sw as i32 || y + fh > sh as i32 { return None }
         GdipSetInterpolationMode(gfx.0, INTERPOLATION_HIGH_QUALITY_BICUBIC);
-        GdipSetSmoothingMode(gfx.0, SMOOTHING_ANTIALIAS);
-        GdipSetCompositingMode(gfx.0, COMPOSITING_SOURCE_OVER);
-        GdipSetCompositingQuality(gfx.0, COMPOSITING_QUALITY_HIGH);
+        GdipSetPixelOffsetMode(gfx.0, PIXEL_OFFSET_HIGH_QUALITY);
         GdipGraphicsClear(gfx.0, 0);
-        GdipDrawImageRectRectI(gfx.0, src, 0, 0, px, px, 0, 0, w as i32, h as i32, UNIT_PIXEL, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+        GdipDrawImageRectRectI(gfx.0, src, 0, 0, w, h, x, y, fw, fh, UNIT_PIXEL, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
         GdipFlush(gfx.0, FLUSH_SYNC);
+        drop(gfx);
+        Some(dst)
     }
-    drop(gfx);
-    Some(dst)
 }
 
 /// The middle of a champion's art, `w` by `h`, as RGBA. Windows reads the JPEG, as the window's own library is built without.
@@ -479,8 +290,8 @@ pub fn art(jpeg: &[u8], w: i32, h: i32) -> Option<Vec<u8>> {
     // SAFETY: src is live and the out-pointers are valid.
     if unsafe { GdipGetImageWidth(src.0, &mut sw) } != 0 || unsafe { GdipGetImageHeight(src.0, &mut sh) } != 0 || sw < 100 || sh < 100 { return None }
     // Riot centres these on the champion, with the face in the upper half.
-    let high = sh as i32 * 5 / 6;
-    let wide = (high * w / h).min(sw as i32);
+    let wide = (sh as i32 * w / h).min(sw as i32);
+    let high = wide * h / w;
     let mut out = vec![0u32; (w * h) as usize];
     let (mut raw, mut gfx): (*mut c_void, *mut c_void) = (std::ptr::null_mut(), std::ptr::null_mut());
     // SAFETY: the bitmap borrows `out`, which is w * h pixels and outlives it; both objects are freed by their wrappers.
@@ -497,11 +308,6 @@ pub fn art(jpeg: &[u8], w: i32, h: i32) -> Option<Vec<u8>> {
     Some(out.into_iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, p as u8, 255]).collect())
 }
 
-fn decode_scaled(bytes: &[u8], px: i32) -> Option<GpImage> {
-    if px <= 0 { return None }
-    let src = decode(bytes)?;
-    scale_bitmap(src.0, px)
-}
 
 fn decode(bytes: &[u8]) -> Option<GpImage> {
     if bytes.is_empty() || bytes.len() > u32::MAX as usize { return None; }
@@ -516,118 +322,167 @@ fn decode(bytes: &[u8]) -> Option<GpImage> {
     (st == 0 && !src.is_null()).then_some(GpImage(src))
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------------------------
+
+/// GDI+ with these fonts loaded. Both stay for as long as hexlite runs: taking a font away makes the
+/// same font loaded again write nothing, so text would vanish once League's own fonts arrive.
+fn faces(files: Fonts) -> Option<*mut c_void> {
+    static LOADED: std::sync::Mutex<Vec<(&'static Fonts, usize)>> = std::sync::Mutex::new(vec![]);
+    let mut loaded = LOADED.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((_, faces)) = loaded.iter().find(|l| *l.0 == files) { return Some(*faces as *mut c_void) }
+    let (mut token, mut faces) = (0usize, std::ptr::null_mut());
+    let input = StartupInput { version: 1, debug_callback: std::ptr::null(), suppress_bg: 0, suppress_ext: 0 };
+    // SAFETY: input is the documented 1.0 startup struct; null output is allowed. The fonts' bytes are never freed.
+    unsafe {
+        if loaded.is_empty() && GdiplusStartup(&mut token, &input, std::ptr::null_mut()) != 0 { return None }
+        if GdipNewPrivateFontCollection(&mut faces) != 0 || faces.is_null() { return None }
+        let files: &'static Fonts = Box::leak(Box::new(files));
+        let own: [Option<&[u8]>; 4] = [files.league.as_deref(), files.small.as_deref(), Some(include_bytes!("../../assets/Barlow-Medium.ttf")), Some(include_bytes!("../../assets/Barlow-SemiBold.ttf"))];
+        for f in own.into_iter().flatten() { GdipPrivateAddMemoryFont(faces, f.as_ptr().cast(), f.len() as i32); }
+        loaded.push((files, faces as usize));
+    }
+    Some(faces)
+}
+
 impl Painter {
-    pub fn new() -> Option<Painter> {
-        let input = StartupInput { version: 1, debug_callback: std::ptr::null(), suppress_bg: 0, suppress_ext: 0 };
-        let mut token = 0usize;
-        // SAFETY: input is the documented 1.0 startup struct; null output is allowed.
-        if unsafe { GdiplusStartup(&mut token, &input, std::ptr::null_mut()) } != 0 || token == 0 { return None; }
-        let token = Token(token);
-        // The same font as the window, from inside the exe. Windows' own stands in if that ever fails.
-        let mut faces = Faces(std::ptr::null_mut());
-        // SAFETY: writes one collection, freed by Faces; the font bytes are static and their lengths exact.
-        unsafe {
-            if GdipNewPrivateFontCollection(&mut faces.0) == 0 && !faces.0.is_null() {
-                for f in [&include_bytes!("../../assets/Barlow-Medium.ttf")[..], &include_bytes!("../../assets/Barlow-SemiBold.ttf")[..]] { GdipPrivateAddMemoryFont(faces.0, f.as_ptr().cast(), f.len() as i32); }
-            }
-        }
-        let family = |name: &str, from: *mut c_void| -> Option<GpFontFamily> {
+    /// Without League's fonts the window's own stand in.
+    pub fn new(files: Fonts) -> Option<Painter> {
+        let faces = faces(files)?;
+        let family = |name: &str, from: *mut c_void| -> Option<Family> {
             let w = wide(name);
             let mut raw: *mut c_void = std::ptr::null_mut();
             // SAFETY: name is NUL-terminated; the collection is live, or null for installed fonts; freed by GpFontFamily.
             let st = unsafe { GdipCreateFontFamilyFromName(w.as_ptr(), from, &mut raw) };
-            (st == 0 && !raw.is_null()).then_some(GpFontFamily(raw))
+            if st != 0 || raw.is_null() { return None }
+            let family = GpFontFamily(raw);
+            let (mut up, mut em) = (0u16, 0u16);
+            // SAFETY: a live family and valid out-pointers.
+            unsafe { GdipGetCellAscent(family.0, 0, &mut up); GdipGetEmHeight(family.0, 0, &mut em); }
+            Some(Family { family, up: up as f32 / em.max(1) as f32 })
         };
-        let own = |name| if faces.0.is_null() { None } else { family(name, faces.0) };
-        let (regular, semibold) = match (own("Barlow Medium"), own("Barlow SemiBold")) {
-            (Some(r), Some(s)) => (r, Some(s)),
-            _ => (family("Segoe UI", std::ptr::null_mut())?, family("Segoe UI Semibold", std::ptr::null_mut())),
-        };
-        let mut format = None;
-        let mut generic: *mut c_void = std::ptr::null_mut();
-        // SAFETY: asks GDI+ for its shared typographic format; it stays owned by GDI+, we clone it.
-        if unsafe { GdipStringFormatGetGenericTypographic(&mut generic) } == 0 && !generic.is_null() {
-            let mut cloned: *mut c_void = std::ptr::null_mut();
-            // SAFETY: generic is a live format; cloned is owned and deleted by GpStringFormat.
-            if unsafe { GdipCloneStringFormat(generic, &mut cloned) } == 0 && !cloned.is_null() { format = Some(GpStringFormat(cloned)); }
+        let first = |names: [&str; 2]| names.iter().find_map(|n| family(n, faces)).or_else(|| family("Segoe UI", std::ptr::null_mut()));
+        let (league, small) = (first(["Beaufort for LOL", "Barlow SemiBold"])?, first(["Spiegel Regular", "Barlow Medium"])?);
+        let (mut generic, mut format): (*mut c_void, *mut c_void) = (std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: GDI+ keeps its shared format; the clone is ours and deleted by GpStringFormat. NoWrap and NoClip.
+        unsafe {
+            if GdipStringFormatGetGenericTypographic(&mut generic) != 0 || GdipCloneStringFormat(generic, &mut format) != 0 || format.is_null() { return None }
+            GdipSetStringFormatFlags(format, 0x1000 | 0x4000);
         }
-        if format.is_none() {
-            let mut raw: *mut c_void = std::ptr::null_mut();
-            // SAFETY: creates an owned StringFormat or fails.
-            if unsafe { GdipCreateStringFormat(0, 0, &mut raw) } == 0 && !raw.is_null() {
-                // SAFETY: raw is a live format; NoWrap|NoClip.
-                unsafe { GdipSetStringFormatFlags(raw, 0x1000 | 0x4000); }
-                format = Some(GpStringFormat(raw));
-            }
-        }
-        let format = format?;
-        Some(Painter { fonts: HashMap::new(), icons: HashMap::new(), format, regular: Some(regular), semibold, _faces: faces, _token: token })
+        Some(Painter { fonts: HashMap::new(), pics: HashMap::new(), format: GpStringFormat(format), league, small })
     }
 
-    fn font(&mut self, px: f32, semi: bool) -> *mut c_void {
-        if px <= 0.0 { return std::ptr::null_mut(); }
-        let key = ((px * 100.0).round() as i32, semi);
+    fn font(&mut self, face: Face, px: f32) -> Option<*mut c_void> {
+        let key = ((px * 100.0).round() as i32, face);
         if !self.fonts.contains_key(&key) {
-            let Some(family) = (if semi { self.semibold.as_ref().or(self.regular.as_ref()) } else { self.regular.as_ref() }) else { return std::ptr::null_mut(); };
-            let style = if semi && self.semibold.is_none() { 1 } else { 0 };
+            let family = match face { Face::League => &self.league, Face::Small => &self.small };
             let mut raw: *mut c_void = std::ptr::null_mut();
-            // SAFETY: family is live, size positive, unit Pixel; owned and freed by GpFont.
-            let st = unsafe { GdipCreateFont(family.0, px, style, UNIT_PIXEL, &mut raw) };
-            if st != 0 || raw.is_null() { return std::ptr::null_mut(); }
+            // SAFETY: family is live, the size positive, unit Pixel; owned and freed by GpFont.
+            if px <= 0.0 || unsafe { GdipCreateFont(family.family.0, px, 0, UNIT_PIXEL, &mut raw) } != 0 || raw.is_null() { return None }
             self.fonts.insert(key, GpFont(raw));
         }
-        self.fonts.get(&key).map_or(std::ptr::null_mut(), |f| f.0)
+        self.fonts.get(&key).map(|f| f.0)
     }
 
-    fn icon(&mut self, icon: Icon, px: i32, bytes: &dyn Fn(Icon) -> Option<Vec<u8>>) -> Option<*mut c_void> {
-        if px <= 0 { return None; }
-        let key = (icon, px);
-        if !self.icons.contains_key(&key) {
+    fn pic(&mut self, pic: Pic, w: i32, h: i32, bytes: &dyn Fn(Pic) -> Option<Vec<u8>>) -> Option<*mut c_void> {
+        if w <= 0 || h <= 0 { return None }
+        let key = (pic, w, h);
+        if !self.pics.contains_key(&key) {
             // One that's missing may still be on its way, so only good ones are remembered.
-            self.icons.insert(key, bytes(icon).and_then(|b| decode_scaled(&b, px))?);
+            let src = decode(&bytes(pic)?)?;
+            self.pics.insert(key, scaled(src.0, (pic == Pic::Hud).then_some(LIT), w, h)?);
         }
-        self.icons.get(&key).map(|i| i.0)
+        self.pics.get(&key).map(|i| i.0)
     }
 
-    /// Premultiplied BGRA pixels, top row first. `t` is the scene's time in seconds, None for a still.
-    pub fn draw(&mut self, frame: &Frame, scale: f32, t: Option<f32>, icons: &dyn Fn(Icon) -> Option<Vec<u8>>) -> Image {
-        let s = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
-        let (width, height) = size(frame, s);
+    pub fn draw(&mut self, piece: &Piece, bytes: &dyn Fn(Pic) -> Option<Vec<u8>>) -> Image {
+        let (width, height) = (piece.w.max(1), piece.h.max(1));
         let mut pixels = vec![0u32; (width as usize) * (height as usize)];
-        // A changed scale changes every icon size; drop old copies rather than grow forever.
-        if self.icons.len() > 160 { self.icons.clear(); }
-        if self.fonts.len() > 128 { self.fonts.clear(); }
-        let mut raw: *mut c_void = std::ptr::null_mut();
-        // SAFETY: pixels holds width*height premultiplied BGRA words for as long as the bitmap lives.
-        if unsafe { GdipCreateBitmapFromScan0(width, height, width * 4, PIXEL_FORMAT_PARGB, pixels.as_mut_ptr(), &mut raw) } != 0 || raw.is_null() {
-            return Image { width, height, pixels };
-        }
-        let bitmap = GpImage(raw);
-        let mut gfx_raw: *mut c_void = std::ptr::null_mut();
-        // SAFETY: bitmap is live; GDI+ returns its graphics context or fails.
-        if unsafe { GdipGetImageGraphicsContext(bitmap.0, &mut gfx_raw) } != 0 || gfx_raw.is_null() {
-            return Image { width, height, pixels };
-        }
-        let graphics = GpGraphics(gfx_raw);
-        // SAFETY: live graphics; documented GDI+ enum values; clear to transparent.
+        // A resized game changes every size; drop old copies rather than grow forever.
+        if self.pics.len() > 40 { self.pics.clear() }
+        if self.fonts.len() > 60 { self.fonts.clear() }
+        let (mut raw, mut gfx): (*mut c_void, *mut c_void) = (std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: pixels holds width*height premultiplied BGRA words for as long as the bitmap lives; both objects are
+        // freed by their wrappers before `pixels` is given away, and all drawing is waited for.
         unsafe {
-            GdipSetSmoothingMode(graphics.0, SMOOTHING_ANTIALIAS);
-            GdipSetPixelOffsetMode(graphics.0, PIXEL_OFFSET_HIGH_QUALITY);
-            GdipSetInterpolationMode(graphics.0, INTERPOLATION_HIGH_QUALITY_BICUBIC);
-            GdipSetTextRenderingHint(graphics.0, TEXT_RENDER_ANTIALIAS_GRID_FIT);
-            GdipSetCompositingMode(graphics.0, COMPOSITING_SOURCE_OVER);
-            GdipSetCompositingQuality(graphics.0, COMPOSITING_QUALITY_HIGH);
-            GdipGraphicsClear(graphics.0, 0);
+            if GdipCreateBitmapFromScan0(width, height, width * 4, PIXEL_FORMAT_PARGB, pixels.as_mut_ptr(), &mut raw) == 0 && !raw.is_null() {
+                let bitmap = GpImage(raw);
+                if GdipGetImageGraphicsContext(bitmap.0, &mut gfx) == 0 && !gfx.is_null() {
+                    let gfx = GpGraphics(gfx);
+                    GdipSetSmoothingMode(gfx.0, SMOOTHING_ANTIALIAS);
+                    GdipSetPixelOffsetMode(gfx.0, PIXEL_OFFSET_HIGH_QUALITY);
+                    GdipSetTextRenderingHint(gfx.0, TEXT_RENDER_ANTIALIAS);
+                    GdipSetCompositingMode(gfx.0, COMPOSITING_SOURCE_OVER);
+                    GdipSetCompositingQuality(gfx.0, COMPOSITING_QUALITY_HIGH);
+                    GdipGraphicsClear(gfx.0, 0);
+                    for op in &piece.ops { self.op(gfx.0, op, bytes) }
+                    GdipFlush(gfx.0, FLUSH_SYNC);
+                }
+            }
         }
-        {
-            let mut ctx = Ctx { p: self, g: graphics.0, s, icons };
-            ctx.frame(frame, t);
-            // SAFETY: live graphics; wait for all drawing before reading the pixels back.
-            unsafe { GdipFlush(graphics.0, FLUSH_SYNC); }
-        }
-        drop(graphics);
-        drop(bitmap);
         Image { width, height, pixels }
+    }
+
+    fn op(&mut self, g: *mut c_void, op: &Op, bytes: &dyn Fn(Pic) -> Option<Vec<u8>>) {
+        let px = |v: f32| v.round() as i32;
+        match op {
+            Op::Film { x, y, w, h, color } => fill(g, *color, [*x, *y, *w, *h]),
+            // Without its picture there's nothing to show: a grey box would only be in the way.
+            Op::Item { item, x, y, size, alpha } => if let Some(b) = self.pic(Pic::Item(*item), px(*size), px(*size), bytes) { paste(g, b, [px(*x), px(*y), px(*size), px(*size)], &tinted(1.0, *alpha)) },
+            Op::Lit { x, y, w, h } => {
+                let (z, w, h) = (w / 58.0, px(*w), px(*h));
+                let Some(b) = self.pic(Pic::Hud, w, h, bytes) else { return };
+                for ring in 1..=4 { for i in 0..12 {
+                    let (r, a) = (ring as f32 * 1.7 * z, i as f32 * std::f32::consts::TAU / 12.0);
+                    paste(g, b, [px(x + r * a.cos()), px(y + r * a.sin()), w, h], &flat(0xFFE9A8, 0.035));
+                } }
+                paste(g, b, [px(*x), px(*y), w, h], &tinted(1.12, 1.0));
+            }
+            Op::Shade { x, y, w, h } => {
+                let (top, rows) = (px(*y), px(*h));
+                for i in 0..rows {
+                    let t = (i as f32 + 0.5) / rows as f32;
+                    let a = 176.0 * if t < 0.6 { t / 0.6 } else { (1.0 - t) / 0.4 };
+                    fill(g, (a.round() as u32) << 24 | 0x02060A, [x.round(), (top + i) as f32, w.round(), 1.0]);
+                }
+            }
+            Op::Text { say, x, y, w, size, side, face, color, edge } => {
+                let Some(mut font) = self.font(*face, *size) else { return };
+                let (mut size, mut wide) = (*size, self.wide(g, font, say));
+                if wide > *w {
+                    size *= w / wide;
+                    let Some(f) = self.font(*face, size) else { return };
+                    (font, wide) = (f, self.wide(g, f, say));
+                }
+                let up = match face { Face::League => self.league.up, Face::Small => self.small.up };
+                let (left, top) = (match side { Side::Left => *x, Side::Centre => x - wide / 2.0 }, y - up * size);
+                // League's own shadows: close and dark under numbers on icons, else down to the right with a soft edge.
+                let (near, dark) = if *edge { (1.0, 0xD0) } else { (1.4, 0x38) };
+                let faint = |a: u32| (a * (color >> 24) / 255) << 24;
+                for i in 0..8 { let a = i as f32 * std::f32::consts::TAU / 8.0; self.write(g, font, say, left + near * a.cos(), top + near * a.sin(), faint(dark)) }
+                self.write(g, font, say, left + 1.0, top + 1.0, faint(0xE0));
+                self.write(g, font, say, left, top, *color);
+            }
+        }
+    }
+
+    fn wide(&self, g: *mut c_void, font: *mut c_void, say: &str) -> f32 {
+        let w: Vec<u16> = say.encode_utf16().collect();
+        let layout = RectF { x: 0.0, y: 0.0, width: 100000.0, height: 100000.0 };
+        let mut bounds = RectF { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
+        // SAFETY: live graphics, font and format; w and layout outlive the call; bounds is a valid out-pointer.
+        unsafe { GdipMeasureString(g, w.as_ptr(), w.len() as i32, font, &layout, self.format.0, &mut bounds, std::ptr::null_mut(), std::ptr::null_mut()); }
+        bounds.width
+    }
+
+    fn write(&self, g: *mut c_void, font: *mut c_void, say: &str, x: f32, y: f32, color: u32) {
+        let w: Vec<u16> = say.encode_utf16().collect();
+        let layout = RectF { x, y, width: 100000.0, height: 100000.0 };
+        let Some(b) = brush(color) else { return };
+        // SAFETY: live graphics, font, format and brush; w and layout outlive the call.
+        unsafe { GdipDrawString(g, w.as_ptr(), w.len() as i32, font, &layout, self.format.0, b.0); }
     }
 
     #[cfg(test)]
@@ -654,706 +509,36 @@ impl Painter {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Drawing
-// ---------------------------------------------------------------------------------------------
-
-struct Ctx<'a> {
-    p: &'a mut Painter,
-    g: *mut c_void,
-    s: f32,
-    icons: &'a dyn Fn(Icon) -> Option<Vec<u8>>,
+fn brush(color: u32) -> Option<GpBrush> {
+    let mut raw: *mut c_void = std::ptr::null_mut();
+    // SAFETY: a new brush or a failure; freed by GpBrush.
+    let st = unsafe { GdipCreateSolidFill(color, &mut raw) };
+    (st == 0 && !raw.is_null()).then_some(GpBrush(raw))
 }
 
-impl Ctx<'_> {
-    fn frame(&mut self, frame: &Frame, t: Option<f32>) {
-        match frame.show {
-            Show::Loading => self.loading(frame, t.unwrap_or(0.0)),
-            Show::Small => self.small(frame),
-            Show::Full => self.full(frame, t),
-        }
-    }
+fn fill(g: *mut c_void, color: u32, [x, y, w, h]: [f32; 4]) {
+    // SAFETY: live graphics and brush; GDI+ clips to the target bitmap.
+    if let Some(b) = brush(color) { unsafe { GdipFillRectangle(g, b.0, x, y, w, h); } }
+}
 
-    fn small(&mut self, frame: &Frame) {
-        let (w, h) = size(frame, self.s);
-        self.round_rect(GROUND, 0.0, 0.0, w as f32 / self.s, h as f32 / self.s, 6.0);
-        let mut y = PAD_Y;
-        let mut any = false;
-        if !frame.cues.is_empty() {
-            self.cues(frame.enemy, frame.cues, PAD_X, y);
-            y += cues_h(frame.cues.len());
-            any = true;
-        } else if !frame.foes.is_empty() {
-            self.foes(&frame.foes, PAD_X, y);
-            y += FOES_H;
-            any = true;
-        }
-        if let Some(strong) = &frame.strong {
-            if any { y += GAP; }
-            self.curve(strong, PAD_X, y, CONTENT_W, STRONG_H);
-            y += STRONG_H;
-            any = true;
-        }
-        if let Some(next) = &frame.next {
-            if any { y += GAP; }
-            let _ = self.buy(next, PAD_X, y);
-        }
-    }
-
-    fn full(&mut self, frame: &Frame, t: Option<f32>) {
-        let (w, h) = size(frame, self.s);
-        self.round_rect(GROUND, 0.0, 0.0, w as f32 / self.s, h as f32 / self.s, 6.0);
-        let mut y = PAD_Y;
-        let mut any = false;
-        if !frame.cues.is_empty() {
-            for (i, cue) in frame.cues.iter().take(2).enumerate() {
-                self.scene(frame.enemy, cue, PAD_X, y + i as f32 * (SCENE_H + SCENE_GAP), CONTENT_W, t);
-            }
-            y += scenes_h(frame.cues.len());
-            any = true;
-        }
-        if let Some(strong) = &frame.strong {
-            if any { y += GAP; }
-            self.curve(strong, PAD_X, y, CONTENT_W, STRONG_H);
-            y += STRONG_H;
-            any = true;
-        }
-        if let Some(next) = &frame.next {
-            if any { y += GAP; }
-            y += self.buy(next, PAD_X, y);
-            any = true;
-        }
-        if !frame.later.is_empty() {
-            if any { y += GAP; }
-            y += self.rest(&frame.later, PAD_X, y);
-            any = true;
-        }
-        if let Some((label, keys)) = &frame.skills {
-            if any { y += GAP; }
-            self.skills(label, keys, PAD_X, y);
-        }
-    }
-
-    fn loading(&mut self, frame: &Frame, t: f32) {
-        let (w, h) = size(frame, self.s);
-        let (lw, lh) = (w as f32 / self.s, h as f32 / self.s);
-        self.round_rect(LOAD_RING, 0.0, 0.0, lw, lh, 12.0);
-        self.round_rect(GROUND, LOADING_RING, LOADING_RING, lw - 2.0 * LOADING_RING, lh - 2.0 * LOADING_RING, 6.0);
-        let n = frame.cues.len().min(2);
-        if n == 0 { return; }
-        let x0 = LOADING_RING + LOADING_PAD;
-        let y0 = LOADING_RING + LOADING_PAD;
-        for (i, cue) in frame.cues.iter().take(2).enumerate() {
-            self.scene(frame.enemy, cue, x0 + i as f32 * (LOADING_CARD_W + SCENE_GAP), y0, LOADING_CARD_W, Some(t));
-        }
-        if let Some(strong) = &frame.strong { self.face_off(frame.enemy, strong, x0, y0 + SCENE_H + SCENE_GAP, 2.0 * LOADING_CARD_W + SCENE_GAP) }
-    }
-
-    /// Who's stronger over the levels: green above the middle is you, red below it is them. A line marks about now.
-    fn curve(&mut self, strong: &Strong, x: f32, y: f32, width: f32, high: f32) {
-        let z = self.s;
-        let at = |level: f32, v: f32| (x + (level - 1.0) / 17.0 * width, y + v * high);
-        let power::Drawn { middle, pieces } = power::drawn(&strong.curve);
-        for (up, points) in &pieces {
-            let (first, last) = (points[0], points[points.len() - 1]);
-            let area: Vec<(f32, f32)> = [at(first[0], middle)].into_iter().chain(points.iter().map(|p| at(p[0], p[1]))).chain([at(last[0], middle)]).collect();
-            self.shape(fade(if *up { GOOD } else { HARD }, 0.4), &area, None);
-        }
-        self.round_rect(fade(DIM, 0.5), x, y + middle * high - 0.5, width, 1.0, 0.0);
-        for (up, points) in &pieces { self.shape(if *up { GOOD } else { HARD }, &points.iter().map(|p| at(p[0], p[1])).collect::<Vec<_>>(), Some(2.0 * z)) }
-        if let Some(now) = strong.now {
-            let v = pieces.iter().flat_map(|p| &p.1).min_by(|a, b| (a[0] - now).abs().total_cmp(&(b[0] - now).abs())).map_or(middle, |p| p[1]);
-            let (cx, cy) = at(now, v);
-            self.round_rect(fade(TEXT, 0.5), cx - 0.75, y, 1.5, high, 0.0);
-            self.fill_ellipse(TEXT, cx - 4.0, cy - 4.0, 8.0, 8.0);
-        }
-    }
-
-    /// The same between both faces, with the levels under it, where there's time to look.
-    fn face_off(&mut self, enemy: i64, strong: &Strong, x: f32, y: f32, width: f32) {
-        self.round_rect(RAISED, x, y, width, BARS_H, 6.0);
-        self.draw_icon(Icon::Champion(0), x + 10.0, y + 14.0, 36.0, 4.0, false);
-        self.draw_icon(Icon::Champion(enemy), x + width - 46.0, y + 14.0, 36.0, 4.0, false);
-        let (left, wide) = (x + 62.0, width - 124.0);
-        self.curve(strong, left, y + 7.0, wide, 38.0);
-        let font = self.p.font(11.5 * self.s, false);
-        for l in power::TICKS { self.text_c(DIM, font, left + (l - 1.0) / 17.0 * wide, y + 54.0, &format!("{l}")) }
-    }
-
-    /// A shape through these points: filled, or drawn along them `width` pixels wide.
-    fn shape(&self, color: u32, points: &[(f32, f32)], width: Option<f32>) {
-        let mut raw: *mut c_void = std::ptr::null_mut();
-        // SAFETY: a new path or a failure; freed by GpPath.
-        if unsafe { GdipCreatePath(0, &mut raw) } != 0 || raw.is_null() { return }
-        let (path, z) = (GpPath(raw), self.s);
-        // SAFETY: the path is live.
-        for w in points.windows(2) { unsafe { GdipAddPathLine(path.0, w[0].0 * z, w[0].1 * z, w[1].0 * z, w[1].1 * z); } }
-        match width {
-            None => if let Some(b) = self.brush(color) { /* SAFETY: live graphics, brush and path. */ unsafe { GdipFillPath(self.g, b.0, path.0); } }
-            Some(width) => {
-                let mut raw: *mut c_void = std::ptr::null_mut();
-                // SAFETY: a new pen or a failure; freed by GpPen, after its last use with a live graphics and path.
-                if unsafe { GdipCreatePen1(color, width, UNIT_PIXEL, &mut raw) } != 0 || raw.is_null() { return }
-                let pen = GpPen(raw);
-                unsafe { GdipDrawPath(self.g, pen.0, path.0); }
-            }
-        }
-    }
-
-    // ---- primitives (logical mockup coordinates; scaled by self.s here) ----
-
-    fn brush(&self, color: u32) -> Option<GpBrush> {
-        let mut raw: *mut c_void = std::ptr::null_mut();
-        // SAFETY: GdipCreateSolidFill returns a new brush or fails; freed by GpBrush.
-        let st = unsafe { GdipCreateSolidFill(color, &mut raw) };
-        (st == 0 && !raw.is_null()).then_some(GpBrush(raw))
-    }
-
-    fn fill_rect(&self, color: u32, x: f32, y: f32, w: f32, h: f32) {
-        if w <= 0.0 || h <= 0.0 { return; }
-        if let Some(b) = self.brush(color) {
-            let z = self.s;
-            // SAFETY: live graphics and brush; GDI+ clips to the target bitmap.
-            unsafe { GdipFillRectangle(self.g, b.0, x * z, y * z, w * z, h * z); }
-        }
-    }
-
-    fn round_path(&self, x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<GpPath> {
-        let mut raw: *mut c_void = std::ptr::null_mut();
-        // SAFETY: creates a new GpPath or fails; owned by GpPath.
-        if unsafe { GdipCreatePath(0, &mut raw) } != 0 || raw.is_null() { return None; }
-        let path = GpPath(raw);
-        let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
-        // SAFETY: path is live and the coordinates are finite; arcs close into one rounded rectangle.
-        unsafe {
-            if r < 0.01 {
-                GdipAddPathRectangle(path.0, x, y, w, h);
-            } else {
-                let d = 2.0 * r;
-                GdipAddPathArc(path.0, x, y, d, d, 180.0, 90.0);
-                GdipAddPathArc(path.0, x + w - d, y, d, d, 270.0, 90.0);
-                GdipAddPathArc(path.0, x + w - d, y + h - d, d, d, 0.0, 90.0);
-                GdipAddPathArc(path.0, x, y + h - d, d, d, 90.0, 90.0);
-                GdipClosePathFigure(path.0);
-            }
-        }
-        Some(path)
-    }
-
-    fn round_rect(&self, color: u32, x: f32, y: f32, w: f32, h: f32, r: f32) {
-        if w <= 0.0 || h <= 0.0 { return; }
-        let z = self.s;
-        let Some(path) = self.round_path(x * z, y * z, w * z, h * z, r * z) else { return; };
-        if let Some(b) = self.brush(color) {
-            // SAFETY: live graphics, brush and path.
-            unsafe { GdipFillPath(self.g, b.0, path.0); }
-        }
-    }
-
-    fn fill_ellipse(&self, color: u32, x: f32, y: f32, w: f32, h: f32) {
-        if w <= 0.0 || h <= 0.0 { return; }
-        if let Some(b) = self.brush(color) {
-            let z = self.s;
-            // SAFETY: live graphics and brush.
-            unsafe { GdipFillEllipse(self.g, b.0, x * z, y * z, w * z, h * z); }
-        }
-    }
-
-    fn ring(&self, color: u32, cx: f32, cy: f32, r: f32, width: f32) {
-        if width <= 0.0 || r <= 0.0 { return; }
-        let z = self.s;
-        let mut raw: *mut c_void = std::ptr::null_mut();
-        // SAFETY: creates a pen in pixel units or fails; freed by GpPen.
-        if unsafe { GdipCreatePen1(color, width * z, UNIT_PIXEL, &mut raw) } != 0 || raw.is_null() { return; }
-        let pen = GpPen(raw);
-        // SAFETY: live graphics and pen; draws the circle around (cx, cy).
-        unsafe { GdipDrawEllipse(self.g, pen.0, (cx - r) * z, (cy - r) * z, 2.0 * r * z, 2.0 * r * z); }
-    }
-
-    fn clip_round_px(&self, x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<GpPath> {
-        let p = self.round_path(x, y, w, h, r)?;
-        // SAFETY: live graphics and path; path stays alive in the guard until end_clip.
-        unsafe { GdipSetClipPath(self.g, p.0, 0); }
-        Some(p)
-    }
-
-    fn clip_ellipse_px(&self, x: f32, y: f32, w: f32, h: f32) -> Option<GpPath> {
-        let mut raw: *mut c_void = std::ptr::null_mut();
-        // SAFETY: creates a new path or fails; freed by GpPath.
-        if unsafe { GdipCreatePath(0, &mut raw) } != 0 || raw.is_null() { return None; }
-        let p = GpPath(raw);
-        // SAFETY: live path and graphics; ellipse stays alive in the guard until end_clip.
-        unsafe {
-            GdipAddPathEllipse(p.0, x, y, w, h);
-            GdipSetClipPath(self.g, p.0, 0);
-        }
-        Some(p)
-    }
-
-    fn clip_round(&self, x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<GpPath> {
-        let z = self.s;
-        self.clip_round_px(x * z, y * z, w * z, h * z, r * z)
-    }
-
-    fn end_clip(&self, guard: Option<GpPath>) {
-        // SAFETY: ends the clip set by clip_*; the guard is dropped afterwards.
-        unsafe { GdipResetClip(self.g); }
-        drop(guard);
-    }
-
-    fn draw_bitmap(&self, bmp: *mut c_void, ix: i32, iy: i32, px: i32) {
-        // SAFETY: live graphics and bitmap; same-size source and destination; no attributes.
-        unsafe { GdipDrawImageRectRectI(self.g, bmp, ix, iy, px, px, 0, 0, px, px, UNIT_PIXEL, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()); }
-    }
-
-    fn draw_bitmap_matrix(&self, bmp: *mut c_void, ix: i32, iy: i32, px: i32, matrix: &ColorMatrix) -> bool {
-        let mut raw: *mut c_void = std::ptr::null_mut();
-        // SAFETY: creates image attributes or fails; freed by GpAttrs.
-        if unsafe { GdipCreateImageAttributes(&mut raw) } != 0 || raw.is_null() { return false; }
+/// A picture at its own size, with its colours changed.
+fn paste(g: *mut c_void, pic: *mut c_void, [x, y, w, h]: [i32; 4], matrix: &ColorMatrix) {
+    let mut raw: *mut c_void = std::ptr::null_mut();
+    // SAFETY: attributes are owned by GpAttrs; live graphics and picture; a valid 5x5 matrix, ColorAdjustTypeDefault, no flags.
+    unsafe {
+        if GdipCreateImageAttributes(&mut raw) != 0 || raw.is_null() { return }
         let attrs = GpAttrs(raw);
-        // SAFETY: live attributes, valid 5x5 matrix, ColorAdjustTypeDefault = 0, flags 0.
-        if unsafe { GdipSetImageAttributesColorMatrix(attrs.0, 0, 1, matrix, std::ptr::null(), 0) } != 0 { return false; }
-        // SAFETY: live graphics, bitmap and attributes; same-size draw.
-        unsafe { GdipDrawImageRectRectI(self.g, bmp, ix, iy, px, px, 0, 0, px, px, UNIT_PIXEL, attrs.0, std::ptr::null_mut(), std::ptr::null_mut()); }
-        true
-    }
-
-    // ---- icons and text ----
-
-    fn draw_icon(&mut self, icon: Icon, x: f32, y: f32, size: f32, radius: f32, circle: bool) {
-        let z = self.s;
-        let px = (size * z).round().max(1.0) as i32;
-        let ix = (x * z).round() as i32;
-        let iy = (y * z).round() as i32;
-        let bytes = self.icons;
-        let bmp = self.p.icon(icon, px, bytes);
-        match bmp {
-            Some(b) => {
-                let clip = if circle {
-                    self.clip_ellipse_px(ix as f32, iy as f32, px as f32, px as f32)
-                } else {
-                    self.clip_round_px(ix as f32, iy as f32, px as f32, px as f32, radius * z)
-                };
-                self.draw_bitmap(b, ix, iy, px);
-                self.end_clip(clip);
-            }
-            None => {
-                if circle {
-                    self.fill_ellipse(RAISED, x, y, size, size);
-                } else {
-                    self.round_rect(RAISED, x, y, size, size, radius);
-                }
-                if let Icon::Ability(_, key) = icon {
-                    let font = self.p.font(size * 0.5 * z, true);
-                    if !font.is_null() {
-                        let s = key.to_string();
-                        self.text_c(TEXT, font, x + size / 2.0, y + size / 2.0, &s);
-                    }
-                }
-            }
-        }
-    }
-
-    fn text_bbox(&self, font: *mut c_void, text: &str) -> (f32, f32, f32, f32) {
-        if font.is_null() || text.is_empty() { return (0.0, 0.0, 0.0, 0.0); }
-        let w: Vec<u16> = text.encode_utf16().collect();
-        let layout = RectF { x: 0.0, y: 0.0, width: 100000.0, height: 100000.0 };
-        let mut bounds = RectF { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
-        let mut fitted = 0i32;
-        let format = self.p.format.0;
-        // SAFETY: live graphics/font/format; w and layout outlive the call; bounds is a valid out-pointer.
-        unsafe { GdipMeasureString(self.g, w.as_ptr(), w.len() as i32, font, &layout, format, &mut bounds, &mut fitted, std::ptr::null_mut()); }
-        (bounds.x, bounds.y, bounds.width, bounds.height)
-    }
-
-    fn text_w(&self, font: *mut c_void, text: &str) -> f32 { self.text_bbox(font, text).2 / self.s }
-
-    fn text(&self, color: u32, font: *mut c_void, left: f32, cy: f32, text: &str) {
-        if font.is_null() || text.is_empty() { return; }
-        let z = self.s;
-        let (bx, by, bw, bh) = self.text_bbox(font, text);
-        if bw <= 0.0 || bh <= 0.0 { return; }
-        let w: Vec<u16> = text.encode_utf16().collect();
-        let layout = RectF { x: left * z - bx, y: cy * z - bh / 2.0 - by, width: 100000.0, height: 100000.0 };
-        let Some(brush) = self.brush(color) else { return; };
-        let format = self.p.format.0;
-        // SAFETY: live graphics/font/format/brush; w and layout outlive the call; NoWrap means it cannot reflow.
-        unsafe { GdipDrawString(self.g, w.as_ptr(), w.len() as i32, font, &layout, format, brush.0); }
-    }
-
-    fn text_r(&self, color: u32, font: *mut c_void, right: f32, cy: f32, text: &str) {
-        let w = self.text_w(font, text);
-        self.text(color, font, right - w, cy, text);
-    }
-
-    fn text_c(&self, color: u32, font: *mut c_void, cx: f32, cy: f32, text: &str) {
-        let w = self.text_w(font, text);
-        self.text(color, font, cx - w / 2.0, cy, text);
-    }
-
-    fn fit(&self, font: *mut c_void, text: &str, max_w: f32) -> String {
-        if font.is_null() || max_w <= 0.0 { return String::new(); }
-        if self.text_w(font, text) <= max_w { return text.to_string(); }
-        if self.text_w(font, "…") > max_w { return String::new(); }
-        let chars: Vec<char> = text.chars().collect();
-        let (mut lo, mut hi) = (0usize, chars.len());
-        while lo < hi {
-            let mid = (lo + hi + 1) / 2;
-            let mut s: String = chars[..mid].iter().collect();
-            s.push('…');
-            if self.text_w(font, &s) <= max_w { lo = mid; } else { hi = mid - 1; }
-        }
-        let mut s: String = chars[..lo].iter().collect();
-        if s.ends_with(' ') { s.pop(); }
-        s.push('…');
-        s
-    }
-
-    // ---- pieces of the panel ----
-
-    fn cues(&mut self, enemy: i64, cues: &[Cue], x: f32, y: f32) {
-        for (i, cue) in cues.iter().take(2).enumerate() {
-            let row = y + i as f32 * (CUE_H + CUE_GAP);
-            let cy = row + CUE_H / 2.0;
-            self.draw_icon(Icon::Ability(enemy, cue.key), x, row, 24.0, 4.0, false);
-            let (word, color) = match cue.act { Act::In => ("Go in", GOOD), Act::Out => ("Leave", HARD) };
-            let act_font = self.p.font(18.0 * self.s, true);
-            let act_w = self.text_w(act_font, word);
-            let right = x + CONTENT_W;
-            self.text_r(color, act_font, right, cy, word);
-            let when = cue_text(cue);
-            let font = self.p.font(16.0 * self.s, false);
-            let max_w = (right - act_w - 8.0) - (x + 24.0 + 8.0);
-            let shown = self.fit(font, &when, max_w);
-            self.text(TEXT, font, x + 24.0 + 8.0, cy, &shown);
-        }
-    }
-
-    fn foes(&mut self, foes: &[(i64, Option<char>)], x: f32, y: f32) {
-        let n = foes.len().min(5);
-        if n == 0 { return; }
-        let span = CONTENT_W - 6.0;
-        let step = if n > 1 { (span - 38.0) / (n as f32 - 1.0) } else { 0.0 };
-        for (i, (id, key)) in foes.iter().take(5).enumerate() {
-            let fx = x + i as f32 * step;
-            self.draw_icon(Icon::Champion(*id), fx, y, 38.0, 4.0, false);
-            if let Some(k) = key {
-                let cx = fx + 38.0 - 20.0 + 5.0;
-                let cy = y + 38.0 - 20.0 + 6.0;
-                self.round_rect(GROUND, cx - 2.0, cy - 2.0, 24.0, 24.0, 6.0);
-                self.round_rect(HARD, cx, cy, 20.0, 20.0, 4.0);
-                let font = self.p.font(14.0 * self.s, true);
-                if !font.is_null() {
-                    let s = k.to_string();
-                    self.text_c(INK, font, cx + 10.0, cy + 10.0, &s);
-                }
-            }
-        }
-    }
-
-    /// The buy row; returns its height (border line + padding + content).
-    fn buy(&mut self, next: &Next, x: f32, y: f32) -> f32 {
-        self.fill_rect(RAISED, x, y, CONTENT_W, BUY_LINE);
-        let top = y + BUY_LINE + BUY_PAD;
-        match next {
-            Next::Prices(v) => {
-                if !v.is_empty() {
-                    let items: Vec<(i64, i64)> = v.iter().copied().take(3).collect();
-                    let n = items.len();
-                    let font = self.p.font(16.0 * self.s, true);
-                    let mut texts: Vec<String> = items.iter().map(|&(_, p)| gold(p)).collect();
-                    let mut widths: Vec<f32> = texts.iter().map(|t| self.text_w(font, t)).collect();
-                    let sum_w: f32 = widths.iter().sum();
-                    let icon = 30.0;
-                    let inner = 4.0;
-                    let gaps = (n as f32 - 1.0).max(0.0);
-                    let mut gap = 9.0;
-                    let base_w = icon * n as f32 + inner * n as f32;
-                    let avail = CONTENT_W - base_w - gaps * gap;
-                    if sum_w > avail {
-                        if gaps > 0.0 { gap = 4.0; }
-                        let avail = CONTENT_W - base_w - gaps * gap;
-                        if sum_w > avail {
-                            let share = (avail / n as f32).max(0.0);
-                            for (i, t) in texts.iter_mut().enumerate() {
-                                *t = self.fit(font, t, share);
-                                widths[i] = self.text_w(font, t);
-                            }
-                        }
-                    }
-                    let cy = top + BUY_PRICES_H / 2.0;
-                    let mut cx = x;
-                    for (i, &(id, _)) in items.iter().enumerate() {
-                        self.draw_icon(Icon::Item(id), cx, top, icon, 4.0, false);
-                        let tx = cx + icon + inner;
-                        self.text(TEXT, font, tx, cy, &texts[i]);
-                        cx = tx + widths[i] + gap;
-                    }
-                }
-            }
-            Next::Saving { item, cost, gold: have, part } => {
-                let full = *cost <= 0 || *have >= *cost;
-                let frac = if *cost > 0 { (*have as f32 / *cost as f32).clamp(0.0, 1.0) } else { 1.0 };
-                let cy = top + BUY_SAVING_H / 2.0;
-                self.saving_icon(*item, x, top, frac, full);
-                let font = self.p.font(16.0 * self.s, true);
-                let part_x = if let Some((pid, price)) = part {
-                    let text = gold(*price);
-                    let tw = self.text_w(font, &text);
-                    let px = x + CONTENT_W - (30.0 + 5.0 + tw);
-                    self.draw_icon(Icon::Item(*pid), px, cy - 15.0, 30.0, 4.0, false);
-                    self.text(GOOD, font, px + 35.0, cy, &text);
-                    px
-                } else {
-                    x + CONTENT_W
-                };
-                let text_left = x + 40.0 + 9.0;
-                let max_w = (part_x - 8.0 - text_left).max(0.0);
-                let (label, color) = if full { (gold(*cost), GOOD) } else { (format!("{} more", gold((*cost - *have).max(0))), TEXT) };
-                let shown = self.fit(font, &label, max_w);
-                self.text(color, font, text_left, cy, &shown);
-            }
-        }
-        buy_h(next)
-    }
-
-    fn saving_icon(&mut self, item: i64, x: f32, y: f32, frac: f32, full: bool) {
-        let z = self.s;
-        if full {
-            // box-shadow 0 0 0 3px good with border-radius 4 (outer radius 7)
-            self.round_rect(GOOD, x - 3.0, y - 3.0, 46.0, 46.0, 7.0);
-        }
-        let px = (40.0 * z).round().max(1.0) as i32;
-        let ix = (x * z).round() as i32;
-        let iy = (y * z).round() as i32;
-        let bytes = self.icons;
-        let bmp = self.p.icon(Icon::Item(item), px, bytes);
-        let r = 4.0 * z;
-        match bmp {
-            Some(b) => {
-                let clip = self.clip_round_px(ix as f32, iy as f32, px as f32, px as f32, r);
-                if full || frac >= 0.999 {
-                    self.draw_bitmap(b, ix, iy, px);
-                } else {
-                    self.draw_bitmap_matrix(b, ix, iy, px, &GRAY_MATRIX);
-                    if frac > 0.001 {
-                        let cut = (px as f32 * (1.0 - frac)).round() as i32;
-                        let fill_h = px - cut;
-                        if fill_h > 0 {
-                            // SAFETY: intersects the rounded clip with the filled bottom part.
-                            unsafe { GdipSetClipRect(self.g, ix as f32, (iy + cut) as f32, px as f32, fill_h as f32, 1); }
-                            self.draw_bitmap(b, ix, iy, px);
-                        }
-                    }
-                }
-                self.end_clip(clip);
-            }
-            None => {
-                if full || frac >= 0.999 {
-                    self.round_rect(RAISED, x, y, 40.0, 40.0, 4.0);
-                } else {
-                    self.round_rect(RAISED_DARK, x, y, 40.0, 40.0, 4.0);
-                    if frac > 0.001 {
-                        let clip = self.clip_round_px(ix as f32, iy as f32, px as f32, px as f32, r);
-                        let cut = (px as f32 * (1.0 - frac)).round() as i32;
-                        // SAFETY: intersects the rounded clip with the filled bottom part.
-                        unsafe { GdipSetClipRect(self.g, ix as f32, (iy + cut) as f32, px as f32, (px - cut) as f32, 1); }
-                        self.round_rect(RAISED, x, y, 40.0, 40.0, 4.0);
-                        self.end_clip(clip);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Up to three later items: icon, price, why, and the faces it helps against. Returns its height.
-    fn rest(&mut self, later: &[Later], x: f32, y: f32) -> f32 {
-        let total_h = rest_h(later);
-        let col_w = (CONTENT_W - 2.0 * REST_COL_GAP) / 3.0;
-        for (i, l) in later.iter().take(3).enumerate() {
-            let cx = x + i as f32 * (col_w + REST_COL_GAP) + col_w / 2.0;
-            self.draw_icon(Icon::Item(l.item), cx - REST_ICON / 2.0, y, REST_ICON, 4.0, false);
-            let mut cy = y + REST_ICON + REST_GAP;
-            let font = self.p.font(15.0 * self.s, true);
-            if !font.is_null() {
-                let t = self.fit(font, &gold(l.cost), col_w);
-                self.text_c(TEXT, font, cx, cy + REST_PRICE_H / 2.0, &t);
-            }
-            cy += REST_PRICE_H;
-            if !l.why.is_empty() {
-                cy += REST_GAP;
-                let font = self.p.font(13.5 * self.s, false);
-                if !font.is_null() {
-                    let t = self.fit(font, l.why, col_w);
-                    self.text_c(DIM, font, cx, cy + REST_SMALL_H / 2.0, &t);
-                }
-                cy += REST_SMALL_H;
-                if !l.against.is_empty() {
-                    cy += REST_GAP;
-                    let n = l.against.len().min(3) as f32;
-                    let fw = n * 18.0 + (n - 1.0) * 3.0;
-                    let mut fx = cx - fw / 2.0;
-                    for &id in l.against.iter().take(3) {
-                        self.draw_icon(Icon::Champion(id), fx, cy, 18.0, 0.0, true);
-                        fx += 18.0 + 3.0;
-                    }
-                }
-            }
-        }
-        total_h
-    }
-
-    fn skills(&mut self, label: &str, keys: &[char], x: f32, y: f32) {
-        let n = keys.len() as f32;
-        let caps_w = if keys.is_empty() { 0.0 } else { n * 24.0 + (n - 1.0) * 5.0 };
-        let caps_x = x + CONTENT_W - caps_w;
-        let font = self.p.font(15.0 * self.s, false);
-        if !font.is_null() {
-            let max_w = (caps_x - 5.0 - x).max(0.0);
-            let t = self.fit(font, label, max_w);
-            self.text(DIM, font, x, y + 12.0, &t);
-        }
-        let mut cx = caps_x;
-        for (i, &k) in keys.iter().enumerate() {
-            let (bg, fg) = if i == 0 { (ACCENT, INK) } else { (RAISED, DIM) };
-            self.round_rect(bg, cx, y, 24.0, 24.0, 4.0);
-            let font = self.p.font(15.0 * self.s, true);
-            if !font.is_null() {
-                let s = k.to_string();
-                self.text_c(fg, font, cx + 12.0, y + 12.0, &s);
-            }
-            cx += 24.0 + 5.0;
-        }
-    }
-
-    // ---- lane scenes ----
-
-    fn scene(&mut self, enemy: i64, cue: &Cue, x: f32, y: f32, width: f32, t: Option<f32>) {
-        self.round_rect(RAISED, x, y, width, SCENE_H, 6.0);
-        let p = match t {
-            Some(secs) => (secs / scene::SECONDS).rem_euclid(1.0),
-            None => scene::still(cue.scene),
-        };
-        let sx = x + (width - scene::WIDTH) / 2.0;
-        let clip = self.clip_round(x, y, width, SCENE_H, 6.0);
-        self.stage(enemy, cue.scene, sx, y, p);
-        self.end_clip(clip);
-        // say row: ability icon, words, act word on the right
-        let cy = y + SCENE_STAGE_H + 16.0;
-        self.draw_icon(Icon::Ability(enemy, cue.key), x + 10.0, y + SCENE_STAGE_H + 4.0, 24.0, 4.0, false);
-        let (word, color) = match cue.act { Act::In => ("Go in", GOOD), Act::Out => ("Leave", HARD) };
-        let act_font = self.p.font(18.0 * self.s, true);
-        let act_w = self.text_w(act_font, word);
-        let right = x + width - 10.0;
-        self.text_r(color, act_font, right, cy, word);
-        let when = cue_text(cue);
-        let font = self.p.font(15.0 * self.s, false);
-        let text_left = x + 41.0;
-        let max_w = (right - act_w - 7.0) - text_left;
-        let shown = self.fit(font, &when, max_w);
-        self.text(TEXT, font, text_left, cy, &shown);
-    }
-
-    fn stage(&mut self, enemy: i64, scene: Scene, ox: f32, oy: f32, p: f32) {
-        for mark in scene::marks(scene, p) {
-            match mark {
-                Mark::Foe { x, y, ring, alpha } => {
-                    let ring = (ring > 0.01).then_some((GOLD, (ring / 5.0).min(1.0), ring));
-                    self.token_at(Icon::Champion(enemy), ox + x, oy + y, Some((HARD, 1.0)), ring, alpha);
-                }
-                Mark::Me { x, y, act, glow } => self.token_at(Icon::Champion(0), ox + x, oy + y, Some((if act == Act::In { GOOD } else { HARD }, glow)), None, 1.0),
-                Mark::Hook { x, y, width, alpha } => self.hook(ox + x, oy + y, width, alpha),
-                Mark::Dot { x, y, alpha } => self.dot(ox + x, oy + y, fade(HARD, alpha)),
-                Mark::Meter { x, y, full } => self.meter(ox + x, oy + y, full),
-            }
-        }
-    }
-
-    fn token_at(&mut self, icon: Icon, cx: f32, cy: f32, border: Option<(u32, f32)>, ring: Option<(u32, f32, f32)>, alpha: f32) {
-        let z = self.s;
-        let (cxp, cyp) = (cx * z, cy * z);
-        if let Some((color, a, spread)) = ring {
-            let a = (a * alpha).clamp(0.0, 1.0);
-            if spread > 0.02 && a > 0.004 {
-                self.ring(fade(color, a), cx, cy, 22.0 + spread / 2.0, spread);
-            }
-        }
-        let px = (38.0 * z).round().max(1.0) as i32;
-        let ix = (cxp - px as f32 / 2.0).round() as i32;
-        let iy = (cyp - px as f32 / 2.0).round() as i32;
-        let bytes = self.icons;
-        let bmp = self.p.icon(icon, px, bytes);
-        match bmp {
-            Some(b) => {
-                let clip = self.clip_ellipse_px(ix as f32, iy as f32, px as f32, px as f32);
-                if alpha >= 0.999 {
-                    self.draw_bitmap(b, ix, iy, px);
-                } else if alpha > 0.001 {
-                    let mut m = IDENTITY_MATRIX;
-                    m.m[3][3] = alpha;
-                    self.draw_bitmap_matrix(b, ix, iy, px, &m);
-                }
-                self.end_clip(clip);
-            }
-            None => {
-                self.fill_ellipse(fade(RAISED, alpha), cx - 19.0, cy - 19.0, 38.0, 38.0);
-            }
-        }
-        if let Some((color, a)) = border {
-            let a = (a * alpha).clamp(0.0, 1.0);
-            if a > 0.004 { self.ring(fade(color, a), cx, cy, 20.5, 3.0); }
-        }
-    }
-
-    fn dot(&self, cx: f32, cy: f32, color: u32) {
-        self.fill_ellipse(color, cx - 5.5, cy - 5.5, 11.0, 11.0);
-    }
-
-    fn meter(&self, cx: f32, cy: f32, frac: f32) {
-        let clip = self.clip_round(cx - 23.0, cy - 4.0, 46.0, 8.0, 4.0);
-        self.fill_rect(GROUND, cx - 23.0, cy - 4.0, 46.0, 8.0);
-        self.fill_rect(HARD, cx - 23.0, cy - 4.0, 46.0 * frac.clamp(0.0, 1.0), 8.0);
-        self.end_clip(clip);
-    }
-
-    fn hook(&self, right: f32, cy: f32, width: f32, alpha: f32) {
-        let color = fade(HARD, alpha);
-        if width > 0.05 {
-            self.round_rect(color, right - width, cy - 2.0, width, 4.0, 2.0);
-        }
-        // The hooked barb at the left end: an open "C" shape 9 x 12, 4 px thick.
-        let bx = right - width - 3.0;
-        let by = cy - 8.0;
-        let z = self.s;
-        let mut raw: *mut c_void = std::ptr::null_mut();
-        // SAFETY: creates a new path or fails; freed by GpPath.
-        if unsafe { GdipCreatePath(0, &mut raw) } != 0 || raw.is_null() { return; }
-        let path = GpPath(raw);
-        let r = 6.0;
-        // SAFETY: path is live; finite coordinates; inner rectangle punches the opening with even-odd fill.
-        unsafe {
-            GdipAddPathArc(path.0, bx * z, by * z, 2.0 * r * z, 2.0 * r * z, 180.0, 90.0);
-            GdipAddPathLine(path.0, (bx + r) * z, by * z, (bx + 9.0) * z, by * z);
-            GdipAddPathLine(path.0, (bx + 9.0) * z, by * z, (bx + 9.0) * z, (by + 12.0) * z);
-            GdipAddPathLine(path.0, (bx + 9.0) * z, (by + 12.0) * z, (bx + r) * z, (by + 12.0) * z);
-            GdipAddPathArc(path.0, bx * z, by * z, 2.0 * r * z, 2.0 * r * z, 90.0, 90.0);
-            GdipClosePathFigure(path.0);
-            GdipAddPathRectangle(path.0, (bx + 4.0) * z, (by + 4.0) * z, 20.0 * z, 4.0 * z);
-        }
-        if let Some(b) = self.brush(color) {
-            // SAFETY: live graphics, brush and path.
-            unsafe { GdipFillPath(self.g, b.0, path.0); }
-        }
+        if GdipSetImageAttributesColorMatrix(attrs.0, 0, 1, matrix, std::ptr::null(), 0) != 0 { return }
+        GdipDrawImageRectRectI(g, pic, x, y, w, h, 0, 0, w, h, UNIT_PIXEL, attrs.0, std::ptr::null_mut(), std::ptr::null_mut());
     }
 }
 
-fn cue_text(cue: &Cue) -> String {
-    if cue.when.chars().next().is_some_and(|c| c.is_ascii_lowercase()) { format!("{} {}", cue.key, cue.when) } else { cue.when.to_string() }
-}
+// ---------------------------------------------------------------------------------------------
+// League's window, the Tab key and our own windows
+// ---------------------------------------------------------------------------------------------
 
-// ---------------------------------------------------------------------------------------------
-// League window, placement and the Tab key
-// ---------------------------------------------------------------------------------------------
+// SAFETY: both names are NUL-terminated or null, and outlive the call.
+fn stand_in() -> isize { unsafe { FindWindowW(wide("RiotWindowClass").as_ptr(), std::ptr::null()) } }
 
 /// League's game window, only while it is in front and not minimised.
 pub fn game() -> Option<Game> {
@@ -1363,7 +548,8 @@ pub fn game() -> Option<Game> {
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
     // SAFETY: all calls take simple value/out-pointers that outlive each call.
     unsafe {
-        let hwnd = GetForegroundWindow();
+        // A hidden desktop has no window in front, so a test goes by the class alone.
+        let hwnd = if crate::win::test() { stand_in() } else { GetForegroundWindow() };
         if hwnd == 0 { return None; }
         let mut buf = [0u16; 64];
         let n = GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
@@ -1382,6 +568,8 @@ pub fn game() -> Option<Game> {
 
 /// True while Tab is held. Reads the key's state only; no hook, and League still sees the key.
 pub fn tab() -> bool {
+    // Nor does it have a keyboard: there the stand-in's title says it.
+    if crate::win::test() { let mut b = [0u16; 4]; return unsafe { GetWindowTextW(stand_in(), b.as_mut_ptr(), 4) } == 3 && b[..3] == [84, 97, 98] }
     // SAFETY: GetAsyncKeyState just reads global key state and cannot fail the process.
     ((unsafe { GetAsyncKeyState(VK_TAB) } as u16) & 0x8000) != 0
 }
@@ -1463,8 +651,8 @@ impl Panel {
         unsafe { ShowWindow(self.hwnd, SW_HIDE); }
     }
 
-    /// Handle waiting window messages; never blocks.
-    pub fn pump(&mut self) {
+    /// Handle waiting messages for all of this thread's windows; never blocks.
+    pub fn pump() {
         loop {
             let mut msg = Msg { hwnd: 0, message: 0, wparam: 0, lparam: 0, time: 0, pt: Point { x: 0, y: 0 }, private: 0 };
             // SAFETY: msg is a properly sized MSG; PM_REMOVE only removes queued messages.
@@ -1493,228 +681,83 @@ impl Drop for Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
+    use crate::hud::{self, tests::{full, ten}};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
-
-    const DARIUS: i64 = 122;
-    const VI: i64 = 254;
-    const AHRI: i64 = 103;
-    const SORAKA: i64 = 16;
-    const KAISA: i64 = 145;
-
-    fn strong(now: Option<f32>) -> Option<Strong> { Some(Strong { curve: power::curve(power::power(266).unwrap(), power::power(DARIUS), -0.008), now }) }
-
-    fn small() -> Frame {
-        Frame { show: Show::Small, enemy: DARIUS, cues: crate::cards::card(DARIUS), strong: strong(Some(3.5)), foes: vec![], next: Some(Next::Saving { item: 3153, cost: 3200, gold: 400, part: None }), later: vec![], skills: None }
-    }
-    fn small_gold() -> Frame {
-        Frame { next: Some(Next::Saving { item: 3153, cost: 3200, gold: 1400, part: Some((3047, 1200)) }), ..small() }
-    }
-    fn small_full_gold() -> Frame {
-        Frame { next: Some(Next::Saving { item: 3153, cost: 3200, gold: 3200, part: None }), ..small() }
-    }
-    fn prices() -> Frame {
-        Frame { next: Some(Next::Prices(vec![(3133, 1050), (3071, 3000), (3047, 1200)])), ..small() }
-    }
-    fn team() -> Frame {
-        Frame { show: Show::Small, enemy: DARIUS, cues: &[], strong: strong(Some(12.0)), foes: vec![(DARIUS, Some('E')), (VI, Some('R')), (AHRI, Some('E')), (KAISA, Some('W')), (SORAKA, Some('R'))], next: Some(Next::Saving { item: 6333, cost: 3100, gold: 900, part: None }), later: vec![], skills: None }
-    }
-    fn no_card() -> Frame {
-        Frame { show: Show::Small, enemy: 9999, cues: &[], strong: None, foes: vec![], next: Some(Next::Saving { item: 3153, cost: 3200, gold: 700, part: None }), later: vec![], skills: None }
-    }
-    fn full() -> Frame {
-        Frame {
-            show: Show::Full, enemy: DARIUS, cues: crate::cards::card(DARIUS), strong: strong(Some(3.5)), foes: vec![],
-            next: Some(Next::Saving { item: 3153, cost: 3200, gold: 800, part: None }),
-            later: vec![
-                Later { item: 6333, cost: 3100, why: "Less healing", against: vec![SORAKA, AHRI] },
-                Later { item: 3047, cost: 1200, why: "Weakens", against: vec![DARIUS, VI] },
-                Later { item: 3036, cost: 3000, why: "", against: vec![] },
-            ],
-            skills: Some(("Max first", vec!['Q', 'E', 'W'])),
-        }
-    }
-    fn full_gold() -> Frame {
-        Frame {
-            next: Some(Next::Saving { item: 3153, cost: 3200, gold: 1400, part: Some((3047, 1200)) }),
-            skills: Some(("Next levels", vec!['Q', 'Q', 'R', 'Q', 'E'])),
-            ..full()
-        }
-    }
-    fn loading() -> Frame {
-        Frame { show: Show::Loading, enemy: DARIUS, cues: crate::cards::card(DARIUS), strong: strong(None), foes: vec![], next: None, later: vec![], skills: None }
-    }
-    const LONG_CUES: [Cue; 2] = [
-        Cue { key: 'Q', when: "Q misses everything in the whole lane", act: Act::In, scene: Scene::Hook, why: "", icon: "", back: 0, stops: false },
-        Cue { key: 'E', when: "3 long stacks of bleeding", act: Act::Out, scene: Scene::Stack(3), why: "", icon: "", back: 0, stops: false },
-    ];
-    fn long_text() -> Frame {
-        Frame {
-            show: Show::Full, enemy: DARIUS, cues: &LONG_CUES, strong: strong(Some(3.5)), foes: vec![],
-            next: Some(Next::Saving { item: 3153, cost: 3200, gold: 900, part: Some((3047, 1200)) }),
-            later: vec![
-                Later { item: 6333, cost: 3100, why: "Less healing on the whole enemy team", against: vec![SORAKA, AHRI, VI] },
-                Later { item: 3047, cost: 1200, why: "Weakens", against: vec![DARIUS] },
-                Later { item: 3036, cost: 12500, why: "", against: vec![] },
-            ],
-            skills: Some(("Next levels", vec!['Q', 'W', 'E', 'R', 'Q'])),
-        }
-    }
-
-    fn no_icons(_: Icon) -> Option<Vec<u8>> { None }
 
     /// The window test and the handle-count test must not overlap: a window is a USER object.
     static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    fn local_icon_closure() -> impl Fn(Icon) -> Option<Vec<u8>> {
-        let home = crate::statics::dir();
-        let statics = crate::statics::Statics::saved(&home);
-        let version = statics.as_ref().map(|s| s.version.clone())
-            .or_else(|| std::fs::read_to_string(home.join("patch.txt")).ok())
-            .map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).unwrap_or_else(|| "16.24.1".to_string());
-        let dir = home.join("icons");
-        move |icon: Icon| -> Option<Vec<u8>> {
-            let path = match icon {
-                Icon::Champion(id) => {
-                    let id = if id == 0 { 266 } else { id }; // the mockup's own champion is Aatrox
-                    if let Some(s) = &statics { s.champion_icon(id)? }
-                    else {
-                        let name = match id { 266 => "Aatrox", 122 => "Darius", 103 => "Ahri", 254 => "Vi", 16 => "Soraka", 145 => "Kaisa", _ => return None };
-                        format!("cdn/{version}/img/champion/{name}.png")
-                    }
-                }
-                Icon::Item(id) => format!("cdn/{version}/img/item/{id}.png"),
-                Icon::Ability(id, key) => crate::cards::icon(&version, id, key)?,
-            };
-            std::fs::read(dir.join(path.replace(['/', '\\', ':'], "_"))).ok()
-        }
+    fn all(w: i32, h: i32, size: f32) -> [(&'static str, Vec<Piece>); 2] {
+        let ((teams, plan, lane), at) = (ten(), (w as f32, h as f32));
+        [("playing", hud::playing(at, size, &full())), ("loading", hud::loading(at, &teams, &plan, &lane))]
     }
 
-    #[test]
-    fn sizes_for_every_kind_of_frame() {
-        assert_eq!(size(&small(), 1.0), (259, 173));
-        assert_eq!(size(&small_gold(), 1.0), (259, 173));
-        assert_eq!(size(&prices(), 1.0), (259, 163));
-        assert_eq!(size(&team(), 1.0), (259, 162));
-        assert_eq!(size(&no_card(), 1.0), (259, 71));
-        assert_eq!(size(&full(), 1.0), (259, 455));
-        assert_eq!(size(&full_gold(), 1.0), (259, 455));
-        assert_eq!(size(&long_text(), 1.0), (259, 455));
-        assert_eq!(size(&loading(), 1.0), (440, 208));
-        let mut one = loading();
-        one.cues = &one.cues[..1];
-        assert_eq!(size(&one, 1.0), (440, 208));
-        one.cues = &[];
-        assert_eq!(size(&one, 1.0), (440, 40));
-        // Everything scales with one factor.
-        for frame in [small(), full(), loading()] {
-            let (w, h) = size(&frame, 1.0);
-            let big = size(&frame, 1.41);
-            assert!((big.0 as f32 - w as f32 * 1.41).abs() <= 1.0 && (big.1 as f32 - h as f32 * 1.41).abs() <= 1.0, "{big:?}");
-            assert!(size(&frame, -1.0).0 > 0, "bad scale falls back to 1");
-        }
-    }
-
-    #[test]
-    fn scale_is_one_at_the_mockup() {
-        assert_eq!(scale(768, 1.0), 1.0);
-        assert!((scale(1080, 1.0) - 1.40625).abs() < 1e-6);
-        assert!((scale(1440, 1.0) - 1.875).abs() < 1e-6);
-        assert!((scale(768, 1.2) - 1.2).abs() < 1e-6);
-        assert!(scale(0, 0.0) > 0.0 && scale(-5, -2.0) > 0.0);
-    }
-
-    #[test]
-    fn place_stays_inside_the_game_and_above_the_minimap() {
-        for (gw, gh) in [(1366, 768), (1920, 1080), (2560, 1440)] {
-            let sc = scale(gh, 1.0);
-            let game_rect = (0, 0, gw, gh);
-            for frame in [small(), full(), loading()] {
-                let sz = size(&frame, sc);
-                let (w, h) = sz;
-                for left in [false, true] {
-                    let (x, y) = place(frame.show, sz, game_rect, 1.0, left);
-                    assert!(x >= 0 && y >= 0 && x + w <= gw && y + h <= gh, "{gw}x{gh} {w}x{h} at {x},{y} outside");
-                    if frame.show == Show::Loading {
-                        assert!((x + w / 2 - gw / 2).abs() <= 1 && (y + h / 2 - gh / 2).abs() <= 1, "Loading not centred");
-                    } else {
-                        if left { assert_eq!(x, 0); } else { assert_eq!(x + w, gw, "flush with the right edge"); }
-                        let want_gap = (312.0 * gh as f32 / 768.0).round() as i32;
-                        assert!((gh - (y + h) - want_gap).abs() <= 1, "{gw}x{gh}: bottom offset {}", gh - (y + h));
-                        let minimap_top = gh as f32 - 259.0 * sc;
-                        assert!((y + h) as f32 <= minimap_top + 0.01, "panel over the minimap at {gw}x{gh}");
-                    }
-                }
+    /// What this PC already has of Riot's pictures and fonts; a test never fetches any.
+    fn here(pic: Pic) -> Option<Vec<u8>> {
+        match pic {
+            Pic::Hud => crate::statics::saved_hud("clarity_hudatlas.png"),
+            Pic::Item(i) => {
+                let version = std::fs::read_to_string(crate::statics::dir().join("patch.txt")).ok()?;
+                crate::statics::saved_icon(&format!("cdn/{}/img/item/{i}.png", version.trim()))
             }
-            // A bigger minimap pushes the panel up rather than being covered.
-            let frame = small();
-            let sz = size(&frame, sc * 1.5);
-            let (_, y) = place(frame.show, sz, game_rect, 1.5, false);
-            assert!(y >= 0 && (y + sz.1) as f32 <= gh as f32 - 259.0 * sc * 1.5 + 0.01);
         }
-        // Offset monitor / windowed game: coordinates follow the client rect.
-        let game_rect = (300, 120, 300 + 1366, 120 + 768);
-        let sz = size(&small(), 1.0);
-        let (x, y) = place(Show::Small, sz, game_rect, 1.0, false);
-        assert_eq!(x + sz.0, 300 + 1366);
-        assert_eq!(y + sz.1, 120 + 768 - 312);
-        let (x, y) = place(Show::Loading, size(&loading(), 1.0), game_rect, 1.0, false);
-        assert!((x + 220 - (300 + 683)).abs() <= 1 && (y + 104 - (120 + 384)).abs() <= 1);
     }
+    fn painter() -> Painter { Painter::new(Fonts { league: crate::statics::saved_hud("beaufortforlol-bold.otf"), small: crate::statics::saved_hud("spiegel-regular.otf") }).expect("GDI+ did not start") }
 
     #[test]
-    fn drawing_is_deterministic_opaque_and_premultiplied() {
-        let Some(mut painter) = Painter::new() else { panic!("GDI+ did not start") };
-        let icons = local_icon_closure();
-        for (frame, t, sc) in [(small(), None, 1.0), (small_gold(), None, 1.41), (full(), None, 1.0), (full_gold(), None, 1.0), (loading(), Some(1.2), 1.0), (long_text(), None, 1.41), (team(), None, 1.0), (no_card(), None, 1.0)] {
-            let a = painter.draw(&frame, sc, t, &icons);
-            let b = painter.draw(&frame, sc, t, &icons);
-            assert_eq!((a.width, a.height), size(&frame, sc));
-            assert_eq!(a.pixels.len(), (a.width * a.height) as usize);
-            assert!(a.pixels.iter().any(|&p| p >> 24 == 255), "no opaque pixels drawn");
-            assert_eq!(a.pixels, b.pixels, "same frame drawn twice must be identical");
-            for &p in &a.pixels {
-                let alpha = p >> 24;
-                assert!((p & 255) <= alpha && ((p >> 8) & 255) <= alpha && ((p >> 16) & 255) <= alpha, "not premultiplied: {p:08x}");
+    fn pieces_are_drawn_the_same_every_time_and_premultiplied() {
+        for mut p in [painter(), Painter::new(Fonts::default()).unwrap(), Painter::new(Fonts { league: Some(vec![1, 2, 3]), small: None }).unwrap()] {
+            for piece in all(1920, 1080, 1.0).iter().flat_map(|a| &a.1) {
+                let a = p.draw(piece, &here);
+                assert_eq!((a.width, a.height, a.pixels.len()), (piece.w, piece.h, (piece.w * piece.h) as usize));
+                assert_eq!(a.pixels, p.draw(piece, &here).pixels);
+                assert!(a.pixels.iter().any(|&p| p >> 24 > 90), "piece {} is empty", piece.key);
+                assert!(a.pixels.iter().all(|&p| { let alpha = p >> 24; (p & 255) <= alpha && (p >> 8 & 255) <= alpha && (p >> 16 & 255) <= alpha }), "piece {} isn't premultiplied", piece.key);
             }
         }
     }
 
     #[test]
-    fn a_missing_icon_or_a_damaged_png_falls_back_to_the_placeholder() {
-        let Some(mut a) = Painter::new() else { panic!("GDI+ did not start") };
-        let Some(mut b) = Painter::new() else { panic!("GDI+ did not start") };
-        let frame = full();
-        let missing = a.draw(&frame, 1.0, None, &no_icons);
-        let damaged = b.draw(&frame, 1.0, None, &|_| Some(vec![0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 1, 2]));
-        assert!(missing.pixels.iter().any(|&p| p >> 24 == 255));
-        assert!(damaged.pixels.iter().any(|&p| p >> 24 == 255));
-        assert_eq!(missing.pixels, damaged.pixels, "damaged bytes are treated like no icon");
-        // An ability placeholder carries its key letter, so it differs from a plain square.
-        let frame = small();
-        let c = a.draw(&frame, 1.0, None, &no_icons);
-        assert!(c.pixels.iter().any(|&p| p >> 24 == 255));
+    fn a_new_painter_still_writes_once_the_old_one_is_gone() {
+        let seen = |p: &mut Painter| all(1920, 1080, 1.0).iter().flat_map(|a| &a.1).filter(|x| x.key == 20 || x.key < 10).all(|x| p.draw(x, &here).pixels.iter().any(|&p| p >> 24 > 90));
+        let mut brush = painter();
+        for n in 0..25 {
+            assert!(seen(&mut brush), "before swap {n}");
+            brush = painter();
+            assert!(seen(&mut brush), "after swap {n}");
+        }
     }
 
     #[test]
-    fn five_hundred_draws_do_not_leak_gdi_objects() {
+    fn missing_and_damaged_pictures_leave_no_box() {
+        let piece = Piece { key: 0, x: 0, y: 0, w: 60, h: 60, ops: vec![Op::Item { item: 1, x: 0.0, y: 0.0, size: 46.0, alpha: 1.0 }, Op::Lit { x: 0.0, y: 0.0, w: 58.0, h: 56.0 }] };
+        for bytes in [None, Some(vec![]), Some(vec![0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 1, 2])] {
+            assert!(painter().draw(&piece, &|_| bytes.clone()).pixels.iter().all(|p| *p == 0));
+        }
+    }
+
+    #[test]
+    fn long_words_get_smaller_and_never_leave_their_card() {
+        let mut p = painter();
+        for face in [Face::League, Face::Small] {
+            let say = "Only plays Aurelion Sol and says so at length to everyone who asks".to_string();
+            let i = p.draw(&Piece { key: 0, x: 0, y: 0, w: 260, h: 40, ops: vec![Op::Text { say, x: 130.0, y: 26.0, w: 240.0, size: 20.0, side: Side::Centre, face, color: 0xFFFFFFFF, edge: false }] }, &here);
+            assert!((0..40).all(|y| [0, 5, 254, 259].iter().all(|x| i.pixels[y * 260 + x] >> 24 == 0)));
+        }
+    }
+
+    #[test]
+    fn three_hundred_draws_do_not_leak_gdi_objects() {
         let _guard = WINDOW_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let Some(mut painter) = Painter::new() else { panic!("GDI+ did not start") };
-        let icons = local_icon_closure();
-        let frame = full();
-        // At half size: the same objects for a quarter of the pixels, which are most of the work in a debug build.
-        let _ = painter.draw(&frame, 0.5, None, &icons); // fill caches first
+        let mut p = painter();
+        let pieces: Vec<Piece> = all(960, 540, 1.0).into_iter().flat_map(|a| a.1).collect();
+        for q in &pieces { p.draw(q, &here); } // fill caches first
         // SAFETY: GetCurrentProcess returns a pseudo handle; GetGuiResources only reads its counts.
-        let before = unsafe { GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) };
-        for _ in 0..500 {
-            let img = painter.draw(&frame, 0.5, None, &icons);
-            assert_eq!(img.pixels.len(), (img.width * img.height) as usize);
-        }
-        // SAFETY: same read-only query on our own process.
-        let after = unsafe { GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) };
-        // USER object counts move with threads/windows other tests create in this process;
+        let count = || unsafe { GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) };
+        let before = count();
+        for _ in 0..20 { for q in &pieces { p.draw(q, &here); } }
         // GDI handles are the ones drawing could leak: by the hundred, not the odd one from another test.
-        assert!(after < before + 20, "{before} GDI objects before 500 draws, {after} after");
+        assert!(count() < before + 20, "{before} GDI objects before, {} after", count());
     }
 
     #[test]
@@ -1734,7 +777,7 @@ mod tests {
         // Really on the desktop, but far off every screen, so whoever runs this sees nothing.
         let image = Image { width: 40, height: 30, pixels: vec![0xFF0F1D30; 1200] };
         assert!(panel.show(&image, -32000, -32000));
-        panel.pump();
+        Panel::pump();
         // SAFETY: read-only queries.
         assert_eq!(unsafe { (GetForegroundWindow(), IsWindowVisible(panel.hwnd)) }, (before, 1), "shown without taking focus");
         panel.hide();
@@ -1743,34 +786,6 @@ mod tests {
         drop(panel);
     }
 
-    #[test]
-    fn every_scene_draws_at_any_time() {
-        const SCENES: [Cue; 8] = [
-            Cue { key: 'Q', when: "hook", act: Act::In, scene: Scene::Hook, why: "", icon: "", back: 0, stops: false },
-            Cue { key: 'W', when: "stack", act: Act::Out, scene: Scene::Stack(3), why: "", icon: "", back: 0, stops: false },
-            Cue { key: 'E', when: "rush", act: Act::In, scene: Scene::Rush, why: "", icon: "", back: 0, stops: false },
-            Cue { key: 'R', when: "ghost", act: Act::Out, scene: Scene::Ghost, why: "", icon: "", back: 0, stops: false },
-            Cue { key: 'Q', when: "back", act: Act::In, scene: Scene::Back, why: "", icon: "", back: 0, stops: false },
-            Cue { key: 'W', when: "stance", act: Act::In, scene: Scene::Stance, why: "", icon: "", back: 0, stops: false },
-            Cue { key: 'E', when: "up", act: Act::Out, scene: Scene::Up, why: "", icon: "", back: 0, stops: false },
-            Cue { key: 'R', when: "bar", act: Act::Out, scene: Scene::Bar(50), why: "", icon: "", back: 0, stops: false },
-        ];
-        let Some(mut painter) = Painter::new() else { panic!("GDI+ did not start") };
-        let icons = local_icon_closure();
-        for pair in SCENES.chunks(2) {
-            let mut frame = full();
-            frame.cues = pair;
-            for t in [None, Some(0.0), Some(0.5), Some(1.2), Some(2.4), Some(3.6)] {
-                let img = painter.draw(&frame, 1.0, t, &icons);
-                assert!(img.pixels.iter().any(|&p| p >> 24 == 255));
-                assert_eq!(img.pixels, painter.draw(&frame, 1.0, t, &icons).pixels, "scene {pair:?} at {t:?}");
-                for &p in &img.pixels {
-                    let a = p >> 24;
-                    assert!((p & 255) <= a && ((p >> 8) & 255) <= a && ((p >> 16) & 255) <= a, "not premultiplied: {p:08x}");
-                }
-            }
-        }
-    }
 
     #[test]
     fn game_and_tab_only_read_state() {
@@ -1779,59 +794,24 @@ mod tests {
         assert!(game().is_none());
     }
 
-    fn over(img: &Image, rgb: u32) -> Image {
-        let (br, bg, bb) = (((rgb >> 16) & 255) as u32, ((rgb >> 8) & 255) as u32, (rgb & 255) as u32);
-        let pixels = img.pixels.iter().map(|&p| {
-            let a = p >> 24;
-            let inv = 255 - a;
-            let ch = |c: u32, back: u32| (c + (back * inv + 127) / 255).min(255);
-            (0xFF << 24) | (ch((p >> 16) & 255, br) << 16) | (ch((p >> 8) & 255, bg) << 8) | ch(p & 255, bb)
-        }).collect();
-        Image { width: img.width, height: img.height, pixels }
-    }
-
+    /// All marks at their places, on a plain ground, to be laid over a picture of the game.
     #[test]
     fn pictures() {
         let dir = Path::new("target/x/panel");
-        std::fs::create_dir_all(dir).expect("create target/x/panel");
-        let Some(mut painter) = Painter::new() else { panic!("GDI+ did not start") };
-        let icons = local_icon_closure();
-        let cases: Vec<(&str, Frame, Option<f32>)> = vec![
-            ("small", small(), None),
-            ("small-gold", small_gold(), None),
-            ("small-full-gold", small_full_gold(), None),
-            ("team", team(), None),
-            ("full", full(), None),
-            ("full-gold", full_gold(), None),
-            ("loading-0.0", loading(), Some(0.0)),
-            ("loading-0.5", loading(), Some(0.5)),
-            ("loading-1.2", loading(), Some(1.2)),
-            ("loading-2.4", loading(), Some(2.4)),
-            ("no-card", no_card(), None),
-            ("long-text", long_text(), None),
-        ];
-        for sc in [1.0f32, 1.41f32] {
-            let tag = if sc == 1.0 { "1.0" } else { "1.41" };
-            for (name, frame, t) in &cases {
-                let img = painter.draw(frame, sc, *t, &icons);
-                let path = dir.join(format!("{name}-{tag}.png"));
-                assert!(painter.save_png(&img, &path), "could not write {}", path.display());
-                let green = over(&img, 0x3C5230);
-                let gpath = dir.join(format!("{name}-{tag}-green.png"));
-                assert!(painter.save_png(&green, &gpath), "could not write {}", gpath.display());
-            }
-        }
-        // A rough cost per draw for the report; the panel only draws when its frame changes.
+        std::fs::create_dir_all(dir).unwrap();
+        let mut p = painter();
         let mut timing = String::new();
-        for (name, frame) in [("small", small()), ("full", full()), ("loading", loading())] {
-            let _ = painter.draw(&frame, 1.0, Some(0.0), &icons);
-            let n = 40;
-            let start = Instant::now();
-            for _ in 0..n { let _ = painter.draw(&frame, 1.0, Some(0.0), &icons); }
-            timing += &format!("{name} at 1.0: {:.2} ms/draw\n", start.elapsed().as_secs_f64() * 1000.0 / n as f64);
-            let start = Instant::now();
-            for _ in 0..n { let _ = painter.draw(&frame, 1.41, Some(0.0), &icons); }
-            timing += &format!("{name} at 1.41: {:.2} ms/draw\n", start.elapsed().as_secs_f64() * 1000.0 / n as f64);
+        for (w, h) in [(1920, 1080), (1366, 768)] {
+            for (name, pieces) in all(w, h, 8.0 / 9.0) {
+                let mut whole = Image { width: w, height: h, pixels: vec![0; (w * h) as usize] };
+                let start = std::time::Instant::now();
+                for q in &pieces {
+                    let i = p.draw(q, &here);
+                    for y in 0..q.h { for x in 0..q.w { whole.pixels[((q.y + y) * w + q.x + x) as usize] = i.pixels[(y * q.w + x) as usize] } }
+                }
+                timing += &format!("{name} {w}x{h}: {:.1} ms for {} pieces\n", start.elapsed().as_secs_f64() * 1000.0, pieces.len());
+                assert!(p.save_png(&whole, &dir.join(format!("{name}-{w}.png"))));
+            }
         }
         let _ = std::fs::write(dir.join("time.txt"), timing);
     }

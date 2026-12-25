@@ -38,6 +38,20 @@ impl Build {
     /// A build from OP.GG's text, saved earlier.
     pub fn read(text: &str) -> Option<Build> { from_value(&parse(text).ok()?) }
 
+    /// Buy `to` where `from` was.
+    pub fn swap(&mut self, from: i64, to: i64) {
+        if let Some(i) = self.core.iter().position(|x| *x == from) {
+            match self.core.iter().position(|x| *x == to) { Some(j) => self.core.swap(i, j), None => self.core[i] = to }
+        } else if self.boots.contains(&from) {
+            self.boots.retain(|x| *x != to);
+            self.boots.insert(0, to);
+        } else if let Some(l) = self.late.iter_mut().find(|l| l.contains(&from)) {
+            l.retain(|x| *x != to);
+            let at = l.iter().position(|x| *x == from).unwrap_or(0);
+            l.insert(at, to);
+        }
+    }
+
     /// `Q > E > W`: the order basic abilities reach rank five.
     pub fn max_order(&self) -> String {
         let mut count: HashMap<&str, usize> = HashMap::new();

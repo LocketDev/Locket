@@ -1,9 +1,14 @@
-//! The little Windows needs: a named event that asks the watcher for the window, and eco mode.
+//! The little Windows needs: a named event that asks the watcher for the window, putting that on top, and eco mode.
 
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
 use windows_sys::Win32::System::Threading::*;
 
-fn name() -> Vec<u16> { "Local\\hexlite-show\0".encode_utf16().collect() }
+/// Run by tools/e2e: a hexlite of its own on a hidden desktop, which leaves the player's alone.
+pub fn test() -> bool { std::env::var_os("HEXLITE_TEST").is_some() }
+/// What Windows knows the one running hexlite by.
+pub fn id() -> &'static str { if test() { "hexlite-test" } else { "hexlite" } }
+
+fn name() -> Vec<u16> { wide(&format!("Local\\{}-show", id())) }
 
 /// Lives as long as the process; Windows closes it.
 #[derive(Clone, Copy)]
@@ -32,6 +37,41 @@ pub fn show_running_watcher() -> bool {
         let h = OpenEventW(EVENT_MODIFY_STATE, 0, name().as_ptr());
         !h.is_null() && SetEvent(h) != 0
     }
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn FindWindowExW(parent: isize, after: isize, class: *const u16, title: *const u16) -> isize;
+    fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
+    fn IsWindowVisible(hwnd: isize) -> i32;
+    fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
+}
+
+/// Put our window over the others once it's there, without taking the keyboard from League:
+/// opened by itself in champ select, Windows leaves it behind whatever is in front.
+pub fn raise() {
+    std::thread::spawn(|| for _ in 0..30 {
+        if let Some(h) = ours() {
+            // SAFETY: Windows checks the handle. -1 is "always on top" and -2 ends that, which leaves it first
+            // of the usual ones. 0x4013: keep size and place, don't activate, don't wait.
+            unsafe { SetWindowPos(h, -1, 0, 0, 0, 0, 0x4013); SetWindowPos(h, -2, 0, 0, 0, 0, 0x4013); }
+            return
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    });
+}
+
+/// This process's window, once it's shown.
+fn ours() -> Option<isize> {
+    let (class, mut h) = (wide("RuneWindow"), 0);
+    // SAFETY: the class is NUL-terminated and outlives the calls, and Windows checks the handles.
+    unsafe { loop {
+        h = FindWindowExW(0, h, class.as_ptr(), std::ptr::null());
+        if h == 0 { return None }
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, &mut pid);
+        if pid == GetCurrentProcessId() && IsWindowVisible(h) != 0 { return Some(h) }
+    } }
 }
 
 #[link(name = "advapi32")]

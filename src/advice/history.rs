@@ -2,13 +2,17 @@
 
 use crate::cache;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// One finished game. `id` is League's number for it, so that none is counted twice.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Game { pub id: i64, pub at: u64, pub champion: i64, pub lane: String, /** 0 when unknown. */ pub enemy: i64, pub won: bool, /** The keystone played, 0 when unknown. */ pub keystone: i64, pub patch: String, /** Who killed you before the lanes broke up; `None` when the panel wasn't there to see it. */ pub early: Option<Vec<i64>> }
+pub struct Game { pub id: i64, pub at: u64, pub champion: i64, pub lane: String, /** 0 when unknown. */ pub enemy: i64, pub won: bool, /** The keystone played, 0 when unknown. */ pub keystone: i64, pub patch: String, /** Who killed you before the lanes broke up; `None` when the panel wasn't there to see it. */ pub early: Option<Vec<i64>>, /** Kills, deaths and assists. */ pub score: Option<[i64; 3]>, /** Minions a minute. */ pub cs: Option<f64> }
+
+/// Someone who mostly beats you, and what you play into them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Beat { pub enemy: i64, pub lane: String, pub lost: u32, pub games: u32, pub with: i64 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Record { pub wins: u32, pub losses: u32 }
@@ -31,11 +35,13 @@ fn parse(v: &Value) -> Option<Game> {
         keystone: v["keystone"].as_i64()?,
         patch: v["patch"].as_str()?.into(),
         early: v["early"].as_array().map(|l| l.iter().filter_map(Value::as_i64).collect()),
+        score: v["score"].as_array().and_then(|l| l.iter().map(Value::as_i64).collect::<Option<Vec<_>>>()?.try_into().ok()),
+        cs: v["cs"].as_f64(),
     })
 }
 
 fn value(g: &Game) -> Value {
-    json!({"id": g.id, "at": g.at, "champion": g.champion, "lane": g.lane, "enemy": g.enemy, "won": g.won, "keystone": g.keystone, "patch": g.patch, "early": g.early})
+    json!({"id": g.id, "at": g.at, "champion": g.champion, "lane": g.lane, "enemy": g.enemy, "won": g.won, "keystone": g.keystone, "patch": g.patch, "early": g.early, "score": g.score, "cs": g.cs})
 }
 
 pub fn load(home: &Path) -> Vec<Game> {
@@ -74,6 +80,24 @@ pub fn record(games: &[Game], champion: i64, enemy: i64) -> Record {
         if g.won { r.wins += 1 } else { r.losses += 1 }
     }
     r
+}
+
+/// Wins and losses with each champion.
+pub fn records(games: &[Game]) -> HashMap<i64, Record> {
+    let mut all: HashMap<i64, Record> = HashMap::new();
+    for g in games { let r = all.entry(g.champion).or_default(); if g.won { r.wins += 1 } else { r.losses += 1 } }
+    all
+}
+
+/// Who beats you in any lane, the worst first. Once is bad luck.
+pub fn beats(games: &[Game]) -> Vec<Beat> {
+    let mut all: Vec<Beat> = crate::draft::LANES.iter().flat_map(|lane| beaten_by(games, lane).into_iter().filter(|b| b.1 >= 2 && b.1 * 2 > b.2).map(|(enemy, lost, n)| {
+        let mut with: Vec<(i64, usize)> = vec![];
+        for g in games.iter().filter(|g| g.enemy == enemy && g.lane == *lane) { match with.iter_mut().find(|w| w.0 == g.champion) { Some(w) => w.1 += 1, None => with.push((g.champion, 1)) } }
+        Beat { enemy, lane: lane.to_string(), lost, games: n, with: with.into_iter().max_by_key(|w| w.1).map_or(0, |w| w.0) }
+    })).collect();
+    all.sort_by_key(|b| (std::cmp::Reverse(b.lost), b.games));
+    all
 }
 
 /// Enemy laners in this lane who have beaten the player, worst first.
@@ -181,7 +205,11 @@ pub fn finished(stats: &Value, lane: &str, laner: i64, keystone: i64, patch: &st
         else if laner != 0 && players.iter().any(|p| p["championId"].as_i64() == Some(laner)) { laner }
         else { 0 }
     });
-    Some(Game { id, at, champion, lane: lane.into(), enemy, won, keystone, patch: patch.into(), early: None })
+    let count = |k: &str| me["stats"][k].as_i64();
+    let score = (|| Some([count("CHAMPIONS_KILLED")?, count("NUM_DEATHS")?, count("ASSISTS")?]))();
+    let minutes = stats["gameLength"].as_f64().filter(|s| *s >= 60.0).map(|s| s / 60.0);
+    let cs = count("MINIONS_KILLED").zip(minutes).map(|(n, m)| ((n + count("NEUTRAL_MINIONS_KILLED").unwrap_or(0)) as f64 / m * 10.0).round() / 10.0);
+    Some(Game { id, at, champion, lane: lane.into(), enemy, won, keystone, patch: patch.into(), early: None, score, cs })
 }
 
 #[cfg(test)]
@@ -189,7 +217,7 @@ mod tests {
     use super::*;
 
     fn game(id: i64, champion: i64, enemy: i64, lane: &str, won: bool) -> Game {
-        Game { id, at: 1_800_000_000 + id as u64, champion, lane: lane.into(), enemy, won, keystone: 8005, patch: "16.24".into(), early: None }
+        Game { id, at: 1_800_000_000 + id as u64, champion, lane: lane.into(), enemy, won, keystone: 8005, patch: "16.24".into(), ..Game::default() }
     }
 
     #[test]
@@ -338,12 +366,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
+    #[test]
+    fn who_beats_you_needs_more_than_one_lost_game() {
+        let games = [game(1, 103, 55, "mid", false), game(2, 103, 55, "mid", false), game(3, 103, 55, "mid", true), game(4, 134, 238, "mid", false), game(5, 103, 157, "mid", false), game(6, 103, 157, "mid", true), game(7, 103, 0, "mid", false)];
+        assert_eq!(beats(&games), [Beat { enemy: 55, lane: "mid".into(), lost: 2, games: 3, with: 103 }]);
+        assert_eq!(records(&games)[&103], Record { wins: 2, losses: 4 });
+    }
+
     fn eog() -> Value {
         json!({
             "gameId": 747001,
             "gameMode": "CLASSIC",
             "gameEndedInEarlySurrender": false,
-            "localPlayer": {"championId": 266, "detectedTeamPosition": "MIDDLE", "summonerName": "MeSecret", "puuid": "puuid-mine", "riotIdGameName": "MeRiot"},
+            "gameLength": 1800,
+            "localPlayer": {"championId": 266, "detectedTeamPosition": "MIDDLE", "stats": {"CHAMPIONS_KILLED": 8, "NUM_DEATHS": 3, "ASSISTS": 7, "MINIONS_KILLED": 210, "NEUTRAL_MINIONS_KILLED": 12}, "summonerName": "MeSecret", "puuid": "puuid-mine", "riotIdGameName": "MeRiot"},
             "teams": [
                 {"isPlayerTeam": false, "isWinningTeam": false, "players": [
                     {"championId": 103, "detectedTeamPosition": "MIDDLE", "summonerName": "EnemyOne", "puuid": "puuid-enemy", "riotIdGameName": "EnemyRiot"},
@@ -360,7 +396,7 @@ mod tests {
     fn finished_reads_the_result_and_never_names_anyone() {
         let d = cache::tests::home("history-finished");
         let g = finished(&eog(), "mid", 999, 8214, "16.24", 1_800_000_000).unwrap();
-        assert_eq!(g, Game { id: 747001, at: 1_800_000_000, champion: 266, lane: "mid".into(), enemy: 103, won: true, keystone: 8214, patch: "16.24".into(), early: None });
+        assert_eq!(g, Game { id: 747001, at: 1_800_000_000, champion: 266, lane: "mid".into(), enemy: 103, won: true, keystone: 8214, patch: "16.24".into(), early: None, score: Some([8, 3, 7]), cs: Some(7.4) });
         assert!(add(&d, g));
         let saved = std::fs::read_to_string(file(&d, HISTORY)).unwrap();
         for name in ["MeSecret", "puuid-mine", "MeRiot", "EnemyOne", "puuid-enemy", "EnemyRiot", "summonerName", "puuid", "riotIdGameName"] {

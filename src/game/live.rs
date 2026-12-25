@@ -1,9 +1,8 @@
-//! What the in-game panel says (F16). A `Plan` is fixed when the game starts. The rest is this
-//! player's own clock, gold, items and level, from Riot's Live Client Data on this PC. No window here.
+//! What hexlite says over the game (F16). A `Plan` is fixed when the game starts. The rest comes from
+//! Riot's Live Client Data on this PC: the clock, your gold and levels, and the scoreboard. No window here.
 
-use crate::cards::{self, Cue};
 use crate::counter::{self, Damage, Reason};
-use crate::power::{self, Curve};
+use crate::power;
 use crate::statics::Statics;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -59,15 +58,24 @@ pub fn path(core: &[i64], boots: &[i64], good: &[i64], late: &[Vec<i64>]) -> Vec
     all
 }
 
-/// One look at the running game, from the player's own scoreboard.
+/// What someone carries, on the scoreboard for everyone to see.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bag { pub ours: bool, pub lane: String, pub items: Vec<i64> }
+
+/// One look at the running game.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Now {
     pub time: f64,
     pub champion: i64,
     pub gold: i64,
     pub level: usize,
-    pub dead: bool,
+    /// How far Q, W, E and R are levelled.
+    pub ranks: [usize; 4],
+    pub cs: i64,
     pub items: Vec<i64>,
+    /// Which of the six places for items are taken.
+    pub taken: [bool; 6],
+    pub bags: Vec<Bag>,
     /// Enemies with their lane, empty when League doesn't say.
     pub foes: Vec<(i64, String)>,
     /// Who killed this player before the lanes broke up.
@@ -84,13 +92,19 @@ pub fn read(v: &Value, champion: &dyn Fn(&str) -> Option<i64>) -> Option<Now> {
     let id = |p: &Value| p["rawChampionName"].as_str().and_then(|n| champion(n.rsplit('_').next()?)).unwrap_or(0);
     let lane = |p: &Value| match p["position"].as_str() { Some("TOP") => "top", Some("JUNGLE") => "jungle", Some("MIDDLE") => "mid", Some("BOTTOM") => "adc", Some("UTILITY") => "support", _ => "" }.to_string();
     let theirs = |p: &&Value| p["team"] != mine["team"];
+    let items = |p: &Value| -> Vec<i64> { p["items"].as_array().into_iter().flatten().flat_map(|i| std::iter::repeat_n(i["itemID"].as_i64().unwrap_or(0), i["count"].as_u64().unwrap_or(1).min(9) as usize)).filter(|i| *i > 0).collect() };
+    let mut taken = [false; 6];
+    for i in mine["items"].as_array().into_iter().flatten() { if let Some(t) = i["slot"].as_u64().and_then(|n| taken.get_mut(n as usize)) { *t = true } }
     Some(Now {
         time: v["gameData"]["gameTime"].as_f64()?,
         champion: id(mine),
         gold: me["currentGold"].as_f64().unwrap_or(0.0) as i64,
         level: me["level"].as_u64().unwrap_or(1) as usize,
-        dead: mine["isDead"].as_bool().unwrap_or(false),
-        items: mine["items"].as_array().into_iter().flatten().flat_map(|i| std::iter::repeat_n(i["itemID"].as_i64().unwrap_or(0), i["count"].as_u64().unwrap_or(1).min(9) as usize)).filter(|i| *i > 0).collect(),
+        ranks: ["Q", "W", "E", "R"].map(|k| me["abilities"][k]["abilityLevel"].as_u64().unwrap_or(0) as usize),
+        cs: mine["scores"]["creepScore"].as_i64().unwrap_or(0),
+        items: items(mine),
+        taken,
+        bags: all.iter().map(|p| Bag { ours: p["team"] == mine["team"], lane: lane(p), items: items(p) }).collect(),
         foes: all.iter().filter(theirs).map(|p| (id(p), lane(p))).filter(|f| f.0 > 0).collect(),
         early: v["events"]["Events"].as_array().into_iter().flatten()
             .filter(|e| e["EventName"] == "ChampionKill" && e["EventTime"].as_f64().is_some_and(|t| t < AFTER_LANE) && same(mine, e["VictimName"].as_str().unwrap_or("")))
@@ -98,55 +112,118 @@ pub fn read(v: &Value, champion: &dyn Fn(&str) -> Option<i64>) -> Option<Now> {
     })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Show {
-    /// In the middle of the loading screen: the lane scenes, moving.
-    Loading,
-    /// While playing: cues and the next buy. Nothing moves.
-    Small,
-    /// Holding Tab, or dead: everything.
-    Full,
+/// What's decided about a lane before it starts: one thing to do, and until when.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lane {
+    /// "Hold your E" and "Until their W is used".
+    pub tip: Option<(String, String)>,
+    /// "Play safe until level 12", and the level it's over at.
+    pub care: Option<(String, usize)>,
 }
 
-/// The next item to buy.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Next {
-    /// First part and the first items, each with its price.
-    Prices(Vec<(i64, i64)>),
-    /// The item fills up as gold comes in. `part` is the dearest part that can be bought now.
-    Saving { item: i64, cost: i64, gold: i64, part: Option<(i64, i64)> },
-}
-
-/// A later item, what it's good for and against whom.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Later { pub item: i64, pub cost: i64, pub why: &'static str, pub against: Vec<i64> }
-
-/// Who's stronger when, you or the lane opponent, over the levels.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Strong { pub curve: Curve, /** About the level by now, from the game's clock alone. */ pub now: Option<f32> }
-
-impl Strong {
-    fn of(plan: &Plan, time: Option<f64>) -> Option<Strong> {
-        if plan.lane.is_empty() { return None }
-        let (me, them) = (power::power(plan.champion)?, power::power(plan.enemy)?);
-        Some(Strong { curve: power::curve(me, Some(them), plan.edge), now: time.map(power::level_by) })
+impl Lane {
+    pub fn of(plan: &Plan) -> Lane {
+        if plan.lane.is_empty() || plan.enemy == 0 { return Lane::default() }
+        let care = power::power(plan.champion).zip(power::power(plan.enemy)).and_then(|(me, them)| {
+            let curve = power::curve(me, Some(them), plan.edge);
+            Some((power::advice(&curve), power::light(&curve).turns.into_iter().max()? as usize))
+        });
+        Lane { tip: crate::duels::answers(plan.champion, plan.enemy).into_iter().next().map(|a| (a.head, a.say)), care }
     }
 }
 
-/// Everything one drawing of the panel needs. Nothing is drawn again while it stays equal.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Frame {
-    pub show: Show,
-    /// The champion the cues are about.
-    pub enemy: i64,
-    pub cues: &'static [Cue],
-    pub strong: Option<Strong>,
-    /// After the lane: the enemies, each with the one ability to respect.
-    pub foes: Vec<(i64, Option<char>)>,
+/// Level an ability now: which one, and which of the four can be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point { pub best: usize, pub open: [bool; 4] }
+
+/// The next item to buy, in the place it will go to. `missing` is 0 once there's gold for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Next { pub place: usize, pub item: i64, pub missing: i64 }
+
+/// Gold in items, us minus them: each lane from the top, and everyone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leads { pub lanes: Option<[i64; 5]>, pub all: i64 }
+
+/// Everything to show while playing. Nothing is drawn again while it stays equal.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Look {
+    pub care: Option<String>,
+    pub point: Option<Point>,
     pub next: Option<Next>,
-    pub later: Vec<Later>,
-    /// "Max first" or "Next levels", with the keys.
-    pub skills: Option<(&'static str, Vec<char>)>,
+    /// How many digits League's own number has, and how far ahead of your usual you are.
+    pub cs: Option<(usize, i64)>,
+    pub leads: Option<Leads>,
+}
+
+pub fn look(plan: &Plan, lane: &Lane, now: &Now, tab: bool, ahead: Option<i64>, statics: &Statics) -> Look {
+    Look {
+        care: lane.care.as_ref().filter(|c| now.time < AFTER_LANE && now.level < c.1).map(|c| c.0.clone()),
+        point: point(plan, now),
+        next: next(plan, now, statics),
+        cs: ahead.filter(|n| *n != 0).map(|n| (now.cs.max(1).ilog10() as usize + 1, n)),
+        leads: tab.then(|| leads(&now.bags, statics)).flatten(),
+    }
+}
+
+/// Their R changes their form, and its first level is a gift: Elise, Karma, Nidalee and Jayce.
+const FORMS: [i64; 4] = [60, 43, 76, 126];
+const UDYR: i64 = 77;
+
+impl Now {
+    /// A point is waiting to be spent.
+    pub fn unspent(&self) -> bool { self.level > self.ranks.iter().sum::<usize>() - self.gift() }
+    fn gift(&self) -> usize { (FORMS.contains(&self.champion) && self.ranks[3] > 0) as usize }
+    fn open(&self) -> [bool; 4] {
+        std::array::from_fn(|i| {
+            let have = self.ranks[i];
+            if i < 3 || self.champion == UDYR { return have < 5 && 2 * have < self.level }
+            match self.champion { 126 => false, _ => [6, 11, 16].get(have - self.gift()).is_some_and(|l| self.level >= *l) }
+        })
+    }
+}
+
+fn point(plan: &Plan, now: &Now) -> Option<Point> {
+    if !now.unspent() { return None }
+    let open = now.open();
+    let key = |c: char| "QWER".find(c);
+    let mut count = [0; 4];
+    let planned = plan.skills.iter().filter_map(|&c| key(c)).find(|&k| { count[k] += 1; open[k] && count[k] > now.ranks[k] - if k == 3 { now.gift() } else { 0 } });
+    let best = planned.or_else(|| open[3].then_some(3)).or_else(|| plan.max.iter().filter_map(|&c| key(c)).find(|&k| open[k]))?;
+    Some(Point { best, open })
+}
+
+fn next(plan: &Plan, now: &Now, statics: &Statics) -> Option<Next> {
+    let shop = Shop(statics);
+    let place = now.taken.iter().position(|t| !t)?;
+    let item = plan.items.iter().copied().find(|&i| statics.gold(i).is_some() && !shop.has(&now.items, i))?;
+    Some(Next { place, item, missing: (shop.left(item, &now.items) - now.gold).max(0) })
+}
+
+fn leads(bags: &[Bag], statics: &Statics) -> Option<Leads> {
+    let worth = |b: &Bag| b.items.iter().filter_map(|&i| statics.gold(i)).sum::<i64>() * if b.ours { 1 } else { -1 };
+    if !bags.iter().any(|b| b.ours) || bags.iter().all(|b| b.ours) { return None }
+    let of = |lane: &str| { let two: Vec<&Bag> = bags.iter().filter(|b| b.lane == lane).collect(); matches!(two[..], [a, b] if a.ours != b.ours).then(|| two.iter().map(|b| worth(b)).sum()) };
+    let lanes: Option<Vec<i64>> = ["top", "jungle", "mid", "adc", "support"].iter().map(|l| of(l)).collect();
+    Some(Leads { lanes: lanes.and_then(|l| l.try_into().ok()), all: bags.iter().map(worth).sum() })
+}
+
+/// How your minions compare with your usual by this time. League tells other programs only every tenth
+/// one, so the difference is taken when the number moves and kept until it can't be true any more.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pace { last: Option<i64>, exact: bool, held: Option<i64> }
+
+impl Pace {
+    /// `usual` is minions a minute over whole games.
+    pub fn ahead(&mut self, now: &Now, usual: f64) -> Option<i64> {
+        // The first minute has no minions, which the average of a whole game hides.
+        let expected = usual * 1.04 * (now.time - 60.0).max(0.0) / 60.0;
+        let off = |cs: i64| (cs as f64 - expected).round() as i64;
+        self.exact |= now.cs % 10 != 0;
+        if self.last.is_some_and(|l| l != now.cs) { self.held = Some(off(now.cs)) }
+        self.last = Some(now.cs);
+        if now.time < 180.0 { return None }
+        if self.exact { Some(off(now.cs)) } else { self.held.map(|h| h.min(off(now.cs + 9))) }
+    }
 }
 
 /// Items League turns into another one by itself.
@@ -168,50 +245,18 @@ impl Shop<'_> {
         price(item) - parts.iter().map(|&p| price(p)).sum::<i64>() + parts.iter().map(|&p| self.cost(p, own)).sum::<i64>()
     }
     fn left(&self, item: i64, own: &[i64]) -> i64 { self.cost(item, &mut own.to_vec()) }
-    /// The dearest missing part there's gold for.
-    fn part(&self, item: i64, own: &[i64], gold: i64) -> Option<(i64, i64)> {
-        let mut own_left = own.to_vec();
-        let missing: Vec<i64> = self.0.parts(item).iter().copied().filter(|p| match own_left.iter().position(|o| o == p) { Some(n) => { own_left.remove(n); false } None => true }).collect();
-        missing.into_iter().map(|p| (p, self.left(p, own))).filter(|p| p.1 > 0 && p.1 <= gold).max_by_key(|p| p.1)
-    }
 }
 
-/// Draw this now; `None` is nothing to show. `now` is empty until the game has loaded.
-/// `own` allows what follows the player's gold and items, which Riot hasn't answered about yet.
-pub fn frame(plan: &Plan, now: Option<&Now>, tab: bool, own: bool, statics: &Statics) -> Option<Frame> {
-    let cues = if plan.lane.is_empty() { &[] } else { cards::card(plan.enemy) };
-    let mut f = Frame { show: Show::Loading, enemy: plan.enemy, cues, strong: Strong::of(plan, now.map(|n| n.time)), foes: vec![], next: None, later: vec![], skills: None };
-    let Some(now) = now else { return (!cues.is_empty()).then_some(f) };
-    f.show = if tab || own && now.dead { Show::Full } else { Show::Small };
-    if f.show == Show::Small && now.time >= AFTER_LANE { f.foes = plan.foes.iter().map(|&c| (c, cards::respect(c))).collect(); if !f.foes.is_empty() { f.cues = &[] } }
-    let shop = Shop(statics);
-    // Without prices there's nothing useful to say about items.
-    let buy: Vec<i64> = plan.items.iter().copied().filter(|&i| statics.gold(i).is_some() && !(own && shop.has(&now.items, i))).collect();
-    let skip = if own { 1 } else { 2 };
-    f.next = buy.first().map(|&item| if own {
-        let cost = shop.left(item, &now.items);
-        Next::Saving { item, cost, gold: now.gold.min(cost), part: (now.gold < cost).then(|| shop.part(item, &now.items, now.gold)).flatten() }
-    } else {
-        let part = statics.parts(item).iter().copied().max_by_key(|&p| statics.gold(p));
-        Next::Prices(part.into_iter().chain(buy.iter().copied().take(2)).map(|i| (i, statics.gold(i).unwrap_or(0))).collect())
-    });
-    if f.show == Show::Full {
-        f.later = buy.iter().skip(skip).take(3).map(|&item| { let (why, against) = reason(item, plan, statics); Later { item, cost: if own { shop.left(item, &now.items) } else { statics.gold(item).unwrap_or(0) }, why, against } }).collect();
-        let next: Vec<char> = plan.skills.iter().copied().skip(now.level).take(5).collect();
-        f.skills = if own { (!next.is_empty()).then_some(("Next levels", next)) } else { (!plan.max.is_empty()).then(|| ("Max first", plan.max.clone())) };
-    }
-    (!f.cues.is_empty() || !f.foes.is_empty() || f.next.is_some()).then_some(f)
-}
-
-/// Why this item, in words a new player knows, and up to three enemies it helps against.
-pub fn reason(item: i64, plan: &Plan, statics: &Statics) -> (&'static str, Vec<i64>) {
+/// Up to three enemies this item helps against.
+pub fn against(item: i64, plan: &Plan, statics: &Statics) -> Vec<i64> {
     let tags = statics.item_tags.get().and_then(|t| t.get(&item)).map_or(&[][..], |t| t);
-    let hits = |kind| plan.foes.iter().copied().filter(|&c| counter::damage(c).is_some_and(|d| d == kind || d == Damage::Mixed)).take(3).collect::<Vec<_>>();
+    let who = |like: &dyn Fn(i64) -> bool| plan.foes.iter().copied().filter(|&c| like(c)).take(3).collect();
+    let hits = |kind| who(&|c| counter::damage(c).is_some_and(|d| d == kind || d == Damage::Mixed));
     match counter::reason(item, tags, counter::damage(plan.enemy), &counter::team(&plan.foes)) {
-        Some(Reason::Armour) => ("Weakens", hits(Damage::Physical)),
-        Some(Reason::MagicResist) => ("Weakens", hits(Damage::Magic)),
-        Some(Reason::AntiHeal) => ("Less healing", plan.foes.iter().copied().filter(|&c| counter::heals(c)).take(3).collect()),
-        None => ("", vec![]),
+        Some(Reason::Armour) => hits(Damage::Physical),
+        Some(Reason::MagicResist) => hits(Damage::Magic),
+        Some(Reason::AntiHeal) => who(&counter::heals),
+        None => vec![],
     }
 }
 
@@ -256,85 +301,95 @@ mod tests {
     }
 
     fn plan() -> Plan { Plan { champion: AATROX, edge: 0.0, lane: "top".into(), enemy: DARIUS, foes: vec![DARIUS, VI, SORAKA], items: vec![3071, 3047, 3123, 3004], skills: "QEWQQRQEQE".chars().collect(), max: vec!['Q', 'E', 'W'] } }
-    fn at(time: f64, gold: i64, items: &[i64]) -> Now { Now { time, gold, items: items.to_vec(), level: 3, champion: AATROX, ..Default::default() } }
+    fn at(time: f64, gold: i64, items: &[i64]) -> Now { Now { time, gold, items: items.to_vec(), level: 3, champion: AATROX, ranks: [1, 1, 1, 0], ..Default::default() } }
 
     #[test]
-    fn it_grows_only_when_you_can_look() {
+    fn the_next_item_waits_in_the_first_free_place() {
         let (s, p) = (shop(), plan());
-        let show = |now: Option<&Now>, tab, own| frame(&p, now, tab, own, &s).unwrap().show;
-        assert_eq!(show(None, false, false), Show::Loading);
-        assert_eq!(show(Some(&at(300.0, 0, &[])), false, false), Show::Small);
-        assert_eq!(show(Some(&at(300.0, 0, &[])), true, false), Show::Full);
-        let dead = Now { dead: true, ..at(300.0, 0, &[]) };
-        assert_eq!((show(Some(&dead), false, false), show(Some(&dead), false, true)), (Show::Small, Show::Full), "dying opens it only in the version that follows you");
+        let of = |gold, items: &[i64], taken: &str| next(&p, &Now { taken: std::array::from_fn(|i| taken.as_bytes()[i] == b'x'), ..at(300.0, gold, items) }, &s);
+        let n = |place, item, missing| Some(Next { place, item, missing });
+        assert_eq!(of(400, &[], "......"), n(0, 3071, 2600));
+        assert_eq!(of(800, &[1036], "x....."), n(1, 3071, 1850), "the sword already bought counts once");
+        assert_eq!(of(9000, &[3044, 3133], "xx...."), n(2, 3071, 0), "enough gold");
+        assert_eq!(of(0, &[3071], "x.x..."), n(1, 3047, 1200));
+        assert_eq!(of(0, &[3071, 3174, 3123], "xxx..."), n(3, 3004, 2900), "upgraded boots are still boots");
+        assert_eq!(of(0, &[3071, 3174, 3123, 3042], "xxxx.."), None, "Manamune became Muramana");
+        assert_eq!(of(0, &[3071], "xxxxxx"), None, "nowhere to show it");
     }
 
     #[test]
-    fn fixed_facts_never_change_with_your_gold_or_items() {
-        let (s, p) = (shop(), plan());
-        for tab in [false, true] {
-            let a = frame(&p, Some(&at(100.0, 0, &[])), tab, false, &s).unwrap();
-            let b = frame(&p, Some(&Now { level: 9, dead: true, ..at(100.0, 5000, &[3071, 3047]) }), tab, false, &s).unwrap();
-            assert_eq!(a, b);
-        }
-        let f = frame(&p, Some(&at(100.0, 0, &[])), true, false, &s).unwrap();
-        assert_eq!(f.next, Some(Next::Prices(vec![(3044, 1100), (3071, 3000), (3047, 1200)])));
-        assert_eq!(f.later.iter().map(|l| (l.item, l.cost, l.why, l.against.clone())).collect::<Vec<_>>(), [(3123, 800, "Less healing", vec![SORAKA]), (3004, 2900, "", vec![])]);
-        assert_eq!(f.skills, Some(("Max first", vec!['Q', 'E', 'W'])));
+    fn the_point_goes_where_the_build_says() {
+        let p = plan(); // QEWQQRQEQE, then Q, E, W
+        let of = |champion, level, ranks| point(&p, &Now { champion, level, ranks, ..at(300.0, 0, &[]) }).map(|x| "QWER".chars().nth(x.best).unwrap());
+        assert_eq!(of(AATROX, 3, [1, 1, 1, 0]), None, "nothing to spend");
+        assert_eq!(of(AATROX, 1, [0, 0, 0, 0]), Some('Q'));
+        assert_eq!(of(AATROX, 2, [1, 0, 0, 0]), Some('E'));
+        assert_eq!(of(AATROX, 6, [3, 1, 1, 0]), Some('R'));
+        assert_eq!(of(AATROX, 4, [1, 2, 0, 0]), Some('E'), "after a point of their own it goes back to the plan");
+        assert_eq!(of(AATROX, 4, [2, 1, 0, 0]), Some('E'), "Q can't go to three yet");
+        assert_eq!(of(AATROX, 12, [5, 1, 4, 1]), Some('R'), "past the plan: the ultimate first");
+        assert_eq!(of(AATROX, 13, [5, 1, 4, 2]), Some('E'));
+        assert_eq!(point(&p, &Now { level: 1, ranks: [0; 4], ..at(9.0, 0, &[]) }).unwrap().open, [true, true, true, false]);
+        // Karma starts with her R, and Jayce never levels his.
+        assert_eq!((of(43, 3, [1, 1, 1, 1]), of(43, 6, [3, 1, 1, 1])), (None, Some('R')));
+        assert_eq!(of(126, 6, [3, 1, 1, 1]), Some('E'));
+        assert_eq!(of(UDYR, 1, [0, 0, 0, 0]), Some('Q'));
     }
 
     #[test]
-    fn the_next_item_fills_up_and_bought_ones_disappear() {
+    fn careful_is_said_until_it_is_over() {
         let (s, p) = (shop(), plan());
-        let next = |gold, items: &[i64]| frame(&p, Some(&at(300.0, gold, items)), false, true, &s).unwrap().next.unwrap();
-        assert_eq!(next(400, &[]), Next::Saving { item: 3071, cost: 3000, gold: 400, part: None });
-        assert_eq!(next(1075, &[]), Next::Saving { item: 3071, cost: 3000, gold: 1075, part: Some((3133, 1050)) });
-        assert_eq!(next(800, &[1036]), Next::Saving { item: 3071, cost: 2650, gold: 800, part: Some((3044, 750)) }, "the sword already bought counts once");
-        assert_eq!(next(9000, &[3044, 3133]), Next::Saving { item: 3071, cost: 850, gold: 850, part: None });
-        assert_eq!(next(0, &[3071]), Next::Saving { item: 3047, cost: 1200, gold: 0, part: None });
-        assert_eq!(next(0, &[3071, 3174, 3123]), Next::Saving { item: 3004, cost: 2900, gold: 0, part: None }, "upgraded boots are still boots");
-        assert_eq!(frame(&p, Some(&at(300.0, 0, &[3071, 3174, 3123, 3042])), false, true, &s).unwrap().next, None, "Manamune became Muramana");
-        let f = frame(&p, Some(&at(300.0, 0, &[3071])), true, true, &s).unwrap();
-        assert_eq!(f.skills, Some(("Next levels", vec!['Q', 'Q', 'R', 'Q', 'E'])));
+        let lane = Lane { tip: None, care: Some(("Play safe until level 6".into(), 6)) };
+        let care = |time, level| look(&p, &lane, &Now { level, ..at(time, 0, &[]) }, false, None, &s).care.is_some();
+        assert_eq!([care(100.0, 1), care(400.0, 5), care(400.0, 6), care(900.0, 5)], [true, true, false, false]);
+        assert_eq!(Lane::of(&Plan { lane: String::new(), ..p.clone() }), Lane::default(), "ARAM has no lane");
+        assert_eq!(Lane::of(&Plan { enemy: 0, ..p.clone() }), Lane::default());
+        assert!(Lane::of(&p).tip.is_some());
     }
 
     #[test]
-    fn it_says_who_is_stronger_now_by_the_clock_alone() {
-        let (s, p) = (shop(), plan());
-        let strong = |time| frame(&p, Some(&at(time, 0, &[])), false, false, &s).unwrap().strong.unwrap();
-        assert_eq!([100.0, 900.0, 1600.0].map(|t| strong(t).now), [Some(1.0), Some(11.0), Some(16.5)]);
-        assert_eq!(strong(100.0).curve, strong(1600.0).curve);
-        assert_eq!(frame(&p, None, false, false, &s).unwrap().strong.unwrap().now, None, "nothing has started on the loading screen");
-        assert!(frame(&Plan { lane: String::new(), ..p }, Some(&at(100.0, 0, &[])), false, false, &s).unwrap().strong.is_none(), "ARAM has no lane to compare");
+    fn minions_are_compared_with_your_usual() {
+        // 7.21 a minute after the first: 36 by six minutes.
+        let run = |all: &[(f64, i64)]| { let mut p = Pace::default(); all.iter().map(|&(time, cs)| p.ahead(&Now { cs, ..at(time, 0, &[]) }, 6.93)).collect::<Vec<_>>() };
+        assert_eq!(run(&[(100.0, 0), (170.0, 10)]), [None, None], "too early to say");
+        assert_eq!(run(&[(300.0, 30), (360.0, 30), (361.0, 40), (380.0, 40), (460.0, 40)]), [None, None, Some(4), Some(4), Some(1)], "held between tens, until the next ten is late");
+        assert_eq!(run(&[(300.0, 31), (360.0, 31)]), [Some(2), Some(-5)], "every minion counted");
+        let s = shop();
+        assert_eq!(look(&plan(), &Lane::default(), &Now { cs: 120, ..at(900.0, 0, &[]) }, false, Some(-4), &s).cs, Some((3, -4)));
+        assert_eq!(look(&plan(), &Lane::default(), &at(900.0, 0, &[]), false, Some(0), &s).cs, None, "as usual is nothing to say");
+    }
+
+    #[test]
+    fn tab_shows_who_has_more_in_items() {
+        let s = shop();
+        let bag = |ours, lane: &str, items: &[i64]| Bag { ours, lane: lane.into(), items: items.to_vec() };
+        let mut all = vec![];
+        for l in ["top", "jungle", "mid", "adc", "support"] { all.push(bag(true, l, &[1001])); all.push(bag(false, l, &[])) }
+        all[1].items = vec![3071, 1036, 1036];
+        let now = Now { bags: all.clone(), ..at(500.0, 0, &[]) };
+        assert_eq!(look(&plan(), &Lane::default(), &now, false, None, &s).leads, None);
+        assert_eq!(look(&plan(), &Lane::default(), &now, true, None, &s).leads, Some(Leads { lanes: Some([-3400, 300, 300, 300, 300]), all: -2200 }));
+        all[1].lane = "jungle".into();
+        assert_eq!(leads(&all, &s), Some(Leads { lanes: None, all: -2200 }), "without everyone's lane only the teams compare");
+        assert_eq!(leads(&all[..1], &s), None, "Practice Tool");
     }
 
     #[test]
     fn boots_say_whom_they_weaken() {
-        let (s, mut p) = (shop(), plan());
-        p.items = vec![3071, 3004, 3047];
-        let f = frame(&p, Some(&at(300.0, 0, &[])), true, false, &s).unwrap();
-        assert_eq!((f.later[0].why, f.later[0].against.contains(&DARIUS), f.later[0].against.contains(&SORAKA)), ("Weakens", true, false));
-    }
-
-    #[test]
-    fn after_the_lane_it_shows_the_whole_team() {
         let (s, p) = (shop(), plan());
-        let f = frame(&p, Some(&at(900.0, 0, &[])), false, false, &s).unwrap();
-        assert!(f.cues.is_empty() && f.foes[0] == (DARIUS, Some('E')));
-        assert!(!frame(&p, Some(&at(900.0, 0, &[])), true, false, &s).unwrap().cues.is_empty(), "Tab still explains the laner");
-        // ARAM: no lane and no known enemies, but still items.
-        let aram = Plan { lane: String::new(), enemy: 0, foes: vec![], ..p };
-        assert!(frame(&aram, None, false, false, &s).is_none());
-        assert!(frame(&aram, Some(&at(900.0, 0, &[])), false, false, &s).unwrap().next.is_some());
-        assert!(frame(&Plan::default(), Some(&at(9.0, 0, &[])), true, true, &s).is_none(), "nothing known, nothing shown");
+        let who = against(3047, &p, &s);
+        assert!(who.contains(&DARIUS) && !who.contains(&SORAKA));
+        assert_eq!((against(3123, &p, &s), against(3004, &p, &s)), (vec![SORAKA], vec![]));
     }
 
     fn game() -> Value {
         let player = |name: &str, champion: &str, team: &str, lane: &str| json!({"riotId": format!("{name}#EUW"), "riotIdGameName": name, "summonerName": format!("{name}#EUW"), "rawChampionName": format!("game_character_displayname_{champion}"), "team": team, "position": lane, "isDead": false, "items": []});
         let mut me = player("me", "Aatrox", "ORDER", "TOP");
         me["items"] = json!([{"itemID": 1036, "count": 1}, {"itemID": 2003, "count": 2}]);
-        me["isDead"] = json!(true);
-        json!({"activePlayer": {"riotId": "me#EUW", "summonerName": "me#EUW", "currentGold": 812.7, "level": 6},
+        me["scores"] = json!({"creepScore": 60});
+        me["items"][1]["slot"] = json!(4);
+        me["items"][0]["slot"] = json!(0);
+        json!({"activePlayer": {"riotId": "me#EUW", "summonerName": "me#EUW", "currentGold": 812.7, "level": 6, "abilities": {"Passive": {}, "Q": {"abilityLevel": 3}, "W": {"abilityLevel": 1}, "E": {"abilityLevel": 1}, "R": {"abilityLevel": 0}}},
             "allPlayers": [me, player("friend", "Soraka", "ORDER", "UTILITY"), player("a", "Vi", "CHAOS", "JUNGLE"), player("b", "Darius", "CHAOS", "TOP")],
             "events": {"Events": [{"EventName": "GameStart", "EventTime": 0.0},
                 {"EventName": "ChampionKill", "EventTime": 200.0, "KillerName": "b", "VictimName": "me"}, {"EventName": "ChampionKill", "EventTime": 300.0, "KillerName": "a", "VictimName": "me"},
@@ -347,7 +402,9 @@ mod tests {
     fn the_running_game_is_read_without_names() {
         let s = shop();
         let n = read(&game(), &|k| s.champion_key(k)).unwrap();
-        assert_eq!((n.gold, n.level, n.dead, n.champion, n.items.as_slice()), (812, 6, true, AATROX, &[1036, 2003, 2003][..]));
+        assert_eq!((n.gold, n.level, n.cs, n.champion, n.items.as_slice()), (812, 6, 60, AATROX, &[1036, 2003, 2003][..]));
+        assert_eq!((n.ranks, n.taken, n.unspent()), ([3, 1, 1, 0], [true, false, false, false, true, false], true));
+        assert_eq!(n.bags.iter().map(|b| (b.ours, b.lane.as_str())).collect::<Vec<_>>(), [(true, "top"), (true, "support"), (false, "jungle"), (false, "top")]);
         assert_eq!(n.foes, [(VI, "jungle".to_string()), (DARIUS, "top".to_string())]);
         assert_eq!(n.early, [DARIUS, VI], "not the turret, not the friend, not after 14 minutes");
         assert!(read(&json!({"activePlayer": {"error": "Spectator mode doesn't currently support this feature"}, "allPlayers": []}), &|_| None).is_none());

@@ -1,29 +1,25 @@
-//! How the lane goes: both champions face to face with who's stronger at each level between them,
-//! and the two moments to go in or leave.
+//! How the lane goes: both champions face to face, with who's stronger at each level between them.
 
-use super::State;
+use super::{State, draft};
 use super::kit::*;
+use super::looks::{self, Look as Pic, Mood, OVER, PLAIN, Side};
 use super::tip::{about, saying};
-use crate::notes;
-use crate::cards::{self, Act, Scene};
-use crate::engine::{Look, Phase};
+use crate::cards;
+use crate::duels::{Answer, Tone};
+use crate::engine::Look;
 use crate::matchup::{Matchup, Verdict};
-use crate::opgg::Build;
+use crate::play::{self, Mark, Part, Who};
 use crate::power::{self, Curve, Power, Spike};
-use crate::scene::{self, Mark};
 use crate::statics::Statics;
 use crate::words::What;
-use rune::{Color, El, LineCap, Shape, ShapeGradient, SurfaceFit, col, el, row};
+use rune::{Color, El, Pixels, col, el, row};
 
-/// Under `FEW` a verdict says little; under `TOO_FEW` there's nothing to say.
 pub const FEW: i64 = 100;
 pub const TOO_FEW: i64 = 30;
 
 pub fn percent(games: i64, wins: i64) -> String { format!("{:.1}%", 100.0 * wins as f64 / games.max(1) as f64) }
 
-/// The word for a matchup and its colour.
 pub fn verdict(m: Option<Matchup>) -> (&'static str, Color) {
-    // Even, going by the champions, while these few games say otherwise: no word would be true.
     let torn = |m: &Matchup| m.verdict == Some(Verdict::Even) && (m.wins as f64 / m.games.max(1) as f64 - 0.5).abs() >= 0.04;
     match m {
         Some(m) if m.games >= FEW && !torn(&m) => match m.verdict { Some(Verdict::Good) => ("Good", good()), Some(Verdict::Hard) => ("Hard", bad()), _ => ("Even", ink()) },
@@ -32,258 +28,304 @@ pub fn verdict(m: Option<Matchup>) -> (&'static str, Color) {
     }
 }
 
-/// The number under the word.
 pub fn odds(m: Option<Matchup>) -> String {
     match m { Some(m) if m.games >= TOO_FEW => format!("{} of {}", percent(m.games, m.wins), thousands(m.games)), _ => "Too few games".into() }
 }
 
-/// You against the enemy laner over the levels, or against a middling champion while nobody's known.
 pub fn curve_of(champion: i64, enemy: i64, m: Option<Matchup>) -> Option<Curve> {
     Some(power::curve(power::power(champion)?, power::power(enemy), m.map_or(0.0, |m| m.edge())))
 }
 
-/// Green where you're stronger, red where they are.
-fn trace(c: &Curve, x: f32, y: f32, w: f32, h: f32, line: f32) -> Shape {
-    let power::Drawn { middle, pieces } = power::drawn(c);
-    let mid = y + middle * h;
-    let at = |p: &[f32; 2]| [x + (p[0] - 1.0) / 17.0 * w, y + p[1] * h];
-    let mut shape = Shape::new();
-    for (up, points) in &pieces {
-        let colour = if *up { good() } else { bad() };
-        let mut area: Vec<[f32; 2]> = points.iter().map(at).collect();
-        area.push([at(&points[points.len() - 1])[0], mid]);
-        area.push([at(&points[0])[0], mid]);
-        let far = if *up { y } else { y + h };
-        shape = shape.fill_gradient(area, ShapeGradient::linear([0.0, far], [0.0, mid], [(0.0, colour.alpha(0.75)), (1.0, colour.alpha(0.22))]));
-    }
-    shape = shape.line([x, mid], [x + w, mid], 1.0, LineCap::Butt, Color::WHITE.alpha(0.35));
-    for (up, points) in &pieces { shape = shape.stroke_with(points.iter().map(at).collect::<Vec<_>>(), false, line, LineCap::Round, if *up { good() } else { bad() }) }
-    shape
+pub fn bytes(c: Color) -> [u8; 3] { [c.r, c.g, c.b].map(|v| ((if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }) * 255.0).round() as u8) }
+
+fn light_of(s: &State, c: &Curve, w: f32, h: f32, line: f32, fade: bool) -> El {
+    let px = s.px.get();
+    let (pw, ph) = ((w * px).round().max(1.0) as u32, (h * px).round().max(1.0) as u32);
+    let look = Pic::Light { curve: c.iter().map(|v| v.to_bits()).collect(), w: pw, h: ph, line: (line * px * 1000.0) as u32, fade };
+    let p = made(s, look, || Some(looks::light(&power::light(c), pw, ph, line * px, fade, [bytes(good()), bytes(bad()), [139, 145, 151]])));
+    let e = el().size(pw as f32 / px, ph as f32 / px);
+    match p { Some(p) => e.pixels(&p), None => e }
 }
 
-/// The curve small enough for a list.
-pub fn spark(c: &Curve, w: f32, h: f32) -> El {
+pub fn spark(s: &State, c: &Curve, w: f32, h: f32) -> El {
     let say = power::advice(c);
-    el().size(w, h).role("img").label(say.clone()).help(say).shape(trace(c, 1.0, 1.0, w - 2.0, h - 2.0, 1.75))
+    light_of(s, c, w, h, 2.0, false).role("img").label(say.clone()).help(say)
 }
 
-/// The curve with its levels, and on it the levels and items that make you jump.
-fn graph(s: &State, st: &Statics, c: &Curve, me: &Power, b: Option<&Build>, against: &str, w: f32, h: f32) -> El {
-    const EDGE: f32 = 12.0;
-    let (wide, high) = (w - 2.0 * EDGE, h - 17.0);
-    let x = |level: f32| EDGE + (level - 1.0) / 17.0 * wide;
-    let mut e = el().size(w, h).role("img").label(power::advice(c)).child(el().absolute(0.0, 0.0).size(w, high).shape(trace(c, EDGE, 2.0, wide, high - 4.0, 2.75))
-        .help(format!("You against {against}, level 1 to 18")).help_row("Green: you're stronger").help_row("Red: they are").help_row("An estimate, not a statistic"));
-    e = e.child(row().absolute(EDGE - 1.0, h - 15.0).h(15.0).items_center().child(label("Level 1", 11.0, 500.0, dim())));
-    for &l in &power::TICKS[1..] { e = e.child(row().absolute(x(l) - 12.0, h - 15.0).size(24.0, 15.0).center().child(label(format!("{l}"), 11.0, 500.0, dim()))) }
-    let points: Vec<[f32; 2]> = power::drawn(c).pieces.into_iter().flat_map(|p| p.1).collect();
+fn jumps(p: &Power) -> String {
+    let mut all = p.spikes.clone();
+    all.sort_by(|a, b| a.at().total_cmp(&b.at()));
+    let all: Vec<String> = all.iter().map(|j| match j { Spike::Level(n) => format!("level {n}"), Spike::Item(n) => format!("the {} item", ["first", "second", "third"][(*n as usize).clamp(1, 3) - 1]) }).collect();
+    match all.split_last() { Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")), Some((last, _)) => last.clone(), None => String::new() }
+}
+
+fn graph(s: &State, st: &Statics, c: &Curve, (me, foe): (i64, i64), w: f32, h: f32) -> El {
+    const Z: f32 = 26.0;
+    let l = power::light(c);
+    let name = |c: i64| if c > 0 { st.champion(c) } else { "the average champion" };
+    let mut wave = light_of(s, c, w, h, 3.0, true).help(format!("{} against {}, level 1 to 18", name(me), name(foe))).help_row("Green: you're stronger. Red: they are. Grey: even");
+    for (who, c) in [("You", me), ("They", foe)] { if let Some(p) = power::power(c) { wave = wave.help_row(format!("{who} jump with {}", jumps(p))) } }
+    let mut e = el().size(w, h).role("img").label(power::advice(c)).child(wave.help_row("An estimate, not a statistic").absolute(0.0, 0.0));
     let mut last = -99.0_f32;
-    // Before there's a build, there's no item to show.
-    let mut jumps: Vec<Spike> = me.spikes.iter().copied().filter(|j| match j { Spike::Level(_) => true, Spike::Item(n) => b.is_some_and(|b| b.core.len() >= *n as usize) }).collect();
-    jumps.sort_by(|a, b| a.at().total_cmp(&b.at()));
-    for j in jumps {
-        let v = points.iter().min_by(|a, b| (a[0] - j.at()).abs().total_cmp(&(b[0] - j.at()).abs())).map_or(0.5, |p| p[1]);
-        let (z, cx) = (20.0, x(j.at()).max(last + 23.0));
-        last = cx;
-        let cy = (2.0 + v * (high - 4.0)).clamp(z / 2.0, high - z / 2.0);
-        let chip = match j {
-            Spike::Level(n) => row().size(z, z).radius(z / 2.0).center().fill(light()).child(label(n.to_string(), 11.5, 600.0, theme().bg)).help(format!("You jump at level {n}")),
-            Spike::Item(n) => {
-                let id = b.map_or(0, |b| b.core[n as usize - 1]);
-                about(icon(s, Some(st.item_icon(id)), st.item(id), z, 4.0).outline(1.5, 0.0, light()), What::Item(id), "curve", format!("You jump with this, your {} item", ["first", "second", "third"][(n as usize).clamp(1, 3) - 1]))
-            }
-        };
-        e = e.child(chip.absolute(cx - z / 2.0, cy - z / 2.0));
+    for t in l.turns {
+        let x = ((t as f32 - 1.0) / 17.0 * w).max(last + Z + 2.0);
+        last = x;
+        let y = (2.0 + power::at(&l.y, t as f32) * (h - 4.0)).clamp(Z / 2.0 - 4.0, h - Z / 2.0 + 4.0);
+        e = e.child(row().absolute(x - Z / 2.0, y - Z / 2.0).size(Z, Z).radius(Z / 2.0).center().fill(light()).child(label(t.to_string(), 14.5, 600.0, theme().bg)));
     }
     e
 }
 
-/// Riot's art of a champion, or its face until that's there.
-fn art(s: &State, champion: i64, w: f32, h: f32) -> El {
-    let e = el().size(w, h);
-    // Cut from the bottom rather than the top, where the face is.
-    let tall = (w * 0.7).max(h);
-    if let Some(p) = s.art(champion) { return e.clip_rounded(0.5).child(el().size(w, tall).pixels_fit(&p, SurfaceFit::Fill).absolute(0.0, (h - tall) * 0.3)) }
-    match s.view.statics.as_ref().and_then(|st| st.champion_icon(champion)).and_then(|p| s.image(p)) { Some(i) => e.pixels_fit(i.pixels(), SurfaceFit::Fill).opacity(0.6), None => e }
+pub fn tall(room: Room, high: f32) -> f32 {
+    match room { Room::Small => (high * 0.41).clamp(240.0, 310.0), Room::Half => (high * 0.38).clamp(280.0, 340.0), Room::Full => (high * 0.42).clamp(280.0, 340.0) }
 }
 
-/// How high the top is: it takes some of what a high window has to spare.
-pub fn tall(room: Room, high: f32) -> f32 { match room { Room::Small => (high * 0.25).clamp(160.0, 230.0), Room::Half => (high * 0.28).clamp(210.0, 290.0), Room::Full => (high * 0.35).clamp(210.0, 290.0) } }
-
-fn fade(w: f32, h: f32, from: [f32; 2], to: [f32; 2]) -> El {
-    let bg = theme().bg;
-    el().absolute(0.0, 0.0).size(w, h).shape(Shape::new().rect_gradient([0.0, 0.0, w, h], ShapeGradient::linear(from, to, [(0.0, bg.alpha(0.0)), (0.94, bg)])))
+fn portrait(s: &State, champion: i64, w: f32, h: f32, left: bool, mood: Mood) -> Option<El> {
+    let art = s.art(champion);
+    let id = if art.is_some() { champion } else { -champion };
+    let from = art.or_else(|| Some(s.image(s.view.statics.as_ref()?.champion_icon(champion)?)?.pixels().clone()))?;
+    let px = s.px.get();
+    let (pw, ph) = ((w * (1.0 + OVER) * px).round().max(1.0) as u32, (h * px).round().max(1.0) as u32);
+    let page = bytes(theme().bg);
+    let p = s.looks.borrow_mut().get(Pic::Portrait { champion: id, left, w: pw, h: ph, mood, page }, || from.to_rgba().map(|(w, h, p)| looks::portrait((w, h, &p), pw, ph, left, mood, page)))?;
+    Some(el().size(pw as f32 / px, ph as f32 / px).pixels(&p))
 }
 
-/// A champion's art that runs out into the page towards the middle and at the bottom. `left` is the side it stands on.
-fn portrait(s: &State, champion: i64, w: f32, h: f32, left: bool) -> El {
-    let side = if left { fade(w, h, [w * 0.45, 0.0], [w, 0.0]) } else { fade(w, h, [w * 0.55, 0.0], [0.0, 0.0]) };
-    // A little smaller than what fades it out, or its edge shows as a hair line.
-    el().size(w, h).child(art(s, champion, w - 2.0, h - 2.0).absolute(if left { 0.0 } else { 2.0 }, 0.0)).child(side).child(fade(w, h, [0.0, h * 0.35], [0.0, h]))
+fn stand(s: &State, champion: i64, w: f32, h: f32, left: bool) -> El {
+    el().size(w, h).children(portrait(s, champion, w, h, left, PLAIN).map(|p| p.absolute(if left { -w * OVER } else { 0.0 }, 0.0)))
 }
 
-/// What the top of a screen says.
-pub struct Top { pub me: i64, pub foe: i64, pub say: String, pub under: El, pub left: El, pub right: El, pub curve: Option<Curve> }
+fn corner(s: &State, width: f32) -> Option<El> {
+    let (px, page) = (s.px.get(), bytes(theme().bg));
+    let (w, h) = ((320.0 * px).round() as u32, (super::BAR * px).round() as u32);
+    let p = s.looks.borrow_mut().get(Pic::Corner { w, h, page }, || Some(looks::corner(w, h, page)))?;
+    Some(el().absolute(width - w as f32 / px, 0.0).size(w as f32 / px, h as f32 / px).pixels(&p))
+}
 
-/// Both champions face to face, with the lane between them.
-pub fn face_off(s: &State, st: &Statics, room: Room, width: f32, high: f32, t: Top, b: Option<&Build>) -> El {
+pub struct Top { pub say: String, pub under: El, pub left: El, pub right: El, pub curve: Option<Curve>, pub foot: Option<El> }
+
+struct Place { w: f32, h: f32, art: f32, pad: f32, k: f32, edge: f32, band: f32, roomy: bool }
+
+impl Place {
+    fn new(room: Room, w: f32, h: f32) -> Place {
+        let roomy = room != Room::Small;
+        let (art, k) = (w * if w > 1000.0 { 0.34 } else { 0.37 }, if roomy { 1.62 } else { 1.42 });
+        Place { w, h, art, pad: if roomy { 28.0 } else { 16.0 }, k, edge: art * 0.44 / k, band: (h * 0.625).min(h - if roomy { 119.0 } else { 112.0 }), roomy }
+    }
+    fn stage(&self) -> f32 { self.w / self.k }
+    fn home(&self, who: Who) -> f32 { if who == Who::Me { self.edge } else { self.stage() - self.edge } }
+    fn y(&self, y: f32) -> f32 { self.band + (y - play::Y) * self.k * if y > play::Y { 0.22 } else { 0.72 } }
+    fn outer(&self, who: Who, w: f32, x: f32) -> f32 { if who == Who::Me { self.pad + x } else { self.w - self.pad - x - w } }
+}
+
+pub fn face_off(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me, foe): (i64, i64), top: impl FnOnce() -> Top) -> El {
     let small = room == Room::Small;
-    let (pad, up, size) = if small { (16.0, 12.0, 21.0) } else { (28.0, 20.0, 26.0) };
-    let against = if t.foe > 0 { st.champion(t.foe) } else { "a middling champion" };
-    let graph = |w: f32, h: f32| t.curve.as_ref().zip(power::power(t.me)).map(|(c, me)| graph(s, st, c, me, b, against, w, h));
-    let art_w = width * 0.34;
-    let words = col().gap(if small { 1.0 } else { 3.0 }).child(label(t.say.clone(), size, 600.0, ink()).max_lines(1)).child(t.under);
-    // Under the words, down to the bottom.
-    let rest = high - up - size * 1.25 - 28.0 - if small { 4.0 } else { 10.0 };
-    let mut e = el().size(width, high).child(portrait(s, t.me, art_w, high, true).absolute(0.0, 0.0));
-    let e = if t.foe > 0 {
-        e = e.child(portrait(s, t.foe, art_w, high, false).absolute(width - art_w, 0.0));
-        let w = width - 2.0 * art_w * 0.84;
-        e.child(col().absolute((width - w) / 2.0, up).size(w, high - up).items_center().gap(6.0).child(words.items_center()).children(graph(w, rest)))
-    } else {
-        let x = art_w * 0.92;
+    let chart = |c: &Option<Curve>, w: f32, h: f32| c.as_ref().filter(|_| h >= 28.0).map(|c| graph(s, st, c, (me, foe), w, h));
+    let size = if small { 21.0 } else { 26.0 };
+    if foe <= 0 {
+        let (t, art_w) = (top(), width * 0.42);
+        let (pad, up) = if small { (16.0, 12.0) } else { (28.0, 20.0) };
+        let words = col().gap(if small { 1.0 } else { 3.0 }).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under);
+        let x = art_w * 0.9;
         let w = width - x - pad;
-        return e.child(col().absolute(x, up).size(w, high - up).gap(6.0).child(row().w_full().items_start().child(words).child(el().grow(1.0)).child(t.right)).children(graph(w, rest)))
-            .child(row().absolute(pad, high - 58.0).size(art_w, 58.0).items_end().child(t.left));
+        let rest = high - up - size * 1.25 - 34.0 - if t.foot.is_some() { 62.0 } else { 14.0 };
+        let graph = chart(&t.curve, w, rest.min(if width > 1000.0 { 110.0 } else { 170.0 }));
+        return el().size(width, high).child(stand(s, me, art_w, high, true).absolute(0.0, 0.0))
+            .child(col().absolute(x, up).size(w, high - up).gap(if small { 10.0 } else { 14.0 }).child(row().w_full().items_start().child(words).child(el().grow(1.0)).child(t.right)).children(graph))
+            .children(t.foot.map(|f| row().absolute(x, high - 54.0).size(w, 40.0).items_center().child(f)))
+            .child(row().absolute(pad, high - 58.0).size(art_w, 46.0).items_end().child(t.left));
+    }
+    let at = Place::new(room, width, high);
+    let all = s.answers(me, foe);
+    let now = all.get(s.answer.min(all.len().saturating_sub(1)));
+    let p = s.loop_at.unwrap_or_else(|| now.map_or(0.0, play::still));
+    let marks = now.map_or_else(|| [Who::Foe, Who::Me].map(|who| Mark::Champion { who, x: at.home(who), y: play::Y, size: 1.0, a: 1.0, stunned: false, flash: 0.0, dim: false }).to_vec(), |a| play::play(a, p, at.stage(), at.edge));
+    let still = s.still("top", (width, high), || {
+        let t = top();
+        let (x, y) = (at.art * 0.86, if small { 60.0 } else { 66.0 });
+        el().size(width, high)
+            .children(chart(&t.curve, width - 2.0 * x + 68.0, high - y - if small { 163.0 } else { 167.0 }).map(|g| g.absolute(((x - 34.0) * s.px.get()).round() / s.px.get(), y)))
+            .child(col().absolute(0.0, 9.0).w(width).items_center().gap(1.0).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under))
+            .child(row().absolute(at.pad, high - 69.0).size(width - 2.0 * at.pad, 60.0).items_end().child(t.left).child(el().grow(1.0)).child(t.right))
+            .children((!all.is_empty()).then(|| words(s, st, foe, &all, small).absolute(at.pad + 116.0, high - 6.0 - if small { 74.0 } else { 80.0 }).w(width - 2.0 * (at.pad + 116.0))))
+    });
+    el().size(width, high).child(behind(s, &at, me, foe, &marks).absolute(0.0, 0.0)).children(corner(s, width)).child(still.absolute(0.0, 0.0)).child(before(s, st, &at, me, foe, &marks, p).absolute(0.0, 0.0))
+}
+
+fn words(s: &State, st: &Statics, foe: i64, all: &[Answer], small: bool) -> El {
+    let on = s.answer.min(all.len() - 1);
+    let colour = |a: &Answer| match a.tone { Tone::In => good(), Tone::Out => bad(), _ => ink() };
+    let a = &all[on];
+    let main = button(col(), "answer", format!("{}. {}. Play again", a.head, a.say)).items_center().radius(6.0).hover_brightness(1.12).on_press(|s: &mut State| s.playing.0 = None)
+        .child(label(a.head.clone(), if small { 23.0 } else { 27.0 }, 600.0, colour(a)).max_lines(1)).child(label(a.say.clone(), 14.0, 500.0, rune::oklch(0.85, 0.005, 265.0)).max_lines(1));
+    let tip = s.view.advice.versus.as_ref().filter(|v| v.enemy.champion == foe).and_then(|v| v.tip.clone());
+    let main = match tip { Some(t) => saying(main, "how to play it", t), None => main };
+    let others = all.iter().enumerate().filter(|(i, _)| *i != on).map(|(i, x)| {
+        button(row(), format!("answer-{i}"), format!("{}. {}", x.head, x.say)).items_center().gap(6.0).radius(5.0).opacity(0.85).hover_brightness(1.2).help(x.say.clone())
+            .on_press(move |s: &mut State| (s.answer, s.news) = (i, s.news + 1)).child(ability(s, st, foe, x.theirs.key, 20.0)).child(label(x.head.clone(), 14.0, 500.0, colour(x)).max_lines(1))
+    }).collect::<Vec<_>>();
+    col().items_center().child(main).child(row().h(24.0).mt(4.0).gap(18.0).items_center().children(others))
+}
+
+fn behind(s: &State, at: &Place, me: i64, foe: i64, marks: &[Mark]) -> El {
+    let mut out = el().size(at.w, at.h);
+    let px = s.px.get();
+    let whole = |v: f32| (v * px).round() / px;
+    let person = |who: Who, x: f32, y: f32, size: f32, a: f32, mood: Mood| {
+        let mine = who == Who::Me;
+        let far = (x - at.home(who)) * at.k;
+        let dx = (far.abs() * 0.36).min(at.art * (OVER - 0.03)).copysign(far);
+        let z = if at.w * px > 1300.0 { 1.0 } else { (size * 30.0).round() / 30.0 };
+        let (ox, oy) = looks::anchor(mine);
+        let (cx, cy) = (if mine { at.art * 0.4 } else { at.w - at.art * 0.4 } + dx, at.h * oy + (y - play::Y) * at.k * 0.30);
+        let e = portrait(s, if mine { me } else { foe }, at.art * z, at.h * z, mine, mood)?;
+        Some(e.absolute(whole(cx - ox * at.art * (1.0 + OVER) * z), whole(cy - oy * at.h * z).min(0.0)).opacity(a.clamp(0.0, 1.0)))
     };
-    e.child(row().absolute(pad, high - 58.0).size(width - 2.0 * pad, 58.0).items_end().child(t.left).child(el().grow(1.0)).child(t.right))
+    for m in marks {
+        if let Mark::Champion { who, x, y, size, a, stunned, flash, dim } = *m {
+            let hit = if flash > 0.6 { 2 } else if flash > 0.2 { 1 } else { 0 };
+            out = out.children(person(who, x, y, size, a, Mood { stunned, dim, hit }));
+        }
+    }
+    for m in marks {
+        out = match *m {
+            Mark::Ghost { who, x, y, a } => out.children(person(who, x, y, 1.0, a * 0.5, PLAIN)),
+            Mark::Zone { from, to, bad, a } => {
+                let side = if from <= 1.0 { Side::Left } else if to >= at.stage() - 1.0 { Side::Right } else { Side::Middle };
+                out.children(made(s, Pic::Ground { side, bad }, || Some(looks::ground(side, bad))).map(|p| el().absolute(from * at.k, at.band - at.h * 0.36).size((to - from) * at.k, at.h * 0.70).pixels(&p).opacity(a)))
+            }
+            _ => out,
+        };
+    }
+    out
 }
 
-/// One champion's art behind a heading, for screens that aren't about a lane yet.
-pub fn hero(s: &State, room: Room, width: f32, high: f32, champion: i64, say: &str, under: &str) -> El {
+fn made(s: &State, look: Pic, make: impl FnOnce() -> Option<looks::Picture>) -> Option<Pixels> { s.looks.borrow_mut().get(look, make) }
+
+fn before(s: &State, st: &Statics, at: &Place, me: i64, foe: i64, marks: &[Mark], p: f32) -> El {
+    let champion = |who: Who| if who == Who::Me { me } else { foe };
+    let square = |x: f32, y: f32, z: f32| el().absolute(x - z / 2.0, y - z / 2.0).size(z, z);
+    let bloom = |x: f32, y: f32, r: f32, a: f32| made(s, Pic::Bloom, || Some(looks::bloom())).map(|p| square(x, y, 2.0 * r).pixels(&p).opacity(a));
+    let soft = |who: Who, key: char, part: Part| {
+        let path = path(s, st, champion(who), key)?;
+        let icon = s.image(path.clone())?;
+        made(s, Pic::Soft(path, part), || icon.pixels().to_rgba().map(|(w, h, p)| looks::soft((w, h, &p), part)))
+    };
+    let letter = |key: char, x: f32, y: f32, z: f32| (key != 'P').then(|| row().absolute(x - z / 2.0, y - z / 2.0).size(z, z).radius(z * 0.24).center().fill(light()).child(label(key.to_string(), z * 0.76, 600.0, theme().bg)));
+    let base = at.h - 9.0;
+    let mut out = el().size(at.w, at.h);
+    for m in marks {
+        out = match *m {
+            Mark::Burst { x, y, a } => out.children(bloom(x * at.k, at.y(y), (74.0 - 40.0 * a) * at.k * 0.8, 0.75 * a)),
+            Mark::Shot { x, y, turn, a } => out.children(made(s, Pic::Streak, || Some(looks::streak())).map(|p| {
+                let e = el().absolute(x * at.k - 46.0, at.y(y) - 4.0).size(60.0, 8.0).pixels(&p).opacity(a);
+                if turn == 0.0 { e } else { e.origin(46.0 / 60.0, 0.5).rotate(turn) }
+            })),
+            Mark::Spell { who, key, x, y, size, turn, a, part, bare, tiny } => {
+                let (x, y, z) = (x * at.k, at.y(y), size * at.k * if tiny { 1.15 } else { 1.12 });
+                if z < 3.0 { continue }
+                let pic = soft(who, key, part).map(|p| { let e = square(x, y, z).pixels(&p).opacity(a); if turn == 0.0 { e } else { e.rotate(turn) } });
+                out.children(pic).children(letter(key, x + z * 0.34, y + z * 0.34, 17.0).filter(|_| !bare && size > 26.0))
+            }
+            Mark::Ready { who, key, second, on, held, used, secs, left, fill } => {
+                const Z: f32 = 30.0;
+                if on {
+                    let lean = marks.iter().find_map(|m| match m { Mark::Champion { who: w, x, .. } if *w == who => Some(x - at.home(who)), _ => None }).unwrap_or(0.0);
+                    let x = (at.home(who) + if who == Who::Me { 6.0 } else { -6.0 } + lean * 0.36) * at.k;
+                    let z = 62.0 * (1.0 + 0.04 * (p * 60.0).sin()) * if at.roomy { 1.15 } else { 1.0 };
+                    out = out.children(soft(who, key, Part::Whole).map(|p| square(x, at.band, z).pixels(&p).opacity(0.88 * (1.0 - 0.45 * (1.0 - left)))));
+                }
+                let c = champion(who);
+                let icon = path(s, st, c, key).and_then(|p| Some((s.image(p.clone())?, p)));
+                let named = icon.is_none();
+                let grey = icon.filter(|_| used).and_then(|(i, path)| made(s, Pic::Used(path), || i.pixels().to_rgba().map(|(w, h, p)| looks::used((w, h, &p)))));
+                let pic = match grey { Some(p) => el().size(Z, Z).radius(5.0).pixels(&p), None if named && secs > 0 => el().size(Z, Z).fill(theme().control_off), None => ability(s, st, c, key, Z) };
+                let mut e = el().size(Z, Z).child(el().size(Z, Z).clip_rounded(5.0).child(pic.opacity(if used { 0.75 } else if held { 0.5 } else { 1.0 })).children(fill.map(|f| el().absolute(0.0, 0.0).size(Z, Z * (1.0 - f)).fill(Color::BLACK.alpha(0.72)))));
+                if secs > 0 { e = e.child(row().absolute(0.0, 0.0).size(Z, Z).center().child(label(secs.to_string(), Z * 0.52, 600.0, Color::WHITE))) }
+                else if held { for x in [9.0, 17.0] { e = e.child(el().absolute(x, 8.0).size(4.0, 14.0).fill(Color::WHITE)) } }
+                else if !named { e = e.children(letter(key, Z * 0.86, Z * 0.86, 14.0)) }
+                let place = match (who, second) { (Who::Foe, _) => "theirs", (_, false) => "yours", _ => "yours too" };
+                out.child(about(e, What::Ability(c, key), place, "").absolute(at.outer(who, Z, if second { 38.0 } else { 0.0 }), base - if at.roomy { 83.0 } else { 77.0 }))
+            }
+            Mark::Life { who, full, lag } => {
+                let (w, y) = (if at.roomy { 132.0 } else { 106.0 }, base + 2.0);
+                let bar = |v: f32, c: Color| el().absolute(at.outer(who, w * v, 0.0), y).size(w * v, 4.0).radius(2.0).fill(c);
+                out.child(bar(1.0, Color::WHITE.alpha(0.13))).child(bar(lag, Color::WHITE)).child(bar(full, if who == Who::Me { good() } else { bad() }))
+            }
+            Mark::Casting { full } => {
+                let w = if at.roomy { 56.0 } else { 44.0 } * full;
+                out.child(el().absolute(at.outer(Who::Foe, w, 0.0), base - if at.roomy { 91.0 } else { 85.0 }).size(w, 3.0).radius(1.5).fill(Color::WHITE))
+            }
+            _ => out,
+        };
+    }
+    out
+}
+
+pub fn hero(s: &State, room: Room, width: f32, high: f32, champion: i64, say: &str, under: El) -> El {
     let small = room == Room::Small;
-    let (pad, h) = (if small { 16.0 } else { 28.0 }, if champion == 0 { 92.0 } else if small { high * 0.8 } else { high });
-    let w = width * 0.42;
+    let (pad, h) = (if small { 16.0 } else { 28.0 }, if champion == 0 { 150.0 } else { high });
+    let w = (h * 2.6).clamp(width * 0.42, width * 0.62);
     let e = el().size(width, h);
-    let e = if champion > 0 { e.child(portrait(s, champion, w, h, false).absolute(width - w, 0.0)) } else { e };
-    e.child(col().absolute(pad, 0.0).size(width - 2.0 * pad, h - 12.0).justify_end().gap(2.0)
-        .child(label(say, if small { 26.0 } else { 30.0 }, 600.0, ink()).max_lines(1)).child(label(under, 14.0, 400.0, dim()).wrap().max_lines(2).max_w(width * 0.55)))
+    let e = if champion > 0 { e.child(stand(s, champion, w, h, false).absolute(width - w, 0.0)).children(corner(s, width)) } else { e };
+    e.child(col().absolute(pad, 0.0).size(width - 2.0 * pad, h - 12.0).justify_end().gap(3.0).child(label(say, if small { 26.0 } else { 32.0 }, 600.0, ink()).max_lines(1)).child(under))
 }
 
-/// The enemy laner's name. A question mark while it's only a guess; a press asks who it is.
-pub fn foe_name(st: &Statics, enemy: i64, likely: bool, room: Room) -> El {
-    let e = button(col(), "enemy", "Change lane opponent").help("Not your lane? Press to change").radius(6.0).items_end().gap(0.0).hover_brightness(1.15).on_press(|s: &mut State| s.ask_enemy = !s.ask_enemy);
+pub fn foe_name(st: &Statics, enemy: i64, likely: bool, room: Room, ask: bool) -> El {
+    let e = if ask { button(col(), "enemy", "Change lane opponent").help("Not your lane? Press to change").radius(6.0).hover_brightness(1.15).on_press(|s: &mut State| s.ask_enemy = !s.ask_enemy) } else { col() }.items_end().gap(0.0);
     let ask = (!likely).then(|| row().size(20.0, 20.0).radius(10.0).center().fill(light()).child(label("?", 13.0, 600.0, theme().bg)));
     e.child(row().items_center().gap(6.0).children(ask).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1))).child(label("Your lane", 13.0, 400.0, dim()))
 }
 
 pub fn name_size(room: Room) -> f32 { if room == Room::Small { 21.0 } else { 27.0 } }
 
-/// Who's in your lane, when that's not clear or you ask to change it.
-pub fn opponents(s: &State, stacked: bool) -> Option<El> {
+pub fn foes(s: &State, size: f32) -> Option<El> {
     let (a, browsing) = (&s.view.advice, s.view.look == Look::Browse);
+    let st = s.view.statics.as_deref().filter(|_| !a.enemies.is_empty() && s.view.mode == "ranked")?;
     let sure = a.versus.as_ref().is_some_and(|v| v.enemy.likely);
-    if a.enemies.is_empty() || !browsing && !s.ask_enemy && sure { return None }
-    let st = s.view.statics.as_deref()?;
-    let ask = if browsing { "Against" } else { "Who's in your lane?" };
+    let ask = if browsing { "Against" } else if sure { "Their team" } else { "Who's in your lane?" };
     let faces = a.enemies.iter().take(5).map(|&c| {
-        let e = button(row(), format!("foe-{c}"), st.champion(c)).size(36.0, 36.0).radius(6.0).hover_brightness(1.2).on_press(move |s: &mut State| s.choose_enemy(c)).child(face(s, c, 36.0));
-        if s.enemy() == c { e.outline(2.0, 1.0, light()) } else { e.opacity(0.6) }
+        let e = button(row(), format!("foe-{c}"), st.champion(c)).size(size, size).radius(size / 5.5).hover_brightness(1.2).on_press(move |s: &mut State| s.choose_enemy(c)).child(face(s, c, size));
+        let e = if s.enemy() == c { e.outline(2.0, 1.5, light()) } else { e };
+        match cards::respect(c).filter(|_| !browsing) { Some(k) => about(e, What::Ability(c, k), "team", "The one to watch for in fights"), None => e }
     }).collect::<Vec<_>>();
-    Some(if stacked { section(ask, row().gap(8.0).children(faces)).w_full() } else { row().w_full().items_center().gap(8.0).child(title(ask)).child(el().grow(1.0)).children(faces) })
+    Some(row().items_center().gap(7.0).child(label(ask, 13.5, 400.0, dim()).mr(2.0)).children(faces))
 }
 
-/// Nobody in your lane yet: whom this champion doesn't want to see there.
-pub fn fears(s: &State, me: i64) -> Option<El> {
-    if s.view.phase != Phase::Select || s.view.mode != "ranked" { return None }
-    let a = &s.view.advice;
-    let blind = a.choices.iter().find(|c| c.0.champion == me).and_then(|c| c.0.blind.as_ref()).or_else(|| s.view.ready.iter().find(|r| r.0 == me).and_then(|r| r.2.as_ref()));
-    let faces = |all: Vec<i64>| row().gap(5.0).children(all.into_iter().map(|c| face(s, c, 30.0)).collect::<Vec<_>>());
-    let group = |name: &str, all: Vec<i64>| col().items_end().gap(4.0).child(label(name, 13.0, 500.0, ink())).child(faces(all));
-    let hard = blind.filter(|b| !b.fears.is_empty()).map(|b| group("Hard into", b.fears.iter().copied().take(3).collect()));
-    let safer = a.late.map(|c| group("Safer early", vec![c]));
-    (hard.is_some() || safer.is_some()).then(|| row().gap(16.0).children(hard).children(safer))
+pub fn opponents(s: &State) -> Option<El> {
+    let sure = s.view.advice.versus.as_ref().is_some_and(|v| v.enemy.likely);
+    if sure && !s.ask_enemy || s.enemy() == 0 { return None }
+    Some(row().w_full().h(36.0).items_center().child(foes(s, 34.0)?))
 }
 
-/// The two moments that decide the lane, each in the colour of what to do.
-pub fn cues(s: &State, st: &Statics, me: i64, width: f32, stacked: bool) -> Option<El> {
-    let enemy = s.enemy();
-    let all = cards::card(enemy);
+pub fn fears(s: &State, me: i64, n: usize) -> Vec<i64> {
+    let hard: Vec<i64> = draft::hard(s, me, n).into_iter().map(|h| h.0).collect();
+    if !hard.is_empty() { return hard }
+    let blind = s.view.advice.choices.iter().find(|c| c.0.champion == me).and_then(|c| c.0.blind.as_ref()).or_else(|| s.view.ready.iter().find(|r| r.0 == me).and_then(|r| r.2.as_ref()));
+    blind.map_or(vec![], |b| b.fears.iter().copied().take(n).collect())
+}
+
+pub fn hardest(s: &State, me: i64, room: Room) -> Option<El> {
+    let small = room == Room::Small;
+    let (n, z) = if small { (3, 28.0) } else { (4, 34.0) };
+    let all = draft::hard(s, me, n);
     if all.is_empty() { return None }
-    let w = if stacked || all.len() == 1 { width } else { (width - 10.0) / 2.0 };
-    // Wide enough, and the words stand beside the drawing.
-    let beside = w >= 270.0;
-    let k = if beside { (w * if w < 340.0 { 0.47 } else { 0.56 } / scene::WIDTH).clamp(0.7, 1.35) } else { (w / scene::WIDTH).clamp(0.9, 1.4) };
-    let boxes = all.iter().enumerate().map(|(i, cue)| {
-        let (act, colour) = match cue.act { Act::In => ("Go in", good()), Act::Out => ("Leave", bad()) };
-        let when = col().grow(1.0).min_w(0.0).gap(0.0).child(label(act, if w >= 340.0 { 21.0 } else { 18.0 }, 600.0, colour).max_lines(1)).child(label(cue.when, 14.0, 500.0, ink()).max_lines(1));
-        let mut say = row().items_center().gap(9.0).child(about(ability(s, st, enemy, cue.key, 32.0), What::Ability(enemy, cue.key), &format!("cue{i}"), cue.why)).child(when);
-        if cue.back > 0 { say = say.child(label(format!("{}s", cue.back), 14.0, 500.0, dim())) }
-        let e = if beside { row() } else { col() };
-        button(e, format!("cue-{i}"), format!("{}: {act}", cue.when)).w(w).radius(10.0).fill(colour.alpha(0.11)).clip_rounded(10.0).items_center()
-            .on_press(|s: &mut State| s.playing.0 = 0) // Once more.
-            .child(stage(s, st, me, enemy, cue.scene, k)).child(if beside { say.grow(1.0).min_w(0.0).pr(14.0) } else { say.w_full().px(10.0).pb(9.0) })
-    }).collect::<Vec<_>>();
-    Some(if stacked { col().w_full().gap(10.0) } else { row().w_full().gap(10.0) }.children(boxes))
+    Some(row().items_center().gap(if small { 10.0 } else { 16.0 }).child(label("Hardest", 13.5, 400.0, dim())).children(all.iter().map(|&(c, games, wins)| row().items_center().gap(7.0).child(face(s, c, z)).child(label(percent(games, wins), 14.0, 600.0, ink()))).collect::<Vec<_>>()))
 }
 
-/// An ability's icon, or its key until that's there.
+fn path(s: &State, st: &Statics, champion: i64, key: char) -> Option<String> { st.ability(champion, key).or_else(|| s.told(What::Ability(champion, key))?.icon.clone()) }
+
+pub fn drawn(s: &State, st: &Statics, champion: i64, key: char) -> bool { path(s, st, champion, key).is_some_and(|p| s.image(p).is_some()) }
+
 pub fn ability(s: &State, st: &Statics, champion: i64, key: char, size: f32) -> El {
-    let path = st.ability(champion, key).or_else(|| s.told(What::Ability(champion, key))?.icon.clone());
-    match path.filter(|p| s.image(p.clone()).is_some()) {
+    match path(s, st, champion, key).filter(|p| s.image(p.clone()).is_some()) {
         Some(p) => pic(s, Some(p), size, 5.0),
         None => row().size(size, size).radius(5.0).center().fill(theme().control_off).child(label(key.to_string(), size * 0.55, 600.0, ink())),
     }
 }
 
-/// What a cue looks like in the lane: the same drawing the game panel uses, `k` times as big.
-fn stage(s: &State, st: &Statics, me: i64, enemy: i64, what: Scene, k: f32) -> El {
-    let token = |champion: i64, x: f32, y: f32, edge: Color, alpha: f32| {
-        let z = scene::TOKEN * k;
-        pic(s, st.champion_icon(champion), z, z / 2.0).outline(3.0, 0.0, edge).opacity(alpha).absolute(x * k - z / 2.0, y * k - z / 2.0)
-    };
-    let mut out = el().size(scene::WIDTH * k, scene::HEIGHT * k);
-    let room = 7.0 * k; // For a jump over a hook.
-    for mark in scene::marks(what, s.loop_at.unwrap_or(scene::still(what))) {
-        out = match mark {
-            Mark::Foe { x, y, ring, alpha } => {
-                if ring > 0.01 {
-                    let z = (scene::TOKEN + 6.0 + ring * 2.0) * k;
-                    out = out.child(el().absolute(x * k - z / 2.0, y * k - z / 2.0).size(z, z).radius(z / 2.0).fill(tree(8000)));
-                }
-                out.child(token(enemy, x, y, bad(), alpha))
-            }
-            Mark::Me { x, y, act, glow } => out.child(token(me, x, y, if act == Act::In { good() } else { bad() }.alpha(glow), 1.0)),
-            Mark::Hook { x, y, width, alpha } => {
-                let (c, left) = (bad().alpha(alpha), x - width);
-                let at = |x: f32, y: f32| [x * k, y * k];
-                let barb = vec![at(left + 5.0, y - 5.0), at(left, y - 4.0), at(left - 2.0, y), at(left, y + 4.0), at(left + 5.0, y + 5.0)];
-                out.child(el().absolute(0.0, 0.0).size(scene::WIDTH * k, scene::HEIGHT * k).shape(Shape::new().line(at(left, y), at(x, y), 4.0, LineCap::Round, c).stroke_with(barb, false, 3.5, LineCap::Round, c)))
-            }
-            Mark::Dot { x, y, alpha } => out.child(el().absolute(x * k - 5.0, y * k - 5.0).size(10.0, 10.0).radius(5.0).fill(bad().alpha(alpha))),
-            Mark::Meter { x, y, full } => out.child(el().absolute(x * k - 23.0, y * k - 4.0).size(46.0, 8.0).radius(4.0).fill(theme().indicator))
-                .child(el().absolute(x * k - 23.0, y * k - 4.0).size(46.0 * full, 8.0).radius(4.0).fill(bad())),
-        };
-    }
-    el().pt(room).child(out)
-}
 
-/// The enemy team, each with the one ability to respect.
-pub fn team(s: &State) -> Option<El> {
-    let foes = &s.view.advice.enemies;
-    if s.view.look == Look::Browse || foes.len() < 2 { return None }
-    s.view.statics.as_ref()?;
-    Some(section("Respect in fights", row().w_full().gap(10.0).children(foes.iter().take(5).map(|&c| {
-        let mut f = el().size(48.0, 55.0).child(face(s, c, 48.0));
-        if let Some(k) = cards::respect(c) {
-            f = f.child(row().absolute(12.0, 35.0).size(24.0, 20.0).radius(4.0).center().fill(light()).child(label(k.to_string(), 14.0, 600.0, theme().bg)));
-            return about(f, What::Ability(c, k), "team", "The one to watch for");
-        }
-        f
-    }).collect::<Vec<_>>())).w_full())
-}
-
-/// How to play this lane in a sentence or two: your own note, or one from both champions' cards.
-/// The longer tip for the matchup, where there is one, is on hover. As one `line` it has no title.
-pub fn note(s: &State, line: bool) -> Option<El> {
-    let (enemy, st) = (s.enemy(), s.view.statics.as_deref()?);
-    if enemy <= 0 { return None }
-    let (name, words) = match s.view.advice.note.as_deref().filter(|n| !n.is_empty()) {
-        Some(n) => ("Your note", n.to_string()),
-        None => ("In lane", notes::note(s.view.pick.champion, enemy, st.champion(enemy))?),
-    };
-    let tip = s.view.advice.versus.as_ref().filter(|v| v.enemy.champion == enemy).and_then(|v| v.tip.clone());
-    let more = tip.as_ref().map(|_| row().size(17.0, 17.0).radius(8.5).center().border(1.5, dim()).child(label("i", 11.5, 600.0, dim())));
-    let e = if line { row().w_full().items_center().gap(8.0).child(label(words, 14.5, 500.0, ink()).wrap().max_lines(2).min_w(0.0)).children(more) } else { col().gap(6.0).w_full().child(row().items_center().gap(7.0).child(title(name)).children(more)).child(label(words, 14.5, 500.0, ink()).wrap().max_lines(3).w_full()) };
-    Some(match tip { Some(t) => saying(e, "how to play it", t), None => e })
+pub fn note(s: &State) -> Option<El> {
+    let words = s.view.advice.note.as_deref().filter(|n| !n.is_empty() && s.enemy() > 0)?;
+    Some(section("Your note", label(words, 14.5, 500.0, ink()).wrap().max_lines(3).w_full()).w_full())
 }
