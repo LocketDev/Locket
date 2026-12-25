@@ -365,7 +365,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut now = s.wanted.take();
     for (p, r) in s.retries.iter_mut().filter(|(_, r)| r.due <= clock) { r.due = f64::INFINITY; now.push(p.clone()) }
     s.fetch_icons(now);
-    match s.retries.values().map(|r| r.due).filter(|d| d.is_finite()).min_by(f64::total_cmp) { Some(due) => tx.wake_at_key(RETRY_WAKE, due), None => tx.cancel_wake(RETRY_WAKE) }
+    // What stayed away is only worth waking up for while someone's looking.
+    let missing = s.missing.iter().map(|m| m.0).filter(|_| tx.window_visible());
+    match s.retries.values().map(|r| r.due).filter(|d| d.is_finite()).chain(missing).min_by(f64::total_cmp) { Some(due) => tx.wake_at_key(RETRY_WAKE, due), None => tx.cancel_wake(RETRY_WAKE) }
     let changed = play(s, clock, tx) || changed;
     if changed { tx.instant() } // Rune would draw each one for most of a second more, at full speed.
     changed
@@ -521,11 +523,13 @@ fn notice(s: &State) -> Option<El> {
     };
     let ours = words == SWITCH;
     let fine = words == KEPT;
+    // Also beside something that went wrong: the runes don't have to wait for that.
+    let again = kept(s) && words.contains(KEPT);
     let bad = if v.mode.is_empty() || fine { dim() } else { bad() };
     // On these two it's as high as the window's own buttons.
     let aside = if matches!(s.screen(), Screen::Settings | Screen::Find) { s.buttons.get() } else { 0.0 };
     Some(row().w_full().min_h(26.0).mb(14.0).pr(aside).gap(10.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(bad)).child(label(words, 14.0, 500.0, bad).wrap().max_lines(3).grow(1.0).min_w(0.0))
-        .children((ask && ours).then(use_borderless)).children(fine.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
+        .children((ask && ours).then(use_borderless)).children(again.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
 }
 
 /// Whether an import could have left the player's own runes alone just now.
@@ -585,6 +589,20 @@ mod tests {
         };
         assert_eq!(press("jungle"), ("jungle", true));
         assert_eq!(press("back"), ("jungle", false));
+    }
+
+    #[test]
+    fn enter_twice_on_delete_keeps_the_results() {
+        let mut s = finding();
+        (s.find, s.settings_open) = (None, true);
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.on_key = Some(key);
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.focus("delete", true));
+        rt.frame(0.0);
+        let mut enter = || { rt.key(KeyEvent { key: Key::Enter, mods: Default::default() }); rt.frame(0.0); rt.state.delete };
+        assert!(enter() == Delete::Confirm);
+        assert!(enter() == Delete::Idle);
     }
 
     #[test]

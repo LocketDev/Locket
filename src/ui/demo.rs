@@ -21,6 +21,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("waiting", waiting),
     ("settings", settings),
     ("bans", bans),
+    ("bans-none", bans_none),
     ("pick-unknown", pick_unknown),
     ("pick", pick),
     ("pick-maybe", pick_maybe),
@@ -35,6 +36,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("build-old", build_old),
     ("build-imported", build_imported),
     ("build-kept", build_kept),
+    ("build-kept-failed", build_kept_failed),
     ("build-aram", build_aram),
     ("long-names", long_names),
     ("game", game),
@@ -205,6 +207,12 @@ fn bans(s: &mut State) {
     s.show(mid(p(0, false, "mid"), advice));
 }
 
+/// Filled into a lane you don't play, so there's nothing to go on.
+fn bans_none(s: &mut State) {
+    s.settings = defaults();
+    s.show(View { position: "support".into(), ..mid(p(0, false, "support"), Advice { banning: true, ..Default::default() }) });
+}
+
 fn pick_unknown(s: &mut State) {
     s.settings = defaults();
     s.show(mid(p(0, false, "mid"), five()));
@@ -360,6 +368,7 @@ fn build_old(s: &mut State) {
 
 fn build_imported(s: &mut State) { build(s); s.view.note = Some((true, "Runes, items and spells imported. Build saved 2 days ago, patch 16.23".into())) }
 
+fn build_kept_failed(s: &mut State) { build(s); s.view.note = Some((false, format!("Spells imported. {}. Couldn't import items: the League client didn't answer", crate::engine::KEPT))) }
 fn build_kept(s: &mut State) { build(s); s.view.note = Some((true, format!("Items and spells imported. {}", crate::engine::KEPT))) }
 
 fn build_aram(s: &mut State) {
