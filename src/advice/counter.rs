@@ -202,7 +202,7 @@ impl Team {
 mod tests {
     use super::*;
 
-    fn guide() -> Value { serde_json::from_str(include_str!("../tests/guides.json")).unwrap() }
+    fn guide() -> Value { serde_json::from_str(include_str!("../../tests/guides.json")).unwrap() }
     fn text(v: &Value, key: &str) -> String { v[key].to_string() }
     fn buy(item: i64, games: i64, share: f64) -> Buy { Buy { item, games, share } }
     fn tags(list: &[&str]) -> Vec<String> { list.iter().map(|s| s.to_string()).collect() }

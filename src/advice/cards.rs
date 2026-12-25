@@ -23,6 +23,10 @@ pub struct Cue {
     pub why: &'static str,
     /// The ability's image file at Riot.
     pub icon: &'static str,
+    /// Seconds until it can be used again at its first rank; 0 when that says nothing.
+    pub back: u16,
+    /// It stuns, roots or drags, so it's worth keeping until they've moved.
+    pub stops: bool,
 }
 
 struct Card { respect: char, cues: Vec<Cue> }
@@ -38,7 +42,7 @@ fn cue(line: &'static str) -> Option<Cue> {
     let key = p.next()?.chars().next()?;
     let when = p.next()?;
     let act = match p.next()? { "in" => Act::In, "out" => Act::Out, _ => return None };
-    Some(Cue { key, when, act, scene: scene(p.next()?)?, why: p.next()?, icon: p.next()? })
+    Some(Cue { key, when, act, scene: scene(p.next()?)?, why: p.next()?, icon: p.next()?, back: p.next()?.parse().ok()?, stops: p.next() == Some("stops") })
 }
 
 fn read(text: &'static str) -> HashMap<i64, Card> {
@@ -100,6 +104,7 @@ mod tests {
         assert_eq!((c[0].when, c[0].act, c[0].scene), ("E misses", Act::In, Scene::Hook));
         assert_eq!((c[1].when, c[1].act, c[1].scene), ("3 bleeds", Act::Out, Scene::Stack(3)));
         assert_eq!(icon("16.24.1", 122, 'E').unwrap(), "cdn/16.24.1/img/spell/DariusAxeGrabCone.png");
+        assert_eq!((c[0].back, c[1].back), (26, 0));
         assert!(icon("16.24.1", 122, 'P').unwrap().contains("/passive/"));
         assert!(card(-1).is_empty() && respect(-1).is_none());
     }

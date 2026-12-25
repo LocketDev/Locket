@@ -77,7 +77,7 @@ pub struct OpGg {
     pub resting: Mutex<Option<Instant>>,
 }
 
-const SHARED: &str = "https://hexlite.gspil.dev";
+const SHARED: &str = "https://gspil.dev/hexlite";
 /// The cache gets this long, so OP.GG itself can still answer within `limit`.
 const SHARED_LIMIT: Duration = Duration::from_millis(2000);
 const REST: Duration = Duration::from_secs(300);

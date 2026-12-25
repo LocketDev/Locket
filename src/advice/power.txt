@@ -1,0 +1,175 @@
+# When each champion is strong, in its usual role: a guideline written by hand, not a statistic.
+# <champion id> <name> | early mid late, 1 to 5 | what makes it jump: L6 = level 6, I2 = second item | the plan
+266 Aatrox | 4 5 3 | L3,L6,I1 | Win lane, carry mid fights
+103 Ahri | 3 4 3 | L6,L9,I1 | Roam after 6, pick off carries
+84 Akali | 2 5 3 | L6,L11,I2 | Farm to 6, then all-in squishies
+166 Akshan | 4 4 2 | L2,L6,I1 | Win lane early, roam for kills
+12 Alistar | 4 4 3 | L2,L6,I1 | Engage at 2, then at 6
+799 Ambessa | 4 4 3 | L3,L6,I1 | Trade hard, snowball the lane
+32 Amumu | 2 4 3 | L6,L11,I2 | Farm to 6, then force fights
+34 Anivia | 1 3 5 | L6,L11,I2 | Survive lane, rule late fights
+1 Annie | 3 5 3 | L6,L9,I1 | Flash engage after level 6
+523 Aphelios | 2 4 5 | L6,I2,I3 | Farm quietly, scale to three items
+22 Ashe | 3 4 3 | L6,I1,I2 | Catch someone with your arrow
+136 Aurelion Sol | 1 3 5 | L6,L11,I2 | Stall the game, grow for late
+893 Aurora | 2 4 3 | L6,L9,I1 | Play around 6 and your items
+268 Azir | 1 3 5 | L9,L11,I2 | Farm safely, shine at two items
+432 Bard | 3 4 3 | L3,L6,I1 | Roam early, set up picks
+200 Bel'Veth | 2 3 5 | L6,L11,I2 | Farm fast, take over late
+53 Blitzcrank | 4 4 2 | L2,L6,I1 | Hit hooks early, win lane
+63 Brand | 3 5 3 | L3,L6,I1 | Poke hard, burn them in fights
+201 Braum | 3 4 3 | L2,L6,I2 | Protect your carry, start fights
+233 Briar | 4 3 2 | L3,L6,I1 | Invade early, press your lead
+51 Caitlyn | 5 3 4 | L2,L6,I1 | Win lane with range, take towers
+164 Camille | 3 4 4 | L6,I1,I2 | Split push after two items
+69 Cassiopeia | 2 3 5 | L6,L9,I1 | Scale up, shred fights late
+31 Cho'Gath | 3 3 4 | L6,L11,I2 | Farm up, be huge late
+42 Corki | 2 4 5 | L6,I1,I2 | Farm items, then poke them down
+122 Darius | 5 4 2 | L3,L6,I1 | Win lane, then end it early
+131 Diana | 2 5 2 | L6,I1 | Farm to 6, then dive fights
+36 Dr. Mundo | 2 3 5 | L6,L11,I2 | Farm safely, be unkillable late
+119 Draven | 5 4 1 | L2,L6,I1 | Win lane hard, end early
+245 Ekko | 3 4 3 | L6,L11,I2 | Look for picks after level 6
+60 Elise | 5 4 1 | L3,L6,I1 | Gank early, end before late
+28 Evelynn | 2 5 3 | L6,I1,I2 | Farm to 6, gank from shadows
+81 Ezreal | 3 5 3 | L6,I1,I2 | Farm safe, fight at two items
+9 Fiddlesticks | 2 4 4 | L6,L11,I1 | Farm to 6, flank with your ult
+114 Fiora | 3 4 5 | L6,I2,I3 | Split push, win the side lane
+105 Fizz | 2 4 3 | L6,L9,I1 | All-in at 6, kill the carry
+3 Galio | 3 4 3 | L3,L6,I1 | Follow up engages with your ult
+41 Gangplank | 2 3 5 | L6,I2,I3 | Farm barrels, scale for late
+86 Garen | 4 4 2 | L6,L11,I1 | Bully lane, then join fights
+150 Gnar | 4 4 3 | L3,L6,I2 | Poke in lane, engage with mega
+79 Gragas | 3 4 3 | L3,L6,I1 | Gank with your slam early
+104 Graves | 4 4 2 | L3,L6,I1 | Invade early, take their camps
+887 Gwen | 2 3 5 | L6,I2,I3 | Farm up, win late side lanes
+120 Hecarim | 3 5 3 | L6,L9,I1 | Gank hard after level 6
+74 Heimerdinger | 4 4 2 | L2,L6,I1 | Push lane, defend with turrets
+910 Hwei | 2 4 4 | L6,L9,I1 | Farm safe, cast from the back
+420 Illaoi | 4 5 2 | L3,L6,I1 | Hit your grab, win lane
+39 Irelia | 3 5 2 | L6,I1,I2 | Win the mid game before they scale
+427 Ivern | 2 3 4 | L6,L11,I2 | Support your lanes, ward deep
+40 Janna | 3 3 4 | L6,I1,I2 | Peel for your carry, stay safe
+59 Jarvan IV | 4 4 2 | L3,L6,I1 | Gank early, start fights at 6
+24 Jax | 2 4 5 | L6,I1,I2 | Scale up, split push late
+126 Jayce | 5 4 1 | L2,L3,I1 | Win lane hard, end early
+202 Jhin | 3 4 3 | L6,I2 | Farm safely, root them in fights
+222 Jinx | 2 3 5 | L6,I2,I3 | Survive lane, carry late fights
+897 K'Sante | 3 3 4 | L6,I1,I2 | Play for team fights after 6
+145 Kai'Sa | 2 3 5 | L6,I2,I3 | Farm up, carry at three items
+429 Kalista | 5 3 2 | L2,L6,I1 | Win lane early, snowball bot
+43 Karma | 4 4 2 | L2,L6,I1 | Poke early, shield in fights
+30 Karthus | 2 3 5 | L6,L11,I2 | Farm fast, press R in fights
+38 Kassadin | 1 3 5 | L6,L11,L16 | Survive lane, rule after 16
+55 Katarina | 2 4 3 | L6,L9,I1 | Look for resets in fights
+10 Kayle | 1 2 5 | L6,L11,L16 | Farm safely, carry at 16
+141 Kayn | 2 3 4 | L6,L11,I2 | Transform, then take over
+85 Kennen | 3 5 3 | L6,L11,I1 | Flank fights with your ult
+121 Kha'Zix | 3 5 2 | L6,L11,I1 | Pick off isolated targets
+203 Kindred | 2 4 4 | L6,I1,I2 | Stack marks, scale for late
+240 Kled | 4 4 2 | L3,L6,I1 | Go in early, use your remount
+96 Kog'Maw | 2 3 5 | L6,I2,I3 | Survive lane, melt them late
+7 LeBlanc | 4 5 1 | L3,L6,I1 | Snowball at 6, end it early
+64 Lee Sin | 5 4 1 | L3,L6,I1 | Invade early, gank every lane
+89 Leona | 4 4 2 | L2,L6,I1 | Engage at 2, lock down fights
+876 Lillia | 2 4 4 | L6,I1,I2 | Farm, then kite them in fights
+127 Lissandra | 3 5 3 | L6,L9,I1 | Engage with E after level 6
+805 Locke | 2 4 3 | L3,L6,I1 | Farm to 6, then pick them off
+236 Lucian | 4 4 2 | L2,L6,I1 | Win lane early, snowball
+117 Lulu | 3 3 4 | L6,I1,I2 | Shield your carry, peel fights
+99 Lux | 3 4 3 | L6,L9,I1 | Poke, then snare in fights
+54 Malphite | 3 4 3 | L6,L11,I2 | Farm to 6, engage fights
+90 Malzahar | 2 3 4 | L6,L11,I2 | Push lane, lock a carry down
+57 Maokai | 3 4 3 | L2,L6,I1 | Engage early, zone in fights
+11 Master Yi | 2 3 5 | L6,I2,I3 | Farm, then clean up fights
+800 Mel | 3 4 3 | L6,L9,I1 | Poke in lane, shine mid game
+902 Milio | 3 3 4 | L6,I1,I2 | Shield and speed your carry
+21 Miss Fortune | 4 4 3 | L2,L6,I1 | Win lane early, ult fights
+82 Mordekaiser | 3 4 3 | L6,I1,I2 | Farm to 6, duel in your ult
+25 Morgana | 3 4 3 | L6,L9,I1 | Hit bindings, shield your carry
+950 Naafiri | 3 5 2 | L6,L9,I1 | All-in at 6 with your pack
+267 Nami | 3 4 3 | L2,L6,I1 | Win lane with poke, peel later
+75 Nasus | 1 3 4 | L6,I2 | Survive lane, then split push
+111 Nautilus | 4 4 2 | L2,L6,I1 | Lock them down early
+518 Neeko | 3 4 3 | L6,L9,I1 | Blend in, engage at 6
+76 Nidalee | 4 4 2 | L3,L6,I1 | Invade early, snowball lanes
+895 Nilah | 2 4 4 | L6,I2,I3 | Farm, scale, dive late fights
+56 Nocturne | 3 5 2 | L6,L11,I1 | Gank at 6, pick off carries
+20 Nunu & Willump | 3 4 3 | L3,L6,I1 | Gank early, steal objectives
+2 Olaf | 5 4 1 | L3,L6,I1 | Pressure early, end before late
+61 Orianna | 2 4 4 | L6,L11,I2 | Farm safe, win team fights
+516 Ornn | 2 3 5 | L6,L11,I2 | Farm up, engage late fights
+80 Pantheon | 5 3 1 | L3,L6,I1 | Win lane, roam for kills
+78 Poppy | 4 4 2 | L3,L6,I1 | Counter ganks, stun them early
+555 Pyke | 4 5 1 | L3,L6,I1 | Roam at 6, execute them
+246 Qiyana | 3 5 2 | L3,L6,I1 | Snowball mid, end early
+133 Quinn | 5 4 1 | L2,L6,I1 | Win lane, roam with your R
+497 Rakan | 3 4 3 | L2,L6,I1 | Engage once you hit 6
+33 Rammus | 3 4 3 | L3,L6,I2 | Gank often, then dive the AD team
+421 Rek'Sai | 4 4 2 | L3,L6,I1 | Gank early, pressure the map
+526 Rell | 3 5 2 | L2,L6,I1 | Engage hard at 2 and 6
+888 Renata Glasc | 3 4 3 | L6,L9,I1 | Protect, then flip fights with R
+58 Renekton | 5 4 1 | L3,L6,I1 | Win lane, then end it early
+107 Rengar | 3 5 2 | L3,L6,I1 | Hunt carries after level 6
+92 Riven | 3 4 3 | L3,L6,I1 | Snowball lane, fight mid game
+68 Rumble | 4 5 2 | L3,L6,I1 | Hit 6, burn team fights
+13 Ryze | 2 3 5 | L6,L11,I2 | Farm for late, shred fights
+360 Samira | 2 5 3 | L6,I2 | Dive after 6, reset in fights
+113 Sejuani | 3 4 3 | L6,L11,I1 | Engage at 6, tank for team
+235 Senna | 3 4 4 | L6,I1,I2 | Collect souls, scale for late
+147 Seraphine | 3 4 4 | L6,I1,I2 | Poke early, win late fights
+875 Sett | 4 4 3 | L2,L6,I1 | Fight from level 2, win trades
+35 Shaco | 4 4 2 | L3,L6,I1 | Gank early, play the map
+98 Shen | 4 4 3 | L3,L6,I1 | Win lane, ult to fights
+102 Shyvana | 2 4 4 | L6,L11,I2 | Farm, then dragon fight
+27 Singed | 2 3 4 | L6,L11,I2 | Farm, then split and run
+14 Sion | 3 3 4 | L6,L11,I2 | Farm, then tank fights
+15 Sivir | 2 3 5 | L6,I2,I3 | Farm, then win late fights
+72 Skarner | 3 4 3 | L6,L11,I1 | Engage at 6, drag a carry
+901 Smolder | 1 2 5 | L6,I2,I3 | Farm stacks, carry very late
+37 Sona | 2 3 5 | L6,L11,I2 | Scale quietly, win late fights
+16 Soraka | 2 3 5 | L6,L11,I2 | Heal through lane, win late
+50 Swain | 3 4 4 | L6,L11,I1 | Farm to 6, drain in fights
+517 Sylas | 2 4 4 | L6,L11,I1 | Skirmish at 6, steal ult
+134 Syndra | 3 4 4 | L6,L9,I1 | Trade in lane, burst at 6
+223 Tahm Kench | 3 3 4 | L6,L11,I2 | Win lane, protect with R
+163 Taliyah | 3 4 3 | L6,L9,I1 | Roam at 6, control fights
+91 Talon | 4 5 2 | L3,L6,I1 | Snowball mid, roam often
+44 Taric | 3 3 4 | L6,L11,I2 | Stun engages, ult fights
+17 Teemo | 4 4 2 | L6,L9,I1 | Win lane, shroom the map
+412 Thresh | 3 4 3 | L2,L6,I1 | Hook early, lantern saves
+18 Tristana | 4 3 5 | L3,L6,I2 | All-in early, siege towers late
+48 Trundle | 4 4 2 | L3,L6,I1 | Invade early, take towers
+23 Tryndamere | 3 4 4 | L6,L11,I2 | Split push until they answer
+4 Twisted Fate | 3 4 3 | L3,L6,I1 | Farm, then roam with R
+29 Twitch | 2 3 5 | L6,I2,I3 | Farm, then ambush late fights
+77 Udyr | 4 4 3 | L3,L6,I1 | Clear fast, pressure lanes
+6 Urgot | 3 4 3 | L6,L9,I1 | Farm to 6, flip a carry
+110 Varus | 3 4 3 | L6,I1,I2 | Poke lane, root in fights
+67 Vayne | 1 3 5 | L6,I2,I3 | Survive lane, duel late
+45 Veigar | 2 3 5 | L6,I2,I3 | Survive lane, win late fights
+161 Vel'Koz | 3 4 3 | L6,L9,I1 | Poke early, burst mid fights
+711 Vex | 3 5 2 | L6,L9,I1 | Punish dashes, burst at 6
+254 Vi | 4 4 2 | L3,L6,I1 | Gank at 6, lock a carry
+234 Viego | 2 4 4 | L6,I1,I2 | Snowball fights with resets
+112 Viktor | 2 3 5 | L6,L11,I2 | Farm, upgrade, win late
+8 Vladimir | 2 3 5 | L6,L11,I2 | Farm safely, rule late fights
+106 Volibear | 4 4 2 | L3,L6,I1 | Trade early, take towers
+19 Warwick | 5 4 2 | L3,L6,I1 | Gank early, chase them down
+62 Wukong | 3 5 2 | L6,L11,I1 | Engage at 6, ult the team
+498 Xayah | 2 4 4 | L6,I2,I3 | Farm, then shred late fights
+101 Xerath | 3 4 3 | L6,L9,I1 | Poke from range, win lane
+5 Xin Zhao | 4 4 2 | L3,L6,I1 | Gank early, duel anyone
+157 Yasuo | 2 4 4 | L6,I2,I3 | Farm, then win mid fights
+777 Yone | 2 4 4 | L6,I2,I3 | Farm, then dive mid fights
+83 Yorick | 3 4 3 | L6,I1,I2 | Split push, ignore fights
+804 Yunara | 2 3 5 | L6,I2,I3 | Farm, then carry late fights
+350 Yuumi | 2 3 5 | L6,L11,I2 | Attach carry, scale late
+904 Zaahen | 3 4 4 | L6,L11,I2 | Trade long, scale into fights
+154 Zac | 3 4 4 | L6,L11,I2 | Engage from range, tank fights
+238 Zed | 3 5 3 | L3,L6,I1 | Kill the carry in the mid game
+221 Zeri | 2 3 5 | L6,I2,I3 | Farm, then run late fights
+115 Ziggs | 3 4 3 | L6,L9,I1 | Poke, then take towers
+26 Zilean | 3 3 5 | L6,L11,I2 | Scale, save carries with R
+142 Zoe | 4 5 2 | L3,L6,I1 | Hit bubbles, burst at 6
+143 Zyra | 3 5 2 | L3,L6,I1 | Poke lane, win mid fights

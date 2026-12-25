@@ -59,7 +59,7 @@ pub fn enemies(session: &Value) -> Vec<i64> {
 
 /// What champ select says about both teams, besides your own pick.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Board { pub banning: bool, pub banned: Vec<i64>, pub taken: Vec<i64>, pub wanted: Vec<i64>, /** ARAM: what you could swap to. */ pub bench: Vec<i64> }
+pub struct Board { pub banning: bool, pub banned: Vec<i64>, pub taken: Vec<i64>, pub wanted: Vec<i64>, /** Your teammates' picks, locked in. */ pub allies: Vec<i64>, /** ARAM: what you could swap to. */ pub bench: Vec<i64> }
 
 /// Read the session without trusting any field: missing or odd values are simply ignored.
 pub fn board(session: &Value) -> Board {
@@ -90,8 +90,7 @@ pub fn board(session: &Value) -> Board {
         let done: Vec<&&Value> = cell.map_or_else(Vec::new, |c| picks.iter()
             .filter(|a| a["completed"] == true && a["actorCellId"].as_i64() == Some(c)).collect());
         if picks.is_empty() || !done.is_empty() {
-            if let Some(id) = p["championId"].as_i64() { add(&mut b.taken, id) }
-            for a in done { if let Some(id) = a["championId"].as_i64() { add(&mut b.taken, id) } }
+            for id in [p["championId"].as_i64()].into_iter().chain(done.iter().map(|a| a["championId"].as_i64())).flatten() { add(&mut b.taken, id); add(&mut b.allies, id) }
         }
         for id in [p["championPickIntent"].as_i64(), p["championId"].as_i64()].into_iter().flatten() {
             if !b.taken.contains(&id) { add(&mut b.wanted, id) }
@@ -191,7 +190,7 @@ pub mod tests {
     /// 90 real ranked teams. Shares come from all ranked games that day, not from these.
     #[test]
     fn it_finds_about_nine_in_ten_laners_in_real_games() {
-        let v: Value = serde_json::from_str(include_str!("../tests/drafts.json")).unwrap();
+        let v: Value = serde_json::from_str(include_str!("../../tests/drafts.json")).unwrap();
         let lanes = Lanes::load(&v["lanes"].to_string()).unwrap();
         let teams: Vec<[i64; 5]> = serde_json::from_value(v["teams"].clone()).unwrap();
         // (right, said) for "likely" and "maybe", with the whole team known and with every set of three.
@@ -335,6 +334,8 @@ pub mod tests {
         assert!(!b.banning);
         assert_eq!(b.banned, [50, 64]);
         assert_eq!(b.taken, [238, 103, 157]);
+        assert!(!b.allies.contains(&238), "an enemy is no teammate");
+        assert!(b.allies.iter().all(|c| b.taken.contains(c)) && !b.allies.is_empty());
         assert!(b.wanted.is_empty());
     }
 

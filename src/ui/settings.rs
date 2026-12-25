@@ -1,0 +1,53 @@
+//! What goes into League, whose builds, and when hexlite shows itself.
+
+use super::kit::*;
+use super::{Delete, State};
+use crate::engine::Rank;
+use rune::{El, col, el, row};
+
+const LEGAL: &str = "hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.";
+const RANKS: [(&str, &str); 3] = [("emerald", "Emerald+"), ("mine", "My rank"), ("all", "All ranks")];
+
+pub fn view(s: &State) -> El {
+    let set = &s.settings;
+    let into = section("When you lock in", rows(vec![
+        switch("runes", "Runes", "Replaces the hexlite page, never your own", set.runes, |s| { s.settings.runes = !s.settings.runes; s.push_settings() }),
+        switch("items", "Items", "Adds an item set to the shop in game", set.items, |s| { s.settings.items = !s.settings.items; s.push_settings() }),
+        switch("spells", "Spells", "Flash stays on the key you use", set.spells, |s| { s.settings.spells = !s.settings.spells; s.push_settings() }),
+    ])).w_full();
+    let show = section("Show hexlite", rows(vec![
+        switch("popup", "In champ select", "Off: it works from the tray, without a window", set.popup, |s| { s.settings.popup = !s.settings.popup; s.push_settings() }),
+        switch("show", "In game", "A small panel above the minimap", set.show, |s| { s.settings.show = !s.settings.show; s.push_settings() }),
+        switch("windows", "Start with Windows", "Waits in the tray for League", s.boot, |s| { let want = !s.boot; if crate::win::start_with_windows(want) { s.boot = want } }),
+    ])).w_full();
+    let now = match set.rank { Rank::Emerald => "emerald", Rank::Mine => "mine", Rank::All => "all" };
+    let rank = section("Builds from", tabs("rank", &RANKS, now, |s, id| { s.settings.rank = match id { "mine" => Rank::Mine, "all" => Rank::All, _ => Rank::Emerald }; s.push_settings() })).w_full();
+    let history = section("Your results and notes, kept on this PC only", row().child(delete(s))).w_full();
+    let half = |all: Vec<El>| col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(20.0).children(all);
+    let page = col().w_full().gap(20.0).child(label("Settings", 26.0, 600.0, ink()));
+    let page = page.child(row().w_full().items_start().gap(28.0).child(half(vec![into, rank])).child(half(vec![show, history])));
+    page.child(label(LEGAL, 12.0, 400.0, dim()).wrap().w_full())
+}
+
+fn rows(all: Vec<El>) -> El {
+    all.into_iter().enumerate().fold(col().w_full().radius(10.0).fill(card()), |c, (i, r)| if i > 0 { c.child(el().w_full().h(1.0).fill(theme().separator)).child(r) } else { c.child(r) })
+}
+
+fn switch(key: &'static str, name: &'static str, about: &'static str, on: bool, press: fn(&mut State)) -> El {
+    let t = theme();
+    let knob = el().size(12.0, 12.0).radius(6.0).fill(if on { t.bg } else { t.text_secondary });
+    let track = row().size(28.0, 16.0).px(2.0).py(2.0).radius(8.0).fill(if on { light() } else { t.control_off });
+    let track = if on { track.child(el().grow(1.0)).child(knob) } else { track.child(knob) };
+    button(row(), key, name).role("switch").checked(on).w_full().px(12.0).py(10.0).gap(14.0).items_center().on_press(move |s: &mut State| press(s))
+        .child(col().grow(1.0).min_w(0.0).gap(1.0).child(label(name, 15.0, 500.0, ink())).child(label(about, 13.0, 400.0, dim()).wrap().w_full()))
+        .child(track)
+}
+
+fn delete(s: &State) -> El {
+    let name = match s.delete { Delete::Idle => "Delete them", Delete::Confirm => "Really delete?", Delete::Done(true) => "Deleted", Delete::Done(false) => "Couldn't delete" };
+    text_button("delete", name, |s| s.delete = match s.delete {
+        Delete::Idle => Delete::Confirm,
+        Delete::Confirm => Delete::Done(s.engine.as_ref().is_some_and(|e| e.forget())),
+        Delete::Done(_) => Delete::Idle,
+    })
+}

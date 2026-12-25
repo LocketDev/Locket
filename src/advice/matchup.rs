@@ -24,6 +24,9 @@ impl Matchup {
         Matchup { games, wins, verdict }
     }
 
+    /// How much more of these lanes you win than half, with a small sample pulled to nothing.
+    pub fn edge(&self) -> f64 { (self.wins as f64 + PULL / 2.0) / (self.games as f64 + PULL) - 0.5 }
+
     /// The verdict rests mostly on how strong the two champions are, not on this matchup.
     pub fn unsure(&self) -> bool { self.verdict.is_some() && self.games < 250 }
 }

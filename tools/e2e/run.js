@@ -11,7 +11,7 @@ if(fs.existsSync('seed'))fs.cpSync('seed','data',{recursive:true});
 if(!fs.existsSync('key.pem'))execSync('openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=127.0.0.1" -keyout key.pem -out cert.pem',{stdio:'ignore',env:{...process.env,MSYS_NO_PATHCONV:'1',PATH:process.env.PATH+';C:\\Program Files\\Git\\usr\\bin;C:\\Program Files\\Git\\mingw64\\bin'}});
 fs.rmSync('League/lockfile',{force:true});
 const fake=spawn('node',['fake.js'],{stdio:'inherit'});
-const step=s=>new Promise((ok,no)=>https.get({host:'127.0.0.1',port:+fs.readFileSync('port.txt'),path:'/_do/'+s,rejectUnauthorized:false},r=>{let b='';r.on('data',d=>b+=d).on('end',()=>ok(JSON.parse(b)))}).on('error',no));
+const step=s=>new Promise((ok,no)=>https.get({host:'127.0.0.1',port:+fs.readFileSync('port.txt'),path:'/_do/'+s,rejectUnauthorized:false,agent:false},r=>{let b='';r.on('data',d=>b+=d).on('end',()=>ok(JSON.parse(b)))}).on('error',no));
 const ps=()=>{try{return JSON.parse('['+execSync(`powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"name='hexlite.exe'\\" | % { $p=Get-Process -Id $_.ProcessId; @{id=$_.ProcessId;mode=($_.CommandLine -split ' ')[-1];cpu=$p.CPU;mb=[math]::Round($p.PrivateMemorySize64/1MB,1);ws=[math]::Round($p.WorkingSet64/1MB,1);threads=$p.Threads.Count} | ConvertTo-Json -Compress }"`).toString().trim().split(/\r?\n/).filter(Boolean).join(',')+']')}catch(e){return []}};
 let bad=0;const check=(n,ok,x)=>{console.log(ok?'PASS':'FAIL',n,ok?'':JSON.stringify(x));if(!ok)bad++};
 const until=async(f,ms=15000)=>{const t=Date.now();let s;while(Date.now()-t<ms){s=await step('state');if(f(s))return s;await sleep(200)}return s};
@@ -41,6 +41,7 @@ const mine=s=>s.pages.filter(p=>p.name.startsWith('Hexlite'));
   {let l=[];try{l=JSON.parse(fs.readFileSync('data/hexlite/picks.json'))}catch{}check('the game is remembered',l.length==1&&l[0][0]==266&&l[0][1]=='top',l)}
   {let p={};try{p=JSON.parse(fs.readFileSync('data/hexlite/plan.json'))}catch{}check('the plan for the panel is saved',p.champion==266&&p.enemy==122&&p.items&&p.items.length>=3&&p.max.length==3,p)}
   await until(s=>s.clients==1);const a=ps()[0];await sleep(15000);const b=ps()[0];console.log('in game (tray)',b,'cpu seconds used over 15 s:',(b.cpu-a.cpu).toFixed(3));
+  spawn(exe,[],{env,detached:true,stdio:'ignore'}).unref();await sleep(5000);p=ps();check('opened during a game, the window stays',p.length==1&&p[0].mode=='--window',p);
   await step('over');{const has=()=>{try{return JSON.parse(fs.readFileSync('data/hexlite/history.json'))}catch{return[]}};for(let i=0;i<40&&!has().length;i++)await sleep(200);const h=has(),t=JSON.stringify(h);
    check('the result is kept: champion, lane, enemy, won, early killer; no names',h.length==1&&h[0].champion==266&&h[0].lane=='top'&&h[0].enemy==122&&h[0].won===true&&String(h[0].early)=='122'&&!/Someone|Me/.test(t),h)}
   await step('lobby');await step('select?mode=ARAM&pos=');await sleep(3500);await until(s=>s.clients==1);await step('hover?c=22');

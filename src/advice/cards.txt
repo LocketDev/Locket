@@ -1,0 +1,484 @@
+# One card per champion: how to fight it in lane, and the one ability to respect in team fights.
+# <champion id> <name> | <ability to respect>
+# <ability> | <what to watch for> | in or out | <scene> | <why, on hover> | <ability icon at Riot> | <seconds until it is back, early on> | "stops" when it stuns, roots or drags, so it is worth keeping until they have moved
+266 Aatrox | R
+E | E is used | in | rush | | AatroxE.png | 9
+R | R comes out | out | ghost | His demonic form boosts damage, healing and speed. | AatroxR.png | 120
+103 Ahri | E
+E | E misses | in | hook | Without her charm she cannot hold you close. | AhriE.png | 12 | stops
+84 Akali | W
+E | E misses | in | hook | Without the mark she cannot dash to you. | AkaliE.png | 16
+W | W is up | out | up | She turns invisible inside her smoke. | AkaliW.png | 20
+166 Akshan | R
+W | W is up | out | up | He turns invisible near walls and brush. | AkshanW.png | 18
+E | E is over | in | rush | Once he drops off his hook he is open. | AkshanE.png | 18
+12 Alistar | Q
+W | W is used | in | rush | | Headbutt.png | 14
+R | R is up | out | up | He cannot be stunned and takes far less damage. | FerociousHowl.png | 120
+799 Ambessa | R
+W | W is up | out | up | She has a shield and braces against your damage. | AmbessaW.png | 18
+W | W is over | in | stance | Her shield and brace are gone. | AmbessaW.png | 18
+32 Amumu | R
+Q | Q misses | in | hook | | BandageToss.png | 3 | stops
+34 Anivia | Q
+Q | Q misses | in | hook | If the ice misses she has no stun left. | FlashFrost.png | 11 | stops
+1 Annie | R
+P | P is up | out | up | Her next spell stuns you. | Annie_Passive.png | 0
+P | P is over | in | stance | | Annie_Passive.png | 0
+523 Aphelios | R
+R | R misses | in | hook | | ApheliosR.png | 120
+22 Ashe | R
+R | R misses | in | hook | The arrow stuns longer the farther it flies. | EnchantedCrystalArrow.png | 100
+136 Aurelion Sol | R
+R | R misses | in | hook | The star missed, so he cannot stun your team. | AurelionSolR.png | 120
+W | W is over | in | back | He lands and stops breathing fire freely. | AurelionSolW.png | 22
+893 Aurora | R
+Q | Q misses | in | hook | Without the curse she cannot pull damage back. | AuroraQ.png | 9
+W | W is up | out | up | She leaps and turns invisible in the spirit realm. | AuroraW.png | 22
+268 Azir | R
+E | E is used | in | rush | His dash is spent and his shield fades. | AzirEWrapper.png | 22
+432 Bard | R
+Q | Q misses | in | hook | Without a wall or second enemy it cannot stun. | BardQ.png | 11 | stops
+200 Bel'Veth | R
+E | E is up | out | up | She roots and heals through your damage. | BelvethE.png | 24
+E | E is over | in | stance | The storm and her damage reduction are gone. | BelvethE.png | 24
+53 Blitzcrank | Q
+Q | Q misses | in | hook | Without his grab he cannot pull you in. | RocketGrab.png | 20 | stops
+63 Brand | R
+P | 2 burns | out | stack 2 | The third one sets off an explosion. | BrandP.png | 0
+Q | Q misses | in | hook | | BrandQ.png | 8
+201 Braum | R
+P | 3 marks | out | stack 3 | The fourth hit stuns you. | Braum_Passive.png | 0
+Q | Q misses | in | hook | Without the slow he cannot add a mark from range. | BraumQ.png | 8
+233 Briar | R
+R | R misses | in | hook | If the gem misses she does not charge at you. | BriarR.png | 120
+W | W is up | out | up | She is frenzied, faster and hitting around her. | BriarW.png | 14
+51 Caitlyn | R
+E | E is used | in | rush | | CaitlynE.png | 16
+164 Camille | E
+E | E misses | in | hook | | CamilleE.png | 16 | stops
+69 Cassiopeia | R
+Q | Q misses | in | hook | If the poison misses she gets no speed boost. | CassiopeiaQ.png | 4
+31 Cho'Gath | R
+Q | Q misses | in | hook | If the rupture misses he cannot knock you up. | Rupture.png | 6 | stops
+42 Corki | R
+W | W is used | in | rush | | CarpetBomb.png | 20
+Q | Q misses | in | hook | Without the bomb he deals much less damage. | PhosphorusBomb.png | 9
+122 Darius | E
+E | E misses | in | hook | | DariusAxeGrabCone.png | 26 | stops
+P | 3 bleeds | out | stack 3 | At 5 his ultimate can hit twice as hard. | Darius_Icon_Hemorrhage.png | 0
+131 Diana | R
+Q | Q misses | in | hook | | DianaQ.png | 8
+W | W is up | out | up | She has a shield and three orbiting spheres. | DianaOrbs.png | 15
+36 Dr. Mundo | R
+Q | Q misses | in | hook | Without the slow he cannot stick to you. | DrMundoQ.png | 4
+W | W is up | out | up | He stores your damage and bursts it back. | DrMundoW.png | 17
+119 Draven | R
+E | E misses | in | hook | Without the knock aside he cannot stop you. | DravenDoubleShot.png | 16 | stops
+245 Ekko | R
+E | E is used | in | rush | After his roll he has no quick escape. | EkkoE.png | 9
+Q | Q misses | in | hook | Without the field he cannot slow you. | EkkoQ.png | 9
+60 Elise | E
+E | E misses | in | hook | Without the stun she cannot start on you. | EliseHumanE.png | 12 | stops
+28 Evelynn | R
+P | P hidden | out | up | Out of combat she can turn invisible after level 6. | Evelynn_Passive.png | 0
+Q | Q misses | in | hook | Without her spikes she has less damage. | EvelynnQ.png | 4
+81 Ezreal | R
+E | E is used | in | rush | | EzrealE.png | 26
+9 Fiddlesticks | R
+E | E misses | in | hook | If the slash misses it cannot slow or silence you. | FiddleSticksE.png | 10
+114 Fiora | W
+W | W is over | in | stance | | FioraW.png | 24
+105 Fizz | R
+E | E is over | in | stance | Without his hop he cannot dodge your spells. | FizzE.png | 16
+3 Galio | R
+W | W is up | out | up | He is charging up to taunt nearby enemies. | GalioW.png | 18
+E | E is used | in | rush | After his charge he cannot knock you up. | GalioE.png | 11
+41 Gangplank | R
+E | E is up | out | up | His barrel explodes when he hits it. | GangplankE.png | 0
+86 Garen | R
+Q | Q is up | out | up | His next hit silences you. | GarenQ.png | 8
+Q | Q is over | in | stance | | GarenQ.png | 8
+150 Gnar | R
+P | Bar full | out | bar 100 | He is about to turn big. | Gnar_Passive.png | 0
+E | E is used | in | rush | | GnarE.png | 22
+79 Gragas | R
+E | E is used | in | rush | After his body slam he has no stun left. | GragasE.png | 14
+W | W is up | out | up | His next attack hits harder and he takes less damage. | GragasW.png | 5
+104 Graves | R
+E | E is used | in | rush | | GravesMove.png | 16
+887 Gwen | W
+W | W is up | out | up | From outside the mist she cannot be hit. | GwenW.png | 22
+W | W is over | in | stance | The mist is gone, so you can hit her. | GwenW.png | 22
+120 Hecarim | R
+E | E is used | in | rush | After his charge his knockback is gone. | HecarimRamp.png | 20
+W | W is up | out | up | He gains armor and heals from damage near him. | HecarimW.png | 14
+74 Heimerdinger | E
+E | E misses | in | hook | Without the stun his turrets are less dangerous. | HeimerdingerE.png | 11 | stops
+910 Hwei | R
+E | E misses | in | hook | | HweiE.png | 12 | stops
+420 Illaoi | R
+E | E misses | in | hook | If it hits, she can hurt you through your soul. | IllaoiE.png | 16
+39 Irelia | R
+P | 4 stacks | out | stack 4 | At full stacks her attacks hurt far more. | Irelia_Passive.png | 0
+E | E misses | in | hook | Without the stun she cannot hold you. | IreliaE.png | 16 | stops
+427 Ivern | R
+Q | Q misses | in | hook | Without the root his allies cannot jump in. | IvernQ.png | 14 | stops
+40 Janna | R
+Q | Q misses | in | hook | Without the knock away she cannot stop you. | HowlingGale.png | 14 | stops
+E | E is up | out | up | Her shield absorbs damage and boosts attack damage. | EyeOfTheStorm.png | 16
+59 Jarvan IV | R
+Q | Q misses | in | hook | Without the lance he cannot knock you up. | JarvanIVDragonStrike.png | 10
+W | W is up | out | up | He gains a shield and slows enemies around him. | JarvanIVGoldenAegis.png | 9
+24 Jax | E
+E | E is up | out | up | He dodges your attacks, then stuns you. | JaxE.png | 17
+E | E is over | in | stance | | JaxE.png | 17
+126 Jayce | Q
+Q | Q misses | in | hook | If the blast misses he has no ranged hit. | JayceToTheSkies.png | 16
+W | W is up | out | up | His next attacks come at maximum speed. | JayceStaticField.png | 10
+202 Jhin | R
+W | W misses | in | hook | Without the root he cannot hold you in place. | JhinW.png | 12 | stops
+R | R comes out | out | ghost | From far away he fires four powerful shots. | JhinR.png | 120
+222 Jinx | R
+W | W misses | in | hook | Without the slow she cannot keep you close. | JinxW.png | 8
+897 K'Sante | R
+W | W is up | out | up | He is charging to knock you back and stun you. | KSanteW.png | 14
+W | W is used | in | rush | After his dash he cannot stun you. | KSanteW.png | 14
+145 Kai'Sa | R
+W | W misses | in | hook | Her long missile missed, so she has no mark. | KaisaW.png | 20
+429 Kalista | R
+Q | Q misses | in | hook | If the spear misses she has no ranged hit. | KalistaMysticShot.png | 9
+43 Karma | Q
+Q | Q misses | in | hook | | KarmaQ.png | 9
+E | E shields | out | up | A shield absorbs your damage. | KarmaSolKimShield.png | 10
+30 Karthus | R
+P | P spirit | out | ghost | He keeps casting spells after he dies. | Karthus_Passive.png | 0
+38 Kassadin | R
+Q | Q shields | out | up | He gains a magic shield when he fires it. | NullLance.png | 9
+W | W is up | out | up | His next attack deals bonus magic damage. | NetherBlade.png | 7
+55 Katarina | R
+E | E is used | in | rush | | KatarinaEWrapper.png | 12
+10 Kayle | R
+Q | Q misses | in | hook | | KayleQ.png | 10
+R | R is up | out | up | Her ally cannot be hurt while it lasts. | KayleR.png | 140
+141 Kayn | R
+Q | Q is used | in | rush | | KaynQ.png | 7
+W | W misses | in | hook | | KaynW.png | 13
+85 Kennen | R
+E | E is over | in | rush | | KennenLightningRush.png | 10
+P | 2 marks | out | stack 2 | The third one stuns you. | Kennen_Passive.png | 0
+121 Kha'Zix | R
+E | E is used | in | rush | | KhazixE.png | 20
+R | R hides | out | up | He turns invisible and moves faster. | KhazixR.png | 100
+203 Kindred | R
+Q | Q is used | in | rush | | KindredQ.png | 9
+E | E 2 hits | out | stack 2 | Her next hit calls Wolf for heavy damage. | KindredEWrapper.png | 14
+240 Kled | R
+Q | Q misses | in | hook | | KledQ.png | 11 | stops
+P | P is off | in | back | He is off his lizard and deals less damage. | Kled_P.png | 0
+96 Kog'Maw | W
+W | W is up | out | up | His attacks reach farther and hurt more. | KogMawBioArcaneBarrage.png | 17
+Q | Q misses | in | hook | | KogMawQ.png | 7
+7 LeBlanc | E
+E | E misses | in | hook | | LeblancE.png | 14
+P | P clone | out | ghost | She turns invisible and leaves a copy. | LeblancP.png | 0
+64 Lee Sin | R
+Q | Q misses | in | hook | | LeeSinQOne.png | 10
+W | W shields | out | up | He jumps to an ally and gains a shield. | LeeSinWOne.png | 8
+89 Leona | R
+E | E misses | in | hook | | LeonaZenithBlade.png | 12 | stops
+W | W shields | out | up | She takes less damage while her shield is up. | LeonaSolarBarrier.png | 14
+876 Lillia | R
+E | E misses | in | hook | | LilliaE.png | 12
+W | W misses | in | hook | | LilliaW.png | 14
+127 Lissandra | R
+E | E is used | in | rush | | LissandraE.png | 24
+R | R self ice | out | up | She is frozen in ice and cannot be hurt. | LissandraR.png | 120
+805 Locke | R
+Q | Q misses | in | hook | | LockeQ.png | 10
+E | E is used | in | rush | | LockeE.png | 10
+236 Lucian | R
+E | E is used | in | rush | | LucianE.png | 16
+W | W misses | in | hook | | LucianW.png | 14
+117 Lulu | R
+Q | Q misses | in | hook | | LuluQ.png | 7
+E | E shields | out | up | She shields herself or an ally with Pix. | LuluE.png | 10
+99 Lux | Q
+Q | Q misses | in | hook | | LuxLightBinding.png | 10 | stops
+W | W shields | out | up | She or an ally gets a shield. | LuxPrismaticWave.png | 12
+54 Malphite | R
+P | P shield | out | up | He has a rock shield until you hit him. | Malphite_GraniteShield.png | 0
+R | R is used | in | rush | | UFSlash.png | 130
+90 Malzahar | R
+Q | Q misses | in | hook | | MalzaharQ.png | 6
+P | P is up | out | up | He takes less damage and ignores stuns at first. | Malzahar_Passive.png | 0
+57 Maokai | R
+W | W is used | in | rush | | MaokaiW.png | 14
+11 Master Yi | R
+Q | Q is used | in | rush | | AlphaStrike.png | 20
+E | E is up | out | up | His attacks deal extra true damage. | WujuStyle.png | 14
+800 Mel | R
+E | E misses | in | hook | | MelE.png | 11 | stops
+W | W shields | out | up | She destroys your shots and gets a shield. | MelW.png | 30
+902 Milio | R
+Q | Q misses | in | hook | | MilioQ.png | 10 | stops
+E | E shields | out | up | He shields an ally and speeds them up. | MilioE.png | 0
+21 Miss Fortune | R
+E | E misses | in | hook | | MissFortuneScattershot.png | 18
+82 Mordekaiser | R
+E | E misses | in | hook | | MordekaiserE.png | 16 | stops
+P | 2 hits | out | stack 2 | The third one starts his damage ring. | MordekaiserPassive.png | 0
+25 Morgana | Q
+Q | Q misses | in | hook | | MorganaQ.png | 10 | stops
+E | E shields | out | up | It absorbs magic and stops stuns until broken. | MorganaE.png | 26
+950 Naafiri | R
+Q | Q misses | in | hook | | NaafiriQ.png | 9
+E | E is used | in | rush | | NaafiriE.png | 11
+267 Nami | R
+Q | Q misses | in | hook | | NamiQ.png | 12 | stops
+E | E is up | out | up | An ally's hits deal extra damage and slow. | NamiE.png | 11
+75 Nasus | W
+R | R is up | out | up | He grows stronger while the sandstorm lasts. | NasusR.png | 120
+111 Nautilus | Q
+Q | Q misses | in | hook | | NautilusAnchorDrag.png | 14 | stops
+W | W shields | out | up | He gains a shield while his hits burn. | NautilusPiercingGaze.png | 12
+518 Neeko | R
+E | E misses | in | hook | | NeekoE.png | 12 | stops
+W | W clone | out | ghost | She sends out a fake copy of herself. | NeekoW.png | 16
+76 Nidalee | Q
+Q | Q misses | in | hook | | JavelinToss.png | 6
+895 Nilah | R
+Q | Q misses | in | hook | | NilahQ.png | 4
+W | W is up | out | up | She dodges all incoming attacks for a moment. | NilahW.png | 26
+56 Nocturne | R
+Q | Q misses | in | hook | | NocturneDuskbringer.png | 8
+W | W shield | out | up | His shield blocks one of your abilities. | NocturneShroudofDarkness.png | 20
+20 Nunu & Willump | R
+W | W misses | in | hook | | NunuW.png | 14
+2 Olaf | R
+W | W shields | out | up | He gains a shield and attacks faster. | OlafFrenziedStrikes.png | 16
+R | R is up | out | up | He cannot be stunned while he keeps attacking. | OlafRagnarok.png | 100
+61 Orianna | R
+Q | Q misses | in | hook | | OrianaIzunaCommand.png | 7
+E | E shields | out | up | She shields an ally with her ball. | OrianaRedactCommand.png | 9
+516 Ornn | R
+Q | Q misses | in | hook | | OrnnQ.png | 9
+E | E is used | in | rush | | OrnnE.png | 14
+80 Pantheon | R
+W | W is used | in | rush | | PantheonW.png | 13
+E | E shields | out | up | He blocks attacks from the front with his shield. | PantheonE.png | 22
+78 Poppy | R
+E | E is used | in | rush | | PoppyE.png | 14
+W | W is up | out | up | She stops dashes around her while it lasts. | PoppyW.png | 20
+555 Pyke | R
+Q | Q misses | in | hook | | PykeQ.png | 10 | stops
+W | W is up | out | up | He turns invisible and moves faster. | PykeW.png | 14
+246 Qiyana | R
+E | E is used | in | rush | | QiyanaE.png | 11
+R | R misses | in | hook | | QiyanaR.png | 120
+133 Quinn | E
+E | E is used | in | rush | | QuinnE.png | 12
+P | P mark | out | stack 1 | Her first attack on a marked target hurts more. | Quinn_Passive.png | 0
+497 Rakan | R
+W | W is used | in | rush | | RakanW.png | 14
+E | E shields | out | up | He jumps to an ally and shields them. | RakanE.png | 0
+33 Rammus | R
+W | W is up | out | up | He takes little damage and hurts you when hit. | DefensiveBallCurl.png | 7
+Q | Q is used | in | rush | | PowerBall.png | 12
+421 Rek'Sai | R
+Q | Q is up | out | up | Their next three attacks hit harder. | RekSaiQ.png | 4
+R | R mark | out | stack 1 | They can lunge at you for heavy damage. | RekSaiR.png | 120
+526 Rell | R
+Q | Q misses | in | hook | | RellQ.png | 11 | stops
+W | W shields | out | up | She crashes down, knocks you up, and gets a shield. | RellW_Dismount.png | 10
+888 Renata Glasc | R
+Q | Q misses | in | hook | | RenataQ.png | 16 | stops
+E | E shields | out | up | Her missiles shield her ally and slow you. | RenataE.png | 14
+58 Renekton | W
+P | Half bar | out | bar 50 | His next ability hits harder. | Renekton_Passive.png | 0
+E | E is used | in | rush | | RenektonSliceAndDice.png | 16
+107 Rengar | R
+E | E misses | in | hook | | RengarE.png | 0
+R | R is up | out | up | He turns invisible and leaps on you. | RengarR.png | 100
+92 Riven | R
+E | E is over | in | stance | | RivenFeint.png | 10
+E | E is up | out | up | She blocks incoming damage for a moment. | RivenFeint.png | 10
+68 Rumble | R
+P | Bar full | in | stance | He cannot cast spells for a few seconds. | Rumble_JunkyardTitan1.png | 0
+P | Half bar | out | bar 50 | His abilities are stronger in the danger zone. | Rumble_JunkyardTitan1.png | 0
+13 Ryze | R
+Q | Q misses | in | hook | | RyzeQWrapper.png | 5
+360 Samira | R
+E | E is used | in | rush | | SamiraE.png | 20
+W | W is up | out | up | She destroys your shots while it lasts. | SamiraW.png | 30
+113 Sejuani | R
+Q | Q is used | in | rush | | SejuaniQ.png | 18
+235 Senna | R
+W | W misses | in | hook | | SennaW.png | 11 | stops
+E | E is up | out | up | She cannot be hit while in her mist. | SennaE.png | 26
+147 Seraphine | R
+E | E misses | in | hook | | SeraphineE.png | 11 | stops
+W | W is up | out | up | She shields and speeds up nearby allies. | SeraphineW.png | 22
+875 Sett | R
+W | W misses | in | hook | | SettW.png | 18
+W | Bar full | out | bar 100 | The more you hit him, the harder his punch. | SettW.png | 18
+35 Shaco | R
+Q | Q is on | out | up | He is invisible and his next hit hurts. | Deceive.png | 13
+E | E is used | in | stance | He throws both shivs and loses the slow on his hits. | TwoShivPoison.png | 8
+98 Shen | R
+E | E is used | in | rush | | ShenE.png | 18
+W | W is up | out | up | He and allies near his blade block attacks. | ShenW.png | 16
+102 Shyvana | R
+E | E misses | in | hook | | ShyvanaE.png | 12
+R | R is on | out | ghost | In dragon form her basic abilities are stronger. | ShyvanaR.png | 0
+27 Singed | R
+W | W misses | in | hook | | MegaAdhesive.png | 17
+Q | Q is on | out | up | Do not follow him through his poison. | PoisonTrail.png | 0
+14 Sion | R
+Q | Q misses | in | hook | | SionQ.png | 10
+W | W is up | out | up | He has a shield and can hit nearby enemies. | SionW.png | 15
+15 Sivir | R
+E | E is up | out | up | She can block one of your spells. | SivirE.png | 24
+E | E is over | in | stance | | SivirE.png | 24
+72 Skarner | R
+E | E is used | in | rush | | SkarnerE.png | 22
+W | W is up | out | up | He has a shield and a slowing shockwave. | SkarnerW.png | 10
+901 Smolder | R
+W | W misses | in | hook | | SmolderW.png | 14
+E | E is up | out | ghost | He flies over terrain and bombards the weakest. | SmolderE.png | 24
+37 Sona | R
+W | W is up | out | up | She shields and heals her allies. | SonaW.png | 10
+W | W is over | in | stance | | SonaW.png | 10
+16 Soraka | R
+Q | Q misses | in | hook | She gets no heal when her star misses. | SorakaQ.png | 8
+E | E is up | out | up | Her zone silences you and then roots you. | SorakaE.png | 20
+50 Swain | R
+E | E misses | in | hook | | SwainE.png | 12 | stops
+R | R is on | out | ghost | He becomes a demon and drains health nearby. | SwainR.png | 120
+517 Sylas | R
+E | E misses | in | hook | | SylasE.png | 13 | stops
+P | P is up | out | up | His next attack hits all around him. | SylasP.png | 0
+134 Syndra | R
+E | E misses | in | hook | | SyndraE.png | 17 | stops
+W | W misses | in | hook | | SyndraW.png | 13
+223 Tahm Kench | R
+Q | Q misses | in | hook | | TahmKenchQ.png | 7
+P | 2 stacks | out | stack 2 | At 3 his tongue stuns you. | TahmKenchP.png | 0
+163 Taliyah | R
+W | W misses | in | hook | | TaliyahWVC.png | 14 | stops
+E | E is up | out | up | Dashing through her mines stuns you. | TaliyahE.png | 14
+91 Talon | R
+P | 3 wounds | out | stack 3 | His next attack makes you bleed hard. | TalonP.png | 0
+W | W misses | in | hook | | TalonW.png | 9
+44 Taric | R
+E | E misses | in | hook | | TaricE.png | 16 | stops
+W | W is up | out | up | He shields his ally from damage. | TaricW.png | 15
+17 Teemo | R
+Q | Q is on | out | up | While blinded, your attacks miss. | TeemoQ.png | 7
+Q | Q is over | in | stance | | TeemoQ.png | 7
+412 Thresh | Q
+Q | Q misses | in | hook | | ThreshQ.png | 19 | stops
+W | W is up | out | up | He shields his ally from damage. | ThreshW.png | 21
+18 Tristana | R
+W | W is used | in | rush | | TristanaW.png | 22
+E | E is on | out | up | The bomb explodes around you after a short delay. | TristanaE.png | 16
+48 Trundle | R
+E | E misses | in | hook | | TrundleCircle.png | 21
+R | R is on | out | up | Over 4 seconds he steals more of your health and armor. | TrundlePain.png | 120
+23 Tryndamere | R
+E | E is used | in | rush | | TryndamereE.png | 12
+R | R is on | out | up | He cannot die, no matter how wounded he is. | UndyingRage.png | 120
+4 Twisted Fate | R
+W | W is up | out | up | His gold card stuns you. | PickACard.png | 6
+W | W is used | in | stance | | PickACard.png | 6
+29 Twitch | R
+W | W misses | in | hook | | TwitchVenomCask.png | 13
+Q | Q is on | out | up | He is hidden and moves faster. | TwitchHideInShadows.png | 16
+77 Udyr | R
+E | E is up | out | up | His next attack stuns you. | UdyrE.png | 6
+W | W is over | in | stance | | UdyrW.png | 6
+6 Urgot | R
+E | E is used | in | rush | | UrgotE.png | 16
+W | W is on | out | up | He shoots nearby enemies while it lasts. | UrgotW.png | 12
+110 Varus | R
+Q | Q misses | in | hook | | VarusQ.png | 16
+W | W is up | out | up | His next arrow hits much harder. | VarusW.png | 40
+67 Vayne | E
+W | 2 bolts | out | stack 2 | The third hit deals heavy true damage. | VayneSilveredBolts.png | 0
+Q | Q is used | in | rush | | VayneTumble.png | 6
+45 Veigar | R
+Q | Q misses | in | hook | | VeigarBalefulStrike.png | 6
+E | E is up | out | up | Crossing the cage edge stuns you. | VeigarEventHorizon.png | 20
+161 Vel'Koz | R
+E | E misses | in | hook | | VelkozE.png | 12 | stops
+P | 2 marks | out | stack 2 | The third stack deals true damage. | VelKoz_Passive.png | 0
+711 Vex | R
+P | P is up | out | up | Her next spell fears you and stops dashes. | Icons_Vex_Passive.png | 0
+Q | Q misses | in | hook | | VexQ.png | 8
+254 Vi | R
+Q | Q is used | in | rush | | ViQ.png | 12
+P | P is up | out | up | She has a shield after hitting you. | ViPassive.png | 0
+234 Viego | R
+W | W misses | in | hook | | ViegoW.png | 8
+E | E is on | out | up | He hides in the mist and attacks faster. | ViegoE.png | 14
+112 Viktor | R
+E | E misses | in | hook | | ViktorE.png | 12
+W | W is up | out | up | Staying in his field stuns you. | ViktorW.png | 17
+8 Vladimir | R
+Q | Bar full | out | bar 100 | His next drain hits much harder and heals more. | VladimirQ.png | 9
+W | W is over | in | back | | VladimirSanguinePool.png | 28
+106 Volibear | R
+Q | Q is on | out | up | His next attack stuns you. | VolibearQ.png | 12
+Q | Q is used | in | rush | | VolibearQ.png | 12
+19 Warwick | R
+Q | Q is used | in | rush | | WarwickQ.png | 8
+E | E is up | out | up | He takes less damage, then howls to scare you. | WarwickE.png | 15
+62 Wukong | R
+W | W is out | out | ghost | He leaves a clone and turns invisible. | MonkeyKingDecoy.png | 22
+E | E is used | in | rush | | MonkeyKingNimbus.png | 10
+498 Xayah | R
+Q | Q misses | in | hook | | XayahQ.png | 10
+W | W is up | out | up | She attacks faster and hits harder. | XayahW.png | 18
+101 Xerath | R
+E | E misses | in | hook | Without the stun he cannot stop you. | XerathMageSpear.png | 13 | stops
+5 Xin Zhao | R
+Q | Q is up | out | up | His third hit knocks you into the air. | XinZhaoQ.png | 7
+E | E is used | in | rush | | XinZhaoE.png | 11
+157 Yasuo | R
+Q | 2 Q hits | out | stack 2 | His next Q throws you into the air. | YasuoQ1Wrapper.png | 4
+W | W is over | in | stance | His wall is gone, so your shots get through. | YasuoW.png | 25
+777 Yone | R
+E | E comes out | out | ghost | A ghost for 5 seconds, then he snaps back. | YoneE.png | 22
+E | E snaps back | in | back | | YoneE.png | 22
+83 Yorick | R
+E | E misses | in | hook | | YorickE.png | 12
+Q | Q is up | out | up | His next hit hurts more and heals him. | YorickQ.png | 6
+804 Yunara | R
+W | W misses | in | hook | | YunaraW.png | 10
+R | R is on | out | ghost | Her basic abilities get stronger in this form. | YunaraR.png | 100
+350 Yuumi | R
+Q | Q misses | in | hook | | YuumiQ.png | 7
+E | E is up | out | up | She shields herself or her ally. | YuumiE.png | 10
+904 Zaahen | R
+W | W misses | in | hook | | ZaahenW.png | 14
+P | Bar full | out | bar 100 | At full Determination he hits harder and can revive. | ZaahenP.png | 0
+154 Zac | R
+E | E is used | in | rush | | ZacE.png | 21
+Q | Q misses | in | hook | | ZacQ.png | 14 | stops
+238 Zed | R
+Q | Q misses | in | hook | | ZedQ.png | 6
+W | W is out | out | ghost | He can swap places with his shadow. | ZedW.png | 20
+221 Zeri | R
+W | W misses | in | hook | | ZeriW.png | 12
+P | Bar full | out | bar 100 | Her next attack deals bonus damage. | ZeriP.png | 0
+115 Ziggs | R
+Q | Q misses | in | hook | | ZiggsQ.png | 6
+E | E is up | out | up | His mines slow and hurt if you walk in. | ZiggsE.png | 16
+26 Zilean | R
+Q | Q misses | in | hook | | ZileanQ.png | 10 | stops
+Q | Q is on | out | up | The bomb explodes around you. | ZileanQ.png | 10
+142 Zoe | E
+E | E misses | in | hook | Without the sleep she cannot set up her big hit. | ZoeE.png | 18 | stops
+143 Zyra | R
+E | E misses | in | hook | | ZyraE.png | 11 | stops
+R | R misses | in | hook | | ZyraR.png | 110

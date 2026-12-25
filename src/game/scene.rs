@@ -1,5 +1,5 @@
 //! The little lane drawings: where everything stands at a moment of the loop. Both the game panel
-//! (`panel.rs`) and the Build page (`ui.rs`) draw from this, so they always tell the same story.
+//! (`panel.rs`) and the Build page (`ui/lane.rs`) draw from this, so they always tell the same story.
 //! A stage is 194 wide and 62 high; one loop takes four seconds.
 
 use crate::cards::{Act, Scene};

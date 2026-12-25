@@ -45,7 +45,7 @@ Move right only when the step before is settled. The left side costs nothing, so
 
 | Change | Check it with |
 |---|---|
-| Look or layout | `design/ui.html`, then `snap` once ported |
+| Look or layout | `design/ui.html`, then `snap` at three window sizes once ported, then `demo` |
 | Parsing, matchups, saved data | `test` |
 | Importing, tray and window switching | `test`, then `release` and `e2e` |
 | Speed or memory | `release` and `e2e`, which prints both |
@@ -82,10 +82,13 @@ Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on fre
 | Push of a `v*` tag, or manual | GitHub Actions `release.yml` | Clean release build, uploaded as a workflow artifact |
 | Every day | GitHub Actions `smoke.yml` | Fetches the live site, checks required text, headers and a 404 |
 | Push touching `site/` | GitHub Actions `deploy-site.yml` | Checks the site, then deploys `hexlite-site` |
-| Website | https://hexlite.gspil.dev | Static HTML from `site/public`, served by the `hexlite-site` Worker |
-| Game data and icons | Cloudflare, static files | Not set up yet; waits on the client's cache format |
+| Website | https://gspil.dev/hexlite/ | Static HTML from `site/public`, served by the `hexlite-site` Worker |
+| Shared build cache | `api/`, Worker `hexlite-api` | Answers on `gspil.dev/hexlite/v1/` |
+| Manual | GitHub Actions `deploy-api.yml` | Tests the shared cache, then deploys it |
 
-- **Cloudflare:** `hexlite-site` is an assets-only Worker with the custom domain `hexlite.gspil.dev`
+- **Cloudflare:** `hexlite-site` is an assets-only Worker on the route `gspil.dev/hexlite*`. The rest of `gspil.dev` is the
+  user's own site on GitHub Pages: never route more than that. The old address `hexlite.gspil.dev` sends visitors on,
+  and keeps `riot.txt` (Riot checks it there) and `/v1/` (older copies of the app)
   (also reachable at `hexlite-site.giorgspiliop.workers.dev`). Static asset requests are free and
   do not use the 100,000 daily Worker requests.
 - **GitHub:** deployments use the `production` environment, restricted to `master`. Its
@@ -100,10 +103,13 @@ Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on fre
 - Standard runners are free for public repos. Private ones have a monthly allowance, and Windows uses it faster.
 - `cargo fmt --check` isn't included: it would rewrite the current compact style. Decide on a format first.
 - `cargo clippy` runs on manual dispatch only, without `-D warnings` for now: two existing lints
-  (`manual_is_multiple_of` in `ui.rs`, `manual_checked_division` in `main.rs`) hit files other agents
+  (`manual_is_multiple_of` in the window's code, `manual_checked_division` in `main.rs`) hit files other agents
   were editing. Add `-D warnings` once they're fixed.
 - Checks never call OP.GG. They use saved answers.
-- hexlite calls OP.GG directly. A server in between is a later option, only if measurements call for one.
+- hexlite calls OP.GG directly today. Planned order: saved on the PC, then the shared cache with a short limit, then OP.GG.
+- **Shared cache:** `node --test api/test.mjs` tests it without internet; `node api/local.mjs` runs it against the real OP.GG.
+  Any status but 200 means the app should ask OP.GG itself. Saved answers live per Cloudflare data centre and may be dropped early.
+  The website's privacy text must mention it before the app uses it.
 - Releases stay drafts until Riot has answered (`SHARING.md`). A release workflow and the site's
   GitHub download link wait for the licence and Riot registration.
 
