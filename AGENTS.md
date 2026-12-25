@@ -24,7 +24,7 @@ They work in PowerShell and Git Bash.
 |---|---|---|
 | `./x.cmd status` | See free memory, disk and running builds | 1 s |
 | `./x.cmd test [filter]` | After a set of edits. Also your compile check | about 3 s |
-| `./x.cmd snap <scene> [WxH]` | See a Rust screen without League, at any window size. Saves a picture in `target/x/` | about 8 s |
+| `./x.cmd snap <scene> [WxH[+WxH...]]` | See a Rust screen without League, at one or more window sizes at once. Saves pictures in `target/x/` | about 8 s |
 | `./x.cmd demo` | The real window with a random usual matchup and buttons for every moment. Imports nothing | about 10 s |
 | `./x.cmd game` | A whole fake game, champ select to Quit, with pictures of the marks over it. After changes to them, the tray or the window | about 40 s |
 | `./x.cmd release` | Only when the user wants to try the app, or to measure speed with `e2e` | about 70 s |
