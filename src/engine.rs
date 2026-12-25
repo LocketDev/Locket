@@ -1238,13 +1238,20 @@ mod tests {
     fn engine(home: &std::path::Path, url: &str) -> Arc<Engine> { with(home, url, true) }
 
     fn with(home: &std::path::Path, url: &str, matchups: bool) -> Arc<Engine> {
+        with_limit(home, url, matchups, Duration::from_millis(1500))
+    }
+
+    fn with_limit(home: &std::path::Path, url: &str, matchups: bool, limit: Duration) -> Arc<Engine> {
         let off = Settings { runes: false, items: false, spells: false, popup: false, rank: Rank::Emerald, show: false, hud: 0.0 };
         let web = statics::web();
-        let e = Engine::new(off, OpGg { agent: web.clone(), url: url.into(), limit: Duration::from_millis(1500), shared: String::new(), resting: Default::default() }, web, home.into(), matchups, Box::new(|_| {}));
+        let e = Engine::new(off, OpGg { agent: web.clone(), url: url.into(), limit, shared: String::new(), resting: Default::default() }, web, home.into(), matchups, Box::new(|_| {}));
         let champions = (266..276).map(|c| (c, (format!("Champ {c}"), String::new()))).collect();
         e.lock().view = View { phase: Phase::Select, mode: "ranked".into(), statics: Some(Arc::new(Statics { version: "16.24.1".into(), champions, ..Default::default() })), ..Default::default() };
         Arc::new(e)
     }
+
+    /// For tests that only wait for a timeout, not for a retry to fit.
+    fn quick(home: &std::path::Path, url: &str) -> Arc<Engine> { with_limit(home, url, true, Duration::from_millis(150)) }
 
     fn pick(champion: i64) -> Pick { Pick { champion, position: "top".into(), ..Default::default() } }
 
@@ -1342,7 +1349,7 @@ mod tests {
         let d = home(name);
         save_old(&d, &key(266, "ranked", "top"), "16.23.1", AATROX, 50 * 3600);
         save_old(&d, "lane-266", "16.23.1", "top", 50 * 3600);
-        engine(&d, DEAD)
+        quick(&d, DEAD)
     }
 
     #[test]
@@ -1409,8 +1416,8 @@ mod tests {
 
     #[test]
     fn a_silent_server_is_given_up_on_and_a_game_stops_everything() {
-        let (url, count) = fake(|_| { std::thread::sleep(Duration::from_secs(4)); (500, "", String::new()) });
-        let e = engine(&home("slow"), &url);
+        let (url, count) = fake(|_| { std::thread::sleep(Duration::from_millis(400)); (500, "", String::new()) });
+        let e = quick(&home("slow"), &url);
         let t = Instant::now();
         e.picked(pick(266));
         assert_eq!(settled(&e).note, Some((false, "Couldn't reach OP.GG".into())));
