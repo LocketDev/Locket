@@ -24,7 +24,7 @@ const scene=(()=>{
   const root=document.createElement('div'),list=answers(me,foe),dpr=zoom*(window.devicePixelRatio||1),roomy=w>=760;let on=0,start=performance.now();
   root.className='scene'+(roomy?' roomy':'');root.style.cssText=`--w:${w};--h:${h};zoom:${zoom}`;
   const aw=w*(w>1000?.34:.37),band=withCurve?h*.625:h*.42,cw=w-2*aw*.86,ch=h-(roomy?232:222);
-  root.innerHTML=`<canvas></canvas>${withCurve?`<div style="position:absolute;left:${aw*.86}px;top:${roomy?66:60}px">${curve(cw,ch)}</div><div class="top"><b>${say[0]}</b><span><i>${say[1]}</i>${say[2]}</span></div>`:''}<canvas></canvas><div class="who me"><b>${me.name}</b><small>You</small></div><div class="who foe"><b>${foe.name}</b><small>Your lane</small></div><div class="do"></div>`;
+  root.innerHTML=`<canvas></canvas>${withCurve?`<div style="position:absolute;left:${aw*.86}px;top:${roomy?66:60}px">${(typeof withCurve=='function'?withCurve:curve)(cw,ch)}</div><div class="top"><b>${say[0]}</b><span><i>${say[1]}</i>${say[2]}</span></div>`:''}<canvas></canvas><div class="who me"><b>${me.name}</b><small>You</small></div><div class="who foe"><b>${foe.name}</b><small>Your lane</small></div><div class="do"></div>`;
   const glow=sheet(1,1),[back,front]=root.querySelectorAll('canvas'),words=root.querySelector('.do');for(const c of[back,front]){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
   const tone=a=>a.tone=='in'||a.tone=='out'?a.tone:'';
   const show=()=>{const a=list[on];words.innerHTML=`<button class="now" aria-label="${a.head}. ${a.say}. Play again"><b class="${tone(a)}">${a.head}</b><span>${a.say}</span></button><div class="also"></div>`;words.firstChild.onclick=()=>start=performance.now();
