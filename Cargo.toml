@@ -19,8 +19,9 @@ dev = ["rune/tooling"]
 
 [profile.release]
 opt-level = "s"
-lto = "thin"
-codegen-units = 4
+# Off here, so a build after an edit takes 7 s, not 61. release.yml turns it on for the exe people get.
+lto = "off"
+codegen-units = 16
 panic = "abort"
 strip = true
 

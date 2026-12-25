@@ -22,12 +22,17 @@ How work moves from idea to release on a PC that is also used for gaming. Rules 
 | Build everything and test | 104 s (one earlier run) | 75 s, using 3.4 GB of memory |
 | Test after one edit | not measured | 3 s |
 | Screenshot of a screen | not measured | 8 s |
-| Release build | 69–100 s | Not re-measured |
+| Release build after an edit | 61 s, using 1.6 GB of memory | 7 s, using 0.6 GB |
+| Release build from nothing | 164 s | 124 s, using 4.1 GB |
 
 Two causes made the folder that big, both fixed:
 
 - **Different flags.** `test`, `check` and `run --features dev` each kept their own copy of Rune. `x.cmd` always uses the same flags.
 - **Full debug info for Rune.** Now off in `Cargo.toml`. Our own code still reports line numbers.
+
+Release builds were slow because of link-time optimization, which goes through all of Rune again after every edit. It's
+off on this PC and on in `release.yml`, so only the exe people get has it. To measure that one here, set
+`CARGO_PROFILE_RELEASE_LTO=thin` and `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4` before `./x.cmd release`.
 
 ## Path of a change
 
