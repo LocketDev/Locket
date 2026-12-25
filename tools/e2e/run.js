@@ -1,5 +1,5 @@
 // End to end: drives fake.js and the real exe, checks what the client received. Run it with `./x.cmd e2e`.
-const fs=require('fs'),t=require('./kit.js')('data'),{step,sleep,until,check,ps,stop,start}=t;
+const fs=require('fs'),t=require('./kit.js')('data'),{step,sleep,until,untilPs,check,ps,stop,start}=t;
 // A debug build is much slower, so its CPU numbers say nothing; only release runs measure them.
 const fast=!/debug/.test(process.argv[2]);
 const spent=[],mark=n=>{if(!fast)return;const w=ps().find(x=>x.mode=='--open');if(w)spent.push([n,w.cpu])};
@@ -9,7 +9,7 @@ t.run(async()=>{
   let s=await until(s=>s.clients==1);check('tray watcher connects',s.clients==1,s);
   let p=ps();check('one process, tray mode',p.length==1&&p[0].mode=='--tray',p);
   {const has=()=>{try{return fs.readdirSync('data/hexlite/builds').some(f=>f.startsWith('ranked-86-'))}catch{return false}};for(let i=0;i<75&&!has();i++)await sleep(200);check('idle: the mastery champion is ready before any pick',has())}
-  await step('select');await sleep(3500);p=ps();check('champ select opens the window, watcher gone',p.length==1&&p[0].mode=='--open',p);mark('open');
+  await step('select');p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('champ select opens the window, watcher gone',p.length==1&&p[0].mode=='--open',p);mark('open');
   await until(s=>s.clients==1);await step('hover?c=266');await sleep(2500);s=await step('state');check('hovering imports nothing',mine(s).length==0,s.pages);mark('hover');
   await step('lock');s=await until(s=>mine(s).length&&s.sets.itemSets.length==2&&s.spells[1]==4);
   check('runes: 9 perks, current',mine(s).length==1&&mine(s)[0].selectedPerkIds.length==9&&mine(s)[0].current,s.pages);
@@ -28,23 +28,23 @@ t.run(async()=>{
   // A mouse moving over the window makes it draw, so somebody at the PC gets it two more tries.
   for(let n=0;n<2&&c.cpu-b.cpu>=0.05;n++){b=c;await sleep(5000);c=ps()[0]}
   console.log('window',c,'startup+import cpu s:',a.cpu,'lane scenes cpu s:',played.toFixed(3),'idle cpu s over 5 s:',(c.cpu-b.cpu).toFixed(3));check('the window rests once the lane scenes have played',c.cpu-b.cpu<0.05,c.cpu-b.cpu)}
-  await step('game');await sleep(3500);p=ps();check('game start: back to tray only',p.length==1&&p[0].mode=='--tray',p);
+  await step('game');p=await untilPs(p=>p.length==1&&p[0].mode=='--tray');check('game start: back to tray only',p.length==1&&p[0].mode=='--tray',p);
   {let l=[];try{l=JSON.parse(fs.readFileSync('data/hexlite/picks.json'))}catch{}check('the game is remembered',l.length==1&&l[0][0]==266&&l[0][1]=='top',l)}
   {let p={};try{p=JSON.parse(fs.readFileSync('data/hexlite/plan.json'))}catch{}check('the plan for the panel is saved',p.champion==266&&p.enemy==122&&p.items&&p.items.length>=3&&p.max.length==3,p)}
   s=await until(s=>['ranked-stats/p-me','ranked-stats/p-foe0','lol/p-foe0/matches','lol/current-summoner/matches'].every(x=>s.log.some(l=>l.endsWith(x))),8000);check('ranks for the loading screen are looked up',s.log.some(l=>l.endsWith('ranked-stats/p-foe0')),s.log);
   {const seen=fs.readdirSync('data/hexlite',{recursive:true}).filter(f=>/json|txt/.test(f)).some(f=>{try{return /p-foe|Someone/.test(fs.readFileSync('data/hexlite/'+f,'utf8'))}catch{return false}});check('nobody else is written down',!seen)}
   await until(s=>s.clients==1);if(fast){const a=ps()[0];await sleep(15000);const b=ps()[0];console.log('in game (tray)',b,'cpu seconds used over 15 s:',(b.cpu-a.cpu).toFixed(3));}
-  start([]);await sleep(5000);p=ps();check('opened during a game, the window stays',p.length==1&&p[0].mode=='--open',p);
+  start([]);p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('opened during a game, the window stays',p.length==1&&p[0].mode=='--open',p);
   await step('over');{const has=()=>{try{return JSON.parse(fs.readFileSync('data/hexlite/history.json'))}catch{return[]}};for(let i=0;i<40&&!has().length;i++)await sleep(200);const h=has(),t=JSON.stringify(h);
    check('the result is kept: champion, lane, enemy, won, early killer; no names',h.length==1&&h[0].champion==266&&h[0].lane=='top'&&h[0].enemy==122&&h[0].won===true&&String(h[0].early)=='122'&&!/Someone|Me/.test(t),h)}
-  await step('lobby');await step('select?mode=ARAM&pos=');await sleep(3500);await until(s=>s.clients==1);await step('hover?c=22');
+  await step('lobby');await step('select?mode=ARAM&pos=');await until(s=>s.clients==1);await step('hover?c=22');
   s=await until(s=>mine(s).some(p=>p.name=='Hexlite: Ashe ARAM'));check('ARAM imports without a lock; old page replaced',mine(s).length==1&&mine(s)[0].name=='Hexlite: Ashe ARAM',s.pages);
   await step('lobby');await step('full');await step('select');await sleep(800);await step('hover?c=145');await step('lock');
   {const t=Date.now();s=await until(s=>s.sets.itemSets.some(x=>x.title.includes("Kai'Sa")),8000);console.log('new champion, not saved: imported after',Date.now()-t,'ms');await sleep(500);s=await step('state')}
   check('full rune pages: own page untouched, items still set',s.pages.length==1&&s.pages[0].id==1&&s.sets.itemSets.some(x=>x.title.includes("Kai'Sa")),s);
   stop()
-  fs.writeFileSync('data/hexlite/settings.json','{"runes":true,"items":true,"spells":false,"popup":false}');await step('lobby');start();
-  await sleep(1500);s=await step('state');s.pages.length;await step('room');await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);p=ps();
+  fs.writeFileSync('data/hexlite/settings.json','{"runes":true,"items":true,"spells":false,"popup":false}');await step('lobby');start();await until(s=>s.clients==1);
+  s=await step('state');s.pages.length;await step('room');await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);p=ps();
   check('popup off: tray imports by itself, no window',mine(s).length==1&&p.length==1&&p[0].mode=='--tray',{p,pages:s.pages});
   // A: room for another page: post the new one first, then delete older hexlite pages.
   await until(s=>s.sets.itemSets.some(x=>x.title=='Hexlite: Ashe Top'),3000);
