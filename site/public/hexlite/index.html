@@ -3,149 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>hexlite — runes and items, imported on lock-in</title>
-<meta name="description" content="hexlite is a small Windows companion for League of Legends champion select. It shows OP.GG builds, imports the one you choose, and stays out of your way.">
+<title>hexlite</title>
+<meta name="description" content="Lock in, and your runes and items are already there. For League of Legends on Windows.">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#1b1d22">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="hexlite">
-<meta property="og:title" content="hexlite — runes and items, imported on lock-in">
-<meta property="og:description" content="A small Windows companion for League of Legends champion select. No browser, no ads, no account.">
-<meta property="og:url" content="https://gspil.dev/hexlite/">
-<meta name="twitter:card" content="summary">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<style>
-:root{--bg:#1b1d22;--panel:#23262d;--line:#353a45;--text:#f2f3f5;--dim:#aab1bd;--accent:#78e0ab}
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
-.wrap{width:min(980px,calc(100% - 40px));margin-inline:auto}
-a{color:var(--accent);text-underline-offset:3px}
-a:hover{color:#a8f0cb}
-.skip{position:absolute;left:-999px;top:0;padding:8px 12px;background:var(--text);color:var(--bg);z-index:10}
-.skip:focus{left:12px;top:12px}
-.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;padding:22px 0;border-bottom:1px solid var(--line)}
-.brand{display:inline-flex;align-items:center;gap:9px;font-weight:700;font-size:1.2rem;letter-spacing:-.02em;color:var(--text);text-decoration:none}
-.brand svg{width:24px;height:24px}
-nav{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:.93rem}
-nav a{color:var(--dim);text-decoration:none}
-nav a:hover{color:var(--text)}
-section{padding:52px 0;border-bottom:1px solid var(--line);scroll-margin-top:12px}
-.hero{padding:72px 0 64px}
-.eyebrow{margin:0 0 14px;color:var(--accent);font-size:.8rem;font-weight:600;letter-spacing:.09em;text-transform:uppercase}
-h1{margin:0;font-size:clamp(2.1rem,6vw,3.55rem);line-height:1.08;letter-spacing:-.035em;max-width:16ch}
-.lead{margin:22px 0 0;max-width:62ch;color:var(--dim);font-size:clamp(1.02rem,2.2vw,1.16rem)}
-.status{display:inline-flex;align-items:center;gap:9px;margin:28px 0 0;padding:7px 13px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--dim);font-size:.88rem}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px #78e0ab26}
-h2{margin:0 0 16px;font-size:clamp(1.45rem,3.6vw,1.9rem);line-height:1.2;letter-spacing:-.025em}
-h3{margin:0 0 7px;font-size:1.02rem;line-height:1.35}
-p{margin:0 0 14px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:24px}
-.card{padding:20px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
-.card p{margin:0;color:var(--dim);font-size:.95rem}
-.facts{margin:22px 0 0;padding:0;list-style:none;display:grid;gap:12px;max-width:72ch}
-.facts li{padding-left:24px;position:relative;color:var(--dim)}
-.facts li::before{content:"";position:absolute;left:4px;top:.62em;width:7px;height:7px;border-radius:2px;background:var(--accent)}
-.facts strong{color:var(--text);font-weight:600}
-code{padding:2px 6px;border-radius:4px;background:#16181c;border:1px solid var(--line);font:.88em ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--text)}
-.note{color:var(--dim);font-size:.92rem}
-.callout{margin:20px 0;padding:18px 20px;border-left:3px solid var(--accent);background:var(--panel);border-radius:0 8px 8px 0}
-.callout p{margin:0;font-weight:500}
-.foot{padding:26px 0 40px;color:var(--dim);font-size:.86rem}
-.foot p{margin:0 0 4px}
-@media (max-width:560px){section{padding:40px 0}.hero{padding:52px 0 46px}.top{padding:16px 0}.wrap{width:min(100% - 28px,980px)}}
-</style>
+<meta name="theme-color" content="#101214">
+<link rel="icon" href="/hexlite/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/hexlite/style.css">
+<script src="/hexlite/lazy.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
-<header class="wrap top">
-  <a class="brand" href="/hexlite/" aria-label="hexlite home">
-    <svg aria-hidden="true" viewBox="0 0 32 32"><path d="M16 0.32L29.58 8.16L29.58 23.84L16 31.68L2.42 23.84L2.42 8.16Z" fill="#e2b85c"/><path d="M16 6.08L24.59 11.04L24.59 20.96L16 25.92L7.41 20.96L7.41 11.04Z" fill="#121826"/><path d="M16 11.2L20.16 13.6L20.16 18.4L16 20.8L11.84 18.4L11.84 13.6Z" fill="#e2b85c"/></svg>
-    hexlite
-  </a>
-  <nav aria-label="Sections">
-    <a href="#what">What it does</a>
-    <a href="#light">Why it's light</a>
-    <a href="#privacy">Privacy</a>
-    <a href="#legal">Legal</a>
-  </nav>
-</header>
+<main>
+  <header class="top">
+    <h1><img src="/hexlite/logo-white.svg" width="30" height="30" alt="">hexlite</h1>
+    <p>Lock in, and your runes and items are already there.</p>
+    <span class="download">Download for Windows</span>
+  </header>
 
-<main id="main" class="wrap">
-  <section class="hero" aria-labelledby="hero-title">
-    <p class="eyebrow">League of Legends champion select companion for Windows</p>
-    <h1 id="hero-title">Your build, imported the moment you lock in.</h1>
-    <p class="lead">hexlite shows rune pages, summoner spells and item builds from OP.GG, then imports the one you choose. No browser, no ads, no account.</p>
-    <p class="status"><span class="dot" aria-hidden="true"></span> In private development — no public download yet</p>
-  </section>
-
-  <section id="what" aria-labelledby="what-title">
-    <h2 id="what-title">What it does</h2>
-    <div class="grid">
-      <article class="card">
-        <h3>Pick your build</h3>
-        <p>See the rune page, spell pair and item order for your champion and lane. Switch lanes when the game calls for it, and compare the other options before you commit.</p>
-      </article>
-      <article class="card">
-        <h3>Lock in and go</h3>
-        <p>When you lock in, hexlite imports a rune page, an item set and your summoner spells. Everything it creates is named with <code>hexlite</code>, so your own pages and sets stay untouched.</p>
-      </article>
-      <article class="card">
-        <h3>A few marks in game</h3>
-        <p>When the game starts, the window closes. A few small marks show ranks on the loading screen, then your next item and skill. They need League in Borderless or Windowed mode; hexlite can switch it for you. You can turn them off. hexlite reads no game memory, never shows enemy cooldowns, and never picks, bans, locks in or accepts a game for you.</p>
-      </article>
-    </div>
-  </section>
-
-  <section id="light" aria-labelledby="light-title">
-    <h2 id="light-title">Small on purpose</h2>
-    <p>hexlite is one native Windows executable built with Rust and Rune, for PCs that are already working hard running League.</p>
-    <ul class="facts">
-      <li><strong>No browser in the background.</strong> One app talks directly to the League client on your PC.</li>
-      <li><strong>Saved builds come first.</strong> Recent builds are kept on your PC, so a champion you play often can show up straight away while fresh data is fetched.</li>
-      <li><strong>Quiet in game.</strong> The window exits when the game begins. What's left is one small process that draws a mark only when it changes, without GPU work.</li>
-      <li><strong>One process with two modes.</strong> Only one runs at a time, with no telemetry and nothing to configure.</li>
-    </ul>
-    <p class="note" style="margin-top:22px">hexlite is free. There are no ads, accounts or paid tiers.</p>
-  </section>
-
-  <section id="privacy" aria-labelledby="privacy-title">
-    <h2 id="privacy-title">Privacy</h2>
-    <p>hexlite collects nothing. There is no account system, analytics, advertising or crash reporting, and it sends no telemetry.</p>
-    <div class="grid">
-      <article class="card">
-        <h3>Stored on your PC</h3>
-        <p>Settings, downloaded icons, saved builds, the champions you picked and your results live in <code>%LOCALAPPDATA%\hexlite</code>. Results hold champions, lanes and who won, never player names. Delete them in Settings, or delete that folder.</p>
-      </article>
-      <article class="card">
-        <h3>What leaves your PC</h3>
-        <p>hexlite looks up champion builds in its own shared cache at <code>gspil.dev/hexlite</code>, which runs on Cloudflare. If the cache can't help, hexlite asks OP.GG's public endpoint. Those requests include the champion, the enemy champion, lane, game mode and rank group being looked up and identify the app as <code>hexlite/&lt;version&gt;</code>. Cloudflare, and OP.GG when asked, see your IP address. hexlite also downloads game data and icons from Riot's Data Dragon CDN, which sees your IP address.</p>
-      </article>
-      <article class="card">
-        <h3>What stays local</h3>
-        <p>Your Riot ID and other account details are not sent to OP.GG or to the cache. If you choose builds from "My rank", the rank group, such as Silver, is part of the request. hexlite talks to the League client only on your own computer and never sends your client credentials anywhere. Ranks for the loading screen come from that client; they stay in memory and are gone after the game.</p>
-      </article>
-      <article class="card">
-        <h3>Who handles requests</h3>
-        <p>OP.GG, Cloudflare and Riot's CDN handle those requests under their own privacy policies. The shared cache keeps OP.GG's answers, not who asked: it has request logs turned off and stores no IP addresses.</p>
-      </article>
-    </div>
-  </section>
-
-  <section id="legal" aria-labelledby="legal-title">
-    <h2 id="legal-title">Legal</h2>
-    <div class="callout">
-      <p>hexlite was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
-    </div>
-    <p>Riot Games, League of Legends and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
-    <p>Build data and analysis are provided by <a href="https://op.gg" rel="noopener noreferrer">OP.GG</a>. hexlite is not affiliated with or endorsed by OP.GG.</p>
-    <p>hexlite is a free, non-commercial fan project. It only ever replaces rune pages and item sets whose names start with <code>hexlite</code>.</p>
-  </section>
+  <iframe src="/hexlite/app/#locked" title="The build screen: Ahri against Zed"></iframe>
+  <iframe data-src="/hexlite/app/#ban" title="The ban screen"></iframe>
 </main>
 
-<footer class="wrap foot">
-  <p>hexlite · Not endorsed by Riot Games or OP.GG.</p>
+<footer>
+  <p>Builds come from <a href="https://op.gg" rel="noopener noreferrer">OP.GG</a>.</p>
+  <p>hexlite was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+  <p>Riot Games, League of Legends and all associated properties are trademarks or registered trademarks of Riot Games, Inc. hexlite is not affiliated with or endorsed by OP.GG.</p>
 </footer>
 </body>
 </html>
