@@ -1,9 +1,16 @@
-//! hexlite: imports OP.GG runes, items and spells into League.
+//! hexlite: imports OP.GG runes, items and spells into League, and stays out of the game's way.
+//!
+//! One exe, two modes, one running at a time. The window (Rune, GPU) is for champ select. The
+//! tray watcher has no window, renderer or timers: it sleeps on the League client's socket.
+//! Each starts the other and exits, so nothing of the window is left in memory during a game.
 
 #![windows_subsystem = "windows"]
 
+/// What to do: pure rules and tables, no network and no window.
 mod advice { pub mod cards; pub mod counter; pub mod draft; pub mod duels; pub mod history; pub mod matchup; pub mod picks; pub mod play; pub mod pool; pub mod power; pub mod styles; }
+/// The outside: the League client, OP.GG, Riot's game data, and what is saved of them.
 mod league { pub mod cache; pub mod lcu; pub mod opgg; pub mod players; pub mod riot; pub mod statics; pub mod words; }
+/// The marks over the game.
 mod game { pub mod hud; pub mod live; pub mod overlay; pub mod panel; }
 mod engine;
 mod ui;
@@ -17,8 +24,10 @@ use engine::{Engine, Phase, Settings};
 use rune::{Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
+/// Set when the user quits, so closing the window doesn't leave the watcher behind.
 static QUIT: AtomicBool = AtomicBool::new(false);
 
+/// The tray's icon. The window, the taskbar and Explorer use the one in the exe.
 const LOGO: &[u8] = include_bytes!("../assets/logo/32.png");
 
 fn main() {
@@ -27,6 +36,7 @@ fn main() {
         Some("--tray") => watcher(),
         Some("--open") => window(),
         Some("--demo") => demo(),
+        // Windows only lets the program the user just started come to the front, so that one passes it on.
         None if { rune::allow_foreground(None); win::show_running_watcher() } => {}
         _ => window(),
     }
@@ -53,6 +63,7 @@ fn watcher() {
     win::eco();
     let settings = Settings::load();
     let icon = tray(move || show.set(), move || { QUIT.store(true, SeqCst); show.set() });
+    // With the popup on, the window it opens does the importing.
     let mine = if settings.popup { Settings { runes: false, items: false, spells: false, popup: true, ..settings } } else { settings };
     Engine::start(mine, true, move |v| {
         overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), settings.hud);
@@ -74,7 +85,9 @@ fn window() {
         let (last, going) = (std::sync::Mutex::new(Phase::NoClient), AtomicBool::new(false));
         let engine = Engine::start(Settings::load(), true, move |v| {
             let before = std::mem::replace(&mut *last.lock().unwrap_or_else(|p| p.into_inner()), v.phase);
+            // A window opened during a game stays; one left over from champ select goes.
             if v.phase == Phase::Game && matches!(before, Phase::Select | Phase::Idle) { going.store(true, SeqCst); feed.close() }
+            // The tray that shows the marks isn't there while the window is.
             if !going.load(SeqCst) { let s = Settings::load(); overlay::follow(s.show && v.phase == Phase::Game, v.statics.as_ref(), s.hud) }
             if v.phase == Phase::Select && before != Phase::Select && Settings::load().popup { win::raise() }
             feed.update(move |s, _| s.show(v));
@@ -85,6 +98,8 @@ fn window() {
     .run();
 }
 
+/// Every screen with a random but usual matchup, without League. It imports nothing, keeps its files
+/// apart and doesn't mind the real hexlite running beside it.
 fn demo() {
     rune::set_app_icon_resource(1);
     let app = ui::app();

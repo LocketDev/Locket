@@ -11,6 +11,7 @@ pub fn view(s: &State, st: &Statics, room: Room, width: f32) -> El {
     col().w_full().gap(14.0).child(row().w_full().pr(s.buttons.get()).child(search(Some(typed), false))).child(champions(s, st, room, width))
 }
 
+/// A lane's champions, or those that fit what's typed.
 pub fn champions(s: &State, st: &Statics, room: Room, width: f32) -> El {
     let typed = s.find.as_deref().unwrap_or("");
     let lanes = s.view.lanes.as_deref();
@@ -37,6 +38,7 @@ pub fn champions(s: &State, st: &Statics, room: Room, width: f32) -> El {
 
 fn flat(name: &str) -> String { name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
 
+/// What fits the letters, the ones that start with them first. Without letters, the lane's champions by games won.
 pub fn list(st: &Statics, lanes: Option<&Lanes>, lane: &str, typed: &str) -> Vec<i64> {
     let q = flat(typed);
     let mut all: Vec<(i64, String)> = st.champions.iter().map(|(id, c)| (*id, flat(&c.0))).collect();
@@ -45,6 +47,7 @@ pub fn list(st: &Statics, lanes: Option<&Lanes>, lane: &str, typed: &str) -> Vec
         all.retain(|c| c.1.contains(&q));
         all.sort_by_key(|c| !c.1.starts_with(&q));
     } else if let (Some(l), Some(lane)) = (lanes, draft::lane(lane)) {
+        // Below this it's somebody trying things out.
         all.retain(|c| l.share(c.0, lane) > 0.005);
         all.sort_by(|a, b| l.win_rate(b.0, lane).unwrap_or(0.0).total_cmp(&l.win_rate(a.0, lane).unwrap_or(0.0)));
     }

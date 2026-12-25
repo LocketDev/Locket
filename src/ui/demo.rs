@@ -1,4 +1,4 @@
-//! Demo scenes.
+//! Every state of the window as a named scene: `./x.cmd snap <scene> [size]`.
 
 use super::*;
 use crate::counter::{self, Good, Reason};

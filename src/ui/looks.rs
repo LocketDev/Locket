@@ -1,13 +1,17 @@
-//! Pictures for the top of the window.
+//! Pictures made ready for the top of the window: champions that run out into the page, and abilities without a frame.
+//! Rune copies a solid picture that's drawn pixel for pixel about a hundred times faster than any other, so a portrait
+//! is made for the size it's drawn at, on the colour of the page, and everything that happens to it is painted into it.
 
 use rune::Pixels;
 
+/// How much more art there is outside a portrait's place, for when somebody leans in.
 pub const OVER: f32 = 0.30;
 
+/// How far a stunned champion hangs over.
 const TILT: f32 = 0.035;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Mood { pub stunned: bool, pub dim: bool, pub hit: u8 }
+pub struct Mood { /** They can't do anything. */ pub stunned: bool, /** They wait, or can't be hit. */ pub dim: bool, /** How bright a hit lights them up, from 0 to 2. */ pub hit: u8 }
 pub const PLAIN: Mood = Mood { stunned: false, dim: false, hit: 0 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,19 +19,28 @@ pub enum Side { Left, Middle, Right }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Look {
+    /// `w` and `h` are in pixels, with the art outside its place. `page` is the colour behind it.
     Portrait { champion: i64, left: bool, w: u32, h: u32, mood: Mood, page: [u8; 3] },
+    /// An ability with a soft rim. Its two halves are for when it's stopped.
     Soft(String, crate::play::Part),
     Used(String),
+    /// White light, brightest in the middle.
     Bloom,
+    /// A shot: a streak that ends in a point.
     Streak,
+    /// Ground to stay off, or with `bad` off to keep them off. It starts at a side of the lane or lies in the middle.
     Ground { side: Side, bad: bool },
+    /// Who's ahead over the levels. `fade` lets its ends run out into the portraits. `line` is in thousandths of a pixel.
     Light { curve: Vec<u32>, w: u32, h: u32, line: u32, fade: bool },
+    /// Behind the window's own buttons, so they can be read on any art.
     Corner { w: u32, h: u32, page: [u8; 3] },
 }
 
+/// The last ones made, the longest unused first. Portraits are large, so together they have a limit.
 #[derive(Default)]
 pub struct Looks(Vec<(Look, Pixels)>);
 
+/// In pixels: 10 MB, what one lane needs in a large window.
 const MOST: u32 = 2_500_000;
 
 impl Looks {
@@ -52,11 +65,13 @@ impl Looks {
 
 pub struct Picture { pub w: u32, pub h: u32, pub rgba: Vec<u8> }
 
+/// Each pixel from where it is, `0.5, 0.5` being the middle of the first.
 fn paint(w: u32, h: u32, mut at: impl FnMut(f32, f32) -> [f32; 4]) -> Picture {
     let rgba = (0..w * h).flat_map(|i| at((i % w) as f32 + 0.5, (i / w) as f32 + 0.5).map(|v| (v + 0.5) as u8)).collect();
     Picture { w, h, rgba }
 }
 
+/// The value at `t` between `(place, value)` stops.
 fn stops(t: f32, all: &[(f32, f32)]) -> f32 {
     if t <= all[0].0 { return all[0].1 }
     all.windows(2).find(|w| t <= w[1].0).map_or(all[all.len() - 1].1, |w| w[0].1 + (w[1].1 - w[0].1) * (t - w[0].0) / (w[1].0 - w[0].0))
@@ -64,6 +79,7 @@ fn stops(t: f32, all: &[(f32, f32)]) -> f32 {
 
 fn grey(c: [f32; 3], light: f32) -> [f32; 3] { [(c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722) * light; 3] }
 
+/// The colour at a point of a picture, between its four nearest pixels.
 fn sample((w, h, rgba): (u32, u32, &[u8]), x: f32, y: f32) -> [f32; 3] {
     let (x, y) = ((x - 0.5).clamp(0.0, w as f32 - 1.0), (y - 0.5).clamp(0.0, h as f32 - 1.0));
     let (x0, y0) = (x as u32, y as u32);
@@ -75,13 +91,16 @@ fn sample((w, h, rgba): (u32, u32, &[u8]), x: f32, y: f32) -> [f32; 3] {
     })
 }
 
+/// Where a portrait shrinks and tilts about, as parts of its size. `left` is the side it stands on.
 pub fn anchor(left: bool) -> (f32, f32) { (if left { 0.4 + OVER } else { 0.6 } / (1.0 + OVER), 0.42) }
 
+/// Riot's splash, running out into the page towards the middle and the bottom.
 pub fn portrait(art: (u32, u32, &[u8]), w: u32, h: u32, left: bool, mood: Mood, page: [u8; 3]) -> Picture {
     let (wide, high) = (w as f32, h as f32);
     let own = wide / (1.0 + OVER);
     let k = (wide / art.0 as f32).max(high / art.1 as f32);
     let (iw, ih) = (art.0 as f32 * k, art.1 as f32 * k);
+    // The champion stands in the middle of the art, so that goes in the middle of what's seen at rest.
     let middle = if left { wide - own / 2.0 } else { own / 2.0 };
     let (x0, y0) = ((middle - iw / 2.0).max(wide - iw).min(0.0), (high - ih) * 0.3);
     let side: Vec<f32> = (0..w).map(|x| {
@@ -105,6 +124,8 @@ pub fn portrait(art: (u32, u32, &[u8]), w: u32, h: u32, left: bool, mood: Mood, 
     })
 }
 
+/// A light between the two champions: high where you're ahead, low where they are, and brighter the further it is from even.
+/// `colours` are yours, theirs and even.
 pub fn light(l: &crate::power::Light, w: u32, h: u32, line: f32, fade: bool, colours: [[u8; 3]; 3]) -> Picture {
     let (wide, high, half) = (w as f32, h as f32, line / 2.0);
     let place = |x: f32| half + 0.5 + crate::power::smooth(&l.y, 1.0 + x / wide * 17.0) * (high - line - 1.0);
@@ -120,17 +141,20 @@ pub fn light(l: &crate::power::Light, w: u32, h: u32, line: f32, fade: bool, col
     paint(w, h, |x, y| {
         let (at, slope, c, end) = across[x as usize];
         let stroke = (half + 0.5 - (y - at).abs() / slope).clamp(0.0, 1.0);
+        // Its edge at the middle and at the line is soft too.
         let inside = ((y - at.min(mid) + 0.5).clamp(0.0, 1.0) * (at.max(mid) - y + 0.5).clamp(0.0, 1.0)).min(1.0);
         let fill = inside * (0.1 + 0.75 * ((y - mid).abs() / mid));
         [c[0], c[1], c[2], 255.0 * end * (stroke + fill * (1.0 - stroke))]
     })
 }
 
+/// The page's colour in the top right corner, running out to the left and at the bottom.
 pub fn corner(w: u32, h: u32, page: [u8; 3]) -> Picture {
     let [r, g, b] = page.map(f32::from);
     paint(w, h, |x, y| { let (x, y) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32); [r, g, b, 217.0 * x * ((1.0 - y) / 0.6).min(1.0)] })
 }
 
+/// An ability's picture fading out at the rim, a little brighter than it is: light, not a button.
 pub fn soft(icon: (u32, u32, &[u8]), part: crate::play::Part) -> Picture {
     let z = icon.0;
     let size = z as f32;
@@ -151,6 +175,7 @@ pub fn bloom() -> Picture {
     paint(96, 96, |x, y| [255.0, 255.0, 255.0, 255.0 * stops((x - 48.0).hypot(y - 48.0) / 48.0, &[(0.0, 1.0), (0.35, 0.35), (1.0, 0.0)])])
 }
 
+/// 60 by 8, with its point at the right.
 pub fn streak() -> Picture {
     paint(120, 16, |x, y| {
         let t = x / 120.0;
