@@ -110,4 +110,5 @@ Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on fre
 | Memory ran out (76) | Stop, tell the user, suggest closing apps |
 | Build folder over 5 GB | Someone used other flags. Find out who, then ask before `cargo clean` |
 | Two agents need one file | The board decides. The second one waits or takes another task |
+| A helper's model is overloaded | Move the task to the fallback, `opencode-go/deepseek-v4.1-flash`, at the first failure. Don't start it again on the same model |
 | Code changed under you | Read it again and build on it. Never put your old version back |
