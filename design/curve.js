@@ -5,6 +5,7 @@ const CURVE=(()=>{
  const at=j=>j[0]=='L'?+j.slice(1):[9,12.5,15.5][j[1]-1],read=n=>({parts:POWER[n][0].split(' ').map(Number),jumps:POWER[n][1].split(',')});
  const strength=(p,l)=>{const e=(a,b)=>{const t=cl((l-a)/(b-a));return t*t*(3-2*t)},[a,b,c]=p.parts;return a+(b-a)*e(3,10)+(c-b)*e(10,17)+p.jumps.reduce((s,j)=>{const x=l-at(j);return s+(x<0?.7*Math.max(0,1+x):.7*Math.exp(-x/3))},0)};
  const N=[...Array(35).keys()];
+ let mean;const middling=()=>mean??=(all=>N.map(i=>all.reduce((t,p)=>t+strength(p,level(i)),0)/all.length))(Object.keys(POWER).map(read));
  function sides(c){let a=[];c.forEach((v,i)=>{if(Math.abs(v)<=.3)return;const l=a.at(-1);l&&l[0]==v>0?l[2]=i:a.push([v>0,i,i])});a=a.filter(s=>s[2]-s[1]>=3);return a.reduce((o,s)=>{const l=o.at(-1);l&&l[0]==s[0]?l[2]=s[2]:o.push([...s]);return o},[])}
  // The app's sentence, and the level in it.
  function say(c){const s=sides(c),L=i=>Math.sign(level(i))*Math.round(level(i)),[x,y,z]=s;
@@ -13,7 +14,7 @@ const CURVE=(()=>{
   if(t)return[(t[0]?'Your time: level ':'Careful from level ')+L(t[1])+' to '+L(t[2]),L(t[1]),L(t[2])];
   if(s.length==1){if(x[1]>4)return x[0]?['You take over at level '+L(x[1]),L(x[1])]:['Win before level '+L(x[1]),L(x[1])];return x[0]?['Win before level '+L(x[2]+1),L(x[2]+1)]:['Play safe until level '+L(x[2]+1),L(x[2]+1)]}
   return[(x[0]?'Win before level ':'Play safe until level ')+L(y[1]),L(y[1])]}
- function of(me,foe,edge=.0093){const a=read(me),b=read(foe),raw=N.map(i=>strength(a,level(i))-strength(b,level(i))+cl(edge*45,-1.6,1.6)*(1-(level(i)-1)/26)),v=N.map(i=>(raw[Math.max(0,i-1)]+2*raw[i]+raw[Math.min(34,i+1)])/4);
+ function of(me,foe,edge=.0093){const a=read(me),b=foe=='Average'?{jumps:[]}:read(foe),them=i=>foe=='Average'?middling()[i]:strength(b,level(i)),raw=N.map(i=>strength(a,level(i))-them(i)+cl(edge*45,-1.6,1.6)*(1-(level(i)-1)/26)),v=N.map(i=>(raw[Math.max(0,i-1)]+2*raw[i]+raw[Math.min(34,i+1)])/4);
   // What's drawn follows the stretches the sentence is made from: one of you ahead, or even. It has no wiggles: nobody plays half a level differently.
   const parts=sides(v),flat=N.map(i=>{const p=parts.find(p=>i>=p[1]&&i<=p[2]);return!p?0:p[0]?Math.max(.5,v[i]):Math.min(-.5,v[i])}),w=[-5,-4,-3,-2,-1,0,1,2,3,4,5].map(d=>[d,Math.exp(-d*d/9)]),soft=N.map(i=>{let s=0,n=0;for(const[d,k]of w){const j=cl(i+d,0,34);s+=flat[j]*k;n+=k}return s/n});
   const[words,...turns]=say(v);return{v,soft,parts,say:words,turns,mine:a.jumps,theirs:b.jumps}}

@@ -38,8 +38,8 @@ return when=>when=='load'?`<div class="ls1" style="background-image:url(${LG}ux/
 :`<div class="rift"><i style="background-image:url(${LG}maps/info/map11/grasstint.png)"></i></div>${when=='tab'?board():''}${hud()}`};
 document.head.insertAdjacentHTML('beforeend',`<style>
 @font-face{font-family:Beaufort;src:url(https://raw.communitydragon.org/latest/game/assets/ux/fonts/beaufortforlol-bold.otf)}@font-face{font-family:Spiegel;src:url(https://raw.communitydragon.org/latest/game/assets/ux/fonts/spiegel-regular.otf)}
-/* League places its HUD on a 1600x1200 grid. --u is that grid's size on a 1080p screen: .9 times League's HUD size setting. */
-#win.game{--u:.8;font-family:Beaufort;font-weight:400}.hud{position:absolute;width:1600px;height:1200px;transform:scale(var(--u));pointer-events:none}.hud *,.lcard *{position:absolute}.hud b{font-weight:400;line-height:1.05;white-space:nowrap;text-shadow:1px 1px 1px #000,0 0 2px #000}
+/* League places its HUD on a 1600x1200 grid. --u is that grid's size on a 1080p screen: height/1200 times League's HUD scale (1 by default). */
+#win.game{--u:.9;font-family:Beaufort;font-weight:400}.hud{position:absolute;width:1600px;height:1200px;transform:scale(var(--u));pointer-events:none}.hud *,.lcard *{position:absolute}.hud b{font-weight:400;line-height:1.05;white-space:nowrap;text-shadow:1px 1px 1px #000,0 0 2px #000}
 .low1{left:50%;bottom:0;margin-left:-800px;transform-origin:50% 100%}.top1{right:0;top:0;transform-origin:100% 0}.map1{right:0;bottom:0;transform-origin:100% 100%}.mid{left:50%;top:50%;margin:-600px 0 0 -800px}
 .hud .off img{filter:grayscale(1) brightness(.45)}.low1 div>img{width:46px;height:46px}.hud .ghost{opacity:.38}.lit{filter:brightness(1.12) drop-shadow(0 0 5px #ffe9a8)}.dimmed{width:52px;height:50px;margin:3px;background:#0007}
 .hud .row{width:1600px;height:82px}.hud .row em{width:36px;height:36px;background:#04100f}.hud .row em img{width:36px;height:36px}.hud .row u{width:21px;height:21px;border-radius:50%;background:#0b0f10;box-shadow:0 0 0 1.5px #6b5a33;color:#e6e6e6;font-size:14.5px;line-height:21px;text-align:center;text-decoration:none}

@@ -1,4 +1,4 @@
-// node design/flow-build.js: makes flow-data.js from what hexlite saved on this PC (OP.GG and Riot, no player data).
+// node design/ui-data-build.js: makes ui-data.js from what hexlite saved on this PC (OP.GG and Riot, no player data).
 const fs = require('fs'), path = require('path'), home = path.join(process.env.LOCALAPPDATA, 'hexlite'), patch = fs.readFileSync(path.join(home, 'patch.txt'), 'utf8').trim();
 const riot = n => JSON.parse(fs.readFileSync(path.join(home, patch, n + '.json'), 'utf8')), saved = f => fs.readFileSync(path.join(home, 'builds', f), 'utf8').replace(/^.*\n/, ''), files = fs.readdirSync(path.join(home, 'builds'));
 const champs = {}, items = {}, runes = {}, trees = {};
@@ -29,4 +29,4 @@ for (const i of used) if (all[i]) {
 const magic = {}; for (const c of Object.values(riot('champion').data)) magic[c.key] = c.info.magic > c.info.attack ? 1 : 0;
 const spells = {}; for (const x of Object.values(riot('summoner').data)) spells[x.key] = [x.name, x.image.full, plain(x.description), +x.cooldownBurn];
 for (const t of riot('runesReforged')) { trees[t.id] = [t.name, t.icon, t.slots.map(s => s.runes.map(r => r.id))]; for (const r of t.slots.flatMap(s => s.runes)) runes[r.id] = [r.name, r.icon, plain(r.shortDesc)] }
-fs.writeFileSync(path.join(__dirname, 'flow-data.js'), 'const FLOW=' + JSON.stringify({ patch, champs, items, runes, trees, magic, spells, lanes: JSON.parse(saved('lanes.txt')), guides }) + ';\n');
+fs.writeFileSync(path.join(__dirname, 'ui-data.js'), 'const FLOW=' + JSON.stringify({ patch, champs, items, runes, trees, magic, spells, lanes: JSON.parse(saved('lanes.txt')), guides }) + ';\n');
