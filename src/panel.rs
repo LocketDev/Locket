@@ -1581,11 +1581,12 @@ mod tests {
         let Some(mut painter) = Painter::new() else { panic!("GDI+ did not start") };
         let icons = local_icon_closure();
         let frame = full();
-        let _ = painter.draw(&frame, 1.0, None, &icons); // fill caches first
+        // At half size: the same objects for a quarter of the pixels, which are most of the work in a debug build.
+        let _ = painter.draw(&frame, 0.5, None, &icons); // fill caches first
         // SAFETY: GetCurrentProcess returns a pseudo handle; GetGuiResources only reads its counts.
         let before = unsafe { GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) };
         for _ in 0..500 {
-            let img = painter.draw(&frame, 1.0, None, &icons);
+            let img = painter.draw(&frame, 0.5, None, &icons);
             assert_eq!(img.pixels.len(), (img.width * img.height) as usize);
         }
         // SAFETY: same read-only query on our own process.
