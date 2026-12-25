@@ -48,9 +48,17 @@ $cmd = switch ($Task) {
     'snap' {
         if (-not $Arg) { $Arg = 'build' }
         if ($Arg -notmatch '^[a-z0-9-]+$') { Stop-Here 2 'a scene name has only letters, digits and dashes' }
-        if ($Size -and $Size -notmatch '^\d{3,4}x\d{3,4}$') { Stop-Here 2 'a size looks like 960x1000' }
-        $name = if ($Size) { "$Arg-$Size" } else { $Arg }
-        "cargo run $dev -- --snap target\x\$name.png --scene $Arg --settle$(if ($Size) { " --size $Size" })"
+        $sizes = if ($Size) { @($Size -split '[\s+,]+' | Where-Object { $_ }) } else { @() }
+        foreach ($s in $sizes) { if ($s -notmatch '^\d{3,4}x\d{3,4}$') { Stop-Here 2 'a size looks like 960x1000' } }
+        if ($sizes.Count -le 1) {
+            $one = if ($sizes.Count) { $sizes[0] } else { '' }
+            $name = if ($one) { "$Arg-$one" } else { $Arg }
+            "cargo run $dev -- --snap target\x\$name.png --scene $Arg --settle$(if ($one) { " --size $one" })"
+        } else {
+            $name = @($sizes | ForEach-Object { "$Arg-$_" })
+            $runs = $sizes | ForEach-Object { "target\debug\hexlite.exe --snap target\x\$Arg-$_.png --scene $Arg --settle --size $_" }
+            "cargo build $dev && " + ($runs -join ' && ')
+        }
     }
     'demo' { "cargo build $dev" }   # then started by itself, below
     'live' { "cargo test $dev live -- --ignored --nocapture" }
@@ -92,7 +100,7 @@ try {
     $code = $p.ExitCode
     Get-Content $log | Where-Object { $_ -match '^(error|warning)|^\s+-->|panicked|FAILED|test result|^PASS|^FAIL|ALL PASS|^picture|cpu s|cpu seconds' } | Select-Object -First 60
     if ($code -ne 0) { Write-Output '--- end of log'; Get-Content $log -Tail 15 }
-    if ($Task -eq 'snap' -and $code -eq 0) { Write-Output "image: $out\$name.png" }
+    if ($Task -eq 'snap' -and $code -eq 0) { foreach ($n in @($name)) { Write-Output "image: $out\$n.png" } }
     if ($Task -eq 'demo' -and $code -eq 0) { Start-Process (Join-Path $root 'target\debug\hexlite.exe') -ArgumentList '--demo' }
     Write-Output "x: $Task $(if ($code) { 'FAILED' } else { 'ok' }) in $([int]$clock.Elapsed.TotalSeconds) s, lowest free RAM $low GB, log target\x\$Task.log"
     exit $code
