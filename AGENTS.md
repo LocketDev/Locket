@@ -35,6 +35,7 @@ They work in PowerShell and Git Bash.
 - `game` and `e2e` run on a desktop nobody sees, with a hexlite of their own. **Never ask the user to start a game to test something they can show.**
 - **Exit code 75 means "not now".** Read the reason and do other work. Don't loop, and don't go around it.
 - Exit code 76 means memory ran out. Stop and tell the user.
+- **Don't block a turn on long waits:** no foreground `gh run watch`, long `sleep`, or recursive scan of a huge folder. Poll briefly or do other work meanwhile.
 
 ## Order of work
 
