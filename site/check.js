@@ -9,7 +9,7 @@ const fail = (why) => {
   process.exit(1);
 };
 
-const files = ["index.html", "404.html", "favicon.svg", "_headers"];
+const files = ["hexlite/index.html", "hexlite/404.html", "hexlite/favicon.svg", "hexlite/riot.txt", "riot.txt", "_headers", "_redirects"];
 let bytes = 0;
 for (const name of files) {
   const file = path.join(dir, name);
@@ -20,7 +20,7 @@ for (const name of files) {
 }
 if (bytes > 64 * 1024) fail(`public is ${bytes} bytes, limit is ${64 * 1024}`);
 
-const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+const html = fs.readFileSync(path.join(dir, "hexlite/index.html"), "utf8");
 const required = [
   'hexlite was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.',
   'id="privacy"',
@@ -45,7 +45,7 @@ for (const name of ["Content-Security-Policy", "X-Content-Type-Options", "Cache-
 }
 
 const config = fs.readFileSync(path.join(site, "wrangler.toml"), "utf8");
-for (const name of ['name = "hexlite-site"', 'pattern = "hexlite.gspil.dev"', 'pattern = "hexlite.gspil.dev/*"', 'directory = "./public"']) {
+for (const name of ['name = "hexlite-site"', 'pattern = "gspil.dev/hexlite*"', 'pattern = "hexlite.gspil.dev"', 'pattern = "hexlite.gspil.dev/*"', 'directory = "./public"']) {
   if (!config.includes(name)) fail(`wrangler.toml is missing ${name}`);
 }
 

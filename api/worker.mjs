@@ -54,6 +54,7 @@ export function make(io) {
   let quiet = 0; // OP.GG asked for rest until then.
   let facts = null, tried = 0; // { at, patch, champions }, from Riot.
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Only a name for the saved answer, the same for both addresses.
   const at = (path) => `https://hexlite.gspil.dev${path}?saved`;
 
   async function load(path) {
@@ -119,7 +120,7 @@ export function make(io) {
 
   return async function answer(request, later) {
     if (request.method !== "GET") return say(405, "GET only\n", { allow: "GET" });
-    const path = new URL(request.url).pathname;
+    const path = new URL(request.url).pathname.replace(/^\/hexlite(?=\/)/, ""); // gspil.dev/hexlite/v1/… and the old hexlite.gspil.dev/v1/… are the same.
     const want = route(path);
     if (!want) return say(404, "No such lookup\n");
     if (!facts) try { facts = JSON.parse((await load("/facts")).text) } catch {}

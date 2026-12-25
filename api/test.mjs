@@ -121,6 +121,14 @@ test("at most six questions at once", async () => {
   assert.deepEqual([w.asked.length, all.filter((r) => r.status === 503).length], [6, 4]);
 });
 
+test("both addresses share saved answers", async () => {
+  const w = world();
+  await w.get();
+  assert.equal((await w.get(`/hexlite${PATH}`)).source, "saved");
+  assert.equal((await w.get(`/hexlite/hexlite${PATH}`)).status, 404);
+  assert.equal(w.asked.length, 1);
+});
+
 test("only known lookups reach OP.GG", async () => {
   const w = world();
   await w.get(); w.asked.length = 0;
