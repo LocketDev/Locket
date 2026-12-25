@@ -6,6 +6,7 @@ use super::kit::*;
 use super::looks::{self, Look as Pic, Mood, OVER, PLAIN, Side};
 use super::tip::{about, saying};
 use crate::cards;
+use crate::draft::MAYBE;
 use crate::duels::{Answer, Tone};
 use crate::engine::Look;
 use crate::matchup::{Matchup, Verdict};
@@ -119,7 +120,7 @@ fn corner(s: &State, width: f32) -> Option<El> {
 }
 
 /// What the top of a screen says.
-pub struct Top { pub say: String, pub under: El, pub left: El, pub right: El, pub curve: Option<Curve>, /** At the bottom, while there's no enemy. */ pub foot: Option<El> }
+pub struct Top { pub say: String, pub under: El, pub left: El, pub right: El, pub curve: Option<Curve>, /** At the bottom, where you stand alone. */ pub foot: Option<El> }
 
 /// Where things are in the top. One unit of `play` is `k` points, and the champions stand where their art is strongest.
 struct Place { w: f32, h: f32, art: f32, pad: f32, k: f32, edge: f32, band: f32, roomy: bool }
@@ -138,25 +139,29 @@ impl Place {
     fn outer(&self, who: Who, w: f32, x: f32) -> f32 { if who == Who::Me { self.pad + x } else { self.w - self.pad - x - w } }
 }
 
-/// Both champions face to face, with the lane between them. Without an enemy there's only you.
+fn chart(s: &State, st: &Statics, c: &Option<Curve>, who: (i64, i64), w: f32, h: f32) -> Option<El> { c.as_ref().filter(|_| h >= 28.0).map(|c| graph(s, st, c, who, w, h)) }
+fn say_size(room: Room) -> f32 { if room == Room::Small { 21.0 } else { 26.0 } }
+
+/// You alone: while you pick, and after that until it's clear who you're up against. `foe` is who the curve is against, or 0 for the average champion.
+pub fn alone(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me, foe): (i64, i64), t: Top) -> El {
+    let (small, size, art_w) = (room == Room::Small, say_size(room), width * 0.42);
+    let (pad, up) = if small { (16.0, 12.0) } else { (28.0, 20.0) };
+    let words = col().gap(if small { 1.0 } else { 3.0 }).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under);
+    let x = art_w * 0.9;
+    let w = width - x - pad;
+    // Between the words and what's at the bottom.
+    let rest = high - up - size * 1.25 - 34.0 - if t.foot.is_some() { 62.0 } else { 14.0 };
+    let graph = chart(s, st, &t.curve, (me, foe), w, rest.min(if width > 1000.0 { 110.0 } else { 170.0 }));
+    el().size(width, high).child(stand(s, me, art_w, high, true).absolute(0.0, 0.0))
+        .child(col().absolute(x, up).size(w, high - up).gap(if small { 10.0 } else { 14.0 }).child(row().w_full().items_start().child(words).child(el().grow(1.0)).child(t.right)).children(graph))
+        .children(t.foot.map(|f| row().absolute(x, high - 54.0).size(w, 40.0).items_center().child(f)))
+        .child(row().absolute(pad, high - 58.0).size(art_w, 46.0).items_end().child(t.left))
+}
+
+/// Both champions face to face, with the lane between them.
 pub fn face_off(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me, foe): (i64, i64), top: impl FnOnce() -> Top) -> El {
     let small = room == Room::Small;
-    let chart = |c: &Option<Curve>, w: f32, h: f32| c.as_ref().filter(|_| h >= 28.0).map(|c| graph(s, st, c, (me, foe), w, h));
-    let size = if small { 21.0 } else { 26.0 };
-    if foe <= 0 {
-        let (t, art_w) = (top(), width * 0.42);
-        let (pad, up) = if small { (16.0, 12.0) } else { (28.0, 20.0) };
-        let words = col().gap(if small { 1.0 } else { 3.0 }).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under);
-        let x = art_w * 0.9;
-        let w = width - x - pad;
-        // Between the words and what's at the bottom.
-        let rest = high - up - size * 1.25 - 34.0 - if t.foot.is_some() { 62.0 } else { 14.0 };
-        let graph = chart(&t.curve, w, rest.min(if width > 1000.0 { 110.0 } else { 170.0 }));
-        return el().size(width, high).child(stand(s, me, art_w, high, true).absolute(0.0, 0.0))
-            .child(col().absolute(x, up).size(w, high - up).gap(if small { 10.0 } else { 14.0 }).child(row().w_full().items_start().child(words).child(el().grow(1.0)).child(t.right)).children(graph))
-            .children(t.foot.map(|f| row().absolute(x, high - 54.0).size(w, 40.0).items_center().child(f)))
-            .child(row().absolute(pad, high - 58.0).size(art_w, 46.0).items_end().child(t.left));
-    }
+    let size = say_size(room);
     let at = Place::new(room, width, high);
     let all = s.answers(me, foe);
     let now = all.get(s.answer.min(all.len().saturating_sub(1)));
@@ -167,7 +172,7 @@ pub fn face_off(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me,
         let (x, y) = (at.art * 0.86, if small { 60.0 } else { 66.0 });
         el().size(width, high)
             // Its ends lie over the soft inner sides of the portraits.
-            .children(chart(&t.curve, width - 2.0 * x + 68.0, high - y - if small { 163.0 } else { 167.0 }).map(|g| g.absolute(((x - 34.0) * s.px.get()).round() / s.px.get(), y)))
+            .children(chart(s, st, &t.curve, (me, foe), width - 2.0 * x + 68.0, high - y - if small { 163.0 } else { 167.0 }).map(|g| g.absolute(((x - 34.0) * s.px.get()).round() / s.px.get(), y)))
             .child(col().absolute(0.0, 9.0).w(width).items_center().gap(1.0).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under))
             .child(row().absolute(at.pad, high - 69.0).size(width - 2.0 * at.pad, 60.0).items_end().child(t.left).child(el().grow(1.0)).child(t.right))
             .children((!all.is_empty()).then(|| words(s, st, foe, &all, small).absolute(at.pad + 116.0, high - 6.0 - if small { 74.0 } else { 80.0 }).w(width - 2.0 * (at.pad + 116.0))))
@@ -183,7 +188,7 @@ fn words(s: &State, st: &Statics, foe: i64, all: &[Answer], small: bool) -> El {
     let a = &all[on];
     let main = button(col(), "answer", format!("{}. {}. Play again", a.head, a.say)).items_center().radius(6.0).hover_brightness(1.12).on_press(|s: &mut State| s.playing.0 = None)
         .child(label(a.head.clone(), if small { 23.0 } else { 27.0 }, 600.0, colour(a)).max_lines(1)).child(label(a.say.clone(), 14.0, 500.0, rune::oklch(0.85, 0.005, 265.0)).max_lines(1));
-    let tip = s.view.advice.versus.as_ref().filter(|v| v.enemy.champion == foe).and_then(|v| v.tip.clone());
+    let tip = s.view.advice.versus.as_ref().filter(|v| v.enemy == foe).and_then(|v| v.tip.clone());
     let main = match tip { Some(t) => saying(main, "how to play it", t), None => main };
     let others = all.iter().enumerate().filter(|(i, _)| *i != on).map(|(i, x)| {
         button(row(), format!("answer-{i}"), format!("{}. {}", x.head, x.say)).items_center().gap(6.0).radius(5.0).opacity(0.85).hover_brightness(1.2).help(x.say.clone())
@@ -305,34 +310,30 @@ pub fn hero(s: &State, room: Room, width: f32, high: f32, champion: i64, say: &s
     e.child(col().absolute(pad, 0.0).size(width - 2.0 * pad, h - 12.0).justify_end().gap(3.0).child(label(say, if small { 26.0 } else { 32.0 }, 600.0, ink()).max_lines(1)).child(under))
 }
 
-/// The enemy laner's name. A question mark while it's only a guess; where the enemies aren't on screen a press asks who it is.
-pub fn foe_name(st: &Statics, enemy: i64, likely: bool, room: Room, ask: bool) -> El {
-    let e = if ask { button(col(), "enemy", "Change lane opponent").help("Press to change the lane opponent").radius(6.0).hover_brightness(1.15).on_press(|s: &mut State| s.ask_enemy = !s.ask_enemy) } else { col() }.items_end().gap(0.0);
-    let ask = (!likely).then(|| row().size(20.0, 20.0).radius(10.0).center().fill(light()).child(label("?", 13.0, 600.0, theme().bg)));
-    e.child(row().items_center().gap(6.0).children(ask).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1))).child(label("In your lane", 13.0, 400.0, dim()))
+/// The enemy laner's name.
+pub fn foe_name(st: &Statics, enemy: i64, room: Room) -> El {
+    col().items_end().gap(0.0).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1)).child(label("In your lane", 13.0, 400.0, dim()))
 }
 
 pub fn name_size(room: Room) -> f32 { if room == Room::Small { 21.0 } else { 27.0 } }
 
-/// The enemies, to say which one is in your lane. In champ select the hover tells which ability of theirs to respect.
+/// The enemies, to say which one is in your lane. While that isn't clear the likeliest come first, with their chance.
+/// After that the hover tells which ability of theirs to respect.
 pub fn foes(s: &State, size: f32) -> Option<El> {
     let (a, browsing) = (&s.view.advice, s.view.look == Look::Browse);
     let st = s.view.statics.as_deref().filter(|_| !a.enemies.is_empty() && s.view.mode == "ranked")?;
-    let sure = a.versus.as_ref().is_some_and(|v| v.enemy.likely);
-    let ask = if browsing { "Against" } else if sure { "Their team" } else { "Who's in your lane?" };
-    let faces = a.enemies.iter().take(5).map(|&c| {
-        let e = button(row(), format!("foe-{c}"), st.champion(c)).size(size, size).radius(size / 5.5).hover_brightness(1.2).on_press(move |s: &mut State| s.choose_enemy(c)).child(face(s, c, size));
+    let sure = a.versus.is_some();
+    // The small window has no room for the question beside five faces and more than two chances.
+    let short = size < 30.0 && a.chances.iter().filter(|c| c.1 >= MAYBE).count() > 2;
+    let ask = if browsing { "Against" } else if sure { "Their team" } else if short { "Your lane?" } else { "Who's in your lane?" };
+    let all: Vec<(i64, f64)> = if sure || a.chances.is_empty() { a.enemies.iter().map(|&c| (c, 0.0)).collect() } else { a.chances.clone() };
+    let faces = all.into_iter().take(5).map(|(c, chance)| {
+        let e = button(row(), format!("foe-{c}"), if sure { st.champion(c).into() } else { format!("{} is in your lane", st.champion(c)) }).h(size).radius(size / 5.5).items_center().gap(5.0).hover_brightness(1.2).on_press(move |s: &mut State| s.choose_enemy(c)).child(face(s, c, size));
+        let e = if chance >= MAYBE { e.child(label(format!("{:.0}%", chance * 100.0), 14.0, 600.0, ink()).mr(3.0)) } else { e };
         let e = if s.enemy() == c { e.outline(2.0, 1.5, light()) } else { e };
-        match cards::respect(c).filter(|_| !browsing) { Some(k) => about(e, What::Ability(c, k), "team", "Watch for this in fights"), None => e }
+        match cards::respect(c).filter(|_| sure && !browsing) { Some(k) => about(e, What::Ability(c, k), "team", "Watch for this in fights"), None => e }
     }).collect::<Vec<_>>();
-    Some(row().items_center().gap(7.0).child(label(ask, 13.5, 400.0, dim()).mr(2.0)).children(faces))
-}
-
-/// The same while picking, only when it's not clear or you ask to change it.
-pub fn opponents(s: &State) -> Option<El> {
-    let sure = s.view.advice.versus.as_ref().is_some_and(|v| v.enemy.likely);
-    if sure && !s.ask_enemy || s.enemy() == 0 { return None }
-    Some(row().w_full().h(36.0).items_center().child(foes(s, 34.0)?))
+    Some(row().items_center().gap(7.0).child(label(ask, 13.5, 400.0, dim()).max_lines(1).mr(2.0)).children(faces))
 }
 
 /// Whom this champion doesn't want to see in its lane.

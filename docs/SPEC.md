@@ -92,14 +92,14 @@ day, or of a new patch, is as quick as any other. You can star or remove champio
 
 ### While picking: who should I pick?
 
-The enemy laner is worked out from the lanes each enemy champion is normally played in. It's a
-guess, so it's labelled as one and can be changed with a click.
+Your champion stands alone at the top: this screen is about whom you pick. The enemy laner is worked out from the lanes each enemy
+champion is played in (F5). Until that's clear every enemy shows with their chance, and one press says who it is.
 
 ```
 ┌──────────────────────────────────────────┐
-│ Mid vs  [Zed ▾]  likely mid              │
+│ Who's in your lane?  Zed 64%  Vi         │
 │                                          │
-│ FROM YOUR POOL                           │
+│ BEST SO FAR                              │
 │ ★ Annie   Good    1,089 games   you 2–0  │
 │ ★ Ahri    Even    4,119 games   you 3–1  │
 │   Swain   Even?     220 games   no games │
@@ -113,6 +113,7 @@ guess, so it's labelled as one and can be changed with a click.
 Zed figures and game counts are real (OP.GG, patch 16.24). Your record and the bans are placeholders. Bans show only during the ban phase, before the enemy laner is known; they share a drawing here to save space.
 
 - **No enemy laner yet:** rank your pool by how safe each champion is as a blind pick, and list what it fears.
+- **Not clear yet:** rank it by all enemies at once, each for as much as they're likely to be in your lane (F6).
 - **Better picked late:** if you're hovering a champion that depends on its matchup and the enemy laner hasn't shown, say so and
   point to the safe one in your pool. The moment: someone offers to swap pick order.
 - **Picked and banned champions** disappear from the list.
@@ -139,6 +140,7 @@ Zed figures and game counts are real (OP.GG, patch 16.24). Your record and the b
 
 - **Lock-in imports the selected style**, as now. "Popular" is selected unless you chose another for this champion before.
 - **Switching style re-imports straight away.**
+- **Until it's clear who's in your lane** you stand alone at the top, with the build for anyone. Then the enemy laner joins you there.
 - **If the enemy laner appears after you lock in,** the verdict and items update. Your runes do not change by themselves; a "Use runes for Zed" button appears if there's enough data.
 
 ### In game: marks on League's own HUD
@@ -271,17 +273,24 @@ adjusted = (wins + 750 × expected) / (games + 750)
 ### F5. Enemy laner detection
 
 - Read the enemy team, bans and pick order from the champ select session.
-- Try every way to assign the enemies to the five lanes, and take the one that best fits how often each champion plays each lane.
-- Call it "likely" when there's a clear winner and "maybe" when there isn't.
+- **Only locked picks count.** An enemy who hovers may still change, so they're neither your opponent nor taken from your list.
+- Try every way to assign the enemies to the five lanes, each for as much as those champions are played there. That gives every enemy a chance
+  to be in your lane, and what's left is the chance that yours hasn't picked.
+- **OP.GG's lane list leaves out the lanes a champion is rarely played in.** Those come from `assets/lanes.json`: 6,611 ranked games, Diamond and up, counted by
+  `tools/lanes.js`. The listed lanes keep OP.GG's numbers. Count again after a season that moves champions around.
+- **Named from 80%, or when the player presses one.** Below that nothing in the build changes for a guess: no items, runes or verdict.
+  From 10% an enemy's chance shows beside their face; when nobody reaches it, the enemy laner "hasn't picked".
 - The player can always change it. A manual choice stays until champ select ends.
 - For bot lane, show the enemy marksman and support together.
-- Measured on 90 real ranked teams (`tests/drafts.json`), whole team showing: right for 404 of 450 laners (89.8%).
-  "Likely" was right 96% of the time, "maybe" 50%. With three enemies showing, "likely" was right 92% of the time.
-  So the screen must make "maybe" look unsure and easy to correct.
+- Measured on 90 real ranked teams (`tests/drafts.json`): the likeliest of a whole team is right for 406 of 450 laners. 370 of them are named, 98% of those rightly;
+  with three enemies showing, 94%. On 4,021 other games filling the gaps took it from 87.4% to 89.9%. Trained models added nothing to that
+  (`docs/research/reports/Guessing the enemy laner.md`).
 
 ### F6. Counterpicks from your pool
 
 - With a known enemy laner: sort the pool by adjusted win rate, then by games, with your own record beside each (F10).
+- While it's unclear who that is: sort by the win rate to expect, which is the adjusted win rate into each enemy times their chance, and
+  the champion's average in this lane for the chance that nobody has picked. Betting on the likeliest one alone loses more games.
 - **Only champions you play.** No "also strong into Zed" list: people playing a champion for the first time do badly all game,
   and a typical matchup is only worth about 2 points. How rarely you've played one decides whether it's in your pool; it isn't a score.
 - Without a known enemy laner: sort by the **chance of a Hard lane**, lowest first. Don't count Hard matchups: luck creates false ones. In our
@@ -375,7 +384,13 @@ The moment: you lock in Kayn and want Red, but the popular build is Blue, or a m
 - Which items and keystones belong to a style is a list in `styles.rs`, checked by a person on big patches. Buying order and rune
   pages come from the matchup guide, so they stay current. No extra requests.
 - The guide alone can't pair runes with items: it got the keystone right 7 times out of 12.
-- Everyone else keeps OP.GG's two or three most-used rune pages.
+- **Everyone else** has OP.GG's two or three most-used rune pages, and the items follow the page: start, core, boots and late items change
+  where players clearly buy something else with that keystone, and the item set in League with them. Each card then shows the item
+  that tells it apart. Where the sample shows no clear difference the items stay the same, because then they are the same.
+- What goes with which keystone is in `assets/fits.json`: a sample of ranked games of Master players and up, from OP.GG's records of single
+  games (keystone and final items of all ten players, no names kept). `tools/fits.js` makes it, and its `check` tells how much is luck (about 5%).
+  A player's games count for less the more there are, so one main's habit isn't taken for a rule. The order in an inventory says nothing about what was bought first. Which item comes first, second and so on
+  stays with the matchup guide, weighed by how much more or less it's bought with that keystone. Take a new sample on big item patches.
 - What you choose is there again next game, per champion and lane. The popular build is the default.
 
 ### F15. ARAM bench help
@@ -561,7 +576,7 @@ notification. Measured CPU use is already zero.
 - **Reuse before inventing.** Use the current fonts, colours, icons and layouts. A new pattern replaces an old one; it doesn't sit beside it.
 - **The look:** neutral dark greys, Barlow, champion art at the top, white for what matters. Green and red only mean good and bad. Every group has a small label, and runes and core items have their names. Over the game it's League's own look instead (F16).
 - **The window has no title bar of its own.** Windows' three buttons lie on the art, in a line 48 high that moves the window. Search and settings share that line. Once the page scrolls, the line is solid. While there's more below, the page fades out at the bottom.
-- **The app is the reference.** `design/ui.html` still shows the earlier navy and gold look.
+- **The app is the reference.** `design/ui.html` shows the same screens for trying things out, and is kept in step with it.
 - **Not done until looked at.** After any change to a screen, run `./x.cmd snap` at 640x720, 960x1000 and 1920x1040. For the marks over the game, `./x.cmd test` puts pictures in `target/x/panel/`.
 - **One look at a time.** When a design is approved, update sections 3 and 8 with it. Until then, this spec decides what hexlite does, and the mockup only how it might look.
 
@@ -647,7 +662,7 @@ data.
 
 **M2. Matchups (F4–F8).** Done when:
 - Verdicts match hand-worked examples, including the too-few-games cases.
-- Lane detection is right for about 90% of enemy laners in real drafts, and 95% when it says "likely". Measured: 89.8% and 96%.
+- Lane detection is right for about 90% of enemy laners in real drafts, and 95% when it names one. Measured: 90.2% and 98%.
 - With a saved pool, counterpicks update within 100 ms of an enemy pick.
 - No verdict anywhere is shown with under 100 games.
 

@@ -1,6 +1,5 @@
 //! How a lane usually goes, judged from OP.GG's games. No network here.
 
-use crate::draft::Laner;
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,9 +41,9 @@ pub fn adjusted(games: i64, wins: i64, mine: Option<f64>, theirs: Option<f64>) -
 /// Everything known about your lane opponent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Versus {
-    pub enemy: Laner,
+    pub enemy: i64,
     /// In a bot lane, the other one you'll face.
-    pub partner: Option<Laner>,
+    pub partner: Option<i64>,
     /// `None` until you have a champion, and when these two hardly ever meet.
     pub matchup: Option<Matchup>,
     /// OP.GG's advice for this matchup, where it has any.

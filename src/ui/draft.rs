@@ -1,7 +1,7 @@
 //! Banning and picking: whom to ban and why, which of your champions fits, and what you'd play with it.
 
 use super::kit::*;
-use super::lane::{self, Top, curve_of, odds, percent, spark, verdict};
+use super::lane::{self, TOO_FEW, Top, curve_of, odds, percent, spark, verdict};
 use super::tip::about;
 use super::{State, build, home};
 use crate::engine::View;
@@ -23,7 +23,6 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
     let mut page = col().w_full().gap(if small { 10.0 } else { 14.0 });
     let mut taken = 28.0;
     if v.mode == "ranked" && (s.ask_lane || v.pick.position.is_empty()) { page = page.child(lane_tabs(s, here(v), State::set_lane)); taken += 50.0 }
-    if let Some(o) = lane::opponents(s) { page = page.child(o); taken += 50.0 }
     let grow = |need: f32, least: f32| (high - taken - need).clamp(least, 460.0);
     let apart = if small { 14.0 } else { 28.0 };
     let half = (width - apart) / 2.0;
@@ -55,7 +54,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
     let b = build_of(s, me);
     let list = b.as_deref().map(|b| build::order(s, me, b));
     let need = rows_high(known.len().min(5)).max(HEAD + ROW + GAP + b.as_deref().zip(list.as_ref()).map_or(0.0, |(b, l)| build::list_high(st, b, l, true, 6)));
-    let head = face(s, st, room, full, if s.enemy() > 0 { lane::tall(room, high) } else { grow(need, if small { 210.0 } else { 230.0 }) }, &now, &known);
+    let head = face(s, st, room, full, grow(need, if small { 210.0 } else { 230.0 }), &now, &known);
     let play = match (&b, list) {
         (Some(b), Some(list)) => col().w_full().child(heading("What you'd play", None)).child(keystone(s, st, room, b)).child(build::list(s, st, b, &list, me, room, true, 6).mt(GAP)),
         _ if v.loading => col().w_full().child(heading("What you'd play", None)).child(el().w_full().h(200.0).radius(10.0).fill(track())),
@@ -66,30 +65,37 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
 
 pub fn here(v: &View) -> &str { if v.position.is_empty() { &v.pick.position } else { &v.position } }
 
-/// The lane you'd get with this champion, or while nobody's there, when it's strong and whom it fears.
+/// Whether the enemy in your lane has picked, as far as anyone can tell.
+pub fn unseen(v: &View) -> String {
+    let lane = lane_name(here(v)).to_lowercase();
+    if lane.is_empty() { return String::new() }
+    // With the whole team there, one of them is.
+    format!("Enemy {lane} {}", if v.advice.chances.is_empty() { "hasn't picked" } else if v.advice.enemies.len() < 5 { "may not have picked" } else { "isn't clear" })
+}
+
+/// Your champion alone: how it does into the enemy laner, or while that's not clear, when it's strong. Below that the enemies, or whom it fears.
 fn face(s: &State, st: &Statics, room: Room, width: f32, tall: f32, now: &(Choice, Record), known: &[(Choice, Record)]) -> El {
     let v = &s.view;
     let me = now.0.champion;
     let first = known.first().map_or(me, |c| c.0.champion);
-    let curve = curve_of(me, s.enemy(), now.0.matchup);
-    let left = |under: El| col().gap(0.0).child(label(st.champion(me), lane::name_size(room), 600.0, ink()).max_lines(1)).child(under);
-    if let Some(e) = &v.advice.versus {
-        return lane::face_off(s, st, room, width, tall, (me, e.enemy.champion), || {
-            let (word, colour) = verdict(now.0.matchup);
-            let mut under = row().items_center().gap(7.0).child(label(match word { "Good" | "Hard" | "Even" => format!("{word} lane"), _ => word.into() }, 14.0, 500.0, colour)).child(label(odds(now.0.matchup), 14.0, 500.0, dim()));
-            let r = now.1;
-            if r.wins + r.losses > 0 { under = under.child(label(format!("You won {} of {}", r.wins, r.wins + r.losses), 14.0, 500.0, ink())) }
-            let say = curve.as_ref().map_or_else(|| word.to_string(), power::advice);
-            Top { say, under, left: left(place(s, "You")), right: lane::foe_name(st, e.enemy.champion, e.enemy.likely, room, true), curve, foot: None }
-        })
-    }
-    lane::face_off(s, st, room, width, tall, (me, 0), || {
-        let lane = lane_name(here(v));
-        let hidden = if lane.is_empty() { "Which lane are you?".into() } else { format!("Enemy {} hasn't picked", lane.to_lowercase()) };
-        let tip = if known.len() < 2 || lane.is_empty() { String::new() } else if me == first { ". Your safest pick".into() } else { format!(". {} is safer", st.champion(v.advice.late.unwrap_or(first))) };
-        let say = curve.as_ref().map_or_else(|| "Your pick".into(), power::advice);
-        Top { say, under: label(format!("{hidden}{tip}"), 14.0, 400.0, dim()).max_lines(1), left: left(el()), right: el(), curve, foot: lane::hardest(s, me, room) }
-    })
+    let (foe, maybe) = (s.enemy(), !v.advice.chances.is_empty());
+    let curve = curve_of(me, foe, now.0.matchup);
+    let (say, under) = if foe > 0 {
+        let (word, m, r) = (verdict(now.0.matchup).0, now.0.matchup, now.1);
+        let won = if r.wins + r.losses > 0 { format!(". You won {} of {}", r.wins, r.wins + r.losses) } else { String::new() };
+        let into = if matches!(word, "Good" | "Hard" | "Even") { "into" } else { "against" };
+        (format!("{word} {into} {}", st.champion(foe)), format!("{}{won}", if m.is_some_and(|m| m.games >= TOO_FEW) { format!("{} games", odds(m)) } else { "Too few games to tell".into() }))
+    } else {
+        let hidden = unseen(v);
+        let tip = if hidden.is_empty() { "Which lane are you?".into() }
+            else if known.len() < 2 { hidden }
+            else if me == first { format!("{hidden}. Your {}", if maybe { "best pick so far" } else { "safest pick" }) }
+            else { format!("{hidden}. {} {}", st.champion(v.advice.late.unwrap_or(first)), if maybe { "looks better" } else { "is safer" }) };
+        (curve.as_ref().map_or_else(|| "Your pick".into(), power::advice), tip)
+    };
+    let left = col().gap(0.0).child(label(st.champion(me), lane::name_size(room), 600.0, ink()).max_lines(1)).child(place(s, ""));
+    let foot = if foe > 0 || maybe { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }) } else { lane::hardest(s, me, room) };
+    lane::alone(s, st, room, width, tall, (me, foe), Top { say, under: label(under, 14.0, 400.0, dim()).max_lines(1), left, right: el(), curve, foot })
 }
 
 /// Your lane under your name; a press changes it, for a swap.
@@ -148,8 +154,6 @@ fn current(s: &State, known: &[(Choice, Record)]) -> Option<(Choice, Record)> {
     find(s.sel).or_else(|| find(s.view.pick.champion)).or_else(|| known.first().cloned())
 }
 
-pub fn champion(s: &State) -> i64 { current(s, &known(s)).map_or(0, |c| c.0.champion) }
-
 /// What you'd play with it: as it'll be imported for the one you hover, or as it's saved.
 pub fn build_of(s: &State, champion: i64) -> Option<Arc<Build>> {
     let v = &s.view;
@@ -160,7 +164,7 @@ pub fn build_of(s: &State, champion: i64) -> Option<Arc<Build>> {
 fn mine(s: &State, st: &Statics, room: Room, known: &[(Choice, Record)], on: i64) -> El {
     if known.is_empty() { return label("Hover a champion in League to see its build here", 14.0, 400.0, dim()).wrap().w_full() }
     let foe = s.enemy();
-    let name = if foe > 0 { format!("Best into {} first", st.champion(foe)) } else { "Safest first".into() };
+    let name = if foe > 0 { format!("Best into {} first", st.champion(foe)) } else if !s.view.advice.chances.is_empty() { "Best so far".into() } else { "Safest first".into() };
     let t = crate::counter::team(&s.view.advice.mates);
     let count = |icon: &str, n: usize, what: &str| row().items_center().gap(3.0).help(format!("{n} on your team deal {what} damage")).child(mark(s, icon, 17.0)).child(label(n.to_string(), 14.0, 500.0, ink()));
     // Too much of one kind and the enemy buys against it.
@@ -169,7 +173,7 @@ fn mine(s: &State, st: &Statics, room: Room, known: &[(Choice, Record)], on: i64
         let e = if room == Room::Small { e } else { e.child(label("Your team", 13.5, 400.0, dim())) };
         e.child(count("stat-attack", t.physical, "physical")).child(count("stat-power", t.magic, "magic"))
     });
-    let name = if room == Room::Small { "Your champions".into() } else { name };
+    let name = if room == Room::Small && on == 0 { "Your champions".into() } else { name };
     col().w_full().child(heading(name, team)).child(col().w_full().gap(GAP).children(known.iter().take(5).map(|c| choice(s, st, room, &c.0, on)).collect::<Vec<_>>()))
 }
 
@@ -190,7 +194,7 @@ fn choice(s: &State, st: &Statics, room: Room, c: &Choice, on: i64) -> El {
     }
     let e = person(s, room, me, under(line), end, on == me);
     if on == 0 { return e }
-    button(e, format!("mine-{me}"), st.champion(me)).a11y_selected(on == me).hover_fill(theme().control_off).on_press(move |s: &mut State| { (s.sel, s.answer) = (me, 0); s.news += 1 })
+    button(e, format!("mine-{me}"), st.champion(me)).a11y_selected(on == me).hover_fill(theme().control_off).on_press(move |s: &mut State| (s.sel, s.news) = (me, s.news + 1))
 }
 
 /// The one rune that decides the page, and the spells.

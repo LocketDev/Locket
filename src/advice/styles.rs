@@ -1,11 +1,15 @@
 //! Champions with two real ways to play (F14). Top players' games told us which champions have them, which
 //! keystones and which items go with each (December 2026). What is bought when, and the whole rune page, come
-//! from the matchup guide, so they stay up to date. No network here.
+//! from the matchup guide, so they stay up to date. For everyone else a keystone moves the items that are bought
+//! more, or less, with it than with the others. No network here.
 
 use crate::counter::{Buy, Page};
 use crate::draft;
+use crate::opgg::Build;
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// (item, games) for the first, second, … finished item, the most bought first.
 pub type Slots = Vec<Vec<(i64, i64)>>;
@@ -73,6 +77,96 @@ pub fn slots(guide: &str) -> Slots {
     }).collect();
     all.sort_by_key(|s| s.0);
     all.into_iter().map(|s| s.1).collect()
+}
+
+/// What goes with which runes in a sample of real games, made by `tools/fits.js`: champion and lane → `items`, and
+/// how many in a hundred have each of them with a keystone, or keystone and second tree. `0` is everyone.
+/// The first `clear` of the items differ for certain. The rest only tell what doesn't belong in a build that changed.
+type Fits = HashMap<String, HashMap<String, Vec<i64>>>;
+
+/// How many times as often as in the whole matchup items are bought with some runes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Times { clear: Vec<(i64, f64)>, rest: Vec<(i64, f64)>, /** The Doran's item to start with. */ start: Option<i64> }
+
+const DORANS: [i64; 3] = [1054, 1055, 1056];
+
+impl Times {
+    /// 1 where nothing says otherwise.
+    pub fn of(&self, item: i64) -> f64 { self.clear.iter().find(|x| x.0 == item).map_or(1.0, |x| x.1) }
+    fn find(&self, item: i64) -> Option<f64> { self.clear.iter().chain(&self.rest).find(|x| x.0 == item).map(|x| x.1) }
+    /// Nothing says that it doesn't go with these runes.
+    pub fn allows(&self, item: i64) -> bool { self.find(item).is_none_or(|t| t > 0.6) }
+    /// People with these runes do buy it.
+    pub fn suits(&self, item: i64) -> bool { self.find(item).is_some_and(|t| t > 0.6) }
+}
+
+/// For runes given as keystone and second tree. The matchup's own pages say how common each is there.
+pub fn times(champion: i64, lane: &str, pages: &[Page], runes: (i64, i64)) -> Times {
+    static FITS: OnceLock<Fits> = OnceLock::new();
+    let all = FITS.get_or_init(|| serde_json::from_str(include_str!("../../assets/fits.json")).unwrap_or_default());
+    draft::lane(lane).and_then(|l| all.get(&format!("{champion}-{l}"))).map_or_else(Times::default, |f| compare(f, pages, runes))
+}
+
+fn compare(f: &HashMap<String, Vec<i64>>, pages: &[Page], runes: (i64, i64)) -> Times {
+    let row = |(key, sub): (i64, i64)| f.get(&format!("{key}/{sub}")).or_else(|| f.get(&key.to_string()));
+    let (Some(items), Some(mine), Some(everyone)) = (f.get("items"), row(runes), f.get("0")) else { return Times::default() };
+    let mut there: Vec<_> = pages.iter().map(|p| ((p.primary.first().copied().unwrap_or(0), p.sub_style), p.games.max(1))).collect();
+    if there.is_empty() { there.push((runes, 1)) }
+    let games: i64 = there.iter().map(|p| p.1).sum();
+    let mut clear: Vec<_> = items.iter().enumerate().filter_map(|(n, &item)| {
+        let usual = there.iter().map(|&(r, g)| row(r).unwrap_or(everyone).get(n).copied().unwrap_or(1) * g).sum::<i64>() as f64 / games as f64;
+        Some((item, *mine.get(n)? as f64 / usual.max(1.0)))
+    }).collect();
+    let rest = clear.split_off(f.get("clear").and_then(|c| c.first()).map_or(clear.len(), |&n| (n as usize).min(clear.len())));
+    Times { clear, rest, start: f.get(&format!("start {}", runes.0)).and_then(|s| s.first().copied()) }
+}
+
+const BOOTS: [i64; 8] = [3006, 3008, 3009, 3010, 3020, 3047, 3111, 3158];
+
+pub fn shoes(buys: &[Buy]) -> Vec<(i64, i64)> { buys.iter().filter(|b| BOOTS.contains(&b.item)).map(|b| (b.item, b.games)).collect() }
+
+/// What's bought at each point by those who play these runes, the most bought first.
+pub fn weigh(slots: &[Vec<(i64, i64)>], times: &Times) -> Slots {
+    slots.iter().map(|slot| {
+        let mut s: Vec<_> = slot.iter().map(|&(i, n)| (i, (n as f64 * times.of(i)).round() as i64)).collect();
+        s.sort_by_key(|x| -x.1);
+        s
+    }).collect()
+}
+
+fn core(slots: &Slots) -> Option<Vec<i64>> {
+    let mut core = vec![];
+    for slot in slots.get(..3)? { core.push(slot.iter().find(|(i, n)| *n >= ENOUGH && !BOOTS.contains(i) && !core.contains(i))?.0) }
+    Some(core)
+}
+
+fn late(slots: &Slots, core: &[i64]) -> Vec<Vec<i64>> {
+    slots.iter().skip(3).take(3).map(|s| s.iter().map(|x| x.0).filter(|i| !BOOTS.contains(i) && !core.contains(i)).take(3).collect()).collect()
+}
+
+/// Changes the items that other runes change. The rest of the build stays as it is.
+pub fn suit(b: &mut Build, slots: &Slots, shoes: &[(i64, i64)], times: &Times) {
+    let mut new = weigh(slots, times);
+    if let (Some(was), Some(now)) = (core(slots), core(&new)) && b.core.len() == 3 {
+        let mut mixed = b.core.clone();
+        for n in 0..3 { if was[n] != now[n] { mixed[n] = now[n] } }
+        let twice = (1..3).any(|n| mixed[..n].contains(&mixed[n]));
+        b.core = if twice { now.clone() } else { mixed };
+        if let (true, Some(start)) = (was != now, times.start) { for i in &mut b.starter { if DORANS.contains(i) { *i = start } } }
+        // Another build doesn't end with what belongs to the first one.
+        let suits = |i: &i64| was == now || times.suits(*i);
+        for s in &mut new { s.retain(|x| suits(&x.0)) }
+        for l in &mut b.late { l.retain(suits) }
+        let (was, now) = (late(slots, &b.core), late(&new, &b.core));
+        for (n, l) in now.into_iter().enumerate() { if was[n] != l && !l.is_empty() { b.late[n] = l } }
+        for l in &mut b.late { l.retain(|i| !b.core.contains(i)) }
+    }
+    let best = |s: &Slots| s[0].first().map(|x| x.0);
+    let shoes = [shoes.to_vec()];
+    if let (was, Some(now)) = (best(&weigh(&shoes, &Times::default())), best(&weigh(&shoes, times))) && was != Some(now) {
+        b.boots.retain(|x| *x != now);
+        b.boots.insert(0, now);
+    }
 }
 
 /// Both styles of this champion in this lane, or nothing: one alone is no choice.
@@ -170,6 +264,38 @@ mod tests {
         let s = kayn("jungle");
         assert_eq!(popular(&s, 8128, &[6699, 3071, 6696]), Some(0));
         assert_eq!(popular(&s, 8010, &[6699, 3071, 6333]), Some(1));
+    }
+
+    /// One keystone whose players buy 3 twice as often and 1 hardly at all.
+    fn other() -> Times { Times { clear: vec![(1, 0.2), (6, 0.2), (3020, 0.2), (2, 2.0), (7, 2.0), (3006, 2.0)], rest: vec![(8, 0.1)], start: Some(1055) } }
+
+    #[test]
+    fn other_runes_change_the_items_that_go_with_them_and_leave_the_rest() {
+        let slots: Slots = vec![vec![(1, 1000), (2, 700)], vec![(3, 900), (2, 200), (1, 100)], vec![(4, 500), (5, 400)], vec![(6, 90), (7, 50)]];
+        let build = || Build { starter: vec![1056, 2003], core: vec![1, 3, 4], boots: vec![3020, 3006], late: [vec![6, 2], vec![8], vec![]], ..Default::default() };
+        let mut b = build();
+        suit(&mut b, &slots, &[(3020, 800), (3006, 300)], &other());
+        assert_eq!(b.starter, [1055, 2003]);
+        assert_eq!((&b.core, &b.boots, &b.late), (&vec![2, 3, 4], &vec![3006, 3020], &[vec![7], vec![], vec![]]), "6 and 8 belong to the first build");
+        assert!(other().allows(9) && !other().suits(9) && !other().allows(8));
+        let mut b = build();
+        suit(&mut b, &slots, &[(3020, 800), (3006, 300)], &Times::default());
+        assert_eq!(b, build(), "the same items where the runes don't change them");
+        let mut b = build();
+        suit(&mut b, &vec![], &[], &other());
+        assert_eq!(b, build(), "nothing known about this matchup");
+        assert_eq!(times(0, "mid", &[], (8112, 8200)).of(3118), 1.0);
+    }
+
+    #[test]
+    fn an_item_counts_against_how_common_the_runes_are_in_this_matchup() {
+        let f = [("items", vec![1, 2]), ("0", vec![50, 50]), ("8112", vec![90, 10]), ("8010", vec![10, 90])].map(|(k, v)| (k.to_string(), v)).into();
+        let page = |key, games| Page { primary: vec![key], sub_style: 8000, games, ..Default::default() };
+        let pages = [page(8112, 900), page(8010, 100)];
+        let near = |t: Times| t.clear.into_iter().map(|(i, t)| (i, (t * 100.0).round())).collect::<Vec<_>>();
+        assert_eq!(near(compare(&f, &pages, (8010, 8000))), [(1, 12.0), (2, 500.0)]);
+        assert_eq!(near(compare(&f, &pages, (8112, 8000))), [(1, 110.0), (2, 56.0)]);
+        assert_eq!(compare(&f, &pages, (9923, 8000)), Times::default(), "too few games with these to say");
     }
 
     #[test]
