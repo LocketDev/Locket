@@ -15,7 +15,8 @@ module.exports=(data,keep)=>{
   const step=s=>new Promise((ok,no)=>https.get({host:'127.0.0.1',port:+fs.readFileSync('port.txt'),path:'/_do/'+s,rejectUnauthorized:false,agent:false},r=>{let b='';r.on('data',d=>b+=d).on('end',()=>ok(JSON.parse(b)))}).on('error',no));
   const ps=()=>{try{return JSON.parse('['+execSync(`powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"name='hexlite-test.exe'\\" | % { $p=Get-Process -Id $_.ProcessId; @{id=$_.ProcessId;mode=($_.CommandLine -split ' ')[-1];cpu=$p.CPU;mb=[math]::Round($p.PrivateMemorySize64/1MB,1);ws=[math]::Round($p.WorkingSet64/1MB,1);threads=$p.Threads.Count} | ConvertTo-Json -Compress }"`).toString().trim().split(/\r?\n/).filter(Boolean).join(',')+']')}catch(e){return []}};
   const stop=()=>{for(const x of ps())try{process.kill(x.id)}catch{}};
-  const t={bad:0,home:home+'/hexlite',env,exe,sleep,step,ps,stop,
+  const untilPs=async(f,ms=5000)=>{const from=Date.now();let p=ps();while(!f(p)&&Date.now()-from<ms){await sleep(100);p=ps()}return p};
+  const t={bad:0,home:home+'/hexlite',env,exe,sleep,step,ps,stop,untilPs,
     check(n,ok,x){console.log(ok?'PASS':'FAIL',n,ok?'':JSON.stringify(x));if(!ok)t.bad++},
     async until(f,ms=15000){const from=Date.now();let s;while(Date.now()-from<ms){s=await step('state');if(f(s))return s;await sleep(200)}return s},
     start:(args=['--tray'],more={})=>spawn(exe,args,{env:{...env,...more},detached:true,stdio:'ignore'}).unref(),
