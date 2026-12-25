@@ -16,7 +16,7 @@ Then it puts the answer into League, and keeps the few facts you need on League'
 
 - **The answer first.** One line you can read in two seconds, with details below it.
 - **Every win rate shows its game count.** Too few games means no verdict, not a confident wrong one.
-- **Yours first.** Suggestions start from your champions, your games and your notes. OP.GG's numbers support them; they don't replace them. Two players in the same draft should see different suggestions.
+- **Yours first.** Suggestions start from your champions and your games. OP.GG's numbers support them; they don't replace them. Two players in the same draft should see different suggestions.
 - **Highlight, don't dictate.** Show the decisions that matter with the choices around them; never pick, ban or act for the player. Riot allows highlighting with multiple choices and forbids dictating (section 9).
 - **Never touch what's yours.** Only pages and item sets that start with `hexlite` are replaced, and not if you edited them.
 - **Instant.** Champ select should never wait for OP.GG if hexlite has seen the champion before.
@@ -52,7 +52,7 @@ Import, early fetching and the tray were seen working in the real client on 23 D
 - Marks over the game (F16): ranks on the loading screen, then the next skill, next item, minions and gold leads. On by default, not yet tried over a real game.
 - No Windows title bar: the art runs to the top edge, with Windows' own three buttons on it.
 - Ranks your champions for the lane, says when one is better picked late, and suggests bans with a reason (F6, F9).
-- Keeps your results and notes on this PC and shows your record (F10).
+- Keeps your results on this PC and shows your record (F10).
 - Compares the ARAM bench by win rate (F15).
 - Builds from Emerald+, your own rank or all ranks (F13). Starts with Windows if you want (F11).
 - Lane switcher, import toggles, tray, and "Open in champ select".
@@ -168,7 +168,7 @@ The design is in `design/overlay.js`; its pictures are laid over a copy of the H
 ### After the game: remember
 
 hexlite saves the result with your champion, enemy laner and style, on your PC only. Next time you
-see "You: 3–1 into Zed". An optional one-line note comes back whenever that matchup does.
+see "You: 3–1 into Zed".
 
 ### Review, 23 December
 
@@ -194,7 +194,7 @@ The user's notes on the first build of the app. They outrank older text in this 
 | F7 | Items for this enemy, with reasons | P1 | OP.GG + Data Dragon |
 | F8 | Matchup tip | P1 | OP.GG matchup guide |
 | F9 | Ban suggestions | P2 | Your games + OP.GG |
-| F10 | Personal record and notes | P2 | League client, local |
+| F10 | Personal record | P2 | League client, local |
 | F11 | Start with Windows | P2 | Windows |
 | F12 | Whole-team view | P2 | OP.GG + Data Dragon |
 | F13 | Choice of rank | P3 | League client + OP.GG |
@@ -324,7 +324,6 @@ chance = normal curve below 48%, centred on my lane win rate, as wide as spread
 
 - Every matchup shows one answer of our own in a few words, made from both champions: "Hold your E. Until their W is used." `advice/duels.rs` decides it, with no network. Other answers wait in a small row under it; a press plays one.
 - The two portraits at the top act it out: they lean in, sidestep, light up when hit and go grey when stunned, with Riot's own ability icons flying between them. There's no box, no footage and no ability drawn by us. It plays three times (13 s), then stands still at the moment that explains it. It never moves when Windows asks for less motion.
-- Your own saved note shows as well, further down.
 - Hovering the answer shows OP.GG's tip for the matchup, word for word. It is never stored rewritten. The source isn't named there: it's no use to a player with 30 seconds left. The website credits OP.GG.
 - Some matchups have no OP.GG tip (Swain into Zed, for example). Then there's nothing to hover, and our own answer still shows.
 - Guidelines are decided before the game. The marks over the game (F16) repeat them word for word and never react to what the enemy does.
@@ -347,7 +346,7 @@ The moment: the ban timer is running and you're hovering the champion you want t
 - **Don't promise wins.** On OP.GG's numbers the best matchup ban is worth about 0.1 points of win rate on average (50 champions,
   patch 16.24). A ban is for a game you'd enjoy more, so show the reason, never a percentage gained.
 
-### F10. Personal record and notes
+### F10. Personal record
 
 - Save result, champion, enemy laner, style and patch, and for the last games: score, minions a minute, items, length, early deaths and
   when the first big item was there. No names of other players.
@@ -361,7 +360,6 @@ The moment: the ban timer is running and you're hovering the champion you want t
   - Two or more deaths to enemy champions before 14:00 show in red in place of "KDA".
 - Show the record next to the global number, never mixed into it. It's a memory, not a verdict: a coin flip gets 3–1 or better
   31% of the time. So no colour, no "Good", and it never changes the order of picks. It does feed bans (F9).
-- One note per matchup, 140 characters. It shows next to hexlite's own answer (F8), and comes before the record. Settings has "Delete them".
 
 ### F11. Start with Windows
 
@@ -515,8 +513,8 @@ In `%LOCALAPPDATA%\hexlite`:
 | Names and item types | patch, reduced to needed fields | Until the next patch | Two patches |
 | Icons | patch and path | Until the next patch | 16 MB, oldest removed first |
 | Picks (`picks.json`: champion, lane, time) | – | Forever, never sent anywhere | Last 300 |
-| Results (`history.json`: champion, lane, enemy champion, won, keystone, patch) and `notes.json` | – | Forever, never sent anywhere | – |
-| Record, notes, settings | – | Forever | – |
+| Results (`history.json`: champion, lane, enemy champion, won, keystone, patch) | – | Forever, never sent anywhere | – |
+| Record, settings | – | Forever | – |
 
 - Old data still works when OP.GG doesn't answer; it's labelled, not hidden.
 - Keep the last complete patch until the new one is fully saved.
@@ -630,7 +628,7 @@ Two processes, one exe. `engine.rs` ties these together:
 | `advice/pool.rs` | The champions you play and your lanes, from mastery and past picks. No network |
 | `advice/draft.rs` | Both teams, bans, lane detection. No network, so easy to test |
 | `advice/matchup.rs`, `picks.rs`, `counter.rs` | Verdicts, counterpicks and bans, item reasons. No network either |
-| `advice/history.rs` | Record and notes |
+| `advice/history.rs` | Record |
 | `advice/cards.rs` | One card per champion: ability, trigger, answer. Data, no network |
 | `advice/duels.rs`, `play.rs` | What to do against the enemy laner, from both champions, and how it moves. No network |
 | `advice/power.rs` | When each champion is strong. Data, no network |
@@ -695,8 +693,7 @@ Every step re-measures the section 7 targets. A feature that breaks the tray or 
 3. Does Riot accept the marks over the game (F16)? Ask through the Developer Portal, with pictures, when registering.
 4. Does League's Tab key reach hexlite without a hook that Vanguard dislikes? (F16 trial)
 5. Is the strength table (F17) right? It was written by hand. MachineLoLing has real curves; using them needs his permission.
-6. Your own notes can be shown but not typed: Rune's `text-edit` feature is off, and turning it on rebuilds everything once. Not needed now that hexlite has an answer itself (F8).
-7. Are the 173 cards, and the lines made from them, right? A good player should check them.
+6. Are the 173 cards, and the lines made from them, right? A good player should check them.
 
 ## 13. Where this came from
 

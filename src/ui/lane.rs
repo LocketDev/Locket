@@ -365,10 +365,3 @@ pub fn ability(s: &State, st: &Statics, champion: i64, key: char, size: f32) -> 
         None => row().size(size, size).radius(5.0).center().fill(theme().control_off).child(label(key.to_string(), size * 0.55, 600.0, ink())),
     }
 }
-
-
-/// Your own note for this matchup.
-pub fn note(s: &State) -> Option<El> {
-    let words = s.view.advice.note.as_deref().filter(|n| !n.is_empty() && s.enemy() > 0)?;
-    Some(section("Your note", label(words, 14.5, 500.0, ink()).wrap().max_lines(3).w_full()).w_full())
-}

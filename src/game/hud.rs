@@ -78,7 +78,10 @@ fn halves(say: &str) -> [&str; 2] {
 }
 
 /// "1,250" from 1250.
-fn thousands(n: i64) -> String { if n >= 1000 { format!("{},{:03}", n / 1000, n % 1000) } else { n.to_string() } }
+pub fn thousands(n: i64) -> String {
+    let d = n.to_string();
+    d.char_indices().flat_map(|(i, c)| (i > 0 && (d.len() - i) % 3 == 0).then_some(',').into_iter().chain([c])).collect()
+}
 
 /// The marks while playing, on a game `w` by `h`. `hud` is what `size` says.
 pub fn playing((w, h): (f32, f32), hud: f32, look: &Look) -> Vec<Piece> {

@@ -7,6 +7,7 @@ A claim whose thread is no longer running can be taken over: read the changes fi
 
 | Thread | Doing | Files claimed | Since |
 |---|---|---|---|
+| Agent failure eval suite | An eval of our own agent failures, then better rules and tools | `evals/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `tools/x.ps1`, `docs/PIPELINE.md` | 26 Dec |
 
 ## Next, in order
 
@@ -17,6 +18,7 @@ A claim whose thread is no longer running can be taken over: read the changes fi
 
 ## Done
 
+- 26 Dec: the import retry bug and the Jayce/Udyr sixth-rank bug fixed, then the slop audit of 26 Dec removed (about 1,000 net lines). Retrying a failed import now carries on when the champion is swapped. Jayce and Udyr basic abilities can show their sixth rank. Removed the unwritable notes feature, weak and repeated tests, duplicate helpers and demo screens, old-file format checks, unused CSS/constants and the old design-page drawing engine (with the website app rebuilt from it, which also picked up the current design page). Old API address left alone on purpose. 185 unit tests pass; `scenes-build.js` and `duels-build.js` produce the same data; `site/check.js` passes; `site-app.js` regenerated the website copy. Not run: real client, `game`, `e2e`, and the design page was not opened in a browser; its scripts were run in Node and answer/play for a matchup still works.
 - 25 Dec: the approved "Last games" rows (F10): build, first item, CS/min, KDA with early deaths, and a hover card that says what each number is compared with. Games finished from now on keep items, length and the first item's time; older ones show empty places. 187 unit tests, `game` and the full `e2e` pass on the release build, and the screen was looked at in three sizes. Not run: a real game, so the first item's time and League's own item list after a game are only tried with made-up data. Opening and importing took 1.28 s of processor time in `e2e`, over the 0.7 s limit in the spec; it was already about 1.3 s before this.
 - 25 Dec: the website is now the name, one line, a Download button (no file behind it yet), the build and ban screens as working windows, and the Riot notice. The windows are made from `design/` by `node tools/site-app.js`; run it, then `node tools/site-images.js` (needs internet), after a screen changes there. The pictures are served small from the site, and the ban window loads lazily. Privacy page and screenshots removed. `site/check.js` passes; hovers and clicks tried in headless Chrome at desktop and phone width. Not deployed.
 

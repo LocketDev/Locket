@@ -1,6 +1,6 @@
 // The matchup answers acted out with Riot's own pictures: champion cards (cut from the splash the app already has) are the players,
 // ability icons are the abilities.
-// play(a, p, W) gives what to draw for answer `a` at `p` of the loop on a stage W wide and H high; paint() draws it.
+// play(a, p, W) gives what to draw for answer `a` at `p` of the loop on a stage W wide and H high.
 // Nothing here is a drawing of an ability: pictures move, turn grey, break or bounce, and life bars drop. Needs duels.js.
 const PLAY=(()=>{
  const H=116,Y=63,C=56,CH=74,D=28,BIG=40,EDGE=47,SECONDS=4.4;
@@ -130,38 +130,8 @@ const PLAY=(()=>{
   if(s.their.cast){const[a,b]=s.their.cast;if(p<b)m.push({k:'cast',x:s.foe.x,y:Y-CH/2-17,full:cl(.35+p*1.1)})}
   return m.concat(s.fx,s.over??[])}
 
- // ---- Drawing it ------------------------------------------------------------------------------------------------------
- const box=(g,x,y,w,h,r)=>{g.beginPath();g.roundRect(x,y,w,h,r)};
- function pic(g,im,z,r,{grey,half,cut=0}={}){g.save();box(g,half==1?0:-z/2,-z/2,half?z/2:z,z,half?0:r);g.clip();if(grey)g.filter='grayscale(1) brightness(1.15)';if(im?.complete&&im.naturalWidth){const n=im.naturalWidth*(1-2*cut);g.drawImage(im,im.naturalWidth*cut,im.naturalWidth*cut,n,n,-z/2,-z/2,z,z)}else{g.fillStyle='#2b2f33';g.fillRect(-z/2,-z/2,z,z)}g.restore()}
- // A card is the middle of the splash, from just above the face down.
- function card(g,im,grey){g.save();box(g,-C/2,-CH/2,C,CH,8);g.clip();if(grey)g.filter='grayscale(1) brightness(.72)';if(im?.complete&&im.naturalWidth){const cut=im.naturalWidth<im.naturalHeight,h=im.naturalHeight*(cut?1:.52),w=h*C/CH;g.drawImage(im,(im.naturalWidth-w)/2,cut?0:im.naturalHeight*.06,w,h,-C/2,-CH/2,C,CH)}else{g.fillStyle='#2b2f33';g.fillRect(-C/2,-CH/2,C,CH)}g.restore()}
- function paint(g,marks,k,face,icon){
-  const cv=g.canvas;g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.setTransform(k,0,0,k,0,0);g.imageSmoothingQuality='high';
-  const put=(x,y,rot=0)=>{g.save();g.translate(x,y);if(rot)g.rotate(rot)};
-  for(const m of marks){g.globalAlpha=cl(m.a??1);
-   if(m.k=='zone'){const l=g.createLinearGradient(m.x0,0,m.x1,0),e=m.x1>cv.width/k-2,b=m.x0<2;l.addColorStop(0,m.c+(b?'08':'38'));l.addColorStop(1,m.c+(e?'08':'38'));g.fillStyle=l;g.globalAlpha=m.a;g.fillRect(m.x0,0,m.x1-m.x0,H);g.fillStyle=m.c;g.globalAlpha=.75*m.a;for(const x of[m.x0,m.x1])if(x>1&&x<cv.width/k-1)for(let y=6;y<H-4;y+=11)g.fillRect(x-1,y,2,6)}
-   else if(m.k=='spot'){put(m.x,m.y-6);g.strokeStyle=DOWN;g.globalAlpha=m.a*2;g.lineWidth=2;g.setLineDash([6,5]);box(g,-C/2,-CH/2,C,CH,8);g.stroke();g.setLineDash([]);g.restore()}
-   else if(m.k=='ring'){put(m.x,m.y);g.strokeStyle=m.c;g.lineWidth=m.w;box(g,-m.z/2,-m.z/2,m.z,m.z,m.z*.18);g.stroke();g.restore()}
-   else if(m.k=='dart'){put(m.x,m.y,m.rot);const l=g.createLinearGradient(-16,0,8,0);l.addColorStop(0,'#ffffff00');l.addColorStop(1,'#fff');g.fillStyle=l;box(g,-16,-2,24,4,2);g.fill();g.restore()}
-   else if(m.k=='cast'){g.fillStyle='#0b0c0d';box(g,m.x-C/2,m.y,C,5,2);g.fill();g.fillStyle='#e8d9a0';box(g,m.x-C/2+1,m.y+1,(C-2)*m.full,3,1);g.fill()}
-   else if(m.k=='card'){const a=cl((m.a??1)*(m.dim?.62:1));g.globalAlpha=a;put(m.x,m.y,m.rot);if(m.s)g.scale(m.s,m.s);card(g,face(m.who),m.grey);g.strokeStyle='#ffffff30';g.lineWidth=1;box(g,-C/2+.5,-CH/2+.5,C-1,CH-1,7.5);g.stroke();if(m.flash){g.globalAlpha=a*.42*m.flash;g.fillStyle='#fff';box(g,-C/2,-CH/2,C,CH,8);g.fill();g.globalAlpha=a}
-     if(m.edge){g.strokeStyle=m.edge;g.lineWidth=3;box(g,-C/2-1,-CH/2-1,C+2,CH+2,9);g.stroke()}g.restore();
-     if(!m.bare&&m.hp!=null){const x=m.x-C/2,y=m.y-CH/2*(m.s??1)-10;g.fillStyle='#0b0c0d';box(g,x,y,C,7,2);g.fill();g.fillStyle='#fff';g.fillRect(x+1,y+1,(C-2)*m.lag,5);g.fillStyle=m.who=='me'?'#57c274':'#e2574a';g.fillRect(x+1,y+1,(C-2)*m.hp,5)}}
-   else if(m.k=='tile'){const z=m.z;if(z<2)continue;put(m.x,m.y,m.rot);
-     if(!m.half&&!m.bare){g.fillStyle='#141517';box(g,-z/2-2,-z/2-2,z+4,z+4,z*.18+2);g.fill()}
-     pic(g,icon(m.who,m),z,z*.18,{grey:m.grey,half:m.half});
-     const pie=(full,c)=>{g.save();box(g,-z/2,-z/2,z,z,z*.18);g.clip();g.fillStyle=c;g.beginPath();g.moveTo(0,0);g.arc(0,0,z,-Math.PI/2-full*Math.PI*2,-Math.PI/2);g.fill();g.restore()};
-     if(m.cool){pie(1,'#05070a55');pie(m.cool,'#05070a70')};if(m.run)pie(1-m.run,'#05070a99');if(m.fill!=null)pie(1-m.fill,'#05070abb');
-     if(m.held){g.fillStyle='#05070a99';box(g,-z/2,-z/2,z,z,z*.18);g.fill();g.fillStyle=HOLD;g.fillRect(-z*.17,-z*.2,z*.12,z*.4);g.fillRect(z*.05,-z*.2,z*.12,z*.4)}
-     if(m.edge){g.strokeStyle=m.edge;g.lineWidth=m.tiny?1.5:2;box(g,-z/2-1,-z/2-1,z+2,z+2,z*.18+1);g.stroke()}
-     g.textAlign='center';g.textBaseline='middle';
-     if(m.secs){g.fillStyle='#fff';g.font=`600 ${z*.5}px Barlow, sans-serif`;g.fillText(m.secs,0,1)}
-     else if(!m.bare&&!m.half&&!m.held&&m.key!='P'){const b=Math.max(11,z*.36);g.fillStyle=INK;box(g,z/2-b+3,z/2-b+3,b,b,3);g.fill();g.fillStyle='#141517';g.font=`600 ${b*.8}px Barlow, sans-serif`;g.fillText(m.key,z/2-b/2+3,z/2-b/2+3.8)}
-     g.restore()}
-  }
-  g.globalAlpha=1}
  // The one frame that says most, for when it stands still.
  const still=o=>o.plain?({miss:.27,used:.30,over:.30,take:.27,barin:.5,bar:.55,stack:.48}[o.t.scene.split(' ')[0]]??.40):({parry:.27,parryspin:.27,hop:.27,free:.33,dash:.27,after:.52,field:.29,stop:.29,push:.42,land:.40,retreat:.40,keep:.20,hold:.30,bait:.30,pop:.30,through:.22,walk:.30,wait:.30,miss:.20,holdoff:.36,range:.55,trade:.47,cancel:.31,nodash:.29}[o.scene]??.31);
- return{play,paint,still,H,SECONDS,scenes:Object.keys(F)};
+ return{play,still,H,SECONDS,scenes:Object.keys(F)};
 })();
 if(typeof module!='undefined')module.exports=PLAY;

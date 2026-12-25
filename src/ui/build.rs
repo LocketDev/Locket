@@ -31,7 +31,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f3
         // The page's shape, still, so nothing jumps while a slow connection answers.
         let blank = |h: f32| el().w_full().h(h).radius(12.0).fill(track());
         let rest = if v.loading { col().w_full().gap(gap).child(blank(50.0)).child(blank(210.0)).child(blank(60.0)) } else { col() };
-        return (head, top.children(foes).child(rest).children(lane::note(s)));
+        return (head, top.children(foes).child(rest));
     };
     let cards = |down: bool| runes::cards(s, st, b, small, down);
     let any = runes::count(v) > 1;
@@ -56,7 +56,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f3
         let one = vec![board(left, if small { 0.8 } else { 1.04 }), small_things(s, st, b, z), skills(s, st, b, z)];
         row().w_full().items_start().gap(apart).child(column(left, one)).child(column(width - apart - left, vec![buy(width - apart - left)]))
     };
-    (head, top.child(body).children(extremes).children(lane::note(s)))
+    (head, top.child(body).children(extremes))
 }
 
 fn mode_name(mode: &str) -> &'static str { match mode { "aram" => "ARAM", "urf" => "URF", "nexus_blitz" => "Nexus Blitz", _ => "" } }

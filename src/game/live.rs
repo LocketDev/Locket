@@ -166,7 +166,8 @@ pub fn look(plan: &Plan, lane: &Lane, now: &Now, tab: bool, ahead: Option<i64>, 
 }
 
 /// Their R changes their form, and its first level is a gift: Elise, Karma, Nidalee and Jayce.
-const FORMS: [i64; 4] = [60, 43, 76, 126];
+const FORMS: [i64; 4] = [60, 43, 76, JAYCE];
+const JAYCE: i64 = 126;
 const UDYR: i64 = 77;
 
 impl Now {
@@ -174,10 +175,12 @@ impl Now {
     pub fn unspent(&self) -> bool { self.level > self.ranks.iter().sum::<usize>() - self.gift() }
     fn gift(&self) -> usize { (FORMS.contains(&self.champion) && self.ranks[3] > 0) as usize }
     fn open(&self) -> [bool; 4] {
+        // Without a real ultimate their other abilities have a sixth rank.
+        let most = if matches!(self.champion, JAYCE | UDYR) { 6 } else { 5 };
         std::array::from_fn(|i| {
             let have = self.ranks[i];
-            if i < 3 || self.champion == UDYR { return have < 5 && 2 * have < self.level }
-            match self.champion { 126 => false, _ => [6, 11, 16].get(have - self.gift()).is_some_and(|l| self.level >= *l) }
+            if i < 3 || self.champion == UDYR { return have < most && 2 * have < self.level }
+            match self.champion { JAYCE => false, _ => [6, 11, 16].get(have - self.gift()).is_some_and(|l| self.level >= *l) }
         })
     }
 }
@@ -361,6 +364,13 @@ mod tests {
         assert_eq!((of(43, 3, [1, 1, 1, 1]), of(43, 6, [3, 1, 1, 1])), (None, Some('R')));
         assert_eq!(of(126, 6, [3, 1, 1, 1]), Some('E'));
         assert_eq!(of(UDYR, 1, [0, 0, 0, 0]), Some('Q'));
+        // Their basic abilities go to six, from level 11.
+        let open = |champion, level, ranks| point(&p, &Now { champion, level, ranks, ..at(300.0, 0, &[]) }).map(|x| x.open);
+        assert_eq!(open(JAYCE, 11, [5, 1, 4, 1]), Some([true, true, true, false]));
+        assert_eq!(open(JAYCE, 18, [6, 5, 6, 1]), Some([false, true, false, false]));
+        assert_eq!(open(UDYR, 11, [5, 1, 1, 3]), Some([true; 4]));
+        assert_eq!(open(UDYR, 18, [6, 1, 5, 5]), Some([false, true, true, true]));
+        assert_eq!(open(AATROX, 12, [5, 1, 4, 1]), Some([false, true, true, true]));
     }
 
     #[test]

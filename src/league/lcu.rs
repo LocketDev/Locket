@@ -110,7 +110,6 @@ impl Lcu {
 
     /// Champions the client says the player can pick. `None` when the list is missing or empty,
     /// so a changed endpoint never leaves the player with nothing.
-    #[allow(dead_code)]
     pub fn pickable(&self) -> Option<Vec<i64>> {
         let list = ids(&self.get("/lol-champ-select/v1/pickable-champion-ids").ok()?);
         (!list.is_empty()).then_some(list)
@@ -120,7 +119,6 @@ impl Lcu {
     pub fn rank(&self) -> Option<Rank> { Rank::read(&self.get("/lol-ranked/v1/current-ranked-stats").ok()?["queueMap"]["RANKED_SOLO_5x5"]) }
 
     /// The end-of-game stats block, when the client gives one as an object.
-    #[allow(dead_code)]
     pub fn results(&self) -> Option<Value> {
         self.get("/lol-end-of-game/v1/eog-stats-block").ok().filter(|v| v.is_object())
     }
@@ -160,7 +158,7 @@ impl Events {
     }
 }
 
-fn ids(v: &Value) -> Vec<i64> { v.as_array().into_iter().flatten().filter_map(Value::as_i64).collect() }
+pub fn ids(v: &Value) -> Vec<i64> { v.as_array().into_iter().flatten().filter_map(Value::as_i64).collect() }
 
 /// The same runes; the client may list them in another order.
 fn same(a: &[i64], b: &[i64]) -> bool {
@@ -278,7 +276,7 @@ pub mod tests {
             let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, log: vec![] }));
             let me = c.clone();
             let base = serve(move |what, body| { let (code, v) = me.lock().unwrap().answer(what, serde_json::from_str(body).unwrap_or_default()); (code, "", v.to_string()) });
-            (Lcu { agent: ureq::Agent::config_builder().http_status_as_error(false).build().new_agent(), base, port: 0, auth: "x".into() }, c)
+            (Lcu::test(base), c)
         }
 
         fn answer(&mut self, what: &str, mut body: Value) -> (u16, Value) {
@@ -421,8 +419,7 @@ pub mod tests {
 
     #[test]
     fn new_endpoints_give_nothing_when_the_client_refuses() {
-        let base = serve(|_, _| (500, "", "{}".into()));
-        let lcu = Lcu { agent: ureq::Agent::config_builder().http_status_as_error(false).build().new_agent(), base, port: 0, auth: "x".into() };
+        let lcu = Lcu::test(serve(|_, _| (500, "", "{}".into())));
         assert_eq!((lcu.pickable(), lcu.rank(), lcu.results()), (None, None, None));
     }
 }

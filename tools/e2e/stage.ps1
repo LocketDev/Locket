@@ -1,5 +1,5 @@
 # A stand-in for League's game on the hidden desktop, and the eyes of the tests there. Reads a line at a time:
-# open W H | title [Tab] | shot <file.png> [background.png] | click X Y | order | quit. Answers each with one line.
+# open W H | title [Tab] | shot <file.png> [background.png] | click X Y | order. Answers each with one line.
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Text; using System.Threading;
@@ -71,7 +71,6 @@ public class Stage {
       Msg m; while (PeekMessageW(out m, IntPtr.Zero, 0, 0, 1) != 0) DispatchMessageW(ref m);
       string s = null; lock (lines) if (lines.Count > 0) s = lines.Dequeue();
       if (s == null) { Thread.Sleep(20); continue; }
-      if (s == "quit") return;
       string said; try { said = Do(s.Split('|')); } catch (Exception e) { said = "{\"error\":\"" + e.Message.Replace("\\", "/").Replace("\"", "'").Replace("\r\n", " ") + "\"}"; }
       Console.WriteLine(said);
     }

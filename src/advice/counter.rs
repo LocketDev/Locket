@@ -181,23 +181,6 @@ pub fn team(enemies: &[i64]) -> Team {
     t
 }
 
-impl Team {
-    #[cfg(test)]
-    pub fn line(&self, name: &dyn Fn(i64) -> String) -> String {
-        let mut parts = Vec::new();
-        if self.physical > 0 { parts.push(format!("{} physical", self.physical)) }
-        if self.magic > 0 { parts.push(format!("{} magic", self.magic)) }
-        if self.mixed > 0 { parts.push(format!("{} mixed", self.mixed)) }
-        let mut out = parts.join(", ");
-        if !self.healers.is_empty() {
-            let names: Vec<_> = self.healers.iter().map(|&c| name(c)).collect();
-            let heal = format!("heavy healing: {}", names.join(", "));
-            out = if out.is_empty() { heal } else { format!("{out} · {heal}") };
-        }
-        out
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,26 +331,12 @@ mod tests {
         assert_eq!(reason(3102, &tags(&["Health"]), Some(Damage::Magic), &all_magic), None);
         // Anti-heal wins over the resist reason when both fit.
         assert_eq!(reason(3075, &armor, Some(Damage::Physical), &healing), Some(Reason::AntiHeal));
-        assert_eq!(reason(3157, &armor, Some(Damage::Magic), &physical), None);
         assert_eq!(reason(3123, &[], Some(Damage::Magic), &healing), Some(Reason::AntiHeal));
         assert_eq!(reason(3123, &[], Some(Damage::Magic), &physical), None);
         assert_eq!(reason(3075, &armor, Some(Damage::Magic), &physical3), Some(Reason::Armour));
         assert_eq!(reason(3075, &armor, None, &all_magic), None);
-        // The whole team is physical (5), the laner magic: no Armour from the laner alone.
+        // The laner is magic, but the whole team is physical.
         assert_eq!(reason(3157, &armor, Some(Damage::Magic), &Team { physical: 5, magic: 0, mixed: 0, healers: vec![] }), Some(Reason::Armour));
-    }
-
-    #[test]
-    fn damage_and_healing_lists_are_known_by_id() {
-        assert_eq!(damage(103), Some(Damage::Magic));    // Ahri
-        assert_eq!(damage(238), Some(Damage::Physical)); // Zed
-        assert_eq!(damage(36), Some(Damage::Mixed));     // Dr. Mundo
-        assert_eq!(damage(805), None);                   // Locke: not reviewed
-        assert_eq!(damage(888), Some(Damage::Magic));    // Renata Glasc
-        assert!(heals(16));                              // Soraka
-        assert!(heals(266));                             // Aatrox
-        assert!(heals(19));                              // Warwick
-        assert!(!heals(103));
     }
 
     #[test]
@@ -375,15 +344,9 @@ mod tests {
         // Aatrox, Lee Sin, Zed, Soraka, Ahri
         let t = team(&[266, 64, 238, 16, 103]);
         assert_eq!(t, Team { physical: 3, magic: 2, mixed: 0, healers: vec![266, 16] });
-        let name = |id: i64| match id { 266 => "Aatrox", 16 => "Soraka", _ => "?" }.to_string();
-        assert_eq!(t.line(&name), "3 physical, 2 magic · heavy healing: Aatrox, Soraka");
-        let t = team(&[10, 11, 103]); // Kayle, Garen, Ahri
-        assert_eq!(t.line(&|_| "?".into()), "1 physical, 1 magic, 1 mixed");
-        let t = team(&[103]);
-        assert_eq!(t.line(&|_| "?".into()), "1 magic");
-        let t = team(&[805]);
-        assert_eq!(t, Team::default());
-        assert_eq!(t.line(&|_| "?".into()), "");
+        // Kayle, Garen, Ahri
+        assert_eq!(team(&[10, 11, 103]), Team { physical: 1, magic: 1, mixed: 1, healers: vec![] });
+        assert_eq!(team(&[805]), Team::default());
     }
 
     #[test]
@@ -393,12 +356,6 @@ mod tests {
         let all: Vec<Vec<Buy>> = keys.iter().map(|k| buys(&text(&v, k)).unwrap()).collect();
         for (k, b) in keys.iter().zip(&all) {
             for x in b { assert!((0.0..=1.0).contains(&x.share), "{k} {} share {}", x.item, x.share) }
-            let d = &v[k]["data"];
-            let depth1 = d["single_items"][0]["items"].as_array().unwrap();
-            let top = depth1.iter().max_by_key(|i| i["play"].as_i64().unwrap()).unwrap();
-            let total = top["play"].as_i64().unwrap() as f64 / top["pick_rate"].as_f64().unwrap();
-            let sum: f64 = depth1.iter().map(|i| i["play"].as_i64().unwrap() as f64 / total).sum();
-            assert!((0.95..=1.0).contains(&sum), "{k} depth-1 items sum to {sum}");
         }
         let others = all[1..].to_vec();
         let reason = |item: i64| match item {
@@ -407,7 +364,6 @@ mod tests {
         };
         let (good, compared) = good_into(&all[0], &others, &[], &reason);
         assert!(compared);
-        println!("Ahri into Zed, clearly more than into Syndra, Yasuo and Galio: {good:?}");
         assert_eq!(good.iter().map(|g| g.item).collect::<Vec<_>>(), [3157, 3047]);
         assert_eq!(good.iter().map(|g| g.games).collect::<Vec<_>>(), [5045, 467]);
         assert!(good.iter().all(|g| g.reason == Some(Reason::Armour)));

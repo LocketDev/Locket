@@ -134,9 +134,10 @@ pub fn weigh(slots: &[Vec<(i64, i64)>], times: &Times) -> Slots {
     }).collect()
 }
 
-fn core(slots: &Slots) -> Option<Vec<i64>> {
+/// The most bought of the first three items, among those that are `fine`.
+fn core(slots: &Slots, fine: impl Fn(&i64) -> bool) -> Option<Vec<i64>> {
     let mut core = vec![];
-    for slot in slots.get(..3)? { core.push(slot.iter().find(|(i, n)| *n >= ENOUGH && !BOOTS.contains(i) && !core.contains(i))?.0) }
+    for slot in slots.get(..3)? { core.push(slot.iter().find(|(i, n)| *n >= ENOUGH && fine(i) && !core.contains(i))?.0) }
     Some(core)
 }
 
@@ -147,7 +148,8 @@ fn late(slots: &Slots, core: &[i64]) -> Vec<Vec<i64>> {
 /// Changes the items that other runes change. The rest of the build stays as it is.
 pub fn suit(b: &mut Build, slots: &Slots, shoes: &[(i64, i64)], times: &Times) {
     let mut new = weigh(slots, times);
-    if let (Some(was), Some(now)) = (core(slots), core(&new)) && b.core.len() == 3 {
+    let shoeless = |i: &i64| !BOOTS.contains(i);
+    if let (Some(was), Some(now)) = (core(slots, shoeless), core(&new, shoeless)) && b.core.len() == 3 {
         let mut mixed = b.core.clone();
         for n in 0..3 { if was[n] != now[n] { mixed[n] = now[n] } }
         let twice = (1..3).any(|n| mixed[..n].contains(&mixed[n]));
@@ -173,10 +175,7 @@ pub fn suit(b: &mut Build, slots: &Slots, shoes: &[(i64, i64)], times: &Times) {
 pub fn of(champion: i64, lane: &str, slots: &Slots, buys: &[Buy], pages: &[Page]) -> Vec<Style> {
     let Some((_, _, known)) = KNOWN.iter().find(|k| k.0 == champion && draft::lane(k.1) == draft::lane(lane)) else { return vec![] };
     let all: Vec<Style> = known.iter().filter_map(|&(name, keys, shoes, items)| {
-        let mut core: Vec<i64> = vec![];
-        for slot in slots.get(..3)? {
-            core.push(slot.iter().find(|(i, n)| *n >= ENOUGH && items.contains(i) && !core.contains(i))?.0);
-        }
+        let core = core(slots, |i| items.contains(i))?;
         let mut late: [Vec<i64>; 3] = Default::default();
         for (out, slot) in late.iter_mut().zip(&slots[3..]) {
             *out = slot.iter().map(|s| s.0).filter(|i| items.contains(i) && !core.contains(i)).take(3).collect();

@@ -1,5 +1,5 @@
-// Who's stronger at each level, in three looks. The numbers are the app's own (src/advice/power.rs); only the drawing is new.
-// CURVE.of(me, foe, edge) gives the numbers, and CURVE.now, .light and .path draw them.
+// Who's stronger at each level, as a light between the champions. The numbers are the app's own (src/advice/power.rs); only the drawing is new.
+// CURVE.of(me, foe, edge) gives the numbers, and CURVE.light draws them.
 const CURVE=(()=>{
  const UP='#6fd08c',DOWN='#ff7b6b',EVEN='#8b9197',CHIP='#dfe2e5',INK='#141517',PAGE='#101214',cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),level=i=>1+i/2;
  const at=j=>j[0]=='L'?+j.slice(1):[9,12.5,15.5][j[1]-1],read=n=>({parts:POWER[n][0].split(' ').map(Number),jumps:POWER[n][1].split(',')});
@@ -22,17 +22,9 @@ const CURVE=(()=>{
  const places=c=>c.turns.map(t=>({level:t,x:t}));
  const text=(x,y,t,{k='middle',z=11,c='#9aa0a6',w=500}={})=>`<text x="${x}" y="${y}" text-anchor="${k}" font-size="${z}" font-weight="${w}" fill="${c}">${t}</text>`;
  const chip=(x,y,t,r=10,own=true)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${own?CHIP:PAGE}" ${own?'':`stroke="${DOWN}" stroke-width="1.75"`}/>`+text(x,y+r*.4,t,{z:r*1.18,c:own?INK:'#ffb3a8',w:600});
- const item=(x,y,href,z=20)=>`<image href="${href}" x="${x-z/2}" y="${y-z/2}" width="${z}" height="${z}" clip-path="inset(0 round 4px)"/><rect x="${x-z/2}" y="${y-z/2}" width="${z}" height="${z}" rx="4" fill="none" stroke="${CHIP}" stroke-width="1.5"/>`;
  let id=0;const smooth=pts=>{let d='M'+pts[0].map(n=>n.toFixed(1));for(let i=0;i<pts.length-1;i++){const p=pts[Math.max(0,i-1)],a=pts[i],b=pts[i+1],q=pts[Math.min(pts.length-1,i+2)];d+=`C${[a[0]+(b[0]-p[0])/6,a[1]+(b[1]-p[1])/6,b[0]-(q[0]-a[0])/6,b[1]-(q[1]-a[1])/6,b[0],b[1]].map(n=>n.toFixed(1))}`}return d};
  // Colour of who's ahead, grey while it's even, changing softly.
  const tide=(c,X,w,n)=>{const s=[],go=(l,k)=>s.push([cl(X(l)/w),k]);let was=1;for(const[u,a,b]of c.parts){const k=u?UP:DOWN,A=level(a),B=level(b);if(A-was>1.2){go(was+.5,EVEN);go(A-.5,EVEN)}go(A,k);go(B,k);was=B}if(!c.parts.length||18-was>1.2)go(was+.5,EVEN);return`<linearGradient id="${n}" gradientUnits="userSpaceOnUse" x1="0" x2="${w}" y1="0" y2="0">${s.map(([o,k])=>`<stop offset="${o.toFixed(3)}" stop-color="${k}"/>`).join('')}</linearGradient>`};
-
- // As in the app today.
- function now(c,w,h,{icon,bare}={}){const m=bare?1:0,top0=Math.max(.5,...c.v),low0=Math.min(-.5,...c.v),short=Math.max(0,2.4-(top0-low0))/2,top=top0+short,low=low0-short,X=l=>m+(l-1)/17*(w-2*m),Y=v=>(top-v)/(top-low)*h,n='n'+id++;
-  const pieces=[];c.v.forEach((v,i)=>{const up=v>=0,p=[X(level(i)),Y(v)],l=pieces.at(-1);if(!l)pieces.push([up,[p]]);else if(l[0]==up)l[1].push(p);else{const o=c.v[i-1],q=[X(level(i-1)+.5*o/(o-v)),Y(0)];l[1].push(q);pieces.push([up,[q,p]])}});
-  let o=`<svg width="${w}" height="${h+(bare?0:17)}"><defs>${[UP,DOWN].map((k,i)=>`<linearGradient id="${n+i}" x2="0" y2="1"><stop offset="${i}" stop-color="${k}" stop-opacity=".75"/><stop offset="${1-i}" stop-color="${k}" stop-opacity=".22"/></linearGradient>`).join('')}</defs>`;
-  for(const[u,p]of pieces)o+=`<path d="M${p[0][0]},${Y(0)}L${p.map(q=>q.map(z=>z.toFixed(1))).join('L')}L${p.at(-1)[0]},${Y(0)}Z" fill="url(#${n+(u?0:1)})"/>`;o+=`<path d="M0,${Y(0)}H${w}" stroke="#fff" stroke-opacity=".35"/>`;for(const[u,p]of pieces)o+=`<polyline points="${p.join(' ')}" fill="none" stroke="${u?UP:DOWN}" stroke-width="${bare?1.75:2.75}" stroke-linecap="round" stroke-linejoin="round"/>`;
-  if(!bare){for(const l of[1,6,11,16,18])o+=text(l==1?0:X(l),h+14,l==1?'Level 1':l,{k:l==1?'start':'middle'});let last=-99;for(const j of c.mine.slice().sort((a,b)=>at(a)-at(b))){const x=Math.max(X(at(j)),last+23),y=cl(Y(val(c.v,at(j))),10,h-10);last=x;o+=j[0]=='L'?chip(x,y,j.slice(1)):icon?item(x,y,icon):''}}return o+'</svg>'}
 
  // Light between the two champions, high where you win and low where they do. It has no axis; the only mark is where it turns.
  function light(c,w,h,{bare}={}){const e=bare?0:34,W=w+2*e,most=Math.max(1.3,...c.soft.map(Math.abs)),mid=h/2,A=h/2-(bare?2:4),X=l=>(l-1)/17*W,Y=v=>mid-A*Math.sign(v)*Math.pow(Math.abs(v)/most,.8),n='l'+id++,pts=N.filter(i=>i%2==0).map(i=>[X(level(i)),Y(c.soft[i])]),d=smooth(pts);
@@ -40,11 +32,5 @@ const CURVE=(()=>{
    <g mask="url(#${n}m)"><path d="${d}L${W},${mid}L0,${mid}Z" fill="url(#${n}c)" mask="url(#${n}f)"/><path d="${d}" fill="none" stroke="url(#${n}c)" stroke-width="${bare?2:3}" stroke-linecap="round"/></g>`;
   if(!bare)for(const p of places(c)){const y=Y(val(c.soft,p.x));o+=chip(X(p.x),y,p.level,13)}return o+'</svg>'}
 
- // The game as one line, like the line through your runes: thick where one of you is far ahead. Your jumps stand over it, theirs hang under it.
- function path(c,w,h,{icon,bare}={}){const most=Math.max(1.6,...c.soft.map(Math.abs)),e=bare?2:0,big=bare?h/2-1:Math.min(13,h*.15),mid=h/2,X=l=>e+(l-1)/17*(w-2*e),T=v=>(bare?.8:1.6)+big*Math.abs(v)/most,n='p'+id++,ids=N.filter(i=>i%2==0),up=ids.map(i=>[X(level(i)),mid-T(c.soft[i])]),dn=ids.map(i=>[X(level(i)),mid+T(c.soft[i])]).reverse();
-  let o=`<svg width="${w}" height="${h}"><defs>${tide(c,X,w,n)}<linearGradient id="${n}h"><stop stop-color="#fff" stop-opacity="${bare?1:0}"/><stop offset=".1" stop-color="#fff"/><stop offset=".9" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="${bare?1:0}"/></linearGradient><mask id="${n}m" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="url(#${n}h)"/></mask></defs><path d="${smooth(up)}L${smooth(dn).slice(1)}Z" fill="url(#${n})" mask="url(#${n}m)"/>`;
-  if(bare)return o+'</svg>';
-  const turn=places(c),side=(list,s)=>{let last=-99;return list.filter(j=>j[0]=='L'&&!turn.some(t=>Math.abs(t.x-at(j))<1.6)).sort((a,b)=>at(a)-at(b)).map(j=>{const x0=X(at(j)),x=Math.max(x0,last+22),y=mid+s*(T(val(c.soft,at(j)))+14);last=x;return chip(x,y,j.slice(1),9,s<0)}).join('')};
-  o+=side(c.mine,-1)+side(c.theirs,1);for(const p of turn)o+=`<circle cx="${X(p.x)}" cy="${mid}" r="16" fill="${PAGE}"/>`+chip(X(p.x),mid,p.level,13);return o+'</svg>'}
- return{of,now,light,path}})();
+ return{of,light}})();
 if(typeof module!='undefined')module.exports=CURVE;
