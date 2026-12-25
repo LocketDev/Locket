@@ -1,25 +1,20 @@
 name: CI
 
+# Only what `cargo test` can see. Anything else, such as tools/ and the other workflows, would test the same code again.
 on:
   push:
     branches: [master]
-    paths-ignore:
-      - "docs/**"
-      - "design/**"
-      - "site/**"
-      - "api/**"
-      - "**.md"
-      - ".github/workflows/smoke.yml"
-      - ".github/workflows/release.yml"
+    paths: &code
+      - "src/**"
+      - "tests/**"
+      - "assets/**"
+      - "Cargo.*"
+      - ".cargo/**"
+      - "build.rs"
+      - "rust-toolchain*"
+      - ".github/workflows/ci.yml"
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "design/**"
-      - "site/**"
-      - "api/**"
-      - "**.md"
-      - ".github/workflows/smoke.yml"
-      - ".github/workflows/release.yml"
+    paths: *code
   workflow_dispatch:
 
 permissions:

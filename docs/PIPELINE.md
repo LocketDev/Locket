@@ -90,8 +90,8 @@ Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on fre
 - **Full lint and clean release builds belong on GitHub,** not on this PC, but they don't run on every
   push: the cold Windows build is slow, so push CI runs tests only. Clippy and release builds are manual
   (or on tags). The Cargo cache only saves after a successful run; the first run is slow, later ones reuse it.
-- Docs, design and site-only changes skip the Windows job to save private-repo minutes; the site check
-  still runs before deploy and on PRs that touch code.
+- Only changes `cargo test` can see (`src/`, `tests/`, `assets/`, Cargo files) start CI, to save private-repo minutes.
+  A new folder the build reads has to be added to `ci.yml`. The site check still runs before deploy.
 - Standard runners are free for public repos. Private ones have a monthly allowance, and Windows uses it faster.
 - `cargo fmt --check` isn't included: it would rewrite the current compact style. Decide on a format first.
 - `cargo clippy` runs on manual dispatch only, without `-D warnings` for now: two existing lints
