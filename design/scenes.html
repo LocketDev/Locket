@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>hexlite lane drawings</title><meta name="viewport" content="width=device-width">
+<style>
+@font-face{font-family:Barlow;font-weight:400;src:url(barlow-400.woff2)}@font-face{font-family:Barlow;font-weight:500;src:url(barlow-500.woff2)}@font-face{font-family:Barlow;font-weight:600;src:url(barlow-600.woff2)}
+*{box-sizing:border-box}body{margin:0;background:#141517;color:#eceef0;font:500 15px/1.3 Barlow,system-ui,sans-serif}
+header{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:12px 24px;background:#141517;border-bottom:1px solid #2a2d31}
+h1{font-size:20px;font-weight:600;margin:0}label{color:#9aa0a6}input,select,button{font:inherit;color:inherit;background:#24272b;border:1px solid #34383d;border-radius:6px;padding:6px 10px}input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid #eceef0}
+#n{color:#9aa0a6;margin-left:auto}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:22px 20px;padding:20px 24px 60px}
+h2{display:flex;gap:9px;align-items:center;font-size:17px;font-weight:600;margin:0 0 7px}
+.cue{display:flex;align-items:center;gap:12px;border-radius:10px;overflow:hidden;padding-right:14px;margin-bottom:8px;min-height:88px}.in{background:#6fd08c1c}.out{background:#ff7b6b1c}
+canvas{width:213px;height:83px;flex:none}.cue img{width:32px;height:32px;border-radius:5px}.cue b{display:block;font-size:19px;font-weight:600;line-height:1.1}.in b{color:#6fd08c}.out b{color:#ff7b6b}.cue s{margin-left:auto;text-decoration:none;color:#9aa0a6}
+.face{width:26px;height:26px;border-radius:5px;background-size:calc(480px*26/48) auto}
+</style>
+<header><h1>Lane drawings</h1><input id="q" type="search" placeholder="Champion or shape" aria-label="Champion or shape"><label>You play <select id="me"></select></label><label>Speed <select id="speed"><option value="1">Normal</option><option value=".4">Slow</option><option value="0">Stopped</option></select></label><span id="n"></span></header><main></main>
+<script src="scenes.js"></script><script src="scenes-data.js"></script><script src="scenes-draw.js"></script>
+<script>
+const $=q=>document.querySelector(q),by=Object.fromEntries(SCENES.cards.map(c=>[c.name,c]));let my=by.Ahri,now=0,last=0;
+$('#me').innerHTML=SCENES.cards.map(c=>`<option${c.name=='Ahri'?' selected':''}>${c.name}</option>`).join('');
+const cdn='https://ddragon.leagueoflegends.com/cdn/'+SCENES.patch+'/img/',seen=new Set,see=new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting?seen.add(e.target):seen.delete(e.target)),{rootMargin:'100px'});
+$('main').innerHTML=SCENES.cards.map(c=>`<section data-t="${(c.name+' '+c.cues.map(q=>q.scene).join(' ')).toLowerCase()}"><h2><i class="face" style="background-image:url(${cdn}sprite/${c.img[0]});background-position:-${c.img[1]*26/48}px -${c.img[2]*26/48}px"></i>${c.name}</h2>${c.cues.map((q,i)=>`<div class="cue ${q.act}" title="${q.why||q.scene}"><canvas width="426" height="166" data-c="${c.name}" data-i="${i}"></canvas><img loading="lazy" alt="${q.key}" src="${cdn}${q.key=='P'?'passive':'spell'}/${q.icon}"><div><b>${q.act=='in'?'Go in':'Leave'}</b>${q.when}</div>${q.back?`<s>${q.back}s</s>`:''}</div>`).join('')}</section>`).join('');
+document.querySelectorAll('canvas').forEach(c=>see.observe(c));
+const show=()=>{const t=$('#q').value.toLowerCase().trim();let n=0;document.querySelectorAll('section').forEach(s=>{const on=s.dataset.t.includes(t);s.hidden=!on;n+=on});$('#n').textContent=n+' champions'};
+$('#q').oninput=show;$('#me').onchange=e=>my=by[e.target.value];show();
+const sheet=sprites(cdn);
+(function tick(t){requestAnimationFrame(tick);if(t-last<31)return;const v=+$('#speed').value;now=(now+(t-last||0)*v/4000)%1;last=t;for(const c of seen){const who=by[c.dataset.c];draw(c.getContext('2d'),marks(who.cues[c.dataset.i].scene,v?now:.3),2.196,sheet,who,my==who?by.Zed:my)}})(performance.now());
+</script></html>
