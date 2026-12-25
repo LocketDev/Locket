@@ -2,12 +2,13 @@
 
 use super::State;
 use super::kit::*;
-use super::{find, lane};
+use super::{find, lane, tip};
 use crate::engine::Phase;
 use crate::history::{Beat, Game};
 use crate::statics::Statics;
-use crate::{draft, picks};
-use rune::{El, col, el, row};
+use crate::words::What;
+use crate::{draft, farm, picks};
+use rune::{Color, El, col, el, row};
 
 pub fn view(s: &State, room: Room, width: f32, inner: f32, tall: f32) -> (El, El) {
     let v = &s.view;
@@ -40,7 +41,7 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, tall: f32) -> (El, El
     if !champions.is_empty() { page = page.child(group("Your champions", columns(champions, if room == Room::Full { 4 } else { 2 }, GAP))) }
     let beats = v.you.beats.iter().take(2).map(|b| beat(s, room, st, b)).collect::<Vec<_>>();
     if !beats.is_empty() { page = page.child(group("Who beats you", columns(beats, 2, GAP))) }
-    if !few { page = page.child(group("Last games", col().w_full().gap(GAP).children(v.recent.iter().take(5).map(|g| game(s, st, g)).collect::<Vec<_>>()))) }
+    if !few { page = page.child(group("Last games", col().w_full().gap(GAP).children(v.recent.iter().take(5).map(|g| game(s, room, st, g)).collect::<Vec<_>>()))) }
     if v.ready.is_empty() { page = page.child(find::champions(s, st, room, inner)) }
     (top(&say, under, me), page)
 }
@@ -74,14 +75,41 @@ fn beat(s: &State, room: Room, st: &Statics, b: &Beat) -> El {
         .hover_fill(theme().control_off).on_press(move |s: &mut State| s.browse(with, &at, enemy))
 }
 
-fn game(s: &State, st: &Statics, g: &Game) -> El {
+/// Older games were kept without some of the numbers. Their places stay empty, so the columns line up.
+fn game(s: &State, room: Room, st: &Statics, g: &Game) -> El {
     let (me, foe, at) = (g.champion, g.enemy, g.lane.clone());
-    let mut e = button(row(), format!("game-{}", g.id), st.champion(me)).w_full().h(46.0).pl(10.0).pr(14.0).gap(10.0).radius(10.0).items_center().fill(card()).hover_fill(theme().control_off)
-        .on_press(move |s: &mut State| s.browse(me, &at, foe)).child(face(s, me, 34.0));
-    if foe > 0 { e = e.child(title("vs")).child(face(s, foe, 34.0)) }
-    e = e.child(fill_line(st.champion(if foe > 0 { foe } else { me }), 14.0, 500.0, ink()));
-    if let Some([k, d, a]) = g.score { e = e.child(label(format!("{k}/{d}/{a}"), 14.0, 500.0, ink())) }
-    // Older games were kept without a score.
-    let more = g.cs.map_or_else(|| crate::cache::ago(crate::cache::now().saturating_sub(g.at)), |cs| format!("{cs:.1} CS/min"));
-    e.child(row().min_w(92.0).justify_end().child(label(more, 14.0, 400.0, dim()).max_lines(1))).child(row().w(40.0).justify_end().child(label(if g.won { "Won" } else { "Lost" }, 14.5, 600.0, if g.won { good() } else { bad() })))
+    let (small, full) = (room == Room::Small, room == Room::Full);
+    let size = if small { 34.0 } else { 38.0 };
+    let mut e = button(row(), format!("game-{}", g.id), st.champion(me)).w_full().h(if small { 54.0 } else { 58.0 }).pl(if small { 8.0 } else { 10.0 }).pr(if small { 12.0 } else { 14.0 }).gap(if small { 9.0 } else if full { 20.0 } else { 12.0 }).radius(10.0).items_center().fill(card()).hover_fill(theme().control_off)
+        .on_press(move |s: &mut State| s.browse(me, &at, foe)).child(face(s, me, size));
+    if foe > 0 { e = e.child(title("vs")).child(face(s, foe, size)) }
+    let ago = crate::cache::ago(crate::cache::now().saturating_sub(g.at));
+    e = e.child(col().grow(1.0).min_w(0.0).gap(0.0).child(label(st.champion(if foe > 0 { foe } else { me }), 15.0, 600.0, ink()).max_lines(1)).child(label(ago, 13.0, 400.0, dim()).max_lines(1)));
+    let two = |wide: f32, number: Option<(String, Color)>, under: (String, Color)| {
+        let e = col().w(wide).gap(0.0).items_end();
+        match number { Some((n, c)) => e.child(label(n, 15.0, 600.0, c).max_lines(1)).child(label(under.0, 12.5, 400.0, under.1).max_lines(1)), None => e }
+    };
+    if !small {
+        let first = g.first.map(|(_, at)| (clock(at), s.view.you.first.get(&g.lane).map_or(ink(), |&u| colour(farm::pace(at, u)))));
+        e = e.child(bag(s, st, g, full)).child(two(if full { 76.0 } else { 62.0 }, first, ("First item".into(), dim())));
+    }
+    let cs = g.cs.map(|n| (format!("{n:.1}"), farm::farming(me, &g.lane, n).map_or(ink(), |f| colour(f.0))));
+    let died = g.early.as_ref().map_or(0, Vec::len);
+    let e = e.child(two(if full { 76.0 } else { 62.0 }, cs, ("CS/min".into(), dim())))
+        .child(two(if full { 104.0 } else { 88.0 }, g.score.map(|[k, d, a]| (format!("{k}/{d}/{a}"), ink())), if died > 1 { (format!("{died} early deaths"), bad()) } else { ("KDA".into(), dim()) }))
+        .child(row().w(38.0).justify_end().child(label(if g.won { "Won" } else { "Lost" }, 15.0, 600.0, if g.won { good() } else { bad() })));
+    tip::game(e, g.id)
+}
+
+/// The keystone and the six places for items.
+fn bag(s: &State, st: &Statics, g: &Game, full: bool) -> El {
+    let (z, gap) = if full { (28.0, 5.0) } else { (24.0, 3.0) };
+    let e = row().w(7.0 * z + 6.0 * gap + 6.0).gap(gap).items_center().mr(if full { 18.0 } else { 0.0 });
+    if g.items.is_empty() { return e }
+    let key = icon(s, st.rune_icon(g.keystone), "", z, z / 2.0).mr(6.0);
+    let key = if g.keystone > 0 { tip::in_game(key, What::Rune(g.keystone), g.id, 0) } else { key };
+    e.child(key).children((0..6).map(|n| match g.items.get(n) {
+        Some(&i) => tip::in_game(pic(s, Some(st.item_icon(i)), z, 5.0).role("img").label(st.item(i).to_string()), What::Item(i), g.id, n + 1),
+        None => pic(s, None, z, 5.0),
+    }).collect::<Vec<_>>())
 }

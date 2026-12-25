@@ -46,7 +46,7 @@ const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSyn
     if(p=='/lol-champion-mastery/v1/local-player/champion-mastery')return J([{championId:86,championPoints:90000}]);
     if(p=='/lol-champ-select/v1/pickable-champion-ids')return J([22,86,145,266,103,238]);
     if(p=='/lol-ranked/v1/current-ranked-stats')return J({queueMap:{RANKED_SOLO_5x5:{tier:'GOLD'}}});
-    if(p=='/lol-end-of-game/v1/eog-stats-block')return phase=='EndOfGame'?J({gameId,gameMode:mode,localPlayer:{championId:champ,summonerName:'Me',detectedTeamPosition:''},teams:[{isPlayerTeam:true,isWinningTeam:true,players:[{championId:champ}]},{isPlayerTeam:false,isWinningTeam:false,players:foes.map(c=>({championId:c,summonerName:'Someone'}))}]}):J({message:'none'},404);
+    if(p=='/lol-end-of-game/v1/eog-stats-block')return phase=='EndOfGame'?J({gameId,gameMode:mode,gameLength:1830,localPlayer:{championId:champ,summonerName:'Me',detectedTeamPosition:'',items:[6692,3047,0,0,0,0,3340]},teams:[{isPlayerTeam:true,isWinningTeam:true,players:[{championId:champ}]},{isPlayerTeam:false,isWinningTeam:false,players:foes.map(c=>({championId:c,summonerName:'Someone'}))}]}):J({message:'none'},404);
     if(p=='/lol-perks/v1/inventory')return J({ownedPageCount:owned,canAddCustomPage:pages.length<owned});
     if(p=='/lol-perks/v1/pages'&&q.method=='GET')return J(pages);
     if(p=='/lol-perks/v1/pages'&&q.method=='POST'){
