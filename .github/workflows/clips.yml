@@ -1,0 +1,27 @@
+name: Ability loops
+# Shortens Riot's ability clips for the matchup answers. Saves them as an artifact only: nothing is published.
+on:
+  push:
+    branches: [ability-loops]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ability-loops
+  cancel-in-progress: true
+jobs:
+  loops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg)
+      # Ahri, Thresh, Yasuo, Sivir, Fizz, Fiora, Jax, Janna, Zed, Jayce
+      # One process per champion, as many at once as the machine has cores.
+      - run: echo 103:EQ 412:QWE 157:Q!W 15:EQ 105:ER 114:WQ 24:E 40:Q!ERW 238:QWR 126:QWE2 | tr ' ' '\n' | xargs -P "$(nproc)" -I{} node tools/clips/make.js loops '{}'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: loops
+          path: loops
+          retention-days: 14
