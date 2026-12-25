@@ -33,12 +33,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("build-loading", build_loading),
     ("build-failed", build_failed),
     ("build-old", build_old),
+    ("build-imported", build_imported),
+    ("build-kept", build_kept),
     ("build-aram", build_aram),
     ("long-names", long_names),
     ("game", game),
     ("no-plan", no_plan),
     ("full-screen", full_screen),
     ("settings-full-screen", settings_full_screen),
+    ("settings-delete", settings_delete),
     ("browse", browse),
     ("no-lane", no_lane),
     ("first-run", first_run),
@@ -355,6 +358,10 @@ fn build_old(s: &mut State) {
     });
 }
 
+fn build_imported(s: &mut State) { build(s); s.view.note = Some((true, "Runes, items and spells imported. Build saved 2 days ago, patch 16.23".into())) }
+
+fn build_kept(s: &mut State) { build(s); s.view.note = Some((true, format!("Items and spells imported. {}", crate::engine::KEPT))) }
+
 fn build_aram(s: &mut State) {
     s.settings = defaults();
     let mut b = ahri_build();
@@ -423,6 +430,8 @@ fn settings_full_screen(s: &mut State) {
     settings(s);
     s.covered = true;
 }
+
+fn settings_delete(s: &mut State) { settings(s); s.delete = super::Delete::Confirm }
 
 fn browse(s: &mut State) {
     build(s);

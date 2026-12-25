@@ -79,9 +79,9 @@ fn game(s: &State, st: &Statics, g: &Game) -> El {
     let mut e = button(row(), format!("game-{}", g.id), st.champion(me)).w_full().h(46.0).pl(10.0).pr(14.0).gap(10.0).radius(10.0).items_center().fill(card()).hover_fill(theme().control_off)
         .on_press(move |s: &mut State| s.browse(me, &at, foe)).child(face(s, me, 34.0));
     if foe > 0 { e = e.child(title("vs")).child(face(s, foe, 34.0)) }
-    e = e.child(fill_line(if foe > 0 { "" } else { st.champion(me) }, 14.0, 500.0, ink()));
+    e = e.child(fill_line(st.champion(if foe > 0 { foe } else { me }), 14.0, 500.0, ink()));
     if let Some([k, d, a]) = g.score { e = e.child(label(format!("{k}/{d}/{a}"), 14.0, 500.0, ink())) }
     // Older games were kept without a score.
     let more = g.cs.map_or_else(|| crate::cache::ago(crate::cache::now().saturating_sub(g.at)), |cs| format!("{cs:.1} CS/min"));
-    e.child(row().w(92.0).justify_end().child(label(more, 14.0, 400.0, dim()))).child(row().w(40.0).justify_end().child(label(if g.won { "Won" } else { "Lost" }, 14.5, 600.0, if g.won { good() } else { bad() })))
+    e.child(row().min_w(92.0).justify_end().child(label(more, 14.0, 400.0, dim()).max_lines(1))).child(row().w(40.0).justify_end().child(label(if g.won { "Won" } else { "Lost" }, 14.5, 600.0, if g.won { good() } else { bad() })))
 }

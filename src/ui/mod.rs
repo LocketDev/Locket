@@ -15,7 +15,7 @@ mod settings;
 mod tip;
 
 use crate::counter::Page;
-use crate::engine::{Draft, Engine, Look, Phase, Settings, Step, View};
+use crate::engine::{Draft, Engine, KEPT, Look, Phase, Settings, Step, View};
 use crate::styles::{self, Style};
 use crate::words::{self, Told, What};
 use crate::duels::{self, Answer};
@@ -28,6 +28,8 @@ use std::sync::{Arc, mpsc};
 
 const RETRY_SECS: [f64; 3] = [5.0, 15.0, 60.0];
 const RETRY_WAKE: WakeKey = WakeKey::new(1);
+/// What stayed away can be asked for again after this long, if a screen still wants it.
+const AGAIN_SECS: f64 = 60.0;
 /// How many times the lane plays before it stands still.
 const PLAY_LOOPS: f32 = 3.0;
 /// How often it's drawn in a second, and in a large window, where each drawing takes twice the work.
@@ -41,7 +43,9 @@ enum Delete { #[default] Idle, Confirm, Done(bool) }
 
 struct Retry { done: u8, due: f64 }
 
-enum Loaded { Icon(String, Option<Vec<u8>>), Art(i64, Option<Pixels>), Told(Vec<(What, Told)>) }
+enum Loaded { Icon(String, Option<Vec<u8>>), Art(i64, Option<Pixels>), Told(What, Vec<(What, Told)>) }
+
+enum Missing { Icon(String), Art(i64), Told(What) }
 
 /// A champion's art as it's kept, all of it: enough for the widest window, and 1.3 MB.
 const ART: (i32, i32) = (768, 432);
@@ -67,6 +71,8 @@ pub struct State {
     /// What the last run of the view set. Rune gives the window's size divided by it.
     zoom: Cell<f32>,
     retries: HashMap<String, Retry>,
+    /// What couldn't be fetched, and until when it's left alone.
+    missing: Vec<(f64, Missing)>,
     cache: Option<ImageCache>,
     waker: Option<Waker>,
     tx: mpsc::Sender<Loaded>,
@@ -100,6 +106,8 @@ pub struct State {
     buttons: Cell<f32>,
     /// The page is scrolled down.
     moved: bool,
+    /// There's more of it below the window.
+    more: bool,
     calm: Cell<bool>,
     /// A made-up draft, and where the next one comes in from its thread.
     pub demo: Option<(Draft, Step)>,
@@ -110,9 +118,9 @@ impl State {
     fn new() -> State {
         let (tx, rx) = mpsc::channel();
         State {
-            view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), wanted: RefCell::default(), art: RefCell::default(), told: RefCell::default(), tip: None, news: 0, retries: HashMap::new(), cache: None, waker: None,
+            view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), wanted: RefCell::default(), art: RefCell::default(), told: RefCell::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
             tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, delete: Delete::Idle, ask_enemy: false, ask_lane: false, find: None, find_lane: "mid", sel: 0, ban: 0,
-            duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, looks: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, calm: Cell::new(false), zoom: Cell::new(1.0), demo: None, drawn: mpsc::channel(),
+            duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, looks: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), demo: None, drawn: mpsc::channel(),
         }
     }
 
@@ -143,6 +151,8 @@ impl State {
 
     pub fn show(&mut self, v: View) {
         let lane = self.lane();
+        let about = |s: &State| (s.screen(), s.view.pick.champion, s.enemy());
+        let before = about(self);
         let (old_pick, old_enemy) = (self.view.pick.clone(), self.enemy());
         let enemy = v.advice.versus.as_ref().map_or(0, |x| x.enemy.champion);
         if v.pick.champion != old_pick.champion || v.pick.locked != old_pick.locked || v.phase != self.view.phase { (self.sel, self.ban, self.ask_lane) = (0, 0, false) }
@@ -150,7 +160,9 @@ impl State {
         if v.phase != self.view.phase { (self.covered, self.uncovered) = (self.is_covered(), None) }
         // A draft has begun, so what you were looking for can wait.
         if v.phase == Phase::Select { self.find = None }
-        (self.view, self.tip) = (v, None);
+        self.view = v;
+        // League says something about once a second; a card being read stays unless it's about something else now.
+        if about(self) != before { self.tip = None }
         if self.lane() != lane { self.answer = 0 }
         self.news += 1;
     }
@@ -254,7 +266,7 @@ impl State {
         now
     }
 
-    /// A champion's art, or `None` until it's there. Without internet it stays away until the champion comes up again.
+    /// A champion's art, or `None` until it's there.
     fn art(&self, champion: i64) -> Option<Pixels> {
         if let Some(a) = self.art.borrow().iter().find(|a| a.0 == champion) { return a.1.clone() }
         let path = self.view.statics.as_ref()?.champion_art(champion)?;
@@ -279,7 +291,7 @@ impl State {
         let all = if let What::Ability(c, _) = what { "PQWER".chars().map(|k| What::Ability(c, k)).collect() } else { vec![what] };
         self.told.borrow_mut().extend(all.into_iter().map(|w| (w, None)));
         let (waker, tx) = (self.waker.clone()?, self.tx.clone());
-        std::thread::spawn(move || { let _ = tx.send(Loaded::Told(words::tell(&web, &st, what))); waker() });
+        std::thread::spawn(move || { let _ = tx.send(Loaded::Told(what, words::tell(&web, &st, what))); waker() });
         None
     }
 
@@ -332,8 +344,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     while let Ok(got) = s.rx.try_recv() {
         let (path, bytes) = match got {
             Loaded::Icon(path, bytes) => (path, bytes),
-            Loaded::Art(c, art) => { if let Some(a) = s.art.get_mut().iter_mut().find(|a| a.0 == c) { (a.1, changed) = (art, true) } continue }
-            Loaded::Told(all) => { changed = true; s.told.get_mut().extend(all.into_iter().map(|(w, t)| (w, Some(Arc::new(t))))); continue }
+            Loaded::Art(c, art) => { if art.is_none() { s.missing.push((clock + AGAIN_SECS, Missing::Art(c))) } if let Some(a) = s.art.get_mut().iter_mut().find(|a| a.0 == c) { (a.1, changed) = (art, true) } continue }
+            Loaded::Told(what, all) => { changed = true; if all.is_empty() { s.missing.push((clock + AGAIN_SECS, Missing::Told(what))) } s.told.get_mut().extend(all.into_iter().map(|(w, t)| (w, Some(Arc::new(t))))); continue }
         };
         match (bytes, &s.cache) {
             (Some(b), Some(cache)) => {
@@ -343,10 +355,11 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
             }
             _ => {
                 let done = s.retries.get(&path).map_or(0, |r| r.done);
-                match RETRY_SECS.get(done as usize) { Some(wait) => { s.retries.insert(path, Retry { done: done + 1, due: clock + wait }); } None => { s.retries.remove(&path); } }
+                match RETRY_SECS.get(done as usize) { Some(wait) => { s.retries.insert(path, Retry { done: done + 1, due: clock + wait }); } None => { s.retries.remove(&path); s.missing.push((clock + AGAIN_SECS, Missing::Icon(path))); } }
             }
         }
     }
+    changed |= forget_missing(s, clock);
     while let Ok(d) = s.drawn.1.try_recv() { (s.demo, changed) = (Some(d), true) }
     if changed { s.news += 1 }
     let mut now = s.wanted.take();
@@ -356,6 +369,21 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let changed = play(s, clock, tx) || changed;
     if changed { tx.instant() } // Rune would draw each one for most of a second more, at full speed.
     changed
+}
+
+/// Whatever has been left alone for long enough is unknown again, so the next screen that wants it asks for it.
+fn forget_missing(s: &mut State, clock: f64) -> bool {
+    let (due, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut s.missing).into_iter().partition(|m| m.0 <= clock);
+    s.missing = wait;
+    for (_, m) in &due {
+        match m {
+            Missing::Icon(p) => { let icons = s.icons.get_mut(); if icons.get(p).is_some_and(Option::is_none) { icons.remove(p); } }
+            Missing::Art(c) => s.art.get_mut().retain(|a| a.0 != *c || a.1.is_some()),
+            // The abilities of a champion were asked for together.
+            Missing::Told(what) => s.told.get_mut().retain(|w, t| t.is_some() || w != what && !matches!((w, what), (What::Ability(a, _), What::Ability(b, _)) if a == b)),
+        }
+    }
+    !due.is_empty()
 }
 
 /// Plays the lane a few times when it's a new one or another answer is pressed, and stops at the frame that says most.
@@ -428,13 +456,14 @@ pub fn app() -> App<State> {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (w, h) = cx.window_size();
     let (w, h) = (w * s.zoom.get(), h * s.zoom.get()); // It comes divided by the zoom the last run set.
-    let room = Room::of(w);
+    let room = Room::of(w, h);
     let screen = s.screen();
     let k = room.zoom(w, h);
     s.px.set(cx.env().scale / s.zoom.get() * k); // This too comes with the last zoom.
     s.zoom.set(k);
     cx.zoom(k);
     s.calm.set(cx.is_reduced_motion());
+    cx.press_on_return();
     cx.titlebar_height(BAR * k);
     cx.caption_color(ink());
     s.buttons.set(cx.chrome_insets().trailing);
@@ -457,12 +486,17 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut page = col().w_full().h_full().fill(theme().bg);
     if s.demo.is_some() { page = page.child(demo_bar(s)) }
     let card = tip::card(s, cx, width, h / k);
-    let page = page.child(col().key("body").w_full().grow(1.0).min_h(0.0).items_center().scroll(Default::default()).on_scroll_offset_state(|s: &mut State, at, tx| { let moved = at.offset[1] > 8.0; if moved == s.moved { tx.live_only() } s.moved = moved })
+    let page = page.child(col().key("body").w_full().grow(1.0).min_h(0.0).items_center().scroll(Default::default()).on_scroll_offset_state(|s: &mut State, at, tx| { let now = (at.offset[1] > 8.0, at.max[1] - at.offset[1] > 8.0); if now == (s.moved, s.more) { tx.live_only() } (s.moved, s.more) = now })
         .child(el().absolute(0.0, 0.0).size(width, BAR).window_drag()).child(top).child(body));
     // Once the page moves under the window's buttons, their line is solid.
     let page = if s.moved && s.demo.is_none() { page.child(el().absolute(0.0, 0.0).size(width, BAR).fill(theme().bg).window_drag()) } else { page };
+    // While there's more below, the page fades out there instead of ending in half a row.
+    let page = if s.more { page.child(el().absolute(0.0, h / k - FADE).size(width, FADE).gradient(theme().bg.alpha(0.0), theme().bg)) } else { page };
     match card { Some(c) => page.child(c), None => page }
 }
+
+/// How high the fade at the bottom is.
+const FADE: f32 = 36.0;
 
 const COVERED: &str = "Set League to Borderless window mode so hexlite can show in game";
 const SWITCH: &str = "hexlite can't show over full-screen League";
@@ -478,18 +512,24 @@ fn notice(s: &State) -> Option<El> {
     let words = match &v.note {
         // An old build says so by itself, under your champion's name.
         Some((false, n)) if v.build.is_none() || build::old_age(n).is_none() => n.replace("OP.GG", "The build server"),
+        // The rest that went well is a tick under your champion's name.
+        Some((true, n)) if kept(s) && n.contains(KEPT) => KEPT.into(),
         _ if v.phase == Phase::Select && v.mode.is_empty() => "No builds for this game mode".into(),
         _ if here && s.uncovered == Some(true) => SWITCHED.into(),
         _ if here && s.covered && v.phase != Phase::Select => if ask { SWITCH } else { COVERED }.into(),
         _ => return None,
     };
     let ours = words == SWITCH;
-    let bad = if v.mode.is_empty() { dim() } else { bad() };
+    let fine = words == KEPT;
+    let bad = if v.mode.is_empty() || fine { dim() } else { bad() };
     // On these two it's as high as the window's own buttons.
     let aside = if matches!(s.screen(), Screen::Settings | Screen::Find) { s.buttons.get() } else { 0.0 };
     Some(row().w_full().min_h(26.0).mb(14.0).pr(aside).gap(10.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(bad)).child(label(words, 14.0, 500.0, bad).wrap().max_lines(3).grow(1.0).min_w(0.0))
-        .children((ask && ours).then(|| use_borderless())))
+        .children((ask && ours).then(use_borderless)).children(fine.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
 }
+
+/// Whether an import could have left the player's own runes alone just now.
+fn kept(s: &State) -> bool { s.view.phase == Phase::Select && s.view.pick.locked && s.screen() == Screen::Build }
 
 /// Only with `--demo`: every moment of a made-up draft, without League.
 fn demo_bar(s: &State) -> El {
@@ -519,5 +559,57 @@ mod tests {
         let (at, wait) = frame(1.001, 24.0);
         assert_eq!(frame(1.001 + wait * 0.9, 24.0).0, at, "drawing it doesn't ask for another");
         assert!(frame(1.001 + wait + 0.001, 24.0).0 > at);
+    }
+
+    /// Looking for a champion, with two of them known.
+    fn finding() -> State {
+        let mut st = statics::Statics::default();
+        for (id, name) in [(103, "Ahri"), (1, "Annie")] { st.champions.insert(id, (name.into(), String::new())); }
+        let mut s = State::new();
+        s.show(View { phase: Phase::Idle, statics: Some(Arc::new(st)), ..View::default() });
+        s.find = Some(String::new());
+        s
+    }
+
+    #[test]
+    fn enter_presses_what_tab_is_on_and_the_arrow_leaves_the_search() {
+        let mut rt = rune::Runtime::new(finding(), view, (640.0, 720.0), rune::Env::new(true, 1.0));
+        rt.on_key = Some(key);
+        let mut press = |at: &'static str| {
+            rt.frame(0.0);
+            rt.update(|_, tx| tx.focus(at, true));
+            rt.frame(0.0);
+            rt.key(KeyEvent { key: Key::Enter, mods: Default::default() });
+            rt.frame(0.0);
+            (rt.state.find_lane, rt.state.find.is_some())
+        };
+        assert_eq!(press("jungle"), ("jungle", true));
+        assert_eq!(press("back"), ("jungle", false));
+    }
+
+    #[test]
+    fn a_card_stays_open_until_the_screen_is_about_something_else() {
+        let mut s = finding();
+        let tip = || Some(tip::Tip { what: None, at: "x".into(), note: "y".into() });
+        s.tip = tip();
+        s.show(s.view.clone());
+        assert!(s.tip.is_some());
+        let v = View { pick: crate::lcu::Pick { champion: 103, ..Default::default() }, ..s.view.clone() };
+        s.show(v);
+        assert!(s.tip.is_none());
+    }
+
+    #[test]
+    fn what_could_not_be_fetched_is_asked_for_again_later() {
+        let mut s = finding();
+        let q = What::Ability(103, 'Q');
+        s.told.get_mut().extend([(q, None), (What::Ability(103, 'W'), None), (What::Item(1), None)]);
+        s.icons.get_mut().insert("a.png".into(), None);
+        s.art.get_mut().push((103, None));
+        s.missing = vec![(60.0, Missing::Told(q)), (60.0, Missing::Icon("a.png".into())), (60.0, Missing::Art(103))];
+        assert!(!forget_missing(&mut s, 59.0) && s.told.get_mut().len() == 3);
+        assert!(forget_missing(&mut s, 60.0) && s.missing.is_empty());
+        assert_eq!(s.told.get_mut().keys().collect::<Vec<_>>(), [&What::Item(1)], "that one is still on its way");
+        assert!(s.icons.get_mut().is_empty() && s.art.get_mut().is_empty());
     }
 }
