@@ -9,35 +9,45 @@ const fail = (why) => {
   process.exit(1);
 };
 
-const files = ["hexlite/index.html", "hexlite/404.html", "hexlite/favicon.svg", "hexlite/riot.txt", "riot.txt", "_headers", "_redirects"];
+const files = ["404.html", "barlow-400.woff", "barlow-500.woff", "barlow-600.woff", "barlow-license.txt", "favicon.svg", "index.html", "lazy.js", "logo-white.svg", "riot.txt", "style.css"]
+  .map((name) => `hexlite/${name}`).concat("riot.txt", "_headers", "_redirects");
 let bytes = 0;
-for (const name of files) {
+const size = (name) => {
   const file = path.join(dir, name);
   if (!fs.existsSync(file)) fail(`missing ${name}`);
-  const size = fs.statSync(file).size;
-  bytes += size;
-  if (size > 32 * 1024) fail(`${name} is ${size} bytes, limit is ${32 * 1024}`);
+  bytes += fs.statSync(file).size;
+  return fs.statSync(file).size;
+};
+for (const name of files) {
+  const limit = (name.endsWith(".woff") ? 64 : 32) * 1024;
+  if (size(name) > limit) fail(`${name} is over ${limit} bytes`);
 }
-if (bytes > 64 * 1024) fail(`public is ${bytes} bytes, limit is ${64 * 1024}`);
+// The windows on the page, made by tools/site-app.js.
+const app = fs.readFileSync(path.join(dir, "hexlite/app/index.html"), "utf8");
+size("hexlite/app/index.html");
+for (const [, name] of app.matchAll(/(?:src|href)="([^"]+)"/g)) size(`hexlite/app/${name}`);
+// Their pictures, made by tools/site-images.js.
+const pictures = fs.readdirSync(path.join(dir, "hexlite/img"), { recursive: true }).filter((name) => /\.(webp|png)$/.test(name));
+for (const name of pictures) if (size(`hexlite/img/${name}`) > 96 * 1024) fail(`${name} is too large: run node tools/site-images.js`);
+if (pictures.length < 50) fail("the pictures are missing: run node tools/site-images.js");
+if (bytes > 1536 * 1024) fail(`public is ${bytes} bytes, limit is ${1536 * 1024}`);
 
-const html = fs.readFileSync(path.join(dir, "hexlite/index.html"), "utf8");
-const required = [
-  'hexlite was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.',
-  'id="privacy"',
-  'id="legal"',
-  'id="what"',
-  'id="light"',
-  "%LOCALAPPDATA%\\hexlite",
-  "No browser, no ads, no account",
-  "no public download yet",
-];
-for (const text of required) if (!html.includes(text)) fail(`index.html is missing: ${text.slice(0, 60)}`);
-if (/<script\b/i.test(html)) fail("index.html must not contain scripts");
-if (/<link[^>]+rel=["']?stylesheet/i.test(html)) fail("index.html should not load external stylesheets");
-if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, ""))) {
-  fail("index.html should only link out to OP.GG");
+const required = {
+  "index.html": [
+    'hexlite was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.',
+    'href="https://op.gg"',
+    "Download for Windows",
+  ],
+  "404.html": ['href="/hexlite/"'],
+};
+for (const [name, texts] of Object.entries(required)) {
+  const html = fs.readFileSync(path.join(dir, "hexlite", name), "utf8");
+  for (const text of texts) if (!html.includes(text)) fail(`${name} is missing: ${text.slice(0, 60)}`);
+  if (/<script\b/i.test(html.replace('<script src="/hexlite/lazy.js" defer></script>', ""))) fail(`${name} must not contain scripts`);
+  if (/<style\b|\sstyle=/i.test(html)) fail(`${name} should keep its styles in style.css`);
+  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, ""))) fail(`${name} should only link out to OP.GG`);
 }
-if (/url\(\s*["']?https?:/i.test(html)) fail("index.html must not load remote assets");
+if (/url\(\s*["']?(?:https?:)?\/\//i.test(fs.readFileSync(path.join(dir, "hexlite/style.css"), "utf8"))) fail("style.css must not load remote files");
 
 const headers = fs.readFileSync(path.join(dir, "_headers"), "utf8");
 for (const name of ["Content-Security-Policy", "X-Content-Type-Options", "Cache-Control"]) {
@@ -49,4 +59,4 @@ for (const name of ['name = "hexlite-site"', 'pattern = "gspil.dev/hexlite*"', '
   if (!config.includes(name)) fail(`wrangler.toml is missing ${name}`);
 }
 
-console.log(`site ok: ${files.length} files, ${bytes} bytes uncompressed`);
+console.log(`site ok: ${bytes} bytes uncompressed`);
