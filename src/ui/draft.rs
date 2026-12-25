@@ -38,7 +38,9 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
             Some(b) => (b.champion, format!("Ban {}", st.champion(b.champion)), reason(&b.why, &|c| st.champion(c).to_string()).0),
             None => (known.first().map_or(0, |c| c.0.champion), "Your ban".into(), if here(v).is_empty() { "Which lane are you?".into() } else { lane_name(here(v)).into() }),
         };
-        let head = lane::hero(s, room, full, tall, who, &say, under(why));
+        // Without bans there's no heading to change the lane in, and another lane may well have some.
+        let below = if on.is_none() && v.mode == "ranked" && !here(v).is_empty() { row().child(place(s, "")) } else { under(why) };
+        let head = lane::hero(s, room, full, tall, who, &say, below);
         let mut left = col().w_full();
         if !bans.is_empty() { left = left.child(heading("Worst for you", (v.mode == "ranked" && !v.pick.position.is_empty()).then(|| place(s, "")))).child(col().w_full().gap(GAP).children(bans.iter().map(|b| ban(s, st, room, b, b.champion == who)).collect::<Vec<_>>())) }
         if !a.mates.is_empty() { left = left.child(heading("Your team wants to play", None).mt(12.0)).child(faces(s, &a.mates, 40.0)) }
