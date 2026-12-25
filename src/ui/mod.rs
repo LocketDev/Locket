@@ -588,6 +588,23 @@ mod tests {
     }
 
     #[test]
+    fn a_games_card_comes_back_when_the_mouse_leaves_an_item_in_its_row() {
+        let mut s = finding();
+        s.find = None;
+        let game = crate::history::Game { id: 5, champion: 103, enemy: 1, lane: "mid".into(), items: vec![3118, 3020], cs: Some(7.0), first: Some((3118, 600)), ..Default::default() };
+        s.show(View { recent: Arc::new(vec![game]), ..s.view.clone() });
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        // Down the page until the row is there, and along it until the two items have been under the mouse.
+        let mut at = |x: f32, y: f32| { rt.pointer_move(x, y); rt.frame(0.0); rt.frame(0.0); rt.state.tip.as_ref().map(|t| t.at.clone()) };
+        let y = (0..100).map(|n| n as f32 * 10.0).find(|&y| at(480.0, y).is_some()).expect("the row") + 25.0;
+        let mut seen: Vec<String> = (20..180).filter_map(|n| at(n as f32 * 5.0, y)).collect();
+        seen.dedup();
+        assert_eq!(seen, ["game-5", "game-5 1", "game-5", "game-5 2", "game-5"]);
+        assert_eq!(at(480.0, 5.0), None);
+    }
+
+    #[test]
     fn enter_twice_on_delete_keeps_the_results() {
         let mut s = finding();
         (s.find, s.settings_open) = (None, true);
@@ -604,7 +621,7 @@ mod tests {
     #[test]
     fn a_card_stays_open_until_the_screen_is_about_something_else() {
         let mut s = finding();
-        let tip = || Some(tip::Tip { what: None, at: "x".into(), note: "y".into() });
+        let tip = || Some(tip::Tip { at: "x".into(), note: "y".into(), ..Default::default() });
         s.tip = tip();
         s.show(s.view.clone());
         assert!(s.tip.is_some());

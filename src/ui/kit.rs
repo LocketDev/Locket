@@ -31,6 +31,9 @@ pub fn card() -> Color { theme().card }
 pub fn track() -> Color { theme().control_track }
 pub fn good() -> Color { rune::oklch(0.78, 0.13, 152.0) }
 pub fn bad() -> Color { rune::oklch(0.74, 0.15, 32.0) }
+pub fn colour(m: crate::farm::Mark) -> Color { use crate::farm::Mark::*; match m { Good => good(), Fair => ink(), Bad => bad() } }
+/// "9:20" for a moment in a game.
+pub fn clock(secs: i64) -> String { format!("{}:{:02}", secs / 60, secs % 60) }
 /// What a price is written in, as in the game.
 pub fn gold() -> Color { tree(8000) }
 /// The light fill of whatever is chosen.
