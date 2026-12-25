@@ -1,4 +1,5 @@
-//! The window. One screen for each moment.
+//! The window. One screen for each moment: `home` outside a draft, `find` to look a champion up, `draft` while
+//! banning and picking, `build` once you're locked in and during the game, and `settings`.
 
 mod build;
 #[cfg(feature = "dev")]
@@ -27,7 +28,9 @@ use std::sync::{Arc, mpsc};
 
 const RETRY_SECS: [f64; 3] = [5.0, 15.0, 60.0];
 const RETRY_WAKE: WakeKey = WakeKey::new(1);
+/// How many times the lane plays before it stands still.
 const PLAY_LOOPS: f32 = 3.0;
+/// How often it's drawn in a second, and in a large window, where each drawing takes twice the work.
 const FRAMES: [f64; 2] = [24.0, 20.0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,13 +50,21 @@ pub struct State {
     view: View,
     settings: Settings,
     pub engine: Option<Arc<Engine>>,
+    /// Held for its icon, which goes when this drops.
     pub tray: Option<rune::Tray>,
+    /// `None` is asked for and not here yet.
     icons: RefCell<HashMap<String, Option<Image>>>,
+    /// Icons a screen wanted to draw for the first time; the next frame loads them.
     wanted: RefCell<Vec<String>>,
+    /// The art of the few champions on screen, in the order it was asked for.
     art: RefCell<Vec<(i64, Option<Pixels>)>>,
+    /// What things do, as Riot tells it. `None` is asked for and not here yet.
     told: RefCell<HashMap<What, Option<Arc<Told>>>>,
+    /// What the mouse is on.
     tip: Option<tip::Tip>,
+    /// Goes up with everything new to show, apart from the lane moving.
     news: u64,
+    /// What the last run of the view set. Rune gives the window's size divided by it.
     zoom: Cell<f32>,
     retries: HashMap<String, Retry>,
     cache: Option<ImageCache>,
@@ -61,26 +72,36 @@ pub struct State {
     tx: mpsc::Sender<Loaded>,
     rx: mpsc::Receiver<Loaded>,
     settings_open: bool,
+    /// League runs in full screen, so nothing can be shown over it.
     covered: bool,
     /// Whether switching League to Borderless worked, once asked for.
     uncovered: Option<bool>,
     boot: bool,
     delete: Delete,
+    /// The row to say who your lane opponent is, and the one to change your lane.
     ask_enemy: bool,
     ask_lane: bool,
+    /// What's typed to find a champion; `None` while you aren't looking for one. And the lane listed there.
     find: Option<String>,
     find_lane: &'static str,
+    /// The champion and the ban pressed here, over the one that's hovered in League.
     sel: i64,
     ban: i64,
+    /// What to do in the last lane looked at, and which of them is acted out.
     duel: RefCell<((i64, i64), Arc<[Answer]>)>,
     answer: usize,
+    /// The lane and answer that's playing, since when, and how far the loop is. None stands still.
     playing: (Option<((i64, i64), usize)>, f64),
     loop_at: Option<f32>,
     looks: RefCell<looks::Looks>,
+    /// Pixels to a point, and whether Windows is asked to keep things still, as of the last run of the view.
     px: Cell<f32>,
+    /// How wide the window's own three buttons are.
     buttons: Cell<f32>,
+    /// The page is scrolled down.
     moved: bool,
     calm: Cell<bool>,
+    /// A made-up draft, and where the next one comes in from its thread.
     pub demo: Option<(Draft, Step)>,
     drawn: (mpsc::Sender<(Draft, Step)>, mpsc::Receiver<(Draft, Step)>),
 }
@@ -101,12 +122,14 @@ impl State {
         else if v.statics.is_none() { Screen::Home }
         else if v.look != Look::No { Screen::Build }
         else if v.phase != Phase::Select { if self.find.is_some() { Screen::Find } else { Screen::Home } }
+        // ARAM deals the champions out, so there's nothing to pick there.
         else if v.pick.champion > 0 && (v.pick.locked || v.mode != "ranked") { Screen::Build }
         else { Screen::Draft }
     }
 
     fn enemy(&self) -> i64 { self.view.advice.versus.as_ref().map_or(0, |v| v.enemy.champion) }
 
+    /// You and the enemy whose lane is at the top of this screen.
     fn lane(&self) -> Option<(i64, i64)> {
         let me = match self.screen() { Screen::Build if self.view.mode == "ranked" => self.view.pick.champion, Screen::Draft if !self.view.advice.banning => draft::champion(self), _ => 0 };
         (me > 0 && self.enemy() > 0).then(|| (me, self.enemy()))
@@ -125,6 +148,7 @@ impl State {
         if v.pick.champion != old_pick.champion || v.pick.locked != old_pick.locked || v.phase != self.view.phase { (self.sel, self.ban, self.ask_lane) = (0, 0, false) }
         if v.pick.champion != old_pick.champion || enemy != old_enemy { self.ask_enemy = false }
         if v.phase != self.view.phase { (self.covered, self.uncovered) = (self.is_covered(), None) }
+        // A draft has begun, so what you were looking for can wait.
         if v.phase == Phase::Select { self.find = None }
         (self.view, self.tip) = (v, None);
         if self.lane() != lane { self.answer = 0 }
@@ -137,8 +161,10 @@ impl State {
         self.news += 1;
     }
 
+    /// Look a champion up in this lane, against `foe` or else whoever is met most there.
     fn browse(&mut self, champion: i64, lane: &str, foe: i64) { if let Some(e) = &self.engine { e.browse(champion, lane, foe) } }
 
+    /// The same from the search: in the lane listed there if it's played in it, else in its own.
     fn open(&mut self, champion: i64) {
         let games = self.view.lanes.as_ref().and_then(|l| l.0.get(&champion).copied()).unwrap_or_default();
         let all = games.iter().map(|g| g.0).sum::<i64>();
@@ -147,8 +173,10 @@ impl State {
         self.browse(champion, if listed { self.find_lane } else { main }, 0)
     }
 
+    /// The champion being looked up, against somebody else.
     fn look_into(&mut self, foe: i64) { let (me, lane) = (self.view.pick.champion, self.view.position.clone()); self.browse(me, &lane, foe) }
 
+    /// Buy another item in the place of one.
     fn swap(&mut self, from: i64, to: i64) {
         self.tip = None;
         self.news += 1;
@@ -190,6 +218,7 @@ impl State {
         if let Some(e) = &self.engine { e.set_style(style) }
     }
 
+    /// The first, second or third way to play, as with the buttons over the runes.
     fn choose_slot(&mut self, n: usize) -> bool {
         let (ways, pages) = (ways(&self.view), alt_pages(&self.view));
         if let Some((style, _)) = ways.get(n) { self.apply_style(style.clone()); return true }
@@ -198,6 +227,7 @@ impl State {
         true
     }
 
+    /// Back to where this screen was opened from.
     fn back(&mut self) {
         if self.settings_open { self.settings_open = false }
         else if self.view.look == Look::Browse { if let Some(e) = &self.engine { e.leave() } }
@@ -205,6 +235,7 @@ impl State {
         else if self.sel > 0 { (self.sel, self.answer, self.news) = (0, 0, self.news + 1) }
     }
 
+    /// An icon, or `None` until it's there. The first time a screen wants one is what loads it.
     fn image(&self, path: String) -> Option<Image> {
         if let Some(i) = self.icons.borrow().get(&path) { return i.clone() }
         if let Some(name) = path.strip_prefix("riot/") {
@@ -213,6 +244,7 @@ impl State {
             self.icons.borrow_mut().insert(path, Some(i.clone()));
             return Some(i)
         }
+        // A snapshot is one frame, so what's on disk is decoded for it at once.
         let now = rune::is_headless().then(|| { let i = self.cache.as_ref()?.load_scaled(statics::saved_icon(&path)?, icon_size(&path), 2.0); let _ = i.wait(); Some(i) }).flatten();
         self.icons.borrow_mut().insert(path.clone(), now.clone());
         if now.is_none() {
@@ -222,6 +254,7 @@ impl State {
         now
     }
 
+    /// A champion's art, or `None` until it's there. Without internet it stays away until the champion comes up again.
     fn art(&self, champion: i64) -> Option<Pixels> {
         if let Some(a) = self.art.borrow().iter().find(|a| a.0 == champion) { return a.1.clone() }
         let path = self.view.statics.as_ref()?.champion_art(champion)?;
@@ -235,12 +268,14 @@ impl State {
         None
     }
 
+    /// What something does, or `None` until it's read.
     fn told(&self, what: What) -> Option<Arc<Told>> {
         if let Some(t) = self.told.borrow().get(&what) { return t.clone() }
         let st = self.view.statics.clone()?;
         let web = self.engine.as_ref().map_or_else(statics::web, |e| e.web().clone());
         let keep = |all: Vec<(What, Told)>| self.told.borrow_mut().extend(all.into_iter().map(|(w, t)| (w, Some(Arc::new(t)))));
         if rune::is_headless() { keep(words::tell(&web, &st, what)); return self.told.borrow().get(&what).cloned().flatten() }
+        // The abilities of a champion come together.
         let all = if let What::Ability(c, _) = what { "PQWER".chars().map(|k| What::Ability(c, k)).collect() } else { vec![what] };
         self.told.borrow_mut().extend(all.into_iter().map(|w| (w, None)));
         let (waker, tx) = (self.waker.clone()?, self.tx.clone());
@@ -248,10 +283,12 @@ impl State {
         None
     }
 
+    /// A part of the screen that stands still while the lane moves, so that costs only itself.
     fn still(&self, name: &'static str, size: (f32, f32), build: impl FnOnce() -> El) -> El {
         rune::memo(name, (self.news, self.ask_enemy, self.ask_lane, size.0.to_bits(), size.1.to_bits()), build)
     }
 
+    /// Fetch icons off the UI thread, a few at a time.
     fn fetch_icons(&self, paths: Vec<String>) {
         let Some(waker) = self.waker.clone().filter(|_| !paths.is_empty()) else { return };
         let web = self.engine.as_ref().map_or_else(statics::web, |e| e.web().clone());
@@ -261,14 +298,17 @@ impl State {
         }
     }
 
+    /// A new made-up draft, drawn off the UI thread as it may have to ask OP.GG.
     pub fn draw(&self, step: Step) {
         let (Some(e), tx, waker) = (self.engine.clone(), self.drawn.0.clone(), self.waker.clone()) else { return };
         std::thread::spawn(move || if let Ok(d) = e.draw() { e.play(&d, step); let _ = tx.send((d, step)); if let Some(w) = waker { w() } });
     }
 }
 
+/// How large an icon is kept, in points. Runes are drawn smaller, and there are many.
 fn icon_size(path: &str) -> f32 { if path.contains("perk-images") { 44.0 } else { 60.0 } }
 
+/// The two ways to play, each with what choosing it sets: `None` for the one the popular build already is.
 fn ways(v: &View) -> Vec<(Option<Style>, Style)> {
     let (Some(b), all) = (v.build.as_deref(), &v.advice.styles) else { return vec![] };
     let usual = styles::popular(all, b.primary.first().copied().unwrap_or(0), &b.core);
@@ -277,6 +317,7 @@ fn ways(v: &View) -> Vec<(Option<Style>, Style)> {
     list
 }
 
+/// Up to two other rune pages that are played into this enemy.
 fn alt_pages(v: &View) -> Vec<Page> {
     let Some(b) = v.build.as_deref() else { return vec![] };
     let key = |primary: &[i64], sub: i64| (primary.first().copied().unwrap_or(0), sub);
@@ -313,12 +354,13 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.fetch_icons(now);
     match s.retries.values().map(|r| r.due).filter(|d| d.is_finite()).min_by(f64::total_cmp) { Some(due) => tx.wake_at_key(RETRY_WAKE, due), None => tx.cancel_wake(RETRY_WAKE) }
     let changed = play(s, clock, tx) || changed;
-    if changed { tx.instant() }
+    if changed { tx.instant() } // Rune would draw each one for most of a second more, at full speed.
     changed
 }
 
+/// Plays the lane a few times when it's a new one or another answer is pressed, and stops at the frame that says most.
 fn play(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    if rune::is_headless() { return false }
+    if rune::is_headless() { return false } // A snapshot is of the moment its scene set.
     let now = s.lane().map(|l| (l, s.answer));
     if now.is_some() && now != s.playing.0 { s.playing = (now, clock) }
     let since = clock - s.playing.1;
@@ -332,6 +374,8 @@ fn play(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
+/// Where the loop is after `since` seconds, and how long that drawing lasts. It goes in steps:
+/// otherwise each drawing would find the clock moved and ask for the next at once.
 fn frame(since: f64, each: f64) -> (f32, f64) {
     let step = (since * each).floor();
     ((step / each) as f32 / play::SECONDS % 1.0, ((step + 1.0) / each - since).max(0.004))
@@ -359,6 +403,7 @@ fn key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
     }
 }
 
+/// How high the line with the window's buttons is.
 pub const BAR: f32 = 48.0;
 
 pub fn app() -> App<State> {
@@ -371,19 +416,22 @@ pub fn app() -> App<State> {
         families: ("Barlow", "ui-monospace"),
         #[cfg(feature = "dev")]
         scenes: demo::SCENES,
+        // Next to a League client of 1280 by 720 there's just this much left.
         ..AppSpec::new("hexlite", (640.0, 720.0), State::new, view)
     })
+    // Without the graphics driver the window takes 40 MB instead of 104, for the same CPU.
     .cpu_first(CpuFirst::Only)
+    // The art runs to the top edge, with Windows' own three buttons on it.
     .titlebar(Titlebar::new(BAR))
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (w, h) = cx.window_size();
-    let (w, h) = (w * s.zoom.get(), h * s.zoom.get());
+    let (w, h) = (w * s.zoom.get(), h * s.zoom.get()); // It comes divided by the zoom the last run set.
     let room = Room::of(w);
     let screen = s.screen();
     let k = room.zoom(w, h);
-    s.px.set(cx.env().scale / s.zoom.get() * k);
+    s.px.set(cx.env().scale / s.zoom.get() * k); // This too comes with the last zoom.
     s.zoom.set(k);
     cx.zoom(k);
     s.calm.set(cx.is_reduced_motion());
@@ -391,7 +439,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.caption_color(ink());
     s.buttons.set(cx.chrome_insets().trailing);
     let width = w / k;
+    // Wider than this and the eye has to travel too far.
     let inner = (width - if room == Room::Small { 32.0 } else { 56.0 }).min(1400.0);
+    // The top reaches both edges of the window; the rest keeps its margins.
     let st = s.view.statics.as_deref();
     let demo = if s.demo.is_some() { BAR } else { 0.0 };
     let warn = notice(s);
@@ -409,21 +459,24 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let card = tip::card(s, cx, width, h / k);
     let page = page.child(col().key("body").w_full().grow(1.0).min_h(0.0).items_center().scroll(Default::default()).on_scroll_offset_state(|s: &mut State, at, tx| { let moved = at.offset[1] > 8.0; if moved == s.moved { tx.live_only() } s.moved = moved })
         .child(el().absolute(0.0, 0.0).size(width, BAR).window_drag()).child(top).child(body));
+    // Once the page moves under the window's buttons, their line is solid.
     let page = if s.moved && s.demo.is_none() { page.child(el().absolute(0.0, 0.0).size(width, BAR).fill(theme().bg).window_drag()) } else { page };
     match card { Some(c) => page.child(c), None => page }
 }
 
-const COVERED: &str = "League is in full screen, so hexlite can't show anything in game. In a game, go to Settings, Video and set Window Mode to Borderless";
-const SWITCH: &str = "hexlite can't show over League in full screen. Borderless fills your screen too";
-const SWITCHED: &str = "Done. League is on Borderless from your next game";
+const COVERED: &str = "Set League to Borderless window mode so hexlite can show in game";
+const SWITCH: &str = "hexlite can't show over full-screen League";
+const SWITCHED: &str = "League will use Borderless from your next game";
 
 fn use_borderless() -> El { text_button("borderless", "Use Borderless", |s, _| s.uncover()) }
 
+/// What went wrong or can't be done, in one line under the top. When all is well there's nothing to say.
 fn notice(s: &State) -> Option<El> {
     let v = &s.view;
     let here = s.settings.show && matches!(s.screen(), Screen::Home | Screen::Build) && v.look != Look::Browse;
     let ask = here && s.can_uncover();
     let words = match &v.note {
+        // An old build says so by itself, under your champion's name.
         Some((false, n)) if v.build.is_none() || build::old_age(n).is_none() => n.replace("OP.GG", "The build server"),
         _ if v.phase == Phase::Select && v.mode.is_empty() => "No builds for this game mode".into(),
         _ if here && s.uncovered == Some(true) => SWITCHED.into(),
@@ -438,6 +491,7 @@ fn notice(s: &State) -> Option<El> {
         .children((ask && ours).then(|| use_borderless())))
 }
 
+/// Only with `--demo`: every moment of a made-up draft, without League.
 fn demo_bar(s: &State) -> El {
     const STEPS: [(Step, &str); 6] = [(Step::Ban, "Ban"), (Step::Pick, "Pick"), (Step::Enemy, "Enemy"), (Step::Locked, "Locked in"), (Step::Game, "In game"), (Step::Aram, "ARAM")];
     let t = theme();

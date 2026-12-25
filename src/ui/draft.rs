@@ -14,6 +14,7 @@ use crate::words::What;
 use rune::{El, col, el, row};
 use std::sync::Arc;
 
+/// `high` is the window's height: whatever the lists don't need goes to the art.
 pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f32) -> (El, El) {
     let v = &s.view;
     let a = &v.advice;
@@ -62,6 +63,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
 
 pub fn here(v: &View) -> &str { if v.position.is_empty() { &v.pick.position } else { &v.position } }
 
+/// The lane you'd get with this champion, or while nobody's there, when it's strong and whom it fears.
 fn face(s: &State, st: &Statics, room: Room, width: f32, tall: f32, now: &(Choice, Record), known: &[(Choice, Record)]) -> El {
     let v = &s.view;
     let me = now.0.champion;
@@ -81,12 +83,13 @@ fn face(s: &State, st: &Statics, room: Room, width: f32, tall: f32, now: &(Choic
     lane::face_off(s, st, room, width, tall, (me, 0), || {
         let lane = lane_name(here(v));
         let hidden = if lane.is_empty() { "Which lane are you?".into() } else { format!("Enemy {} hasn't picked", lane.to_lowercase()) };
-        let tip = if known.len() < 2 || lane.is_empty() { String::new() } else if me == first { ". Your safest pick".into() } else { format!(". Safer: {}", st.champion(v.advice.late.unwrap_or(first))) };
+        let tip = if known.len() < 2 || lane.is_empty() { String::new() } else if me == first { ". Your safest pick".into() } else { format!(". {} is safer", st.champion(v.advice.late.unwrap_or(first))) };
         let say = curve.as_ref().map_or_else(|| "Your pick".into(), power::advice);
         Top { say, under: label(format!("{hidden}{tip}"), 14.0, 400.0, dim()).max_lines(1), left: left(el()), right: el(), curve, foot: lane::hardest(s, me, room) }
     })
 }
 
+/// Your lane under your name; a press changes it, for a swap.
 pub fn place(s: &State, or: &str) -> El {
     let what = lane_name(here(&s.view));
     let words = label(if what.is_empty() { or } else { what }, 13.0, 400.0, dim());
@@ -94,6 +97,7 @@ pub fn place(s: &State, or: &str) -> El {
     button(row(), "lane", "Change lane").help("Change lane").radius(4.0).hover_fill(theme().control_off).on_press(|s: &mut State| s.ask_lane = !s.ask_lane).child(words)
 }
 
+/// A ban with its reason in sight: there are only seconds to read it.
 fn ban(s: &State, st: &Statics, room: Room, b: &Ban, on: bool) -> El {
     let c = b.champion;
     let (why, more) = reason(&b.why, &|c| st.champion(c).to_string());
@@ -116,14 +120,17 @@ fn reason(why: &Why, name: &dyn Fn(i64) -> String) -> (String, String) {
 
 fn one_decimal(x: f64) -> String { let s = format!("{x:.1}"); s.strip_suffix(".0").map_or(s.clone(), str::to_string) }
 
+/// Your champions, the best for this draft first. Never empty while anything is known about you.
 fn known(s: &State) -> Vec<(Choice, Record)> {
     let v = &s.view;
     let mut all = v.advice.choices.clone();
     if all.is_empty() {
+        // Nothing for this lane, or no lane yet: still better than an empty page.
         let some = |same: bool| v.ready.iter().filter(|r| !same || r.1 == here(v)).map(|(c, _, blind)| (Choice { champion: *c, matchup: None, blind: blind.clone().filter(|_| s.enemy() == 0) }, Record::default())).collect::<Vec<_>>();
         all = some(true);
         if all.is_empty() { all = some(false) }
     }
+    // One you hover that isn't among them, or too far down, still belongs in the list.
     let hovered = v.pick.champion;
     if hovered > 0 && !v.advice.banning && !all.iter().take(5).any(|c| c.0.champion == hovered) {
         let c = all.iter().position(|c| c.0.champion == hovered).map(|i| all.remove(i)).unwrap_or_else(|| (Choice { champion: hovered, matchup: v.advice.versus.as_ref().and_then(|e| e.matchup), blind: None }, v.advice.record));
@@ -132,6 +139,7 @@ fn known(s: &State) -> Vec<(Choice, Record)> {
     all
 }
 
+/// The champion this screen is about: the one you pressed here, the one you hover in League, or the best.
 fn current(s: &State, known: &[(Choice, Record)]) -> Option<(Choice, Record)> {
     let find = |c: i64| known.iter().find(|k| k.0.champion == c).cloned();
     find(s.sel).or_else(|| find(s.view.pick.champion)).or_else(|| known.first().cloned())
@@ -139,6 +147,7 @@ fn current(s: &State, known: &[(Choice, Record)]) -> Option<(Choice, Record)> {
 
 pub fn champion(s: &State) -> i64 { current(s, &known(s)).map_or(0, |c| c.0.champion) }
 
+/// What you'd play with it: as it'll be imported for the one you hover, or as it's saved.
 pub fn build_of(s: &State, champion: i64) -> Option<Arc<Build>> {
     let v = &s.view;
     if v.pick.champion == champion && let Some(b) = v.shown() { return Some(Arc::new(b)) }
@@ -146,11 +155,12 @@ pub fn build_of(s: &State, champion: i64) -> Option<Arc<Build>> {
 }
 
 fn mine(s: &State, st: &Statics, room: Room, known: &[(Choice, Record)], on: i64) -> El {
-    if known.is_empty() { return label("Hover a champion in League and its build shows up here", 14.0, 400.0, dim()).wrap().w_full() }
+    if known.is_empty() { return label("Hover a champion in League to see its build here", 14.0, 400.0, dim()).wrap().w_full() }
     let foe = s.enemy();
-    let name = if foe > 0 { format!("Your champions, best into {} first", st.champion(foe)) } else { "Your champions, safest first".into() };
+    let name = if foe > 0 { format!("Best into {} first", st.champion(foe)) } else { "Safest first".into() };
     let t = crate::counter::team(&s.view.advice.mates);
     let count = |icon: &str, n: usize, what: &str| row().items_center().gap(3.0).help(format!("{n} on your team deal {what} damage")).child(mark(s, icon, 17.0)).child(label(n.to_string(), 14.0, 500.0, ink()));
+    // Too much of one kind and the enemy buys against it.
     let team = (on > 0 && t.physical + t.magic > 0).then(|| {
         let e = row().items_center().gap(8.0);
         let e = if room == Room::Small { e } else { e.child(label("Your team", 13.5, 400.0, dim())) };
@@ -180,6 +190,7 @@ fn choice(s: &State, st: &Statics, room: Room, c: &Choice, on: i64) -> El {
     button(e, format!("mine-{me}"), st.champion(me)).a11y_selected(on == me).hover_fill(theme().control_off).on_press(move |s: &mut State| { (s.sel, s.answer) = (me, 0); s.news += 1 })
 }
 
+/// The one rune that decides the page, and the spells.
 fn keystone(s: &State, st: &Statics, room: Room, b: &Build) -> El {
     let key = b.primary.first().copied().unwrap_or(0);
     let name = |id: i64| st.runes.get(&id).map_or("", |r| r.0.as_str());
@@ -190,6 +201,7 @@ fn keystone(s: &State, st: &Statics, room: Room, b: &Build) -> El {
     if b.rune_games >= lane::FEW { e.help(format!("{} won, {} games", percent(b.rune_games, b.rune_wins), thousands(b.rune_games))) } else { e }
 }
 
+/// Whom this champion fears in its lane, from the tables.
 pub fn hard(s: &State, champion: i64, n: usize) -> Vec<(i64, i64, i64)> {
     let v = &s.view;
     let (Some(lane), Some(lanes), Some(t)) = (crate::draft::lane(here(v)), v.lanes.as_deref(), v.advice.tables.get(&champion)) else { return vec![] };

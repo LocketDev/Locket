@@ -7,15 +7,17 @@ use rune::{Color, Cursor, El, Shape, SurfaceFit, LineCap, Path, Tx, col, el, row
 pub const LANES: [(&str, &str); 5] = [("top", "Top"), ("jungle", "Jungle"), ("mid", "Mid"), ("adc", "Bot"), ("support", "Support")];
 pub fn lane_name(lane: &str) -> &'static str { LANES.iter().find(|l| l.0 == lane).map_or("", |l| l.1) }
 
+/// How much room there is. A small window is one column, half a screen two, a full one three.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Room { Small, Half, Full }
 
 impl Room {
     pub fn of(width: f32) -> Room { if width < 760.0 { Room::Small } else if width < 1180.0 { Room::Half } else { Room::Full } }
 
+    /// Bigger windows are for looking from further away, so everything grows until the screen fills them.
     pub fn zoom(self, w: f32, h: f32) -> f32 {
         let (fits_w, fits_h) = match self { Room::Small => return 1.0, Room::Half => (780.0, 780.0), Room::Full => (1240.0, 640.0) };
-        ((w / fits_w).min(h / fits_h).clamp(1.0, 1.8) * 20.0 + 0.01).floor() / 20.0
+        ((w / fits_w).min(h / fits_h).clamp(1.0, 1.8) * 20.0 + 0.01).floor() / 20.0 // A hair more, so 1.19999 stays 1.2.
     }
 }
 
@@ -26,9 +28,12 @@ pub fn card() -> Color { theme().card }
 pub fn track() -> Color { theme().control_track }
 pub fn good() -> Color { rune::oklch(0.78, 0.13, 152.0) }
 pub fn bad() -> Color { rune::oklch(0.74, 0.15, 32.0) }
+/// What a price is written in, as in the game.
 pub fn gold() -> Color { tree(8000) }
+/// The light fill of whatever is chosen.
 pub fn light() -> Color { rune::oklch(0.90, 0.005, 265.0) }
 
+/// A rune tree's own colour, as in the League client. Nothing else in the window uses these.
 pub fn tree(style: i64) -> Color {
     match style {
         8100 => rune::oklch(0.72, 0.15, 22.0),
@@ -41,6 +46,7 @@ pub fn tree(style: i64) -> Color {
 
 pub fn label(s: impl Into<String>, size: f32, weight: f32, color: Color) -> El { text(s.into()).font(TextStyle::new(size, weight)).color(color) }
 pub fn title(s: impl Into<String>) -> El { label(s, 13.0, 500.0, dim()) }
+/// Text that takes the room left in a row and ends in "…" when that's too little.
 pub fn fill_line(s: impl Into<String>, size: f32, weight: f32, color: Color) -> El { label(s, size, weight, color).grow(1.0).min_w(0.0).max_lines(1) }
 
 pub fn section(name: impl Into<String>, body: El) -> El { col().gap(6.0).child(title(name)).child(body) }
@@ -57,23 +63,31 @@ pub fn icon(s: &State, path: Option<String>, name: &str, size: f32, radius: f32)
     pic(s, path, size, radius).role("img").label(name.to_string()).help(name.to_string())
 }
 
+/// A champion's face.
 pub fn face(s: &State, champion: i64, size: f32) -> El {
     let Some(st) = &s.view.statics else { return el().size(size, size) };
     icon(s, st.champion_icon(champion), st.champion(champion), size, size / 5.5)
 }
 
+/// One of the icons inside the exe, such as `rank-gold`.
 pub fn mark(s: &State, name: &str, size: f32) -> El { pic(s, Some(format!("riot/{name}")), size, 0.0) }
 
+/// A few faces in a row.
 pub fn faces(s: &State, all: &[i64], size: f32) -> El { row().gap(size / 6.0).children(all.iter().map(|&c| face(s, c, size)).collect::<Vec<_>>()) }
 
+/// How high every row with a champion in it is, and what's between two of them.
 pub const ROW: f32 = 62.0;
 pub const GAP: f32 = 6.0;
+/// The line over a group, with something at its end.
 pub const HEAD: f32 = 36.0;
 
+/// The height of `n` rows under their heading.
 pub fn rows_high(n: usize) -> f32 { HEAD + n as f32 * (ROW + GAP) - GAP }
 
+/// A group's name, and something at the end of that line.
 pub fn heading(name: impl Into<String>, end: Option<El>) -> El { row().w_full().h(HEAD).items_center().gap(8.0).child(title(name).max_lines(1).grow(1.0).min_w(0.0)).children(end) }
 
+/// The row for a champion: its face, its name with one line under it, and what's said at the end. The chosen one has a pale edge.
 pub fn person(s: &State, room: Room, champion: i64, under: El, end: Vec<El>, on: bool) -> El {
     let small = room == Room::Small;
     let name = s.view.statics.as_ref().map_or("", |st| st.champion(champion));
@@ -84,6 +98,7 @@ pub fn person(s: &State, room: Room, champion: i64, under: El, end: Vec<El>, on:
 
 pub fn under(words: impl Into<String>) -> El { label(words, 13.5, 400.0, dim()).max_lines(1) }
 
+/// Things in even columns, a line at a time.
 pub fn columns(all: Vec<El>, across: usize, gap: f32) -> El {
     let mut lines: Vec<Vec<El>> = vec![];
     for e in all { if lines.last().is_none_or(|l| l.len() == across) { lines.push(vec![]) } if let Some(l) = lines.last_mut() { l.push(e) } }
@@ -99,10 +114,12 @@ pub fn thousands(n: i64) -> String {
     d.char_indices().flat_map(|(i, c)| (i > 0 && (d.len() - i) % 3 == 0).then_some(',').into_iter().chain([c])).collect()
 }
 
+/// Something to press: the hand, the focus ring and its name for screen readers.
 pub fn button(e: El, key: impl Into<String>, name: impl Into<String>) -> El {
     e.key(key.into()).role("button").label(name.into()).focusable(true).focus_ring(2.0, 2.0, light()).cursor(Cursor::Pointer)
 }
 
+/// A few choices side by side, one of them on.
 pub fn tabs(key: &'static str, items: &[(&'static str, &'static str)], on: &str, press: fn(&mut State, &'static str)) -> El {
     let t = theme();
     row().key(key).w_full().px(3.0).py(3.0).radius(8.0).fill(t.control_track).children(items.iter().map(|&(id, name)| {
@@ -112,6 +129,7 @@ pub fn tabs(key: &'static str, items: &[(&'static str, &'static str)], on: &str,
     }).collect::<Vec<_>>())
 }
 
+/// The lanes to choose from, with League's own icon for each.
 pub fn lane_tabs(s: &State, on: &str, press: fn(&mut State, &'static str)) -> El {
     let t = theme();
     row().key("lanes").w_full().px(3.0).py(3.0).radius(8.0).fill(card()).children(LANES.iter().map(|&(id, name)| {
@@ -121,6 +139,7 @@ pub fn lane_tabs(s: &State, on: &str, press: fn(&mut State, &'static str)) -> El
     }).collect::<Vec<_>>())
 }
 
+/// Where a champion's name is typed. The window's keys go into it, so it needs no text field of its own.
 pub fn search(typed: Option<&str>, closed: bool) -> El {
     let c = dim();
     let glass = Shape::new().stroke_path(&circle(8.0, 8.0, 5.6), 1.9, LineCap::Round, c).line([12.2, 12.2], [16.5, 16.5], 2.0, LineCap::Round, c);
@@ -185,6 +204,7 @@ mod tests {
         for w in (420..3840).step_by(4) { for h in (420..2160).step_by(20) {
             let (w, h) = (w as f32, h as f32);
             let k = Room::of(w).zoom(w, h);
+            // As the view reads it back: divided by the zoom, then multiplied again.
             let (again_w, again_h) = (w / k * k, h / k * k);
             assert_eq!(Room::of(again_w).zoom(again_w, again_h), k, "{w} x {h}");
         } }

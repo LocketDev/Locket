@@ -1,4 +1,4 @@
-//! The hover card.
+//! The card next to an item, rune, spell or ability while the mouse is on it: what it does.
 
 use super::State;
 use super::kit::*;
@@ -7,27 +7,31 @@ use crate::riot;
 use rune::{Color, Cx, El, col, el, row};
 
 #[derive(Clone)]
-pub struct Tip { pub what: Option<What>, pub at: String, pub note: String }
+pub struct Tip { /** Without one it's only words. */ pub what: Option<What>, /** The key of what the mouse is on. */ pub at: String, /** Why it's in this build, if there's something to say. */ pub note: String }
 
 const WIDE: f32 = 290.0;
 
+/// Tells what this is while the mouse is on it. `place` keeps the same item in two places apart.
 pub fn about(e: El, what: What, place: &str, note: impl Into<String>) -> El {
     hover(e, Tip { what: Some(what), at: format!("{place} {what:?}"), note: note.into() })
 }
 
+/// The same card with only words in it.
 pub fn saying(e: El, place: &str, words: impl Into<String>) -> El { hover(e, Tip { what: None, at: place.into(), note: words.into() }) }
 
 fn hover(e: El, tip: Tip) -> El {
     e.key(tip.at.clone()).on_hover_change(move |s: &mut State, on, tx| {
-        tx.instant();
+        tx.instant(); // Or every change is drawn for most of a second more.
         if on { s.tip = Some(tip.clone()) } else if s.tip.as_ref().is_some_and(|t| t.at == tip.at) { s.tip = None }
     })
 }
 
+/// `w` and `h` are the window's, `k` its zoom.
 pub fn card(s: &State, cx: &mut Cx<State>, w: f32, h: f32) -> Option<El> {
     let (tip, st) = (s.tip.as_ref()?, s.view.statics.as_deref()?);
     let [x, y, wide, _] = cx.layout(&tip.at)?;
     let tall = cx.layout_size("tip").map_or(160.0, |s| s[1]);
+    // Beside it, on the side with room, and never over the edge.
     let left = if x + wide + 10.0 + WIDE <= w - 8.0 { x + wide + 10.0 } else { x - 10.0 - WIDE }.clamp(8.0, (w - WIDE - 8.0).max(8.0));
     let top = (y - 8.0).min(h - tall - 8.0).max(8.0);
     let look = |all: El| all.key("tip").absolute(left, top).w(WIDE).px(14.0).py(12.0).gap(5.0).radius(8.0).fill(rune::oklch(0.24, 0.006, 265.0)).border(1.0, Color::WHITE.alpha(0.10)).shadow(10.0, 30.0, Color::BLACK.alpha(0.55));
@@ -40,6 +44,7 @@ pub fn card(s: &State, cx: &mut Cx<State>, w: f32, h: f32) -> Option<El> {
         (None, What::Spell(id)) => st.spells.get(&id).map_or(String::new(), |r| r.0.clone()),
         (None, What::Ability(c, k)) => format!("{} {k}", st.champion(c)),
     };
+    // The price or the cooldown, with the game's own icon for it.
     let side = match (&told, what) {
         (_, What::Item(id)) => st.gold(id).filter(|g| *g > 0).map(|g| ("stat-gold", thousands(g), gold())),
         (Some(t), _) if !t.cooldown.is_empty() => Some(("stat-haste", format!("{} s", t.cooldown), ink())),

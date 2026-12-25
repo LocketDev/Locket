@@ -1,4 +1,5 @@
 //! How the lane goes: both champions face to face, with who's stronger at each level between them.
+//! They act out what to do about each other's abilities.
 
 use super::{State, draft};
 use super::kit::*;
@@ -14,12 +15,15 @@ use crate::statics::Statics;
 use crate::words::What;
 use rune::{Color, El, Pixels, col, el, row};
 
+/// Under `FEW` a verdict says little; under `TOO_FEW` there's nothing to say.
 pub const FEW: i64 = 100;
 pub const TOO_FEW: i64 = 30;
 
 pub fn percent(games: i64, wins: i64) -> String { format!("{:.1}%", 100.0 * wins as f64 / games.max(1) as f64) }
 
+/// The word for a matchup and its colour.
 pub fn verdict(m: Option<Matchup>) -> (&'static str, Color) {
+    // Even, going by the champions, while these few games say otherwise: no word would be true.
     let torn = |m: &Matchup| m.verdict == Some(Verdict::Even) && (m.wins as f64 / m.games.max(1) as f64 - 0.5).abs() >= 0.04;
     match m {
         Some(m) if m.games >= FEW && !torn(&m) => match m.verdict { Some(Verdict::Good) => ("Good", good()), Some(Verdict::Hard) => ("Hard", bad()), _ => ("Even", ink()) },
@@ -28,16 +32,20 @@ pub fn verdict(m: Option<Matchup>) -> (&'static str, Color) {
     }
 }
 
+/// The number under the word.
 pub fn odds(m: Option<Matchup>) -> String {
     match m { Some(m) if m.games >= TOO_FEW => format!("{} of {}", percent(m.games, m.wins), thousands(m.games)), _ => "Too few games".into() }
 }
 
+/// You against the enemy laner over the levels, or against the average champion while nobody's known.
 pub fn curve_of(champion: i64, enemy: i64, m: Option<Matchup>) -> Option<Curve> {
     Some(power::curve(power::power(champion)?, power::power(enemy), m.map_or(0.0, |m| m.edge())))
 }
 
+/// A colour as bytes.
 pub fn bytes(c: Color) -> [u8; 3] { [c.r, c.g, c.b].map(|v| ((if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }) * 255.0).round() as u8) }
 
+/// Green and high where you're stronger, red and low where they are, grey where it's even.
 fn light_of(s: &State, c: &Curve, w: f32, h: f32, line: f32, fade: bool) -> El {
     let px = s.px.get();
     let (pw, ph) = ((w * px).round().max(1.0) as u32, (h * px).round().max(1.0) as u32);
@@ -47,11 +55,13 @@ fn light_of(s: &State, c: &Curve, w: f32, h: f32, line: f32, fade: bool) -> El {
     match p { Some(p) => e.pixels(&p), None => e }
 }
 
+/// The curve small enough for a list.
 pub fn spark(s: &State, c: &Curve, w: f32, h: f32) -> El {
     let say = power::advice(c);
     light_of(s, c, w, h, 2.0, false).role("img").label(say.clone()).help(say)
 }
 
+/// "level 6, level 9 and the first item"
 fn jumps(p: &Power) -> String {
     let mut all = p.spikes.clone();
     all.sort_by(|a, b| a.at().total_cmp(&b.at()));
@@ -59,13 +69,14 @@ fn jumps(p: &Power) -> String {
     match all.split_last() { Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")), Some((last, _)) => last.clone(), None => String::new() }
 }
 
+/// The curve with the levels where it turns, the same ones as in the sentence. The rest is on hover.
 fn graph(s: &State, st: &Statics, c: &Curve, (me, foe): (i64, i64), w: f32, h: f32) -> El {
     const Z: f32 = 26.0;
     let l = power::light(c);
     let name = |c: i64| if c > 0 { st.champion(c) } else { "the average champion" };
-    let mut wave = light_of(s, c, w, h, 3.0, true).help(format!("{} against {}, level 1 to 18", name(me), name(foe))).help_row("Green: you're stronger. Red: they are. Grey: even");
+    let mut wave = light_of(s, c, w, h, 3.0, true).help(format!("{} against {}, level 1 to 18", name(me), name(foe))).help_row("Green means you're stronger, red means they are, grey means even");
     for (who, c) in [("You", me), ("They", foe)] { if let Some(p) = power::power(c) { wave = wave.help_row(format!("{who} jump with {}", jumps(p))) } }
-    let mut e = el().size(w, h).role("img").label(power::advice(c)).child(wave.help_row("An estimate, not a statistic").absolute(0.0, 0.0));
+    let mut e = el().size(w, h).role("img").label(power::advice(c)).child(wave.absolute(0.0, 0.0));
     let mut last = -99.0_f32;
     for t in l.turns {
         let x = ((t as f32 - 1.0) / 17.0 * w).max(last + Z + 2.0);
@@ -76,10 +87,13 @@ fn graph(s: &State, st: &Statics, c: &Curve, (me, foe): (i64, i64), w: f32, h: f
     e
 }
 
+/// How high a lane is: it takes some of what a high window has to spare.
 pub fn tall(room: Room, high: f32) -> f32 {
     match room { Room::Small => (high * 0.41).clamp(240.0, 310.0), Room::Half => (high * 0.38).clamp(280.0, 340.0), Room::Full => (high * 0.42).clamp(280.0, 340.0) }
 }
 
+/// A champion's art that runs out into the page towards the middle and at the bottom, for a place `w` wide. `left` is the side it stands on.
+/// There's more of it outside that place. The face stands in until the art is there. It comes with its size, in whole pixels of the screen.
 fn portrait(s: &State, champion: i64, w: f32, h: f32, left: bool, mood: Mood) -> Option<El> {
     let art = s.art(champion);
     let id = if art.is_some() { champion } else { -champion };
@@ -91,10 +105,12 @@ fn portrait(s: &State, champion: i64, w: f32, h: f32, left: bool, mood: Mood) ->
     Some(el().size(pw as f32 / px, ph as f32 / px).pixels(&p))
 }
 
+/// The same, standing still in a place of its own.
 fn stand(s: &State, champion: i64, w: f32, h: f32, left: bool) -> El {
     el().size(w, h).children(portrait(s, champion, w, h, left, PLAIN).map(|p| p.absolute(if left { -w * OVER } else { 0.0 }, 0.0)))
 }
 
+/// Darkens the art behind the window's buttons.
 fn corner(s: &State, width: f32) -> Option<El> {
     let (px, page) = (s.px.get(), bytes(theme().bg));
     let (w, h) = ((320.0 * px).round() as u32, (super::BAR * px).round() as u32);
@@ -102,8 +118,10 @@ fn corner(s: &State, width: f32) -> Option<El> {
     Some(el().absolute(width - w as f32 / px, 0.0).size(w as f32 / px, h as f32 / px).pixels(&p))
 }
 
-pub struct Top { pub say: String, pub under: El, pub left: El, pub right: El, pub curve: Option<Curve>, pub foot: Option<El> }
+/// What the top of a screen says.
+pub struct Top { pub say: String, pub under: El, pub left: El, pub right: El, pub curve: Option<Curve>, /** At the bottom, while there's no enemy. */ pub foot: Option<El> }
 
+/// Where things are in the top. One unit of `play` is `k` points, and the champions stand where their art is strongest.
 struct Place { w: f32, h: f32, art: f32, pad: f32, k: f32, edge: f32, band: f32, roomy: bool }
 
 impl Place {
@@ -114,10 +132,13 @@ impl Place {
     }
     fn stage(&self) -> f32 { self.w / self.k }
     fn home(&self, who: Who) -> f32 { if who == Who::Me { self.edge } else { self.stage() - self.edge } }
+    /// `band` is the height they act at, clear of the words in a low window too. Low things stay out of the words, and high ones out of the curve.
     fn y(&self, y: f32) -> f32 { self.band + (y - play::Y) * self.k * if y > play::Y { 0.22 } else { 0.72 } }
+    /// The left of something `w` wide at the outer edge, `x` further in.
     fn outer(&self, who: Who, w: f32, x: f32) -> f32 { if who == Who::Me { self.pad + x } else { self.w - self.pad - x - w } }
 }
 
+/// Both champions face to face, with the lane between them. Without an enemy there's only you.
 pub fn face_off(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me, foe): (i64, i64), top: impl FnOnce() -> Top) -> El {
     let small = room == Room::Small;
     let chart = |c: &Option<Curve>, w: f32, h: f32| c.as_ref().filter(|_| h >= 28.0).map(|c| graph(s, st, c, (me, foe), w, h));
@@ -128,6 +149,7 @@ pub fn face_off(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me,
         let words = col().gap(if small { 1.0 } else { 3.0 }).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under);
         let x = art_w * 0.9;
         let w = width - x - pad;
+        // Between the words and what's at the bottom.
         let rest = high - up - size * 1.25 - 34.0 - if t.foot.is_some() { 62.0 } else { 14.0 };
         let graph = chart(&t.curve, w, rest.min(if width > 1000.0 { 110.0 } else { 170.0 }));
         return el().size(width, high).child(stand(s, me, art_w, high, true).absolute(0.0, 0.0))
@@ -144,6 +166,7 @@ pub fn face_off(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me,
         let t = top();
         let (x, y) = (at.art * 0.86, if small { 60.0 } else { 66.0 });
         el().size(width, high)
+            // Its ends lie over the soft inner sides of the portraits.
             .children(chart(&t.curve, width - 2.0 * x + 68.0, high - y - if small { 163.0 } else { 167.0 }).map(|g| g.absolute(((x - 34.0) * s.px.get()).round() / s.px.get(), y)))
             .child(col().absolute(0.0, 9.0).w(width).items_center().gap(1.0).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under))
             .child(row().absolute(at.pad, high - 69.0).size(width - 2.0 * at.pad, 60.0).items_end().child(t.left).child(el().grow(1.0)).child(t.right))
@@ -152,6 +175,8 @@ pub fn face_off(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me,
     el().size(width, high).child(behind(s, &at, me, foe, &marks).absolute(0.0, 0.0)).children(corner(s, width)).child(still.absolute(0.0, 0.0)).child(before(s, st, &at, me, foe, &marks, p).absolute(0.0, 0.0))
 }
 
+/// The answer being played, and the others in one quiet row: a press plays one, or the same again.
+/// The longer tip for the matchup, where there is one, is on hover.
 fn words(s: &State, st: &Statics, foe: i64, all: &[Answer], small: bool) -> El {
     let on = s.answer.min(all.len() - 1);
     let colour = |a: &Answer| match a.tone { Tone::In => good(), Tone::Out => bad(), _ => ink() };
@@ -167,18 +192,22 @@ fn words(s: &State, st: &Statics, foe: i64, all: &[Answer], small: bool) -> El {
     col().items_center().child(main).child(row().h(24.0).mt(4.0).gap(18.0).items_center().children(others))
 }
 
+/// Under the words: the champions, and the ground one of you can't stand on.
 fn behind(s: &State, at: &Place, me: i64, foe: i64, marks: &[Mark]) -> El {
     let mut out = el().size(at.w, at.h);
     let px = s.px.get();
     let whole = |v: f32| (v * px).round() / px;
     let person = |who: Who, x: f32, y: f32, size: f32, a: f32, mood: Mood| {
         let mine = who == Who::Me;
+        // They lean where they'd walk: a whole portrait crossing the window would be a lot to look at.
         let far = (x - at.home(who)) * at.k;
         let dx = (far.abs() * 0.36).min(at.art * (OVER - 0.03)).copysign(far);
+        // In a few steps, as each size is a picture of its own. A large window leaves it out: those would take too much memory.
         let z = if at.w * px > 1300.0 { 1.0 } else { (size * 30.0).round() / 30.0 };
         let (ox, oy) = looks::anchor(mine);
         let (cx, cy) = (if mine { at.art * 0.4 } else { at.w - at.art * 0.4 } + dx, at.h * oy + (y - play::Y) * at.k * 0.30);
         let e = portrait(s, if mine { me } else { foe }, at.art * z, at.h * z, mine, mood)?;
+        // The art never comes loose from the top of the window.
         Some(e.absolute(whole(cx - ox * at.art * (1.0 + OVER) * z), whole(cy - oy * at.h * z).min(0.0)).opacity(a.clamp(0.0, 1.0)))
     };
     for m in marks {
@@ -189,6 +218,7 @@ fn behind(s: &State, at: &Place, me: i64, foe: i64, marks: &[Mark]) -> El {
     }
     for m in marks {
         out = match *m {
+            // Over the real one, or that would hide it.
             Mark::Ghost { who, x, y, a } => out.children(person(who, x, y, 1.0, a * 0.5, PLAIN)),
             Mark::Zone { from, to, bad, a } => {
                 let side = if from <= 1.0 { Side::Left } else if to >= at.stage() - 1.0 { Side::Right } else { Side::Middle };
@@ -202,6 +232,7 @@ fn behind(s: &State, at: &Place, me: i64, foe: i64, marks: &[Mark]) -> El {
 
 fn made(s: &State, look: Pic, make: impl FnOnce() -> Option<looks::Picture>) -> Option<Pixels> { s.looks.borrow_mut().get(look, make) }
 
+/// Over the words: abilities on the move, what each side still has, and their life.
 fn before(s: &State, st: &Statics, at: &Place, me: i64, foe: i64, marks: &[Mark], p: f32) -> El {
     let champion = |who: Who| if who == Who::Me { me } else { foe };
     let square = |x: f32, y: f32, z: f32| el().absolute(x - z / 2.0, y - z / 2.0).size(z, z);
@@ -230,6 +261,7 @@ fn before(s: &State, st: &Statics, at: &Place, me: i64, foe: i64, marks: &[Mark]
             Mark::Ready { who, key, second, on, held, used, secs, left, fill } => {
                 const Z: f32 = 30.0;
                 if on {
+                    // While it's on, it's on them.
                     let lean = marks.iter().find_map(|m| match m { Mark::Champion { who: w, x, .. } if *w == who => Some(x - at.home(who)), _ => None }).unwrap_or(0.0);
                     let x = (at.home(who) + if who == Who::Me { 6.0 } else { -6.0 } + lean * 0.36) * at.k;
                     let z = 62.0 * (1.0 + 0.04 * (p * 60.0).sin()) * if at.roomy { 1.15 } else { 1.0 };
@@ -237,7 +269,7 @@ fn before(s: &State, st: &Statics, at: &Place, me: i64, foe: i64, marks: &[Mark]
                 }
                 let c = champion(who);
                 let icon = path(s, st, c, key).and_then(|p| Some((s.image(p.clone())?, p)));
-                let named = icon.is_none();
+                let named = icon.is_none(); // The letter stands in for the icon.
                 let grey = icon.filter(|_| used).and_then(|(i, path)| made(s, Pic::Used(path), || i.pixels().to_rgba().map(|(w, h, p)| looks::used((w, h, &p)))));
                 let pic = match grey { Some(p) => el().size(Z, Z).radius(5.0).pixels(&p), None if named && secs > 0 => el().size(Z, Z).fill(theme().control_off), None => ability(s, st, c, key, Z) };
                 let mut e = el().size(Z, Z).child(el().size(Z, Z).clip_rounded(5.0).child(pic.opacity(if used { 0.75 } else if held { 0.5 } else { 1.0 })).children(fill.map(|f| el().absolute(0.0, 0.0).size(Z, Z * (1.0 - f)).fill(Color::BLACK.alpha(0.72)))));
@@ -262,23 +294,27 @@ fn before(s: &State, st: &Statics, at: &Place, me: i64, foe: i64, marks: &[Mark]
     out
 }
 
+/// One champion's art behind a heading, for screens that aren't about a lane yet.
 pub fn hero(s: &State, room: Room, width: f32, high: f32, champion: i64, say: &str, under: El) -> El {
     let small = room == Room::Small;
     let (pad, h) = (if small { 16.0 } else { 28.0 }, if champion == 0 { 150.0 } else { high });
+    // Wide enough to fill the top, without cutting off more of the art than it has to.
     let w = (h * 2.6).clamp(width * 0.42, width * 0.62);
     let e = el().size(width, h);
     let e = if champion > 0 { e.child(stand(s, champion, w, h, false).absolute(width - w, 0.0)).children(corner(s, width)) } else { e };
     e.child(col().absolute(pad, 0.0).size(width - 2.0 * pad, h - 12.0).justify_end().gap(3.0).child(label(say, if small { 26.0 } else { 32.0 }, 600.0, ink()).max_lines(1)).child(under))
 }
 
+/// The enemy laner's name. A question mark while it's only a guess; where the enemies aren't on screen a press asks who it is.
 pub fn foe_name(st: &Statics, enemy: i64, likely: bool, room: Room, ask: bool) -> El {
-    let e = if ask { button(col(), "enemy", "Change lane opponent").help("Not your lane? Press to change").radius(6.0).hover_brightness(1.15).on_press(|s: &mut State| s.ask_enemy = !s.ask_enemy) } else { col() }.items_end().gap(0.0);
+    let e = if ask { button(col(), "enemy", "Change lane opponent").help("Press to change the lane opponent").radius(6.0).hover_brightness(1.15).on_press(|s: &mut State| s.ask_enemy = !s.ask_enemy) } else { col() }.items_end().gap(0.0);
     let ask = (!likely).then(|| row().size(20.0, 20.0).radius(10.0).center().fill(light()).child(label("?", 13.0, 600.0, theme().bg)));
     e.child(row().items_center().gap(6.0).children(ask).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1))).child(label("Your lane", 13.0, 400.0, dim()))
 }
 
 pub fn name_size(room: Room) -> f32 { if room == Room::Small { 21.0 } else { 27.0 } }
 
+/// The enemies, to say which one is in your lane. In champ select the hover tells which ability of theirs to respect.
 pub fn foes(s: &State, size: f32) -> Option<El> {
     let (a, browsing) = (&s.view.advice, s.view.look == Look::Browse);
     let st = s.view.statics.as_deref().filter(|_| !a.enemies.is_empty() && s.view.mode == "ranked")?;
@@ -287,17 +323,19 @@ pub fn foes(s: &State, size: f32) -> Option<El> {
     let faces = a.enemies.iter().take(5).map(|&c| {
         let e = button(row(), format!("foe-{c}"), st.champion(c)).size(size, size).radius(size / 5.5).hover_brightness(1.2).on_press(move |s: &mut State| s.choose_enemy(c)).child(face(s, c, size));
         let e = if s.enemy() == c { e.outline(2.0, 1.5, light()) } else { e };
-        match cards::respect(c).filter(|_| !browsing) { Some(k) => about(e, What::Ability(c, k), "team", "The one to watch for in fights"), None => e }
+        match cards::respect(c).filter(|_| !browsing) { Some(k) => about(e, What::Ability(c, k), "team", "Watch for this in fights"), None => e }
     }).collect::<Vec<_>>();
     Some(row().items_center().gap(7.0).child(label(ask, 13.5, 400.0, dim()).mr(2.0)).children(faces))
 }
 
+/// The same while picking, only when it's not clear or you ask to change it.
 pub fn opponents(s: &State) -> Option<El> {
     let sure = s.view.advice.versus.as_ref().is_some_and(|v| v.enemy.likely);
     if sure && !s.ask_enemy || s.enemy() == 0 { return None }
     Some(row().w_full().h(36.0).items_center().child(foes(s, 34.0)?))
 }
 
+/// Whom this champion doesn't want to see in its lane.
 pub fn fears(s: &State, me: i64, n: usize) -> Vec<i64> {
     let hard: Vec<i64> = draft::hard(s, me, n).into_iter().map(|h| h.0).collect();
     if !hard.is_empty() { return hard }
@@ -305,6 +343,7 @@ pub fn fears(s: &State, me: i64, n: usize) -> Vec<i64> {
     blind.map_or(vec![], |b| b.fears.iter().copied().take(n).collect())
 }
 
+/// The same in one line, with how many of those games are won.
 pub fn hardest(s: &State, me: i64, room: Room) -> Option<El> {
     let small = room == Room::Small;
     let (n, z) = if small { (3, 28.0) } else { (4, 34.0) };
@@ -315,8 +354,10 @@ pub fn hardest(s: &State, me: i64, room: Room) -> Option<El> {
 
 fn path(s: &State, st: &Statics, champion: i64, key: char) -> Option<String> { st.ability(champion, key).or_else(|| s.told(What::Ability(champion, key))?.icon.clone()) }
 
+/// Whether an ability's icon is there.
 pub fn drawn(s: &State, st: &Statics, champion: i64, key: char) -> bool { path(s, st, champion, key).is_some_and(|p| s.image(p).is_some()) }
 
+/// An ability's icon, or its key until that's there.
 pub fn ability(s: &State, st: &Statics, champion: i64, key: char, size: f32) -> El {
     match path(s, st, champion, key).filter(|p| s.image(p.clone()).is_some()) {
         Some(p) => pic(s, Some(p), size, 5.0),
@@ -325,6 +366,7 @@ pub fn ability(s: &State, st: &Statics, champion: i64, key: char, size: f32) -> 
 }
 
 
+/// Your own note for this matchup.
 pub fn note(s: &State) -> Option<El> {
     let words = s.view.advice.note.as_deref().filter(|n| !n.is_empty() && s.enemy() > 0)?;
     Some(section("Your note", label(words, 14.5, 500.0, ink()).wrap().max_lines(3).w_full()).w_full())

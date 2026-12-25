@@ -1,4 +1,4 @@
-//! The rune board.
+//! The rune page the way the client shows it: every rune in its own place, the chosen ones lit and joined.
 
 use super::kit::*;
 use super::lane::{TOO_FEW, percent};
@@ -24,11 +24,13 @@ fn shard(id: i64) -> (&'static str, &'static str) {
     }
 }
 
+/// The tree a rune belongs to, from the folder of its icon. Three sit under another tree's in Riot's files.
 fn style_of(icon: &str, id: i64) -> Option<i64> {
     if let Some(s) = match id { 8410 => Some(8300), 8299 => Some(8000), 8242 => Some(8400), _ => None } { return Some(s) }
     match icon.strip_prefix("perk-images/Styles/")?.split('/').next()? { "Precision" => Some(8000), "Domination" => Some(8100), "Sorcery" => Some(8200), "Inspiration" => Some(8300), "Resolve" => Some(8400), _ => None }
 }
 
+/// One row of a tree: the runes in the client's order, and which one is chosen.
 fn tree_row(st: &Statics, style: i64, row: usize, chosen: &[i64]) -> (Vec<i64>, Option<usize>) {
     let mut ids: Vec<i64> = st.runes.iter().filter(|(id, r)| r.2 == row && **id != style && style_of(&r.1, **id) == Some(style)).map(|(id, _)| *id).collect();
     ids.sort_by_key(|id| (st.rune_place.get(id).copied(), *id));
@@ -38,8 +40,9 @@ fn tree_row(st: &Statics, style: i64, row: usize, chosen: &[i64]) -> (Vec<i64>, 
     (ids, at)
 }
 
-struct Line { icons: Vec<(Option<i64>, Option<String>, String)>, at: Option<usize>, y: f32, on: f32, off: f32 }
+struct Line { /** The rune, unless it's a shard, with its icon and name. */ icons: Vec<(Option<i64>, Option<String>, String)>, at: Option<usize>, y: f32, on: f32, off: f32 }
 
+/// A column of the board. The chosen ones are joined by a line in the tree's colour.
 fn column(s: &State, lines: &[Line], from: Option<[f32; 2]>, w: f32, h: f32, colour: Option<Color>) -> El {
     let x = |i: usize, n: usize| (i as f32 + 0.5) * w / n as f32;
     let mut out = el().size(w, h);
@@ -51,7 +54,9 @@ fn column(s: &State, lines: &[Line], from: Option<[f32; 2]>, w: f32, h: f32, col
         for (i, (id, path, name)) in l.icons.iter().enumerate() {
             let on = l.at == Some(i);
             let z = if on { l.on } else { l.off };
+            // A rune has a card with what it does; a shard is only its name.
             let e = if id.is_some() { pic(s, path.clone(), z, z / 2.0).role("img").label(name.clone()) } else { icon(s, path.clone(), name, z, z / 2.0) };
+            // Its own ground, so that the line ends at the edge of the rune.
             let e = if on { let ground = el().size(z, z).radius(z / 2.0).fill(card()).child(e); if colour.is_some() && z < 40.0 { ground.outline(2.0, 0.0, colour.unwrap_or(ink())) } else { ground } } else { e.opacity(0.3) };
             let e = match id { Some(id) => about(e, What::Rune(*id), "rune", ""), None => e };
             out = out.child(e.absolute(x(i, l.icons.len()) - z / 2.0, l.y - z / 2.0));
@@ -60,6 +65,7 @@ fn column(s: &State, lines: &[Line], from: Option<[f32; 2]>, w: f32, h: f32, col
     out
 }
 
+/// `u` is how big: 1 in a small window.
 pub fn board(s: &State, st: &Statics, b: &Build, width: f32, u: f32) -> El {
     let name = |id: i64| st.runes.get(&id).map_or("", |r| r.0.as_str());
     let rune = |id: i64| (Some(id), st.rune_icon(id), name(id).to_string());
@@ -86,8 +92,11 @@ pub fn board(s: &State, st: &Statics, b: &Build, width: f32, u: f32) -> El {
     col().w(width).px(pad).pt(10.0).pb(8.0).gap(4.0).radius(12.0).fill(card()).child(names).child(maps)
 }
 
+/// How many builds there are to choose from.
 pub fn count(v: &View) -> usize { let ways = ways(v).len(); if ways > 0 { ways } else { 1 + alt_pages(v).len() } }
 
+/// The builds to choose from, the most used first: the champion's two ways to play, or the pages played into this enemy.
+/// A press picks one, and puts it into League if you're locked in.
 pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool) -> El {
     let v = &s.view;
     let name = |id: i64| st.runes.get(&id).map_or("", |r| r.0.as_str());
