@@ -87,11 +87,9 @@ const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
 /// Whether Windows starts this exe, and not one that has since moved.
-#[allow(dead_code)]
 pub fn starts_with_windows() -> bool { command().is_some_and(|c| started(RUN, "hexlite").as_deref() == Some(c.as_str())) }
 
 /// Start in the tray when the user logs in, or no longer.
-#[allow(dead_code)]
 pub fn start_with_windows(on: bool) -> bool { let c = command(); if on { c.is_some_and(|c| start(RUN, "hexlite", Some(&c))) } else { start(RUN, "hexlite", None) } }
 
 fn command() -> Option<String> { Some(format!("\"{}\" --tray", std::env::current_exe().ok()?.display())) }

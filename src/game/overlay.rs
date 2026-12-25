@@ -123,8 +123,7 @@ fn draw(st: &Statics, mut plan: Plan, screen: &Screen, fresh: bool, found: &Foun
         }
         // Only over League itself: never over a browser or a chat the player went to.
         let game = panel::game().filter(|_| now.as_ref().map_or(fresh, |n| n.champion == plan.champion));
-        let (pieces, from) = game.as_ref().map_or_else(Default::default, |g| {
-            let (left, top, right, bottom) = g.rect;
+        let (pieces, from) = game.map_or_else(Default::default, |(left, top, right, bottom)| {
             let size = ((right - left) as f32, (bottom - top) as f32);
             (match &now {
                 Some(n) => hud::playing(size, screen.hud, &live::look(&plan, &lane, n, panel::tab(), ahead, st)),

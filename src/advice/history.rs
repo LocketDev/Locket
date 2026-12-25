@@ -1,8 +1,8 @@
-//! Your own results and notes, kept on this PC only (F10). Never any player's name.
+//! Your own results, kept on this PC only (F10). Never any player's name.
 
 use crate::cache;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -19,8 +19,6 @@ pub struct Record { pub wins: u32, pub losses: u32 }
 
 const HISTORY: &str = "history.json";
 const BAD: &str = "history.bad.json";
-const NOTES: &str = "notes.json";
-const NOTE_MAX: usize = 140;
 
 fn file(home: &Path, name: &str) -> PathBuf { home.join(name) }
 
@@ -151,36 +149,10 @@ pub fn killers(games: &[Game], lane: &str) -> Vec<Killer> {
     out
 }
 
-fn clean(text: &str) -> String {
-    let flat = text.replace("\r\n", " ").replace(|c| c == '\r' || c == '\n', " ");
-    flat.trim().chars().take(NOTE_MAX).collect::<String>().trim_end().to_string()
-}
-
-fn note_key(champion: i64, enemy: i64) -> String { format!("{champion}:{enemy}") }
-
-fn all_notes(home: &Path) -> BTreeMap<String, String> {
-    let text = std::fs::read_to_string(file(home, NOTES)).unwrap_or_default();
-    serde_json::from_str::<Value>(&text).ok().and_then(|v| v.as_object().cloned()).map_or_else(BTreeMap::new, |m| m.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))).collect())
-}
-
-pub fn note(home: &Path, champion: i64, enemy: i64) -> Option<String> {
-    all_notes(home).get(&note_key(champion, enemy)).cloned().filter(|t| !t.is_empty())
-}
-
-pub fn set_note(home: &Path, champion: i64, enemy: i64, text: &str) -> std::io::Result<()> {
-    let path = file(home, NOTES);
-    // Keep notes that can't be read rather than write over them.
-    if std::fs::read_to_string(&path).is_ok_and(|t| serde_json::from_str::<BTreeMap<String, Value>>(&t).is_err()) { std::fs::rename(&path, file(home, "notes.bad.json"))? }
-    let mut all = all_notes(home);
-    let text = clean(text);
-    if text.is_empty() { all.remove(&note_key(champion, enemy)); } else { all.insert(note_key(champion, enemy), text); }
-    cache::write(&path, &json!(all).to_string())
-}
-
 /// "Delete my history": every saved personal file, missing ones are fine.
 pub fn forget(home: &Path) -> std::io::Result<()> {
     let mut first = None;
-    for name in [HISTORY, BAD, NOTES, "notes.bad.json", "picks.json", "plan.json", crate::styles::FILE] {
+    for name in [HISTORY, BAD, "picks.json", "plan.json", crate::styles::FILE] {
         if let Err(e) = std::fs::remove_file(file(home, name)) {
             if e.kind() != ErrorKind::NotFound && first.is_none() { first = Some(e) }
         }
@@ -353,45 +325,17 @@ mod tests {
     }
 
     #[test]
-    fn notes_are_trimmed_flat_and_cut_at_140_characters() {
-        let d = cache::tests::home("history-notes");
-        assert_eq!(note(&d, 266, 157), None);
-        set_note(&d, 266, 157, "  wait for E\r\nthen trade  ").unwrap();
-        assert_eq!(note(&d, 266, 157).as_deref(), Some("wait for E then trade"));
-        set_note(&d, 266, 157, "line one\n\nline two").unwrap();
-        assert_eq!(note(&d, 266, 157).as_deref(), Some("line one  line two"));
-        let long = format!("{}é😀", "a".repeat(200));
-        set_note(&d, 10, 20, &long).unwrap();
-        assert_eq!(note(&d, 10, 20).unwrap(), "a".repeat(140));
-        let mixed = "é😀".repeat(100);
-        set_note(&d, 10, 21, &mixed).unwrap();
-        let saved = note(&d, 10, 21).unwrap();
-        assert_eq!(saved.chars().count(), 140, "chars not bytes");
-        assert!(saved.contains("😀"));
-        assert_eq!(note(&d, 266, 157).as_deref(), Some("line one  line two"), "other matchups stay");
-        set_note(&d, 266, 157, "  \n ").unwrap();
-        assert_eq!(note(&d, 266, 157), None, "empty text removes the note");
-        assert!(set_note(&d, 1, 2, "x").is_ok());
-        std::fs::write(file(&d, NOTES), "junk").unwrap();
-        assert_eq!(note(&d, 1, 2), None, "damaged notes file is empty");
-        let _ = std::fs::remove_dir_all(d);
-    }
-
-    #[test]
-    fn forget_deletes_all_four_files_and_keeps_going_on_an_error() {
+    fn forget_deletes_every_file_and_keeps_going_on_an_error() {
         let d = cache::tests::home("history-forget");
         add(&d, game(1, 266, 157, "top", true));
         std::fs::write(file(&d, BAD), "bad").unwrap();
-        set_note(&d, 266, 157, "hi").unwrap();
         std::fs::write(file(&d, "picks.json"), "[]").unwrap();
         forget(&d).unwrap();
-        for name in [HISTORY, BAD, NOTES, "picks.json"] { assert!(!file(&d, name).exists(), "{name} removed") }
+        for name in [HISTORY, BAD, "picks.json"] { assert!(!file(&d, name).exists(), "{name} removed") }
         forget(&d).unwrap();
         std::fs::create_dir_all(file(&d, HISTORY)).unwrap();
-        set_note(&d, 1, 2, "note").unwrap();
         std::fs::write(file(&d, "picks.json"), "[]").unwrap();
         assert!(forget(&d).is_err());
-        assert!(!file(&d, NOTES).exists());
         assert!(!file(&d, "picks.json").exists());
         let _ = std::fs::remove_dir_all(d);
     }

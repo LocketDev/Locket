@@ -10,7 +10,7 @@ pub struct Saved { pub age: u64, pub patch: String, pub text: String }
 pub fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
 /// Write a whole file or nothing: a crash or full disk leaves the old one.
-pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn write(path: &Path, text: impl AsRef<[u8]>) -> std::io::Result<()> {
     static N: AtomicU32 = AtomicU32::new(0);
     if let Some(d) = path.parent() { std::fs::create_dir_all(d)? }
     let tmp = path.with_extension(format!("{}-{}.tmp", std::process::id(), N.fetch_add(1, Relaxed)));

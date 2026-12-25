@@ -71,9 +71,8 @@ pub struct Advice {
     pub compared: bool,
     /// Two ways to play this champion, or empty.
     pub styles: Vec<Style>,
-    /// Your own games and note with this champion into this enemy.
+    /// Your own games with this champion into this enemy.
     pub record: Record,
-    pub note: Option<String>,
     /// Your champions for this lane, best first, each with your record into the enemy laner.
     pub choices: Vec<(Choice, Record)>,
     /// About how many games you have on each champion.
@@ -242,9 +241,9 @@ impl Inner {
 }
 
 fn counters_key(champion: i64, lane: usize) -> String { format!("vs-{champion}-{}", draft::LANES[lane]) }
-/// Tip, items and rune pages for one enemy. The lane comes first, so that all enemies in it can be listed.
 fn in_game(phase: &str) -> bool { matches!(phase, "GameStart" | "InProgress" | "Reconnect") }
 
+/// Tip, items and rune pages for one enemy. The lane comes first, so that all enemies in it can be listed.
 fn guide_key(champion: i64, enemy: i64, lane: usize) -> String { format!("guide-{champion}-{}-{enemy}", draft::LANES[lane]) }
 
 struct Saved { lane: String, build: Build, fresh: bool, old: Option<String> }
@@ -461,7 +460,7 @@ impl Engine {
         let mastery = mastery(lcu);
         if pool.is_empty() { pool = pool::likely(&pool::load(&self.home), &mastery, cache::now(), READY) }
         let played = mastery.as_array().into_iter().flatten().filter_map(|m| Some((m["championId"].as_i64()?, pool::games(m["championPoints"].as_i64()?)))).collect();
-        let pool = pool.into_iter().filter_map(|(c, lane)| Some((c, if lane.is_empty() { self.usual_lane(c).or_else(|| Some(cache::load(&self.home, &format!("lane-{c}"))?.text))? } else { lane }))).collect();
+        let pool = pool.into_iter().filter_map(|(c, lane)| Some((c, if lane.is_empty() { self.usual_lane(c).or_else(|| self.saved_lane(c))? } else { lane }))).collect();
         let pickable = lcu.pickable();
         { let mut i = self.lock(); (i.pool, i.pickable, i.played) = (pool, pickable, played) }
         self.face(true);
@@ -473,7 +472,7 @@ impl Engine {
     fn list_ready(&self) {
         let lanes = self.known_lanes();
         let list = self.saved_pool().into_iter().map(|(c, lane)| {
-            let lane = if lane.is_empty() { cache::load(&self.home, &format!("lane-{c}")).map_or(String::new(), |s| s.text) } else { lane };
+            let lane = if lane.is_empty() { self.saved_lane(c).unwrap_or_default() } else { lane };
             let blind = draft::lane(&lane).zip(lanes.as_ref()).and_then(|(l, lanes)| picks::blind(c, l, &self.table(c, l)?, &lanes.0));
             (c, lane, blind)
         }).collect();
@@ -543,7 +542,7 @@ impl Engine {
     pub fn draw(&self) -> Result<Draft, String> {
         let statics = self.statics()?;
         statics.load_items(&self.web);
-        if self.known_lanes().is_none() { self.ask_lanes(&statics, Instant::now() + self.opgg.limit).map_err(|e| match e { Fail::Later(e, _) | Fail::Never(e) => e })? }
+        if self.known_lanes().is_none() { self.ask_lanes(&statics, Instant::now() + self.opgg.limit).map_err(Fail::said)? }
         let mut seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1;
         let mut dice = move |n: usize| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed >> 20) as usize % n.max(1) };
         let lane = dice(5);
@@ -629,19 +628,16 @@ impl Engine {
     /// Matchups for the player's champions: a day old at most, and enough enemies of the first few to
     /// tell what's special about one. The same rules as for builds, which come first.
     fn study_pool(&self, pool: &[(i64, String)], patch: &str, pause: Duration, idle: &dyn Fn() -> bool) -> Result<(), String> {
-        let why = |f| match f { Fail::Later(e, _) | Fail::Never(e) => e };
         let statics = self.statics()?;
         if self.known_lanes().is_none_or(|l| !l.1) {
             if !idle() { return Ok(()) }
-            self.ask_lanes(&statics, Instant::now() + self.opgg.limit).map_err(why)?;
+            self.ask_lanes(&statics, Instant::now() + self.opgg.limit).map_err(Fail::said)?;
         }
-        let Some((lanes, _)) = self.known_lanes() else { return Ok(()) };
         for (n, (champion, lane)) in pool.iter().enumerate() {
-            let lane = if lane.is_empty() { cache::load(&self.home, &format!("lane-{champion}")).map_or(String::new(), |s| s.text) } else { lane.clone() };
+            let lane = if lane.is_empty() { self.saved_lane(*champion).unwrap_or_default() } else { lane.clone() };
             let Some(lane) = draft::lane(&lane) else { continue };
-            let mut common: Vec<i64> = lanes.0.keys().copied().filter(|c| c != champion && !statics.champion(*c).is_empty()).collect();
-            common.sort_by(|a, b| lanes.share(*b, lane).total_cmp(&lanes.share(*a, lane)).then(a.cmp(b)));
-            for (m, enemy) in common.into_iter().take(if n < 3 { 4 } else { 1 }).enumerate() {
+            let common = self.common(*champion, draft::LANES[lane], usize::MAX).into_iter().filter(|&c| !statics.champion(c).is_empty());
+            for (m, enemy) in common.take(if n < 3 { 4 } else { 1 }).enumerate() {
                 let have = cache::load(&self.home, &guide_key(*champion, enemy, lane)).is_some_and(|s| s.patch == patch);
                 let table = m > 0 || cache::load(&self.home, &counters_key(*champion, lane)).is_some_and(|s| s.patch == patch && s.age < FRESH_LANES);
                 if have && table { continue }
@@ -655,6 +651,9 @@ impl Engine {
 
     /// The lane for a champion when League didn't assign one: where this player plays it, else (`None`) where most do.
     fn usual_lane(&self, champion: i64) -> Option<String> { pool::usual_lane(&pool::load(&self.home), champion, cache::now()) }
+
+    /// Where most people play it, if that was asked before.
+    fn saved_lane(&self, champion: i64) -> Option<String> { cache::load(&self.home, &format!("lane-{champion}")).map(|s| s.text) }
 
     /// Use another lane's build.
     pub fn set_position(self: &Arc<Self>, position: &str) {
@@ -707,14 +706,7 @@ impl Engine {
         if champion > 0 && mode == "ranked" { styles::choose(&self.home, champion, &lane, what) }
     }
 
-    /// Your note for this champion into this enemy. Empty removes it.
-    #[allow(dead_code)] // Writing one needs Rune's `text-edit` feature, which is off.
-    pub fn set_note(self: &Arc<Self>, text: &str) {
-        let (champion, enemy) = { let i = self.lock(); (i.view.pick.champion, i.versus.as_ref().map_or(0, |v| v.enemy)) };
-        if champion > 0 && enemy > 0 { let _ = history::set_note(&self.home, champion, enemy, text); self.advise() }
-    }
-
-    /// Delete results, notes and past picks.
+    /// Delete results and past picks.
     pub fn forget(self: &Arc<Self>) -> bool {
         let _ = std::fs::remove_file(self.home.join("playing.json"));
         let ok = history::forget(&self.home).is_ok();
@@ -915,7 +907,7 @@ impl Engine {
                 }
             }
             if let (Some(enemy), true) = (enemy, me > 0) {
-                (a.record, a.note) = (history::record(&games, me, enemy), history::note(&self.home, me, enemy));
+                a.record = history::record(&games, me, enemy);
                 let guide = guide_key(me, enemy, lane);
                 if let Some(e) = cache::load(&self.home, &guide).and_then(|s| Extra::load(&s.text)) {
                     let patch = self.patch();
@@ -1014,7 +1006,7 @@ impl Engine {
     }
 
     fn saved(&self, champion: i64, mode: &str, lane: &str) -> Option<Saved> {
-        let lane = match (mode, lane) { ("ranked", "") => match self.usual_lane(champion) { Some(l) => l, None => cache::load(&self.home, &format!("lane-{champion}"))?.text }, (_, "") => "mid".into(), _ => lane.into() };
+        let lane = match (mode, lane) { ("ranked", "") => self.usual_lane(champion).or_else(|| self.saved_lane(champion))?, (_, "") => "mid".into(), _ => lane.into() };
         let tier = self.tier(mode);
         let read = |tier: &str| { let s = cache::load(&self.home, &key_for(champion, mode, &lane, tier))?; let b = Build::read(&s.text)?; Some((s, b)) };
         let (mut s, mut build) = read(tier)?;
@@ -1060,7 +1052,7 @@ impl Engine {
                 ask()
             }
             r => r,
-        }.map_err(|e| match e { Fail::Later(e, _) | Fail::Never(e) => e })
+        }.map_err(Fail::said)
     }
 
     /// Main lanes hardly move, so a saved one is good for a week, and longer when OP.GG can't be reached.
@@ -1108,17 +1100,17 @@ impl Engine {
         std::thread::spawn(move || if me.newer_statics().is_err() { me.lock().next_check = Some(Instant::now() + Duration::from_secs(600)) });
     }
 
-    /// There's no import button: what failed, such as runes with every page taken, is tried again
-    /// until it works, the pick changes or champ select ends.
+    /// What failed, such as runes with every page taken, is tried again by itself until it works or
+    /// champ select ends. After a swap that goes for the new champion.
     fn import_later(self: &Arc<Self>, what: Import) {
         let me = self.clone();
         std::thread::spawn(move || {
             me.import(what);
             let failed = |i: &Inner| i.view.phase == Phase::Select && i.view.pick.locked && i.view.build.is_some() && matches!(i.view.note, Some((false, _)));
-            let (asked, champion) = { let mut i = me.lock(); if i.retrying || !failed(&i) { return } i.retrying = true; (i.asked, i.view.pick.champion) };
+            { let mut i = me.lock(); if i.retrying || !failed(&i) { return } i.retrying = true }
             loop {
                 std::thread::sleep(RETRY);
-                { let mut i = me.lock(); if i.asked != asked || i.view.pick.champion != champion || !failed(&i) { i.retrying = false; return } }
+                { let mut i = me.lock(); if !failed(&i) { i.retrying = false; return } }
                 me.import(Import::Auto);
             }
         });
@@ -1778,13 +1770,11 @@ mod tests {
         assert!(a.compared && a.pages.len() >= 2 && a.pages[0].primary[0] == 8112);
         assert_eq!((a.team.physical, a.record), (3, Record { wins: 1, losses: 2 }));
         assert!(a.versus.as_ref().unwrap().tip.as_ref().unwrap().contains("Charm"));
-        e.set_note("respect level 6");
-        assert_eq!(advice(&e).note.as_deref(), Some("respect level 6"));
         e.list_ready();
         assert!(!e.lock().view.recent.is_empty());
         assert!(e.forget());
         assert!(e.lock().view.recent.is_empty() && e.lock().view.you.records.is_empty(), "gone from the first screen too");
-        assert_eq!((advice(&e).note.clone(), advice(&e).record), (None, Record::default()));
+        assert_eq!(advice(&e).record, Record::default());
         // The next game against Zed asks for nothing.
         let asked = log.lock().unwrap().len();
         let e = mids(&d, &real(log.clone()));
@@ -1853,7 +1843,7 @@ mod tests {
         let p = Page { primary_style: 8100, sub_style: 8200, primary: vec![8112, 8139, 8140, 8106], secondary: vec![8210, 8237], shards: vec![5008, 5008, 5001], games: 300, wins: 150 };
         e.set_page(Some(p));
         // The new page is there a moment before the old one goes.
-        for _ in 0..200 { { let c = c.lock().unwrap(); if c.names().len() == 2 && c.pages.last().unwrap()["selectedPerkIds"][0] == 8112 { break } } std::thread::sleep(Duration::from_millis(10)) }
+        until("only the new page is there", || { let c = c.lock().unwrap(); c.names().len() == 2 && c.pages.last().unwrap()["selectedPerkIds"][0] == 8112 });
         let c = c.lock().unwrap();
         assert_eq!(c.pages.last().unwrap()["selectedPerkIds"][0], 8112);
         assert_eq!((c.names(), &c.spells), (vec!["Mine", TITLE], &json!("their own")));
@@ -1946,7 +1936,7 @@ mod tests {
         let e = engine(home, DEAD);
         { let mut i = e.lock(); i.lcu = Some(lcu.clone()); i.settings = Settings { runes: true, items: true, spells: true, popup: false, rank: Rank::Emerald, show: false, hud: 0.0 } }
         e.picked(Pick { locked: true, ..pick(266) });
-        for _ in 0..200 { if e.lock().view.note.is_some() { break } std::thread::sleep(Duration::from_millis(10)) }
+        until("the import is over", || e.lock().view.note.is_some());
         let v = e.lock().view.clone();
         (e, v)
     }
@@ -2021,10 +2011,23 @@ mod tests {
         std::thread::sleep(Duration::from_millis(250));
         assert_eq!(c.lock().unwrap().names(), ["Mine"]);
         c.lock().unwrap().slots = 2; // The player made room.
-        for _ in 0..100 { if c.lock().unwrap().names().len() == 2 { break } std::thread::sleep(Duration::from_millis(20)) }
-        assert_eq!(c.lock().unwrap().names(), ["Mine", TITLE]);
-        for _ in 0..100 { if !e.lock().retrying { break } std::thread::sleep(Duration::from_millis(20)) }
-        assert!(e.lock().view.note.as_ref().unwrap().0 && !e.lock().retrying);
+        until("the page is there", || c.lock().unwrap().names() == ["Mine", TITLE]);
+        until("the retries end", || !e.lock().retrying);
+        assert!(e.lock().view.note.as_ref().unwrap().0);
+    }
+
+    #[test]
+    fn a_swap_while_an_import_is_retried_gets_its_runes_too() {
+        let (d, (lcu, c)) = (home("retry-swap"), Client::start(vec![page(1, "Mine", &[7])], 1));
+        save_old(&d, &key(267, "ranked", "top"), "16.24.1", AATROX, 60);
+        let (e, v) = lock_in(&d, &lcu);
+        assert!(!v.note.unwrap().0);
+        until("it is being retried", || e.lock().retrying);
+        e.picked(Pick { locked: true, ..pick(267) });
+        until("the new champion has no room either", || e.lock().view.note.as_ref().is_some_and(|n| !n.0));
+        std::thread::sleep(RETRY * 3);
+        c.lock().unwrap().slots = 2;
+        until("the new champion's page is there", || c.lock().unwrap().names() == ["Mine", "Hexlite: Champ 267 Top"]);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! What every screen is made of: colours, text, icons and buttons.
 
 use super::State;
+pub use crate::hud::thousands;
 use rune::tok::{self, TextStyle, Theme};
 use rune::{Color, Cursor, El, Shape, SurfaceFit, LineCap, Path, Tx, col, el, row, text};
 
@@ -117,11 +118,6 @@ pub fn columns(all: Vec<El>, across: usize, gap: f32) -> El {
         let empty = across - l.len();
         row().w_full().gap(gap).children(l.into_iter().map(cell).collect::<Vec<_>>()).children((0..empty).map(|_| cell(el())).collect::<Vec<_>>())
     }).collect::<Vec<_>>())
-}
-
-pub fn thousands(n: i64) -> String {
-    let d = n.to_string();
-    d.char_indices().flat_map(|(i, c)| (i > 0 && (d.len() - i) % 3 == 0).then_some(',').into_iter().chain([c])).collect()
 }
 
 /// Something to press: the hand, the focus ring and its name for screen readers.
