@@ -85,7 +85,6 @@ pub struct State {
     boot: bool,
     delete: Delete,
     /// The row to say who your lane opponent is, and the one to change your lane.
-    ask_enemy: bool,
     ask_lane: bool,
     /// What's typed to find a champion; `None` while you aren't looking for one. And the lane listed there.
     find: Option<String>,
@@ -119,7 +118,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         State {
             view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), wanted: RefCell::default(), art: RefCell::default(), told: RefCell::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, delete: Delete::Idle, ask_enemy: false, ask_lane: false, find: None, find_lane: "mid", sel: 0, ban: 0,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", sel: 0, ban: 0,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, looks: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), demo: None, drawn: mpsc::channel(),
         }
     }
@@ -135,11 +134,11 @@ impl State {
         else { Screen::Draft }
     }
 
-    fn enemy(&self) -> i64 { self.view.advice.versus.as_ref().map_or(0, |v| v.enemy.champion) }
+    fn enemy(&self) -> i64 { self.view.advice.versus.as_ref().map_or(0, |v| v.enemy) }
 
     /// You and the enemy whose lane is at the top of this screen.
     fn lane(&self) -> Option<(i64, i64)> {
-        let me = match self.screen() { Screen::Build if self.view.mode == "ranked" => self.view.pick.champion, Screen::Draft if !self.view.advice.banning => draft::champion(self), _ => 0 };
+        let me = match self.screen() { Screen::Build if self.view.mode == "ranked" => self.view.pick.champion, _ => 0 };
         (me > 0 && self.enemy() > 0).then(|| (me, self.enemy()))
     }
 
@@ -153,10 +152,8 @@ impl State {
         let lane = self.lane();
         let about = |s: &State| (s.screen(), s.view.pick.champion, s.enemy());
         let before = about(self);
-        let (old_pick, old_enemy) = (self.view.pick.clone(), self.enemy());
-        let enemy = v.advice.versus.as_ref().map_or(0, |x| x.enemy.champion);
+        let old_pick = self.view.pick.clone();
         if v.pick.champion != old_pick.champion || v.pick.locked != old_pick.locked || v.phase != self.view.phase { (self.sel, self.ban, self.ask_lane) = (0, 0, false) }
-        if v.pick.champion != old_pick.champion || enemy != old_enemy { self.ask_enemy = false }
         if v.phase != self.view.phase { (self.covered, self.uncovered) = (self.is_covered(), None) }
         // A draft has begun, so what you were looking for can wait.
         if v.phase == Phase::Select { self.find = None }
@@ -214,7 +211,6 @@ impl State {
     }
 
     fn choose_enemy(&mut self, champion: i64) {
-        self.ask_enemy = false;
         if let Some(e) = &self.engine { e.set_enemy(champion) }
     }
 
@@ -297,7 +293,7 @@ impl State {
 
     /// A part of the screen that stands still while the lane moves, so that costs only itself.
     fn still(&self, name: &'static str, size: (f32, f32), build: impl FnOnce() -> El) -> El {
-        rune::memo(name, (self.news, self.ask_enemy, self.ask_lane, size.0.to_bits(), size.1.to_bits()), build)
+        rune::memo(name, (self.news, self.ask_lane, size.0.to_bits(), size.1.to_bits()), build)
     }
 
     /// Fetch icons off the UI thread, a few at a time.

@@ -7,7 +7,7 @@ use crate::history::{Beat, Game};
 use crate::matchup::{Matchup, Versus};
 use crate::opgg::Build;
 use crate::statics::Statics;
-use crate::draft::{Laner, Lanes};
+use crate::draft::Lanes;
 use crate::history::Record;
 use crate::lcu::Pick;
 use crate::picks::{Ban, Blind, Choice, Why};
@@ -26,10 +26,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pick", pick),
     ("pick-maybe", pick_maybe),
     ("build", build),
+    ("build-maybe", build_maybe),
+    ("build-first", build_first),
     ("build-late", build_late),
     ("design-pick", design_pick),
     ("design-build", design_build),
     ("build-styles", build_styles),
+    ("build-runes", build_runes),
+    ("build-other-runes", build_other_runes),
     ("build-few-games", build_few_games),
     ("build-loading", build_loading),
     ("build-failed", build_failed),
@@ -99,7 +103,7 @@ fn ahri_pages() -> Vec<Page> {
 fn ahri_advice(enemies: Vec<i64>, foe: i64) -> Advice {
     Advice {
         versus: Some(Versus {
-            enemy: Laner { champion: foe, likely: true }, partner: None,
+            enemy: foe, partner: None,
             matchup: Some(Matchup::new(4119, 2104, Some(0.513), Some(0.490))),
             tip: Some("Made-up tip: stand away from your wave so he can't dash (E) through it to you. Trade with [Q] when his wall is down, and keep [E] for when he comes in.".into()),
         }),
@@ -232,21 +236,30 @@ fn pick(s: &mut State) {
     s.show(View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), Advice { choices, mates: vec![266, 64, 222, 412], ..against_zed() }) });
 }
 
+/// Nobody can say yet which of these is in your lane.
+fn unclear(enemies: Vec<i64>, advice: Advice) -> Advice {
+    let mut chances: Vec<(i64, f64)> = enemies.iter().copied().zip(crate::draft::chances(&enemies, 1, &lanes().unwrap())).collect();
+    chances.sort_by(|a, b| b.1.total_cmp(&a.1));
+    Advice { team: counter::team(&enemies), enemies, chances, ..advice }
+}
+
 fn pick_maybe(s: &mut State) {
     s.settings = defaults();
-    let even = Matchup::new(176, 77, Some(0.5136), Some(0.5080));
-    let choices = vec![
-        (Choice { champion: AHRI, matchup: Some(even), blind: None }, Record { wins: 2, losses: 0 }),
-        (Choice { champion: YASUO, matchup: Some(Matchup::new(1800, 1000, None, None)), blind: None }, Record::default()),
-        (Choice { champion: SYNDRA, matchup: Some(Matchup::new(24, 12, None, None)), blind: None }, Record::default()),
-    ];
-    let advice = Advice {
-        versus: Some(Versus { enemy: Laner { champion: SYNDRA, likely: false }, partner: None, matchup: Some(even), tip: None }),
-        enemies: vec![SYNDRA, ZED, KATARINA],
-        choices,
-        ..Advice::default()
-    };
-    s.show(View { phase: Phase::Select, mode: "ranked".into(), position: "mid".into(), pick: p(0, false, "mid"), statics: Some(statics()), advice: Arc::new(advice), ..View::default() });
+    let mut advice = unclear(vec![254, YASUO, 80], five());
+    advice.choices.swap(0, 1);
+    s.show(View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), advice) });
+}
+
+/// Locked in, and their whole team is there, but it could still be any of them.
+fn build_maybe(s: &mut State) {
+    s.settings = defaults();
+    s.show(View { build: Some(Arc::new(ahri_build())), note: Some((true, "Runes, items and spells imported".into())), ..mid(p(AHRI, true, "mid"), unclear(vec![YASUO, 517, 50, SYNDRA, 3], Advice { tables: tables(), ..Advice::default() })) });
+}
+
+/// Locked in before anyone on their side.
+fn build_first(s: &mut State) {
+    s.settings = defaults();
+    s.show(View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, true, "mid"), Advice { tables: tables(), ..Advice::default() }) });
 }
 
 fn build(s: &mut State) {
@@ -287,7 +300,7 @@ fn build_late(s: &mut State) {
 fn design(champion: i64, choices: Vec<(Choice, Record)>) -> View {
     let enemies = vec![DARIUS, 254, AHRI, 145, SORAKA];
     let advice = Advice {
-        versus: Some(Versus { enemy: Laner { champion: DARIUS, likely: true }, partner: None, matchup: Some(Matchup::new(2480, 1221, None, None)), tip: None }),
+        versus: Some(Versus { enemy: DARIUS, partner: None, matchup: Some(Matchup::new(2480, 1221, None, None)), tip: None }),
         team: counter::team(&enemies), enemies, choices, played: [(164, 24), (266, 142), (82, 61)].into(), tough: vec![82],
         pages: vec![
             Page { primary_style: 8000, sub_style: 8400, primary: vec![8010, 9111, 9105, 8299], secondary: vec![8453, 8473], shards: vec![5008, 5008, 5001], games: 2391, wins: 1183 },
@@ -322,6 +335,35 @@ fn build_styles(s: &mut State) {
         build: Some(Arc::new(build)), style: Some(red.clone()), advice: Arc::new(Advice { styles: vec![blue, red], ..Advice::default() }), statics: Some(statics()), ..View::default()
     });
 }
+
+/// Katarina into Ahri with OP.GG's numbers of 25 December 2026. Electrocute buys ability power, Conqueror doesn't.
+fn katarina(s: &mut State, chosen: Option<usize>) {
+    s.settings = defaults();
+    let page = |primary_style, sub_style, primary: [i64; 4], secondary: [i64; 2], games, wins| Page { primary_style, sub_style, primary: primary.into(), secondary: secondary.into(), shards: vec![5008, 5008, 5001], games, wins };
+    let pages = vec![
+        page(8100, 8000, [8112, 8143, 8140, 8105], [8014, 9111], 1673, 852),
+        page(8000, 8100, [8010, 9111, 9104, 8014], [8105, 8143], 420, 209),
+        page(8100, 8000, [8128, 8143, 8140, 8105], [8014, 9111], 119, 62),
+    ];
+    let slots = vec![
+        vec![(3100, 4549), (6672, 1401), (3146, 970), (3115, 202), (3153, 46)], vec![(4645, 4208), (3153, 645), (3302, 589), (3100, 273), (3041, 261)],
+        vec![(3157, 1645), (3089, 1028), (4645, 514), (3302, 448), (6333, 325), (3041, 267)], vec![(3089, 675), (3157, 634), (3135, 252), (3041, 139), (6333, 132), (6665, 69), (3073, 59)],
+        vec![(3135, 192), (3089, 127), (3157, 90), (3041, 52), (3102, 52), (6665, 24), (6333, 20)],
+    ];
+    let build = Build {
+        primary: pages[0].primary.clone(), secondary: pages[0].secondary.clone(), primary_style: 8100, sub_style: 8000, rune_games: 1673, rune_wins: 852,
+        boots: vec![3020, 3111], core: vec![3100, 4645, 3157], late: [vec![3089, 3135], vec![3135, 3089], vec![3102]], skills: "QEWQQRQEQEREEWW".chars().map(String::from).collect(), ..ahri_build()
+    };
+    let shoes = vec![(3020, 4720), (3111, 1014), (3008, 523), (3047, 164)];
+    let advice = Advice { good: vec![], pages: pages.clone(), slots, shoes, ..ahri_advice(vec![DARIUS, 254, AHRI, 51, 267], AHRI) };
+    s.show(View {
+        phase: Phase::Select, mode: "ranked".into(), position: "mid".into(), pick: p(KATARINA, true, "mid"),
+        build: Some(Arc::new(build)), page: chosen.map(|n| pages[n].clone()), advice: Arc::new(advice), statics: Some(statics()), ..View::default()
+    });
+}
+
+fn build_runes(s: &mut State) { katarina(s, None) }
+fn build_other_runes(s: &mut State) { katarina(s, Some(1)) }
 
 fn build_few_games(s: &mut State) {
     s.settings = defaults();
@@ -395,7 +437,7 @@ fn long_names(s: &mut State) {
     };
     let advice = Advice {
         versus: Some(Versus {
-            enemy: Laner { champion: SORAKA, likely: true }, partner: None,
+            enemy: SORAKA, partner: None,
             matchup: Some(Matchup::new(312, 140, None, None)),
             tip: Some("Stand apart from your wave.".into()),
         }),

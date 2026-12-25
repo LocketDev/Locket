@@ -1,8 +1,8 @@
 // The marks over the game (F16) without League: a stand-in game on a hidden desktop, and pictures of what hexlite
 // shows over it in target/x/. Run it with `./x.cmd game`. Pictures saved as seed/loading.png and seed/tab.png
-// (1920x1080, HUD size 0.3630) go behind them. What it can't tell: whether real League looks like that picture.
+// (1920x1080, HUD size 0.8889) go behind them. What it can't tell: whether real League looks like that picture.
 const fs=require('fs'),path=require('path'),t=require('./kit.js')('data-game',true),{step,sleep,until,untilPs,check,ps,start}=t;
-const cfg=mode=>fs.writeFileSync('League/Config/game.cfg',`[General]\nWindowMode=${mode}\n[HUD]\nGlobalScale=0.3630\n`);
+const cfg=mode=>fs.writeFileSync('League/Config/game.cfg',`[General]\nWindowMode=${mode}\n[HUD]\nGlobalScale=0.8889\n`);
 const out=path.resolve('../../target/x'),back=n=>fs.existsSync(`seed/${n}.png`)?path.resolve(`seed/${n}.png`):null;
 t.run(async()=>{
   for(const f of ['plan.json','playing.json','history.json','picks.json'])fs.rmSync(t.home+'/'+f,{force:true});
@@ -31,5 +31,5 @@ t.run(async()=>{
   await step('over');l=await see('game-over',null,l=>!l.length,5000);check('the game is over: no marks left',!l.length,l);
   // The sliders at the top, then the button at the bottom of Settings.
   await step('lobby');await sleep(1500);await stage('click',490,32);await sleep(1500);await stage('shot',path.join(out,'game-settings.png'));
-  p=ps();check('Settings is open, hexlite runs',p.length==1,p);await stage('click',579,396);p=await untilPs(p=>!p.length);check('Quit ends it, tray and all',!p.length,p);
+  p=ps();check('Settings is open, hexlite runs',p.length==1,p);await stage('click',579,380);p=await untilPs(p=>!p.length);check('Quit ends it, tray and all',!p.length,p);
 });
