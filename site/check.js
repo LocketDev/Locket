@@ -28,7 +28,7 @@ const required = [
   'id="what"',
   'id="light"',
   "%LOCALAPPDATA%\\hexlite",
-  "No browser, no overlay, no account",
+  "No browser, no ads, no account",
   "no public download yet",
 ];
 for (const text of required) if (!html.includes(text)) fail(`index.html is missing: ${text.slice(0, 60)}`);

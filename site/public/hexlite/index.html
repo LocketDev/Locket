@@ -55,7 +55,7 @@ code{padding:2px 6px;border-radius:4px;background:#16181c;border:1px solid var(-
 <a class="skip" href="#main">Skip to content</a>
 <header class="wrap top">
   <a class="brand" href="/hexlite/" aria-label="hexlite home">
-    <svg aria-hidden="true" viewBox="0 0 32 32"><path d="M16 5.5 25.1 10.75v10.5L16 26.5 6.9 21.25v-10.5Z" fill="none" stroke="#78e0ab" stroke-width="2"/><path d="M12.5 10.5v11M19.5 10.5v11M12.5 16h7" fill="none" stroke="#f2f3f5" stroke-width="2" stroke-linecap="round"/></svg>
+    <svg aria-hidden="true" viewBox="0 0 32 32"><path d="M16 0.32L29.58 8.16L29.58 23.84L16 31.68L2.42 23.84L2.42 8.16Z" fill="#e2b85c"/><path d="M16 6.08L24.59 11.04L24.59 20.96L16 25.92L7.41 20.96L7.41 11.04Z" fill="#121826"/><path d="M16 11.2L20.16 13.6L20.16 18.4L16 20.8L11.84 18.4L11.84 13.6Z" fill="#e2b85c"/></svg>
     hexlite
   </a>
   <nav aria-label="Sections">
@@ -70,7 +70,7 @@ code{padding:2px 6px;border-radius:4px;background:#16181c;border:1px solid var(-
   <section class="hero" aria-labelledby="hero-title">
     <p class="eyebrow">League of Legends champion select companion for Windows</p>
     <h1 id="hero-title">Your build, imported the moment you lock in.</h1>
-    <p class="lead">hexlite shows rune pages, summoner spells and item builds from OP.GG, then imports the one you choose. No browser, no overlay, no account.</p>
+    <p class="lead">hexlite shows rune pages, summoner spells and item builds from OP.GG, then imports the one you choose. No browser, no ads, no account.</p>
     <p class="status"><span class="dot" aria-hidden="true"></span> In private development — no public download yet</p>
   </section>
 
@@ -86,8 +86,8 @@ code{padding:2px 6px;border-radius:4px;background:#16181c;border:1px solid var(-
         <p>When you lock in, hexlite imports a rune page, an item set and your summoner spells. Everything it creates is named with <code>hexlite</code>, so your own pages and sets stay untouched.</p>
       </article>
       <article class="card">
-        <h3>Stay out of the game</h3>
-        <p>When the game starts, the window closes. hexlite shows no overlay, reads no game memory and never picks, bans, locks in or accepts a game for you.</p>
+        <h3>A few marks in game</h3>
+        <p>When the game starts, the window closes. A few small marks show ranks on the loading screen, then your next item and skill. You can turn them off. hexlite reads no game memory, never shows enemy cooldowns, and never picks, bans, locks in or accepts a game for you.</p>
       </article>
     </div>
   </section>
@@ -98,7 +98,7 @@ code{padding:2px 6px;border-radius:4px;background:#16181c;border:1px solid var(-
     <ul class="facts">
       <li><strong>No browser in the background.</strong> One app talks directly to the League client on your PC.</li>
       <li><strong>Saved builds come first.</strong> Recent builds are kept on your PC, so a champion you play often can show up straight away while fresh data is fetched.</li>
-      <li><strong>Quiet in game.</strong> The window exits when the game begins. Tray mode waits without a window or GPU work until champion select returns.</li>
+      <li><strong>Quiet in game.</strong> The window exits when the game begins. What's left is one small process that draws a mark only when it changes, without GPU work.</li>
       <li><strong>One process with two modes.</strong> Only one runs at a time, with no telemetry and nothing to configure.</li>
     </ul>
     <p class="note" style="margin-top:22px">hexlite is free. There are no ads, accounts or paid tiers.</p>
@@ -110,7 +110,7 @@ code{padding:2px 6px;border-radius:4px;background:#16181c;border:1px solid var(-
     <div class="grid">
       <article class="card">
         <h3>Stored on your PC</h3>
-        <p>Settings, downloaded icons, saved builds, the champions you picked, your results and your notes live in <code>%LOCALAPPDATA%\hexlite</code>. Results hold champions, lanes and who won, never player names. Delete them in Settings, or delete that folder.</p>
+        <p>Settings, downloaded icons, saved builds, the champions you picked and your results live in <code>%LOCALAPPDATA%\hexlite</code>. Results hold champions, lanes and who won, never player names. Delete them in Settings, or delete that folder.</p>
       </article>
       <article class="card">
         <h3>What leaves your PC</h3>
@@ -118,7 +118,7 @@ code{padding:2px 6px;border-radius:4px;background:#16181c;border:1px solid var(-
       </article>
       <article class="card">
         <h3>What stays local</h3>
-        <p>Your Riot ID and other account details are not sent to OP.GG or to the cache. If you choose builds from "My rank", the rank group, such as Silver, is part of the request. hexlite talks to the League client only on your own computer and never sends your client credentials anywhere.</p>
+        <p>Your Riot ID and other account details are not sent to OP.GG or to the cache. If you choose builds from "My rank", the rank group, such as Silver, is part of the request. hexlite talks to the League client only on your own computer and never sends your client credentials anywhere. Ranks for the loading screen come from that client; they stay in memory and are gone after the game.</p>
       </article>
       <article class="card">
         <h3>Who handles requests</h3>
