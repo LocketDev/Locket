@@ -3,6 +3,7 @@
 
 use crate::cards::{self, Cue};
 use crate::counter::{self, Damage, Reason};
+use crate::power::{self, Curve};
 use crate::statics::Statics;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -18,6 +19,8 @@ pub struct Plan {
     /// Empty outside the Rift's five lanes.
     pub lane: String,
     pub enemy: i64,
+    /// How much more of these lanes you win than half.
+    pub edge: f64,
     pub foes: Vec<i64>,
     /// What to buy, in order, without the starting items.
     pub items: Vec<i64>,
@@ -29,7 +32,7 @@ pub struct Plan {
 
 impl Plan {
     pub fn save(&self, home: &Path) {
-        let v = json!({"champion": self.champion, "lane": self.lane, "enemy": self.enemy, "foes": self.foes, "items": self.items, "skills": self.skills.iter().collect::<String>(), "max": self.max.iter().collect::<String>()});
+        let v = json!({"champion": self.champion, "lane": self.lane, "enemy": self.enemy, "edge": self.edge, "foes": self.foes, "items": self.items, "skills": self.skills.iter().collect::<String>(), "max": self.max.iter().collect::<String>()});
         let _ = crate::cache::write(&home.join(FILE), &v.to_string());
     }
 
@@ -37,14 +40,14 @@ impl Plan {
         let v: Value = serde_json::from_str(&std::fs::read_to_string(home.join(FILE)).ok()?).ok()?;
         let ids = |k: &str| v[k].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
         let keys = |k: &str| v[k].as_str().unwrap_or("").chars().collect();
-        Some(Plan { champion: v["champion"].as_i64()?, lane: v["lane"].as_str()?.into(), enemy: v["enemy"].as_i64()?, foes: ids("foes"), items: ids("items"), skills: keys("skills"), max: keys("max") })
+        Some(Plan { champion: v["champion"].as_i64()?, lane: v["lane"].as_str()?.into(), enemy: v["enemy"].as_i64()?, edge: v["edge"].as_f64().unwrap_or(0.0), foes: ids("foes"), items: ids("items"), skills: keys("skills"), max: keys("max") })
     }
 
     /// The scoreboard knows the lanes for certain; champ select only let us guess.
     pub fn seen(&mut self, now: &Now) {
         if now.champion != self.champion || now.foes.len() < self.foes.len() { return }
         self.foes = now.foes.iter().map(|f| f.0).collect();
-        if let Some(f) = now.foes.iter().find(|f| !self.lane.is_empty() && f.1 == self.lane) { self.enemy = f.0 }
+        if let Some(f) = now.foes.iter().find(|f| !self.lane.is_empty() && f.1 == self.lane) { if f.0 != self.enemy { (self.enemy, self.edge) = (f.0, 0.0) } }
     }
 }
 
@@ -118,6 +121,18 @@ pub enum Next {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Later { pub item: i64, pub cost: i64, pub why: &'static str, pub against: Vec<i64> }
 
+/// Who's stronger when, you or the lane opponent, over the levels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strong { pub curve: Curve, /** About the level by now, from the game's clock alone. */ pub now: Option<f32> }
+
+impl Strong {
+    fn of(plan: &Plan, time: Option<f64>) -> Option<Strong> {
+        if plan.lane.is_empty() { return None }
+        let (me, them) = (power::power(plan.champion)?, power::power(plan.enemy)?);
+        Some(Strong { curve: power::curve(me, Some(them), plan.edge), now: time.map(power::level_by) })
+    }
+}
+
 /// Everything one drawing of the panel needs. Nothing is drawn again while it stays equal.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
@@ -125,6 +140,7 @@ pub struct Frame {
     /// The champion the cues are about.
     pub enemy: i64,
     pub cues: &'static [Cue],
+    pub strong: Option<Strong>,
     /// After the lane: the enemies, each with the one ability to respect.
     pub foes: Vec<(i64, Option<char>)>,
     pub next: Option<Next>,
@@ -164,7 +180,7 @@ impl Shop<'_> {
 /// `own` allows what follows the player's gold and items, which Riot hasn't answered about yet.
 pub fn frame(plan: &Plan, now: Option<&Now>, tab: bool, own: bool, statics: &Statics) -> Option<Frame> {
     let cues = if plan.lane.is_empty() { &[] } else { cards::card(plan.enemy) };
-    let mut f = Frame { show: Show::Loading, enemy: plan.enemy, cues, foes: vec![], next: None, later: vec![], skills: None };
+    let mut f = Frame { show: Show::Loading, enemy: plan.enemy, cues, strong: Strong::of(plan, now.map(|n| n.time)), foes: vec![], next: None, later: vec![], skills: None };
     let Some(now) = now else { return (!cues.is_empty()).then_some(f) };
     f.show = if tab || own && now.dead { Show::Full } else { Show::Small };
     if f.show == Show::Small && now.time >= AFTER_LANE { f.foes = plan.foes.iter().map(|&c| (c, cards::respect(c))).collect(); if !f.foes.is_empty() { f.cues = &[] } }
@@ -188,7 +204,7 @@ pub fn frame(plan: &Plan, now: Option<&Now>, tab: bool, own: bool, statics: &Sta
 }
 
 /// Why this item, in words a new player knows, and up to three enemies it helps against.
-fn reason(item: i64, plan: &Plan, statics: &Statics) -> (&'static str, Vec<i64>) {
+pub fn reason(item: i64, plan: &Plan, statics: &Statics) -> (&'static str, Vec<i64>) {
     let tags = statics.item_tags.get().and_then(|t| t.get(&item)).map_or(&[][..], |t| t);
     let hits = |kind| plan.foes.iter().copied().filter(|&c| counter::damage(c).is_some_and(|d| d == kind || d == Damage::Mixed)).take(3).collect::<Vec<_>>();
     match counter::reason(item, tags, counter::damage(plan.enemy), &counter::team(&plan.foes)) {
@@ -239,7 +255,7 @@ mod tests {
         s
     }
 
-    fn plan() -> Plan { Plan { champion: AATROX, lane: "top".into(), enemy: DARIUS, foes: vec![DARIUS, VI, SORAKA], items: vec![3071, 3047, 3123, 3004], skills: "QEWQQRQEQE".chars().collect(), max: vec!['Q', 'E', 'W'] } }
+    fn plan() -> Plan { Plan { champion: AATROX, edge: 0.0, lane: "top".into(), enemy: DARIUS, foes: vec![DARIUS, VI, SORAKA], items: vec![3071, 3047, 3123, 3004], skills: "QEWQQRQEQE".chars().collect(), max: vec!['Q', 'E', 'W'] } }
     fn at(time: f64, gold: i64, items: &[i64]) -> Now { Now { time, gold, items: items.to_vec(), level: 3, champion: AATROX, ..Default::default() } }
 
     #[test]
@@ -258,7 +274,7 @@ mod tests {
         let (s, p) = (shop(), plan());
         for tab in [false, true] {
             let a = frame(&p, Some(&at(100.0, 0, &[])), tab, false, &s).unwrap();
-            let b = frame(&p, Some(&Now { level: 9, dead: true, ..at(800.0, 5000, &[3071, 3047]) }), tab, false, &s).unwrap();
+            let b = frame(&p, Some(&Now { level: 9, dead: true, ..at(100.0, 5000, &[3071, 3047]) }), tab, false, &s).unwrap();
             assert_eq!(a, b);
         }
         let f = frame(&p, Some(&at(100.0, 0, &[])), true, false, &s).unwrap();
@@ -280,6 +296,16 @@ mod tests {
         assert_eq!(frame(&p, Some(&at(300.0, 0, &[3071, 3174, 3123, 3042])), false, true, &s).unwrap().next, None, "Manamune became Muramana");
         let f = frame(&p, Some(&at(300.0, 0, &[3071])), true, true, &s).unwrap();
         assert_eq!(f.skills, Some(("Next levels", vec!['Q', 'Q', 'R', 'Q', 'E'])));
+    }
+
+    #[test]
+    fn it_says_who_is_stronger_now_by_the_clock_alone() {
+        let (s, p) = (shop(), plan());
+        let strong = |time| frame(&p, Some(&at(time, 0, &[])), false, false, &s).unwrap().strong.unwrap();
+        assert_eq!([100.0, 900.0, 1600.0].map(|t| strong(t).now), [Some(1.0), Some(11.0), Some(16.5)]);
+        assert_eq!(strong(100.0).curve, strong(1600.0).curve);
+        assert_eq!(frame(&p, None, false, false, &s).unwrap().strong.unwrap().now, None, "nothing has started on the loading screen");
+        assert!(frame(&Plan { lane: String::new(), ..p }, Some(&at(100.0, 0, &[])), false, false, &s).unwrap().strong.is_none(), "ARAM has no lane to compare");
     }
 
     #[test]

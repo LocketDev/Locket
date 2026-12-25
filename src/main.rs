@@ -6,25 +6,19 @@
 
 #![windows_subsystem = "windows"]
 
-mod cache;
-mod cards;
-mod counter;
-mod draft;
+/// What to do: pure rules and tables, no network and no window.
+mod advice { pub mod cards; pub mod counter; pub mod draft; pub mod duels; pub mod history; pub mod matchup; pub mod notes; pub mod picks; pub mod pool; pub mod power; pub mod styles; }
+/// The outside: the League client, OP.GG, Riot's game data, and what is saved of them.
+mod league { pub mod cache; pub mod lcu; pub mod opgg; pub mod statics; pub mod words; }
+/// The panel over the game.
+mod game { pub mod live; pub mod overlay; pub mod panel; pub mod scene; }
 mod engine;
-mod history;
-mod lcu;
-mod live;
-mod panel;
-mod matchup;
-mod opgg;
-mod overlay;
-mod picks;
-mod pool;
-mod scene;
-mod statics;
-mod styles;
 mod ui;
 mod win;
+
+use advice::{cards, counter, draft, history, matchup, notes, picks, pool, power, styles};
+use game::{live, overlay, panel, scene};
+use league::{cache, lcu, opgg, statics, words};
 
 use engine::{Engine, Phase, Settings};
 use rune::{Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
@@ -38,6 +32,7 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("--tray") => watcher(),
         Some("--window") => window(),
+        Some("--demo") => demo(),
         None if win::show_running_watcher() => {}
         _ => window(),
     }
@@ -92,6 +87,18 @@ fn window() {
     })
     .on_close(|_, _| if !QUIT.load(SeqCst) { rune::release_instance(); start("--tray") })
     .run();
+}
+
+/// Every screen with a random but usual matchup, without League. It imports nothing, keeps its files
+/// apart and doesn't mind the real hexlite running beside it.
+fn demo() {
+    let app = ui::app();
+    let handle = app.handle();
+    app.on_ready(move |_| {
+        let feed = handle.clone();
+        let engine = Engine::demo(move |v| { feed.update(move |s, _| s.show(v)); });
+        handle.update(move |s, _| { s.engine = Some(engine); s.draw(engine::Step::Locked) });
+    }).run();
 }
 
 /// The tray icon: a gold hexagon with a dark centre, antialiased by supersampling.

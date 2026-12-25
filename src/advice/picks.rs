@@ -116,6 +116,14 @@ pub fn early(pool: &[i64], lane: usize, tables: &Tables, lanes: &Lanes) -> Vec<C
     rated
 }
 
+/// Champions you know come first (F6): an unfamiliar one loses up to ten points of win rate, as in `design/ui.html`.
+/// `score` is the adjusted win rate, or the same scale for an early pick. Unrated ones stay last.
+pub fn known_first(list: &mut [Choice], games: &HashMap<i64, i64>, score: &dyn Fn(&Choice) -> Option<f64>) {
+    if games.is_empty() { return }
+    let rank = |c: &Choice| score(c).map_or(f64::NEG_INFINITY, |s| s - 0.1 * (1.0 - games.get(&c.champion).copied().unwrap_or(0).min(20) as f64 / 20.0));
+    list.sort_by(|a, b| rank(b).total_cmp(&rank(a)));
+}
+
 /// The safer champion to take later, if this one depends on its matchup (F6).
 pub fn late_pick(choice: &Choice, all: &[Choice]) -> Option<i64> {
     let blind = choice.blind.as_ref()?;
@@ -211,6 +219,15 @@ mod tests {
     }
 
     fn tables_mid(rows: &[(i64, Vec<(i64, i64, i64)>)]) -> Tables { rows.iter().cloned().collect() }
+
+    #[test]
+    fn a_champion_you_know_beats_a_slightly_better_stranger() {
+        let score = |c: &Choice| c.blind.as_ref().map(|b| 1.0 - b.chance / 2.0);
+        let order = |games: &[(i64, i64)]| { let mut l = vec![choice(1, 0.10, 1.0), choice(2, 0.15, 1.0), choice(3, 0.60, 1.0)]; known_first(&mut l, &games.iter().copied().collect(), &score); l.iter().map(|c| c.champion).collect::<Vec<_>>() };
+        assert_eq!(order(&[]), [1, 2, 3], "nothing known about the player: as rated");
+        assert_eq!(order(&[(2, 140), (3, 140)]), [2, 1, 3], "knowing it doesn't save a bad pick");
+        assert_eq!(order(&[(1, 20), (2, 900)]), [1, 2, 3], "past twenty games it no longer matters");
+    }
 
     fn choice(champion: i64, chance: f64, spread: f64) -> Choice {
         Choice { champion, matchup: None, blind: Some(Blind { chance, spread, fears: vec![] }) }
@@ -442,8 +459,8 @@ mod tests {
 
     #[test]
     fn real_guides_match_the_spec_spreads() {
-        let g: serde_json::Value = serde_json::from_str(include_str!("../tests/guides.json")).unwrap();
-        let d: serde_json::Value = serde_json::from_str(include_str!("../tests/drafts.json")).unwrap();
+        let g: serde_json::Value = serde_json::from_str(include_str!("../../tests/guides.json")).unwrap();
+        let d: serde_json::Value = serde_json::from_str(include_str!("../../tests/drafts.json")).unwrap();
         let lanes = Lanes::load(&d["lanes"].to_string()).unwrap();
         let mid = lane("mid").unwrap();
         let ahri = matchup::Guide::read(&g["ahri-zed"].to_string()).unwrap().counters;

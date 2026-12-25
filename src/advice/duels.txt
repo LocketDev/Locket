@@ -1,0 +1,175 @@
+# Written by design/duels-build.js from kits.txt and threats.txt. Change those, not this.
+# id name|reach, damage|ability use shape cooldown flies;...|ability back flies extra story what kinds when;...
+266 Aatrox|near casts|Q catch spikes 14 0;E dash dash 9 0|E 9 0 0 used dash dash+fast E is used;R 120 0 0 up grow big R comes out
+103 Ahri|far casts|E catch heart 12 1;Q poke boomerang 7 1|E 12 1 0 miss heart shot+cc E misses
+84 Akali|near casts|E dash leap 16 1;Q poke cone 2 1|E 16 1 0 miss blade shot E misses;W 20 0 0 up smoke own W is up
+166 Akshan|far hits|E dash swing 18 1;Q poke boomerang 9 1|W 18 0 0 up hide own W is up;E 18 1 0 used swing away E is over
+12 Alistar|near casts|Q grab hit 14 0;W push charge 14 0;R free ready 120 0|W 14 0 0 used charge dash+cc+fast W is used;R 120 0 0 up grow big R is up
+799 Ambessa|near hits|P dash dash 0 0;Q poke hit 14 0|W 18 0 0 up shield own W is up;W 18 0 0 over shield own W is over
+32 Amumu|near casts|Q catch hook 3 1;E poke hit 9 0|Q 3 1 0 miss hook shot+cc Q misses
+34 Anivia|far casts|Q catch orb 11 1;E poke bolt 4 1|Q 11 1 0 miss orb shot+cc Q misses
+1 Annie|far casts|Q poke orb 4 1;P grab orb 0 0|P 0 0 0 up ready own P is up;P 0 0 0 over ready own P is over
+523 Aphelios|far hits||R 120 1 0 miss orb shot R misses
+22 Ashe|far hits|R catch arrow 100 1;W poke volley 18 1|R 100 1 0 miss arrow shot+cc R misses
+136 Aurelion Sol|far casts|R catch star 120 0;Q poke beam 3 0|R 120 0 0 miss star shot+cc R misses;W 22 0 0 over fly own W is over
+893 Aurora|far casts|W dash leap 22 0;Q poke boomerang 9 1|Q 9 1 0 miss boomerang shot Q misses;W 22 0 0 up hide own W is up
+268 Azir|far casts|E dash dash 22 0;R push wave 120 0;Q poke spear 14 0|E 22 0 0 used dash away E is used
+432 Bard|far casts|Q catch bolt 11 1|Q 11 1 0 miss bolt shot+cc Q misses
+200 Bel'Veth|near hits|W catch wave 12 0;Q dash dash 4 0|E 24 0 0 up spin around E is up;E 24 0 0 over spin own E is over
+53 Blitzcrank|near casts|Q catch hook 20 1;E grab hit 7 0;R break hit 60 0|Q 20 1 0 miss hook shot+cc Q misses
+63 Brand|far casts|Q catch orb 8 1;W poke circle 10 0|P 0 0 0 stack 2 stacks 2 burns;Q 8 1 0 miss orb shot+cc Q misses
+201 Braum|near casts|E wall wall 16 0;R catch wave 130 1;Q poke bolt 8 1|P 0 0 0 stack 3 stacks 3 marks;Q 8 1 0 miss bolt shot Q misses;E 16 0 1 up shield wall E is up
+233 Briar|near hits|Q grab leap 13 0;E push wave 16 1|R 120 1 0 miss heart shot+cc R misses;W 14 0 0 up leap dash W is up
+51 Caitlyn|far hits|E dash recoil 16 1;W catch mines 1 0;Q poke bolt 10 1|E 16 1 0 used recoil away E is used
+164 Camille|near hits|E catch swing 16 1;R hop gone 140 0;W poke cone 12 0|E 16 1 0 miss swing dash+cc E misses
+69 Cassiopeia|far casts|W field circle 24 1;Q poke circle 4 0;R catch cone 120 0|Q 4 0 0 miss circle shot Q misses
+31 Cho'Gath|near casts|Q catch spikes 6 0;W poke cone 11 0|Q 6 0 0 miss spikes shot+cc Q misses
+42 Corki|far hits|W dash dash 20 0;Q poke lob 9 1|W 20 0 0 used dash away W is used;Q 9 1 0 miss lob shot Q misses
+122 Darius|near hits|E grab hook 26 0;Q poke hit 9 0|E 26 0 0 miss hook shot+cc E misses;P 0 0 0 stack 3 stacks 3 bleeds
+131 Diana|near casts|Q poke wave 8 1|Q 8 1 0 miss wave shot Q misses;W 15 1 0 up shield own W is up
+36 Dr. Mundo|near casts|P free ready 0 0;Q poke blade 4 1|Q 4 1 0 miss blade shot Q misses;W 17 0 0 up aura around W is up
+119 Draven|far hits|E stop wave 16 1;E push wave 16 1|E 16 1 0 miss wave shot+cc E misses
+245 Ekko|near casts|E dash blink 9 0;W catch circle 22 0;Q poke boomerang 9 1|E 9 0 0 used blink dash+blink E is used;Q 9 1 0 miss boomerang shot Q misses
+60 Elise|far casts|E catch orb 12 1;Q poke bolt 6 1|E 12 1 0 miss orb shot+cc E misses
+28 Evelynn|near casts|Q poke bolt 4 1;R hop gone 120 0|P 0 0 0 up hide own P hidden;Q 4 1 0 miss bolt shot Q misses
+81 Ezreal|far hits|E dash blink 26 1;Q poke bolt 6 1|E 26 1 0 used blink away+blink E is used
+9 Fiddlesticks|far casts|Q grab orb 15 1;E poke scythe 10 0|E 10 0 0 miss scythe shot+cc E misses;W 10 0 1 up spin channel W is up
+114 Fiora|near hits|W parry spear 24 1;Q dash dash 13 0|W 24 1 0 over shield parry W is over
+105 Fizz|near casts|E hop pole 16 0;R catch orb 120 1|E 16 0 0 over fly gone E is over
+3 Galio|near casts|E catch charge 11 0;Q poke tornado 11 1|W 18 0 0 up aura own W is up;E 11 0 0 used charge dash+cc E is used
+41 Gangplank|near hits|W free ready 22 0;Q poke bolt 5 1|E 0 0 0 up keg own E is up
+86 Garen|near hits|E poke hit 9 0|Q 8 0 0 up strike buff Q is up;Q 8 0 0 over ready own Q is over
+150 Gnar|near hits|E dash leap 22 0;Q poke boomerang 16 1|P 0 0 0 bar 100 big Bar full;E 22 0 0 used leap away E is used
+79 Gragas|near casts|E catch charge 14 0;R push lob 100 1;Q poke lob 10 1|E 14 0 0 used charge dash+cc E is used;W 5 0 0 up strike buff W is up
+104 Graves|far hits|E dash dash 16 0;Q poke bolt 13 1|E 16 0 0 used dash away E is used
+887 Gwen|near casts|W hop mist 22 0;E dash dash 13 0;Q poke hit 7 0|W 22 0 0 up mist own W is up;W 22 0 0 over mist own W is over
+120 Hecarim|near hits|E grab charge 20 0;Q poke hit 4 0|E 20 0 0 used charge dash+cc+fast E is used;W 14 0 0 up aura around W is up
+74 Heimerdinger|far casts|E catch lob 11 1;W poke volley 11 1|E 11 1 0 miss lob shot+cc E misses
+910 Hwei|far casts|E catch orb 12 1;Q poke orb 10 1|E 12 1 0 miss orb shot+cc E misses
+420 Illaoi|near hits|E poke lash 16 1|E 16 1 0 miss lash shot E misses
+39 Irelia|near hits|E catch pair 16 1|P 0 0 0 stack 4 own 4 stacks;E 16 1 0 miss pair shot+cc E misses
+427 Ivern|far casts|Q catch lash 14 1|Q 14 1 0 miss lash shot+cc Q misses
+40 Janna|far casts|Q stop tornado 14 1;Q catch tornado 14 1;R push wave 130 0;W poke orb 8 1|Q 14 1 0 miss tornado shot+cc Q misses;E 16 0 0 up shield own E is up
+59 Jarvan IV|near hits|Q catch spear 10 0|Q 10 0 0 miss spear shot Q misses;W 9 0 0 up shield own W is up
+24 Jax|near hits|E dodge spin 17 0;E grab hit 17 0|E 17 0 0 up spin noattacks E is up;E 17 0 0 over spin noattacks E is over
+126 Jayce|near hits|E push hit 20 0;Q poke orb 16 1|Q 16 1 0 miss orb shot Q misses;W 10 0 0 up aura buff W is up
+202 Jhin|far hits|W poke beam 12 1|W 12 1 0 miss beam shot W misses;R 120 1 0 up beam shot R comes out
+222 Jinx|far hits|E catch mines 24 0;W poke beam 8 1|W 8 1 0 miss beam shot W misses
+897 K'Sante|near hits|W free ready 14 0;E dash dash 10 0;Q poke spikes 4 0|W 14 0 0 up shield own W is up;W 14 0 0 used charge dash+cc+unstoppable W is used
+145 Kai'Sa|far hits|W poke spear 20 1|W 20 1 0 miss spear shot W misses
+429 Kalista|far hits|P dash dash 0 0;Q poke spear 9 1|Q 9 1 0 miss spear shot Q misses
+43 Karma|far casts|W grab lash 12 0;Q poke orb 9 1|Q 9 1 0 miss orb shot Q misses;E 10 0 0 up shield own E shields
+30 Karthus|far casts|Q poke circle 0 0;W slow wall 15 0|P 0 0 0 up aura own P spirit
+38 Kassadin|near casts|R dash blink 5 0;Q poke orb 9 1|Q 9 1 0 up shield own Q shields;W 7 0 0 up strike buff W is up
+55 Katarina|near casts|E dash blink 12 0;Q poke blade 11 1|E 12 0 0 used blink dash+blink E is used;R 75 1 1 up spin channel R is up
+10 Kayle|near hits|Q slow wave 10 1;Q poke wave 10 1|Q 10 1 0 miss wave shot Q misses;R 140 0 0 up shield own R is up
+141 Kayn|near hits|Q dash dash 7 0;W poke beam 13 0|Q 7 0 0 used dash dash Q is used;W 13 0 0 miss beam shot W misses
+85 Kennen|far casts|Q poke blade 7 1|E 10 0 0 used dash own E is over;P 0 0 0 stack 2 stacks 2 marks
+121 Kha'Zix|near hits|E dash leap 20 0;W poke spear 9 1|E 20 0 0 used leap dash E is used;R 100 0 0 up hide own R hides
+203 Kindred|far hits|Q dash dash 9 1;E slow lash 14 1|Q 9 1 0 used dash away Q is used;E 14 1 0 stack 2 stacks 2 hits
+240 Kled|near hits|Q catch hook 11 1;E dash dash 13 0|Q 11 1 0 miss hook shot+cc Q misses;P 0 0 0 over grow own P is off
+96 Kog'Maw|far hits|E slow wave 12 1;Q poke orb 7 1|W 17 0 0 up bolt buff W is up;Q 7 1 0 miss orb shot Q misses
+7 LeBlanc|far casts|E catch lash 14 1;W dash dash 15 0;Q poke orb 6 1|E 14 1 0 miss lash shot+cc E misses;P 0 0 0 up clone own P clone
+64 Lee Sin|near hits|R push hit 110 0;Q poke bolt 10 1|Q 10 1 0 miss bolt shot Q misses;W 8 0 0 up shield own W shields
+89 Leona|near casts|E catch spear 12 1;Q grab hit 5 0|E 12 1 0 miss spear shot+cc E misses;W 14 0 0 up shield own W shields
+876 Lillia|far casts|E slow roll 12 1;Q poke hit 6 0|E 12 1 0 miss roll shot E misses;W 14 0 0 miss circle shot W misses
+127 Lissandra|far casts|W grab hit 10 0;E dash blink 24 1;R hop gone 120 0;Q poke spear 7 1|E 24 1 0 used blink away+blink E is used;R 120 0 0 up spikes own R self ice
+805 Locke|near casts|E dash blink 10 0;Q poke volley 10 0|Q 10 0 0 miss volley shot Q misses;E 10 0 0 used blink dash+blink E is used
+236 Lucian|far hits|E dash dash 16 0;Q poke beam 9 0|E 16 0 0 used dash away E is used;W 14 1 0 miss bolt shot W misses
+117 Lulu|far casts|W grab orb 18 1;R push hit 120 0;Q poke bolt 7 1|Q 7 1 0 miss bolt shot Q misses;E 10 0 0 up shield own E shields
+99 Lux|far casts|Q catch orb 10 1;E poke circle 10 1|Q 10 1 0 miss orb shot+cc Q misses;W 12 1 0 up shield own W shields
+54 Malphite|near casts|Q slow roll 8 1;R catch charge 130 0;Q poke roll 8 1|P 0 0 0 up shield own P shield;R 130 0 0 used charge dash+cc+unstoppable R is used
+90 Malzahar|far casts|P shield shield 0 0;E poke lash 11 0|Q 6 0 0 miss pair shot Q misses;P 0 0 0 up shield spellshield P is up
+57 Maokai|near casts|W grab dash 14 0;Q push wave 7 1;E poke lob 18 1|W 14 0 0 used dash dash+cc+fast+aimed+unstoppable W is used
+11 Master Yi|near hits|Q hop gone 20 0|Q 20 0 0 used blink dash+blink Q is used;E 14 0 0 up strike buff E is up;W 10 0 1 up spin channel W is up
+800 Mel|far casts|W wall wall 30 0;E catch orb 11 1;Q poke volley 10 1|E 11 1 0 miss orb shot+cc E misses;W 30 0 0 up shield wall W shields
+902 Milio|far casts|Q stop bounce 10 1;Q push bounce 10 1;R free ready 160 0|Q 10 1 0 miss bounce shot+cc Q misses;E 0 0 0 up shield own E shields
+21 Miss Fortune|far hits|E slow rain 18 0;Q poke bolt 7 1|E 18 0 0 miss rain shot E misses;R 120 1 1 up spin channel R is up
+82 Mordekaiser|near casts|E catch hook 16 0;Q poke spikes 8 0|E 16 0 0 miss hook shot+cc E misses;P 0 0 0 stack 2 own 2 hits
+25 Morgana|far casts|Q catch orb 10 1;E free ready 26 0;W poke circle 12 0|Q 10 1 0 miss orb shot+cc Q misses;E 26 0 0 up shield spellshield E shields
+950 Naafiri|near hits|W hop gone 26 0;E dash dash 11 0;Q poke bolt 9 1|Q 9 1 0 miss bolt shot Q misses;E 11 0 0 used dash dash E is used
+267 Nami|far casts|Q catch lob 12 1;W poke lash 10 1|Q 12 1 0 miss lob shot+cc Q misses;E 11 0 0 up strike buff E is up
+75 Nasus|near hits|W slow aura 15 0;E poke circle 12 0|R 120 0 0 up grow big R is up
+111 Nautilus|near casts|Q catch hook 14 1;P grab hit 0 0;E poke wave 7 0|Q 14 1 0 miss hook shot+cc Q misses;W 12 0 0 up shield own W shields
+518 Neeko|far casts|E catch orb 12 1;Q poke circle 9 1|E 12 1 0 miss orb shot+cc E misses;W 16 0 0 up clone own W clone
+76 Nidalee|far casts|W dash leap 13 0;Q poke spear 6 1|Q 6 1 0 miss spear shot Q misses
+895 Nilah|near hits|W dodge mist 26 0;Q poke lash 4 0|Q 4 0 0 miss lash shot Q misses;W 26 0 0 up mist noattacks W is up
+56 Nocturne|near hits|W shield shield 20 0;E grab lash 15 0;Q poke bolt 8 1|Q 8 1 0 miss bolt shot Q misses;W 20 0 0 up shield spellshield W shield
+20 Nunu & Willump|near casts|W catch roll 14 0;E poke volley 14 1|W 14 0 0 miss roll shot+cc W misses;R 110 0 1 up spin channel R is up
+2 Olaf|near hits|R free ready 100 0;Q slow blade 9 1;Q poke blade 9 1|W 16 0 0 up shield own W shields;R 100 0 0 up grow big+unstoppable R is up
+61 Orianna|far casts|R catch circle 110 0;Q poke orb 7 0|Q 7 0 0 miss orb shot Q misses;E 9 1 0 up shield own E shields
+516 Ornn|near casts|E catch charge 14 0;Q poke spikes 9 1|Q 9 1 0 miss spikes shot Q misses;E 14 0 0 used charge dash+cc E is used
+80 Pantheon|near hits|E brace spear 22 0;W grab leap 13 0;Q poke spear 11 0|W 13 0 0 used leap dash+cc+fast+aimed W is used;E 22 0 0 up shield own E shields
+78 Poppy|near hits|W field aura 20 0;E grab charge 14 0;Q poke spikes 8 0|E 14 0 0 used charge dash+cc+fast+aimed E is used;W 20 0 0 up aura nodash W is up
+555 Pyke|near hits|Q catch hook 10 1;E dash dash 15 1|Q 10 1 0 miss hook shot+cc Q misses;W 14 0 0 up hide own W is up
+246 Qiyana|near hits|R catch wave 120 0;Q poke wave 7 1|E 11 0 0 used dash dash+fast E is used;R 120 0 0 miss wave shot+cc R misses
+133 Quinn|far hits|E push leap 12 0;Q poke orb 11 1|E 12 0 0 used leap dash+fast E is used;P 0 0 0 stack 1 own P mark
+497 Rakan|far casts|W catch leap 14 0;Q poke bolt 11 1|W 14 0 0 used leap dash+cc W is used;E 0 0 0 up shield own E shields
+33 Rammus|near casts|E grab hit 12 0;Q catch roll 12 0|W 7 0 0 up thorns own W is up;Q 12 0 0 used roll dash+cc+blink Q is used
+421 Rek'Sai|near hits|W grab hit 4 0;Q poke bolt 4 1|Q 4 1 0 up strike buff Q is up;R 120 0 0 stack 1 own R mark
+526 Rell|near casts|Q catch spear 11 0;Q break spear 11 0|Q 11 0 0 miss spear shot+cc Q misses;W 10 0 0 up shield own W shields
+888 Renata Glasc|far casts|Q catch hook 16 1;E poke wave 14 1|Q 16 1 0 miss hook shot+cc Q misses;E 14 1 0 up shield own E shields
+58 Renekton|near hits|W grab hit 16 0;W break hit 16 0;E dash dash 16 0|P 0 0 0 bar 50 big Half bar;E 16 0 0 used dash dash+fast E is used
+107 Rengar|near hits|E slow blade 0 1|E 0 1 0 miss blade shot E misses;R 100 0 0 up hide own R is up
+92 Riven|near hits|W grab hit 11 0;E dash dash 10 0|E 10 0 0 over shield own E is over;E 10 0 0 up shield own E is up
+68 Rumble|near casts|E slow spear 1 1;E poke spear 1 1|P 0 0 0 barin 100 own Bar full;P 0 0 0 bar 50 own Half bar
+13 Ryze|far casts|W slow cage 11 0;Q poke orb 5 1|Q 5 1 0 miss orb shot Q misses
+360 Samira|far hits|W wall spin 30 0;Q poke bolt 6 1|E 20 0 0 used dash dash+fast E is used;W 30 0 0 up spin wall W is up;R 5 1 1 up spin channel R is up
+113 Sejuani|near casts|Q catch charge 18 0;W poke cone 9 0|Q 18 0 0 used charge dash+cc Q is used
+235 Senna|far hits|W catch orb 11 1;Q poke beam 15 0|W 11 1 0 miss orb shot+cc W misses;E 26 0 0 up smoke own E is up
+147 Seraphine|far casts|E slow wave 11 1;Q poke lob 8 1|E 11 1 0 miss wave shot E misses;W 22 0 0 up shield own W is up
+875 Sett|near hits|E slow hit 16 0;W poke cone 18 0|W 18 0 0 miss cone shot W misses;W 18 0 0 bar 100 own Bar full
+35 Shaco|near hits|Q dash blink 13 0;E poke blade 8 1|Q 13 0 0 up hide own Q is on;E 8 1 0 take blade shot+aimed E is used
+98 Shen|near hits|W dodge mist 16 0;E catch dash 18 0|E 18 0 0 used dash dash+cc E is used;W 16 0 0 up mist noattacks W is up
+102 Shyvana|near hits|E slow orb 12 1;E poke orb 12 1|E 12 1 0 miss orb shot E misses;R 0 0 0 up grow big R is on
+27 Singed|near casts|W field circle 17 1;E push hit 10 0|W 17 1 0 miss lob shot W misses;Q 0 0 0 up aura around Q is on
+14 Sion|near casts|Q catch cone 10 0;E poke wave 12 0|Q 10 0 0 miss cone channel+cc Q misses;W 15 0 0 up shield own W is up
+15 Sivir|far hits|E shield shield 24 0;Q poke boomerang 10 1|E 24 0 0 up shield spellshield E is up;E 24 0 0 over shield spellshield E is over
+72 Skarner|near hits|E catch charge 22 0|E 22 0 0 used charge dash+cc E is used;W 10 0 0 up shield own W is up
+901 Smolder|far hits|W slow orb 14 1;Q poke bolt 6 1|W 14 1 0 miss orb shot W misses;E 24 0 0 up fly own E is up
+37 Sona|far casts|R catch wave 140 1;Q poke orb 8 1|W 10 1 0 up shield own W is up;W 10 1 0 over shield own W is over
+16 Soraka|far casts|E catch circle 20 0;Q poke star 8 1|Q 8 1 0 miss star shot Q misses;E 20 0 0 up circle shot+cc E is up
+50 Swain|far casts|E catch boomerang 12 1;Q poke cone 7 0|E 12 1 0 miss boomerang shot+cc E misses;R 120 1 0 up aura around R is on
+517 Sylas|near casts|E catch hook 13 1;Q poke pair 10 0|E 13 1 0 miss hook shot+cc E misses;P 0 0 0 up spin own P is up
+134 Syndra|far casts|E push cone 17 0;E catch cone 17 0;Q poke circle 7 0|E 17 0 0 miss cone shot+cc E misses;W 13 0 0 miss lob shot W misses
+223 Tahm Kench|near casts|W catch leap 21 0;Q poke lash 7 1|Q 7 1 0 miss lash shot Q misses;P 0 0 0 stack 2 stacks 2 stacks
+163 Taliyah|far casts|E field mines 14 0;W catch spikes 14 0;Q poke volley 7 1|W 14 0 0 miss spikes shot+cc W misses;E 14 0 0 up mines nodash E is up
+91 Talon|near hits|W slow boomerang 9 1;W poke boomerang 9 1|P 0 0 0 stack 3 stacks 3 wounds;W 9 1 0 miss boomerang shot W misses
+44 Taric|near hits|E catch beam 16 0|E 16 0 0 miss beam shot+cc E misses;W 15 0 0 up shield own W is up
+17 Teemo|far casts|Q dodge bolt 7 1|Q 7 1 0 up bolt shot+aimed Q is on;Q 7 1 0 over daze noattacks Q is over
+412 Thresh|far casts|Q catch hook 19 1;E stop wave 13 0;E push wave 13 0|Q 19 1 0 miss hook shot+cc Q misses;W 21 1 0 up shield own W is up
+18 Tristana|far hits|W dash leap 22 0;R push bolt 100 1|W 22 0 0 used leap dash W is used;E 16 1 0 up bomb own E is on
+48 Trundle|near hits|E slow wall 21 0|E 21 0 0 miss wall shot E misses;R 120 0 0 up drain big R is on
+23 Tryndamere|near hits|E dash dash 12 0;W slow aura 14 0|E 12 0 0 used dash away E is used;R 120 0 0 up grow big R is on
+4 Twisted Fate|far casts|W grab bolt 6 1;Q poke volley 6 1|W 6 1 0 up strike shot+cc+aimed W is up;W 6 1 0 over ready own W is used
+29 Twitch|far hits|W slow lob 13 1|W 13 1 0 miss lob shot W misses;Q 16 0 0 up hide own Q is on
+77 Udyr|near hits|E grab charge 6 0|E 6 0 0 up charge buff E is up;W 6 0 0 over shield own W is over
+6 Urgot|far hits|E catch charge 16 0;Q poke lob 10 1|E 16 0 0 used charge dash+cc E is used;W 12 1 0 up volley buff W is on
+110 Varus|far hits|E slow rain 18 1;R catch lash 100 1;Q poke arrow 16 1|Q 16 1 0 miss arrow shot Q misses;W 40 0 0 up ready own W is up
+67 Vayne|far hits|Q dash dash 6 0;E push bolt 20 1|W 0 0 0 stack 2 stacks 2 bolts;Q 6 0 0 used dash away Q is used
+45 Veigar|far casts|E catch cage 20 0;Q poke orb 6 1|Q 6 1 0 miss orb shot Q misses;E 20 0 0 up cage shot+cc E is up
+161 Vel'Koz|far casts|E catch circle 12 0;Q poke orb 7 1|E 12 0 0 miss circle shot+cc E misses;P 0 0 0 stack 2 stacks 2 marks;R 100 0 1 up spin channel R is up
+711 Vex|far casts|P field aura 0 0;P grab hit 0 0;Q poke wave 8 1|P 0 0 0 up ready own P is up;Q 8 1 0 miss wave shot Q misses
+254 Vi|near hits|Q catch charge 12 0|Q 12 0 0 used charge dash+cc Q is used;P 0 0 0 up shield own P is up
+234 Viego|near hits|W catch orb 8 1;Q poke spear 5 0|W 8 1 0 miss orb shot+cc W misses;E 14 0 0 up smoke own E is on
+112 Viktor|far casts|W catch cage 17 0;E poke beam 12 1|E 12 1 0 miss beam shot E misses;W 17 0 0 up cage shot+cc W is up
+8 Vladimir|far casts|W hop pool 28 0;E poke volley 13 1|Q 9 0 0 bar 100 own Bar full;W 28 0 0 over pool gone W is over
+106 Volibear|near hits|Q grab charge 12 0;E poke circle 16 0|Q 12 0 0 up dash buff Q is on;Q 12 0 0 used charge own Q is used
+19 Warwick|near hits|E grab aura 15 0|Q 8 0 0 used leap dash+fast Q is used;E 15 0 0 up aura own E is up
+62 Wukong|near hits|W dash dash 22 0|W 22 0 0 up clone own W is out;E 10 0 0 used dash dash+fast E is used
+498 Xayah|far hits|R hop gone 140 0;Q poke bolt 10 1|Q 10 1 0 miss bolt shot Q misses;W 18 1 0 up volley buff W is up
+101 Xerath|far casts|E catch orb 13 1;Q poke beam 9 0|E 13 1 0 miss orb shot+cc E misses
+5 Xin Zhao|near hits|W slow spear 12 0;W poke spear 12 0|Q 7 0 0 up strike buff Q is up;E 11 0 0 used dash dash+fast E is used
+157 Yasuo|near hits|W wall wall 25 0;Q poke spear 4 1|Q 4 1 0 stack 2 shot+cc 2 Q hits;W 25 0 0 over wall wall W is over
+777 Yone|near hits|Q poke spear 4 0|E 22 0 0 up clone own E comes out;E 22 0 0 over back back E snaps back
+83 Yorick|near hits|E slow lob 12 1;E poke lob 12 1|E 12 1 0 miss lob shot E misses;Q 6 0 0 up strike buff Q is up
+804 Yunara|far hits|W slow blade 10 0;W poke blade 10 0|W 10 0 0 miss blade shot W misses;R 100 0 0 up grow big R is on
+350 Yuumi|far casts|W hop gone 0 0;Q poke orb 7 1|Q 7 1 0 miss orb shot Q misses;E 10 0 0 up shield own E is up
+904 Zaahen|near hits|W catch spear 14 0;E dash dash 10 0|W 14 0 0 miss spear shot+cc W misses;P 0 0 0 bar 100 big Bar full
+154 Zac|near casts|E catch leap 21 0;Q poke lash 14 1|E 21 0 0 used leap dash+cc E is used;Q 14 1 0 miss lash shot Q misses
+238 Zed|near hits|W dash dash 20 0;R hop gone 120 0;Q poke blade 6 1|Q 6 1 0 miss blade shot Q misses;W 20 0 0 up clone away W is out
+221 Zeri|far hits|E dash dash 24 0;W poke beam 12 1|W 12 1 0 miss beam shot W misses;P 0 0 0 bar 100 own Bar full
+115 Ziggs|far casts|W push lob 20 1;Q poke bounce 6 1|Q 6 1 0 miss bounce shot Q misses;E 16 1 0 up mines own E is up
+26 Zilean|far casts|Q catch lob 10 1;E slow aura 15 0;Q poke lob 10 1|Q 10 1 0 miss lob shot Q misses;Q 10 1 0 up bomb own Q is on
+142 Zoe|far casts|E catch orb 18 1;Q poke star 9 1|E 18 1 0 miss orb shot+cc E misses
+143 Zyra|far casts|E catch spikes 11 1;Q poke spikes 7 0|E 11 1 0 miss spikes shot+cc E misses;R 110 0 0 miss cage shot+cc R misses

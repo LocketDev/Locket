@@ -56,8 +56,9 @@ the same: no public download before Riot answers. Ask in the application whether
 > hexlite is a free, ad-free Windows companion for low-end PCs. In champion select it shows builds
 > and matchup statistics with game counts, and imports the player's chosen runes, item set and
 > summoner spells. It always offers several choices and never picks, bans or accepts for the player.
-> It closes its window when the game starts. It has no overlay, reads no game memory, tracks no
-> cooldowns, and doesn't identify hidden players. It uses no Riot web API.
+> Its window closes when the game starts. An optional small panel then shows facts fixed before the game: the
+> player's own build and one tip per enemy champion. **We ask whether it may also show the player's own gold
+> towards their next item, from the Live Client Data API.** It reads no game memory, tracks no cooldowns, and doesn't identify hidden players. It uses no Riot web API.
 
 | Client endpoint | Why |
 |---|---|
@@ -66,6 +67,7 @@ the same: no public download before Riot answers. Ask in the application whether
 | `/lol-champ-select/v1/session/my-selection` | Set summoner spells |
 | `/lol-perks/v1/pages`, `/inventory` | Import hexlite's own rune page |
 | `/lol-item-sets/v1/item-sets/{id}/sets`, `/lol-summoner/v1/current-summoner` | Import hexlite's own item set |
+| Planned: Live Client Data API, own gold, items, level and death only | In-game panel, if Riot agrees |
 | Planned: mastery, pickable champions, ranked stats, end of game | Champion pool, rank default, personal record |
 
 ### Rules that shape the app

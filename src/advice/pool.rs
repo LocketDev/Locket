@@ -30,6 +30,9 @@ pub fn add(home: &Path, champion: i64, lane: &str, at: u64) {
 /// A pick counts for half after a month.
 fn weight(at: u64, now: u64) -> f64 { 0.5f64.powf(now.saturating_sub(at) as f64 / DAY / 30.0) }
 
+/// Roughly how many games a mastery score stands for: 12,000 points come with about 20.
+pub fn games(points: i64) -> i64 { points.max(0) / 600 }
+
 /// The lane this player usually takes the champion to.
 pub fn usual_lane(picks: &[Played], champion: i64, now: u64) -> Option<String> {
     let mut lanes: Vec<(&str, f64)> = vec![];

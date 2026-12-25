@@ -52,7 +52,7 @@ pub fn load(home: &Path, key: &str) -> Option<Saved> {
 
 /// `3 hours ago`, `2 days ago`.
 pub fn ago(secs: u64) -> String {
-    let (n, unit) = match secs / 3600 { 0 => return "less than an hour ago".into(), h @ 1..48 => (h, "hour"), h => (h / 24, "day") };
+    let (n, unit) = match secs / 3600 { 0 => return "less than an hour ago".into(), h @ 1..24 => (h, "hour"), h => (h / 24, "day") };
     format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
 }
 
@@ -89,6 +89,6 @@ pub mod tests {
 
     #[test]
     fn ages_read_well() {
-        for (s, t) in [(60, "less than an hour ago"), (3600, "1 hour ago"), (47 * 3600, "47 hours ago"), (50 * 3600, "2 days ago")] { assert_eq!(ago(s), t) }
+        for (s, t) in [(60, "less than an hour ago"), (3600, "1 hour ago"), (23 * 3600, "23 hours ago"), (47 * 3600, "1 day ago"), (50 * 3600, "2 days ago")] { assert_eq!(ago(s), t) }
     }
 }

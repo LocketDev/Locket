@@ -1,7 +1,7 @@
 # The only way to build or test hexlite on this PC: one heavy job at a time, at low priority,
 # and only when there is room for it. See AGENTS.md.
-#   ./x.cmd status | test [filter] | snap [scene] | release | e2e | live
-param([Parameter(Position = 0)][string]$Task = 'status', [Parameter(Position = 1)][string]$Arg = '')
+#   ./x.cmd status | test [filter] | snap [scene] [WxH] | demo | release | e2e | live
+param([Parameter(Position = 0)][string]$Task = 'status', [Parameter(Position = 1)][string]$Arg = '', [Parameter(Position = 2)][string]$Size = '')
 
 $root = Split-Path $PSScriptRoot
 $out = Join-Path $root 'target\x'
@@ -42,12 +42,15 @@ $cmd = switch ($Task) {
     'snap' {
         if (-not $Arg) { $Arg = 'build' }
         if ($Arg -notmatch '^[a-z0-9-]+$') { Stop-Here 2 'a scene name has only letters, digits and dashes' }
-        "cargo run $dev -- --snap target\x\$Arg.png --scene $Arg --settle"
+        if ($Size -and $Size -notmatch '^\d{3,4}x\d{3,4}$') { Stop-Here 2 'a size looks like 960x1000' }
+        $name = if ($Size) { "$Arg-$Size" } else { $Arg }
+        "cargo run $dev -- --snap target\x\$name.png --scene $Arg --settle$(if ($Size) { " --size $Size" })"
     }
+    'demo' { "cargo build $dev" }   # then started by itself, below
     'live' { "cargo test $dev live -- --ignored --nocapture" }
     'release' { "cargo build --release --offline --locked -j $jobs" }
     'e2e' { 'node tools\e2e\run.js target\release\hexlite.exe' }
-    default { Stop-Here 2 "unknown task '$Task'. Use status, test, snap, release, e2e or live" }
+    default { Stop-Here 2 "unknown task '$Task'. Use status, test, snap, demo, release, e2e or live" }
 }
 if ($Arg -and $Arg -notmatch '^[\w:-]+$') { Stop-Here 2 'that filter has characters that are not allowed' }
 
@@ -82,7 +85,8 @@ try {
     $code = $p.ExitCode
     Get-Content $log | Where-Object { $_ -match '^(error|warning)|^\s+-->|panicked|FAILED|test result|^PASS|^FAIL|ALL PASS|cpu s|cpu seconds' } | Select-Object -First 60
     if ($code -ne 0) { Write-Output '--- end of log'; Get-Content $log -Tail 15 }
-    if ($Task -eq 'snap' -and $code -eq 0) { Write-Output "image: $out\$Arg.png" }
+    if ($Task -eq 'snap' -and $code -eq 0) { Write-Output "image: $out\$name.png" }
+    if ($Task -eq 'demo' -and $code -eq 0) { Start-Process (Join-Path $root 'target\debug\hexlite.exe') -ArgumentList '--demo' }
     Write-Output "x: $Task $(if ($code) { 'FAILED' } else { 'ok' }) in $([int]$clock.Elapsed.TotalSeconds) s, lowest free RAM $low GB, log target\x\$Task.log"
     exit $code
 }

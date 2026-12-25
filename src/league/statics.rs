@@ -2,7 +2,7 @@
 
 use crate::cache;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -13,6 +13,8 @@ pub struct Statics {
     pub version: String,
     /// Champion id → (name, image file).
     pub champions: HashMap<i64, (String, String)>,
+    /// Champions Riot calls tanks: they can take hits for the team.
+    pub tanks: HashSet<i64>,
     /// Only for hover text, so loaded after the rest (`load_items`): it is by far the largest file.
     pub items: OnceLock<HashMap<i64, String>>,
     /// Item id → Riot's tags, such as `Armor` and `SpellBlock`. Comes with `items`.
@@ -22,6 +24,8 @@ pub struct Statics {
     pub item_parts: OnceLock<HashMap<i64, Vec<i64>>>,
     /// Rune or style id → (name, icon path, slot row).
     pub runes: HashMap<i64, (String, String, usize)>,
+    /// Rune id → its place in the row, as League draws it.
+    pub rune_place: HashMap<i64, usize>,
     pub spells: HashMap<i64, (String, String)>,
 }
 
@@ -36,12 +40,15 @@ fn text(agent: &ureq::Agent, url: &str, secs: u64) -> Result<String, String> {
 
 /// One of a patch's data files, from disk or else Riot's CDN.
 fn file(agent: &ureq::Agent, version: &str, name: &str) -> Result<Value, String> {
-    if let Some(v) = saved(&dir(), version, name).filter(|v| name != "item.json" || priced(v)) { return Ok(v) }
+    match saved(&dir(), version, name).filter(|v| name != "item.json" || priced(v)) { Some(v) => Ok(v), None => fetch(agent, version, name) }
+}
+
+pub fn fetch(agent: &ureq::Agent, version: &str, name: &str) -> Result<Value, String> {
     let t = text(agent, &format!("{CDN}/cdn/{version}/data/en_US/{name}"), 20)?;
     let mut v: Value = serde_json::from_str(&t).map_err(|e| format!("Bad game data: {e}"))?;
-    // Two thirds of the download is this file, and nearly all of it is text we never show.
+    // Two thirds of the download is this file, and half of it is never used.
     if name == "item.json" {
-        for i in v["data"].as_object_mut().into_iter().flat_map(|m| m.values_mut()) { *i = json!({"name": i["name"], "tags": i["tags"], "gold": {"total": i["gold"]["total"]}, "from": i["from"]}) }
+        for i in v["data"].as_object_mut().into_iter().flat_map(|m| m.values_mut()) { *i = json!({"name": i["name"], "description": i["description"], "tags": i["tags"], "gold": {"total": i["gold"]["total"]}, "from": i["from"]}) }
     }
     let _ = cache::write(&dir().join(version).join(name), &v.to_string());
     Ok(v)
@@ -50,7 +57,7 @@ fn file(agent: &ureq::Agent, version: &str, name: &str) -> Result<Value, String>
 /// Item files saved before prices were kept have to be fetched once more.
 fn priced(items: &Value) -> bool { items["data"].as_object().is_some_and(|m| m.values().any(|i| i["gold"]["total"].as_i64().is_some_and(|g| g > 0))) }
 
-fn saved(home: &Path, version: &str, name: &str) -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(home.join(version).join(name)).ok()?).ok() }
+pub fn saved(home: &Path, version: &str, name: &str) -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(home.join(version).join(name)).ok()?).ok() }
 
 /// A patch number we can safely use as a folder name.
 fn is_patch(v: &str) -> bool { v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_') }
@@ -96,13 +103,15 @@ impl Statics {
             ["champion.json", "summoner.json", "runesReforged.json"].map(|n| { let file = &file; t.spawn(move || file(n)) })
                 .map(|j| j.join().unwrap_or_else(|_| Err("Couldn't read game data".into())))
         });
-        s.champions = keyed(&champions?);
+        let champions = champions?;
+        s.tanks = champions["data"].as_object().into_iter().flat_map(|m| m.values()).filter(|c| c["tags"].as_array().is_some_and(|t| t.iter().any(|t| t == "Tank"))).filter_map(|c| c["key"].as_str()?.parse().ok()).collect();
+        s.champions = keyed(&champions);
         s.spells = keyed(&spells?);
         for style in runes?.as_array().into_iter().flatten() {
             let mut add = |v: &Value, row| if let Some(id) = v["id"].as_i64() { s.runes.insert(id, (str(&v["name"]), str(&v["icon"]), row)); };
             add(style, 0);
             for (row, slot) in style["slots"].as_array().into_iter().flatten().enumerate() {
-                for r in slot["runes"].as_array().into_iter().flatten() { add(r, row) }
+                for (place, r) in slot["runes"].as_array().into_iter().flatten().enumerate() { add(r, row); if let Some(id) = r["id"].as_i64() { s.rune_place.insert(id, place); } }
             }
         }
         if s.champions.is_empty() || s.runes.is_empty() { return Err("Riot's game data came back empty".into()) }
@@ -129,6 +138,8 @@ impl Statics {
     /// By Riot's own key for it, such as `MonkeyKing`.
     pub fn champion_key(&self, key: &str) -> Option<i64> { self.champions.iter().find(|c| c.1.1.strip_suffix(".png").is_some_and(|k| k.eq_ignore_ascii_case(key))).map(|c| *c.0) }
     pub fn champion_icon(&self, id: i64) -> Option<String> { self.champions.get(&id).map(|c| format!("cdn/{}/img/champion/{}", self.version, c.1)) }
+    /// The art behind its name, about 110 KB.
+    pub fn champion_art(&self, id: i64) -> Option<String> { self.champions.get(&id).and_then(|c| c.1.strip_suffix(".png")).map(|key| format!("cdn/img/champion/centered/{key}_0.jpg")) }
     pub fn item_icon(&self, id: i64) -> String { format!("cdn/{}/img/item/{id}.png", self.version) }
     pub fn spell_icon(&self, id: i64) -> Option<String> { self.spells.get(&id).map(|s| format!("cdn/{}/img/spell/{}", self.version, s.1)) }
     pub fn rune_icon(&self, id: i64) -> Option<String> { self.runes.get(&id).map(|r| format!("cdn/img/{}", r.1)) }

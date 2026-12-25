@@ -27,7 +27,8 @@ below-normal priority. It sleeps on the League client's socket until something c
     cargo test live -- --ignored --nocapture    # asks OP.GG and Riot for real
 
 Rune is pinned to a git revision; the first fetch is large.
-Render the UI without League: `cargo run --features dev -- --snap out.png --scene build --settle`.
+Try every screen without League: `cargo run --features dev -- --demo` (a random matchup, imports nothing).
+Save one as a picture: `cargo run --features dev -- --snap out.png --scene build --settle`.
 
 Settings and icons are kept in `%LOCALAPPDATA%\hexlite`. If League isn't found, set
 `HEXLITE_LEAGUE_DIR` to its install folder.
