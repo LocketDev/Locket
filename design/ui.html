@@ -2,7 +2,6 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>hexlite UI</title>
 <style>
 @font-face{font-family:Barlow;font-weight:400;src:url(barlow-400.woff2)}@font-face{font-family:Barlow;font-weight:500;src:url(barlow-500.woff2)}@font-face{font-family:Barlow;font-weight:600;src:url(barlow-600.woff2)}
-/* Glance first: icons and one number. Every explanation is on hover. */
 :root{--ground:#24262c;--raised:#33363e;--slot:#5d626e;--text:#f6f6f7;--dim:#a6aab4;--on:#f6f6f7;--onink:#24262c;--good:#5fd38a;--even:#f6f6f7;--hard:#ff7468;--t8000:#f0c75e;--t8100:#f0636b;--t8200:#a79bff;--t8300:#5cc8dc;--t8400:#7fd47a}
 [data-look=client]{--ground:#0f1d30;--raised:#1d2f47;--slot:#4a607c;--text:#f3ead7;--dim:#98a6b8;--on:#d0ae6c;--onink:#0f1d30;--even:#f3ead7}
 [data-look=light]{--ground:#fafafa;--raised:#e7e8eb;--slot:#a9adb7;--text:#1d1f24;--dim:#5f6470;--on:#1d1f24;--onink:#fff;--good:#11803f;--even:#1d1f24;--hard:#cc2f26;--t8000:#b98200;--t8100:#cf3440;--t8200:#6a58d6;--t8300:#0b8499;--t8400:#2f8a35}
@@ -23,7 +22,6 @@ img{display:block;flex:none}.r{display:flex;align-items:center;gap:8px}.sp{flex:
 .row{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600}.row .r{gap:6px}h1{font-size:21px;font-weight:600}
 .bad{color:var(--hard);font-weight:600}.ghost{background:var(--raised);border-radius:5px}
 #tip{position:fixed;z-index:9;max-width:250px;padding:8px 11px;border-radius:5px;background:var(--on);color:var(--onink);line-height:1.3;pointer-events:none;box-shadow:0 5px 16px #0006}#tip b{display:block;font-weight:600}#tip:empty{display:none}
-/* Lane scenes: what they do, then what you do */
 .scenes{display:grid;grid-template-columns:1fr 1fr;gap:12px}.scene{border-radius:6px;overflow:hidden;background:var(--raised)}.stage{position:relative;height:88px;width:194px}
 .stage>*{position:absolute;top:44px;left:var(--x);translate:-50% -50%}.stage img{border-radius:50%!important}.tok{border-radius:50%;border:3px solid transparent}.me{--x:60px}.fo{--x:150px;border-color:var(--hard)}
 .say{display:flex;align-items:center;gap:7px;padding:7px 10px 8px;font-size:15px}.say b{margin-left:auto;font-size:18px;font-weight:600}.say img{border-radius:4px}
@@ -38,22 +36,18 @@ img{display:block;flex:none}.r{display:flex;align-items:center;gap:8px}.sp{flex:
 .rush{animation-name:rush}@keyframes rush{0%,8%{transform:none;box-shadow:0 0 0 5px #f0c75e}22%{transform:translateX(-62px);box-shadow:0 0 0 5px #f0c75e}38%{transform:none;box-shadow:0 0 0 5px #f0c75e}42%,100%{transform:none;box-shadow:none}}
 .body{opacity:.35}.ghost2{animation-name:out}@keyframes out{0%,12%{transform:none}28%,90%{transform:translateX(-46px)}100%{transform:none}}.back{animation-name:back}@keyframes back{0%,14%{transform:translateX(-46px)}28%,92%{transform:none}100%{transform:translateX(-46px)}}
 @media(prefers-reduced-motion:reduce){.scene *{animation:none!important}.dot{opacity:1}}
-/* Shop: what, how much, why */
 .shop{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}.shop>div{display:grid;justify-items:center;align-content:start;gap:4px;text-align:center}.shop b{font-size:18px;font-weight:600}.shop small{font-size:14px;color:var(--dim)}.faces{display:flex;gap:3px;height:22px}.shop .faces img{border-radius:50%}
-/* Picking: three champions, three reasons */
 .cmp{display:grid;grid-template-columns:76px 1fr 1fr 1fr;align-items:center;gap:14px 12px}.cmp>*{justify-self:center}.cmp .top{outline:3px solid var(--on);outline-offset:3px;border-radius:5px}.cmp b{font-size:18px;font-weight:600}.bar{width:84px;height:9px;border-radius:5px;background:var(--raised);overflow:hidden}.bar i{display:block;height:100%;background:var(--text)}
 .key{display:flex;gap:6px}.key button{padding:3px;border-radius:50%;opacity:.45}.key .on{opacity:1;box-shadow:0 0 0 2px var(--on)}.key img{border-radius:50%!important}
 .trust{display:block;font-size:14px;font-weight:500;color:var(--dim);margin-top:2px}
 .one{grid-template-columns:1fr}.one .stage{margin:auto}
 .stance{animation-name:stance}@keyframes stance{0%,44%{box-shadow:0 0 0 6px #f0c75e}50%,100%{box-shadow:none}}.stance.up{animation:none;box-shadow:0 0 0 6px #f0c75e}
 .meter{width:46px;height:8px;border-radius:4px;background:var(--ground);--x:150px;top:12px!important;overflow:hidden}.meter::after{content:'';display:block;height:100%;background:var(--hard);animation:meter 4s infinite}@keyframes meter{0%{width:10%}42%,92%{width:var(--m)}100%{width:10%}}
-/* Which enemy is in your lane */
 .five{display:flex;gap:10px;align-items:center}.five button{border-radius:6px;opacity:.55}.five button:hover,.five .on{opacity:1}.five .on{box-shadow:0 0 0 2px var(--ground),0 0 0 4px var(--on)}
 .guess{position:relative;display:block}.guess.maybe img{outline:2px dashed var(--on);outline-offset:2px}.guess .q{position:absolute;right:-7px;top:-7px;width:22px;line-height:22px;border-radius:11px;text-align:center;background:var(--on);color:var(--onink);font-weight:600}
 .gear{align-self:flex-end;color:var(--dim)}.gear:hover{color:var(--text)}
 .set{display:flex;align-items:center;gap:12px;min-height:32px;width:100%}.set i{margin-left:auto;width:36px;height:20px;border-radius:10px;background:var(--raised);padding:3px}.set i::after{content:'';display:block;width:14px;height:14px;border-radius:7px;background:var(--dim)}.set[aria-checked=true] i{background:var(--on)}.set[aria-checked=true] i::after{background:var(--onink);margin-left:16px}
 .seg{display:flex;gap:6px}.seg button{padding:7px 12px;border-radius:5px;background:var(--raised);color:var(--dim)}.seg .on{background:var(--on);color:var(--onink)}.legal{font-size:14px;line-height:1.35;color:var(--dim);margin-top:auto}
-/* In game: one panel, as wide as the minimap and sitting on it. Small while you play, tall when you can look. */
 .fit{width:1366px;height:768px;position:relative;overflow:hidden;border-radius:6px;background:#26331f;color:#e9e4d4;user-select:none}.fit>svg.world{position:absolute;inset:0}.dead .world,.dead .tokn{filter:grayscale(1) brightness(.6)}
 .tokn{position:absolute;translate:-50% -50%;display:grid;justify-items:center;gap:5px}.tokn img{border-radius:50%;box-shadow:0 5px 0 -1px #0006}.hp{width:84px;height:11px;background:#111;border:1px solid #000;padding:1px}.hp i{display:block;height:100%}
 .hud{position:absolute;background:#0b1518f2;border:1px solid #6b5a33}
@@ -91,26 +85,22 @@ const im=(k,n,z,h='')=>`<img src="${ICONS[k]}" alt="${esc(n)}" width="${z}" heig
 const face=(n,z)=>ch(n,z,hov(n)),P=T.p,gi=(i,z,d='')=>im('i:'+i,P[i].n,z,hov(P[i].n,d));
 const pc=x=>Math.round(100*x)+'%',num=n=>n.toLocaleString('en-US'),word=a=>a>=.52?'Good':a<.48?'Hard':'Even',cls=a=>word(a).toLowerCase();
 const it=(o,z,why,alts=[])=>{const i=o.ids?o.ids[0]:o;return im('i:'+i,D.items[i],z,hov(D.items[i],why||[T.i[i][1],o.pick&&pc(o.pick)+' buy it',alts[0]&&`Or ${D.items[alts[0].ids[0]]}, ${pc(alts[0].pick)}`].filter(Boolean).join('\n')))};
-// The laner is a guess the player can change; everything below asks foe().
 const foe=()=>s.lane||s.enemy;
 const KIND={Kennen:'AP',Yone:'Mix',Soraka:'AP',Mordekaiser:'AP','Tahm Kench':'AP'};
 const team=()=>[{n:s.enemy,k:KIND[s.enemy]||'AD'},{n:'Vi',k:'AD'},{n:'Ahri',k:'AP'},{n:"Kai'Sa",k:'Mix'},s.enemy=='Soraka'?{n:'Darius',k:'AD'}:{n:'Soraka',k:'AP'}];
 const GAMES={Aatrox:142,Mordekaiser:61,Camille:24,Volibear:8,Riven:3},TOUGH=['Mordekaiser','Volibear'];
 const LANE=['Top','Jungle','Mid','Bot','Support'];
-// Pull small samples towards the expected result with 750 games (spec F4); the saved answers used 200.
 const pull=x=>{const e=(x.adj*(x.play+200)-x.win)/200;x.adj=(x.win+750*e)/(x.play+750)};
 Object.values(D.vs).forEach(pull);Object.values(D.into).forEach(v=>[...v.mine,...v.best].forEach(pull));
 const M=()=>D.vs[foe()],B=()=>M()||D.vs.Darius;
 const shard={5008:'Adaptive force',5001:'Scaling health',5011:'Health',5005:'Attack speed',5007:'Ability haste',5010:'Move speed',5013:'Tenacity'},SROW=[[5008,5005,5007],[5008,5010,5001],[5011,5013,5001]];
 const hex=(x,y,r)=>`<polygon points="${[0,1,2,3,4,5].map(i=>[x+r*Math.sin(i*Math.PI/3),y-r*Math.cos(i*Math.PI/3)].map(v=>v.toFixed(1)).join()).join(' ')}"/>`;
-// Slots where the client puts them, and a line joining the picks. Empty slots are named on hover.
 function map(rows,color,W){let y=0,svg='',els='',path=[];for(const r of rows){const cy=y+r.h/2,x=i=>(i+.5)*W/r.ids.length;
  r.ids.forEach((id,i)=>{const h=r.shard?hov(shard[id]):hov(...T.r[id]);if(i==r.at){path.push([x(i),cy]);els+=`<span class="p" style="left:${x(i)}px;top:${cy}px">${im((r.shard?'m:':'r:')+id,r.shard?shard[id]:T.r[id][0],r.z,h)}</span>`;if(!r.shard)els+=`<em class="${r.c||''}" style="left:${W+10}px;top:${cy}px">${T.r[id][0]}</em>`}
  else{svg+=hex(x(i),cy,r.shard?3:4.5);els+=`<span class="h" ${h} style="left:${x(i)}px;top:${cy}px"></span>`}});y+=r.h}
  return`<div class="map" style="height:${y}px"><svg width="${W}" height="${y}"><polyline points="${path.map(p=>p.join()).join(' ')}" fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round"/><g fill="none" stroke="var(--slot)" stroke-width="1.5">${svg}</g></svg>${els}</div>`}
 function board(p){const row=(t,r,has,h,z,c)=>{const ids=T.tree[t][r];return{ids,at:ids.findIndex(i=>has.includes(i)),h,z,c}};
  return`<div class="board">${map([0,1,2,3].map(r=>r?row(p.p,r,p.a,38,32):row(p.p,0,p.a,50,42,'key')),`var(--t${p.p})`,112)}<div>${map([1,2,3].map(r=>row(p.s,r,p.b,36,30)),`var(--t${p.s})`,76)}<div style="height:6px"></div>${map(p.m.map((m,i)=>({ids:SROW[i],at:SROW[i].indexOf(m),h:18,z:17,shard:1})),'none',76)}</div></div>`}
-// One card per champion: [ability, what to watch, what to do, scene]. The scene is drawn from its type, so a new champion is one line here.
 const CARD={
  Darius:[['E','misses','in','hook'],['P','3 bleeds','out','stack',3,'At 5 his ultimate can hit twice as hard.']],
  Kennen:[['E','is over','in','rush'],['P','2 marks','out','stack',2,'The third one stuns you.']],
@@ -137,7 +127,6 @@ function shop(){const v=B(),st=v.start[0].ids[0],one=v.slots[0][0].ids[0],part=f
 function verdict(m){const few=!m||m.play<30,low=m&&m.play<100;return few?'<span class="dim" '+hov('Too few games','This is the usual Aatrox build')+'>Too few games</span>':low?'<b class="dim">Few games<span class="trust">'+pc(m.win/m.play)+' of '+m.play+'</span></b>':'<b class="'+cls(m.adj)+'" style="font-size:26px;font-weight:600;line-height:1" '+hov(pc(m.win/m.play)+' won','Emerald and above, patch 16.24')+'>'+word(m.adj)+'<span class="trust">'+num(m.play)+' games</span></b>'}
 function head(){const v=B();return'<div class="head">'+ch('Aatrox',58)+guess(58)+'<span style="width:4px"></span>'+verdict(M())+'<span class="sp"></span>'+(s.trouble=='saved'?'<span class="dim" '+hov('Saved build',"Couldn't reach OP.GG. Patch 16.23")+'>2 days old</span>':s.trouble=='failed'?'<span class="bad" '+hov('Delete a rune page','It imports by itself after that')+'>Rune pages full</span>':s.trouble=='loading'||v.pages.length<2?'':'<div class="key">'+v.pages.map((q,i)=>'<button class="'+(i==s.page?'on':'')+'" data-page="'+i+'" aria-label="'+T.r[q.a[0]][0]+'" '+hov(T.r[q.a[0]][0],pc(q.win/q.play)+' won, '+num(q.play)+' games')+'>'+im('r:'+q.a[0],'',30)+'</button>').join('')+'</div>')+'</div>'+five()}
 function build(){if(s.trouble=='loading')return head()+scenes()+[168,110].map(h=>'<div class="ghost" style="height:'+h+'px"></div>').join('');const v=B();return head()+scenes()+board(v.pages[s.page]||v.pages[0])+shop()}
-// Champions you know come first; an unfamiliar one loses up to 10 points.
 const bar=n=>'<span class="bar" '+hov(GAMES[n]+' games')+'><i style="width:'+Math.max(6,Math.min(100,GAMES[n]))+'%"></i></span>';
 const shield='<svg width="26" height="28" viewBox="0 0 26 28" fill="var(--good)"><path d="M13 1 24 5v9c0 7-5 11-11 13C7 25 2 21 2 14V5z"/></svg>';
 function picks(){const known=s.moment=='pick',I=known&&D.into[foe()],rank=x=>(I?x.adj:1-x.hard/2)-.1*(1-Math.min(GAMES[x.n],20)/20)+(TOUGH.includes(x.n)?.003:0);
@@ -147,7 +136,6 @@ function picks(){const known=s.moment=='pick',I=known&&D.into[foe()],rank=x=>(I?
 const tog=(k,n)=>'<button class="set" role="switch" aria-checked="'+s[k]+'" data-t="'+k+'">'+n+'<i></i></button>';
 const idle=()=>s.set?'<div class="r"><h1>Settings</h1><span class="sp"></span><button data-set class="dim">Done</button></div><div><div class="dim" style="margin-bottom:4px">Put into League</div>'+tog('runes','Runes')+tog('items','Items')+tog('spells','Spells')+'</div><div><div class="dim" style="margin-bottom:8px">Builds from</div><div class="seg">'+['Emerald+','My rank','All ranks'].map(x=>'<button class="'+(s.rank==x?'on':'')+'" data-rank="'+x+'">'+x+'</button>').join('')+'</div></div>'+'<div>'+tog('overlay','Show in game')+tog('boot','Start with Windows')+'</div>'+"<p class=\"legal\">hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>"
  :'<button class="gear" data-set aria-label="Settings" '+hov('Settings')+'><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button><div style="margin:auto;display:grid;justify-items:center;gap:18px"><h1>Ready</h1><div class="r">'+D.safe.map(x=>face(x.n,52)).join('')+'</div></div>';
-// In game. "Playing" shows two cues and the next buy. Loading, dead or holding Tab opens the full card in the same spot.
 const cost=(i,pool)=>{const k=pool.indexOf(String(i));if(k>=0){pool.splice(k,1);return 0}const f=P[i].f;return P[i].g-f.reduce((a,x)=>a+P[x].g,0)+f.reduce((a,x)=>a+cost(x,pool),0)};
 const need=i=>cost(i,s.own.slice()),live=()=>s.live=='on';
 const queue=()=>{const v=B();return[v.slots[0],v.boots,[{ids:[3123]}],v.slots[1],v.slots[2]].map(x=>String(x[0].ids[0])).filter(i=>!live()||!s.own.includes(i))};
@@ -159,7 +147,6 @@ function buyRow(){const q=queue()[0];if(!q)return'';if(!live()){const pt=firstPa
 const why={3047:['Weakens','AD'],3111:['Weakens','AP']};
 const rest=()=>{const l=queue().slice(live()?1:2,live()?4:5);return l.length?'<div class="rest">'+l.map(i=>{const c=live()?need(i):P[i].g,w=why[i];return btn(i,c,im('i:'+i,P[i].n,34)+gold(c)+(w?'<small>'+w[0]+'</small><span class="faces">'+hits(w[1]).slice(0,3).map(n=>face(n,18)).join('')+'</span>':i==3123?'<small>Less healing</small><span class="faces">'+face('Soraka',18)+'</span>':''))}).join('')+'</div>':''};
 const levels=()=>{if(!live()){const a=B().skills,at=x=>a.map((v,i)=>v==x?i:-1).filter(i=>i>=0)[4]??99-a.filter(v=>v==x).length;return'<div class="lv"><span class="dim" style="margin-right:auto">Max first</span>'+['Q','W','E'].sort((x,y)=>at(x)-at(y)).map(x=>'<b class="cap">'+x+'</b>').join('')+'</div>'}const k=B().skills.slice(s.lvl,s.lvl+5);return k.length?'<div class="lv"><span class="dim" style="margin-right:auto">Next levels</span>'+k.map(x=>'<b class="cap">'+x+'</b>').join('')+'</div>':''};
-// The one ability to respect on each enemy, once lanes break up.
 const KEY={Vi:'R',Ahri:'E',Soraka:'W'},keyOf=n=>KEY[n]||(CARD[n]||[]).map(c=>c[0]).find(k=>k!='P');
 const foes=()=>'<div class="foes">'+team().map(x=>'<span class="foe" '+hov(x.n)+'>'+ch(x.n,38)+(keyOf(x.n)?'<i class="cap" style="font-style:normal">'+keyOf(x.n)+'</i>':'')+'</span>').join('')+'</div>';
 function overlay(){if(!s.overlay)return'';const ph=s.phase,big=ph=='key'||(ph=='dead'&&live());return'<div class="ov">'+(big?scenes()+buyRow()+rest()+levels():(ph=='team'?foes():cues())+buyRow())+'</div>'}
