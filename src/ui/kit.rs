@@ -7,12 +7,15 @@ use rune::{Color, Cursor, El, Shape, SurfaceFit, LineCap, Path, Tx, col, el, row
 pub const LANES: [(&str, &str); 5] = [("top", "Top"), ("jungle", "Jungle"), ("mid", "Mid"), ("adc", "Bot"), ("support", "Support")];
 pub fn lane_name(lane: &str) -> &'static str { LANES.iter().find(|l| l.0 == lane).map_or("", |l| l.1) }
 
-/// How much room there is. A small window is one column, half a screen two, a full one three.
+/// How much room there is: `Half` puts the lists side by side with larger type, `Full` has three columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Room { Small, Half, Full }
 
 impl Room {
-    pub fn of(width: f32) -> Room { if width < 760.0 { Room::Small } else if width < 1180.0 { Room::Half } else { Room::Full } }
+    /// Three columns only once they needn't be smaller than two would be: a tall window has room for larger type first.
+    pub fn of(w: f32, h: f32) -> Room {
+        if w < 760.0 { Room::Small } else if w < 1180.0 || Room::Full.zoom(w, h) < Room::Half.zoom(w, h) { Room::Half } else { Room::Full }
+    }
 
     /// Bigger windows are for looking from further away, so everything grows until the screen fills them.
     pub fn zoom(self, w: f32, h: f32) -> f32 {
@@ -66,7 +69,11 @@ pub fn icon(s: &State, path: Option<String>, name: &str, size: f32, radius: f32)
 /// A champion's face.
 pub fn face(s: &State, champion: i64, size: f32) -> El {
     let Some(st) = &s.view.statics else { return el().size(size, size) };
-    icon(s, st.champion_icon(champion), st.champion(champion), size, size / 5.5)
+    let (path, name) = (st.champion_icon(champion), st.champion(champion));
+    let e = icon(s, path.clone(), name, size, size / 5.5);
+    // Until the picture is there its first letter stands in for it.
+    if path.and_then(|p| s.image(p)).is_some() { return e }
+    e.child(row().absolute(0.0, 0.0).size(size, size).center().child(label(name.chars().take(1).collect::<String>(), size * 0.45, 600.0, dim())))
 }
 
 /// One of the icons inside the exe, such as `rank-gold`.
@@ -192,7 +199,7 @@ mod tests {
     #[test]
     fn every_window_size_gets_its_columns_and_keeps_them_when_zoomed() {
         for (w, h, room) in [(420.0, 420.0, Room::Small), (759.0, 1000.0, Room::Small), (960.0, 1040.0, Room::Half), (1179.0, 700.0, Room::Half), (1366.0, 728.0, Room::Full), (1920.0, 1040.0, Room::Full), (3840.0, 2100.0, Room::Full)] {
-            assert_eq!(Room::of(w), room, "{w}");
+            assert_eq!(Room::of(w, h), room, "{w}");
             let k = room.zoom(w, h);
             assert!((1.0..=1.8).contains(&k), "{w}: {k}");
         }
@@ -203,10 +210,25 @@ mod tests {
     fn the_zoom_never_wobbles_between_two_values() {
         for w in (420..3840).step_by(4) { for h in (420..2160).step_by(20) {
             let (w, h) = (w as f32, h as f32);
-            let k = Room::of(w).zoom(w, h);
+            let room = Room::of(w, h);
+            let k = room.zoom(w, h);
             // As the view reads it back: divided by the zoom, then multiplied again.
             let (again_w, again_h) = (w / k * k, h / k * k);
-            assert_eq!(Room::of(again_w).zoom(again_w, again_h), k, "{w} x {h}");
+            assert_eq!((Room::of(again_w, again_h), room.zoom(again_w, again_h)), (room, k), "{w} x {h}");
         } }
+    }
+
+    #[test]
+    fn a_wider_window_never_makes_the_text_smaller() {
+        for h in (440..2160).step_by(20) {
+            let mut last = 0.0;
+            for w in 600..2600 {
+                let (w, h) = (w as f32, h as f32);
+                let k = Room::of(w, h).zoom(w, h);
+                assert!(k >= last, "{w} x {h}: {last} to {k}");
+                last = k;
+            }
+        }
+        assert_eq!(Room::of(1180.0, 1000.0), Room::Half, "tall and narrow");
     }
 }

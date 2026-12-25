@@ -218,7 +218,7 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 - If the player changed the `hexlite` page, an automatic import for the same champion and lane keeps their version.
   "Import again" replaces it.
 - A background refresh never resets spells the player picked after the import.
-- Say what worked and what didn't: "Items and spells imported. Couldn't import runes: …".
+- Say what worked and what didn't: "Items and spells imported. Couldn't import runes: …". When all went well that's a tick and "Imported" under your champion's name, with the rest on hover.
 - No Undo: the player's own pages are never changed, so going back is one click in the client.
 
 ### F3. Trust labels
@@ -546,7 +546,7 @@ notification. Measured CPU use is already zero.
 
 ## 8. Design
 
-- **Window:** opens at 640 × 720, which fits beside the League client on a 1080p screen, and goes down to 600 × 440 with scrolling. It's a desktop app at every size: two columns from the start, three from 1,180 wide, never one phone-like column. Everything grows until the build fills the window.
+- **Window:** opens at 640 × 720, which fits beside the League client on a 1080p screen, and goes down to 600 × 440 with scrolling. It's a desktop app at every size: two columns from the start, three from 1,180 wide once that doesn't make the text smaller, never one phone-like column. A wider window never has smaller text. Everything grows until the build fills the window.
 - **It's a build companion, not a wiki.** The build and the lane come first; anything to read is on hover.
 - **Every group has its own shape** (curve, board, list, tiles), so you can find it mid-game without reading.
 - **One screen per moment:** between games, ban, pick, build and in game. hexlite moves between them by itself, and Esc or the arrow goes back.
@@ -560,7 +560,7 @@ notification. Measured CPU use is already zero.
 - **Something has to give.** The main answer must still read in two seconds at 640 × 720. If an addition slows that down, shorten it, move detail to hover or leave it out.
 - **Reuse before inventing.** Use the current fonts, colours, icons and layouts. A new pattern replaces an old one; it doesn't sit beside it.
 - **The look:** neutral dark greys, Barlow, champion art at the top, white for what matters. Green and red only mean good and bad. Every group has a small label, and runes and core items have their names. Over the game it's League's own look instead (F16).
-- **The window has no title bar of its own.** Windows' three buttons lie on the art, in a line 48 high that moves the window. Search and settings share that line. Once the page scrolls, the line is solid.
+- **The window has no title bar of its own.** Windows' three buttons lie on the art, in a line 48 high that moves the window. Search and settings share that line. Once the page scrolls, the line is solid. While there's more below, the page fades out at the bottom.
 - **The app is the reference.** `design/ui.html` still shows the earlier navy and gold look.
 - **Not done until looked at.** After any change to a screen, run `./x.cmd snap` at 640x720, 960x1000 and 1920x1040. For the marks over the game, `./x.cmd test` puts pictures in `target/x/panel/`.
 - **One look at a time.** When a design is approved, update sections 3 and 8 with it. Until then, this spec decides what hexlite does, and the mockup only how it might look.

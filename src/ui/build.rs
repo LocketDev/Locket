@@ -13,7 +13,7 @@ use crate::opgg::Build;
 use crate::statics::Statics;
 use crate::words::What;
 use crate::{picks, power};
-use rune::{El, col, el, row};
+use rune::{El, LineCap, Shape, col, el, row};
 
 pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f32) -> (El, El) {
     let v = &s.view;
@@ -67,7 +67,7 @@ fn head(s: &State, st: &Statics, b: Option<&Build>, room: Room, width: f32, tall
     if v.mode != "ranked" {
         // ARAM has no lane to win, so there's only you.
         let won = b.filter(|b| b.rune_games >= TOO_FEW).map_or(String::new(), |b| format!(", {} won in {} games", percent(b.rune_games, b.rune_wins), thousands(b.rune_games)));
-        return s.still("head", (width, tall), || back(lane::hero(s, room, width, tall * 0.62, me, st.champion(me), under(format!("{}{won}", mode_name(&v.mode))))));
+        return s.still("head", (width, tall), || back(lane::hero(s, room, width, tall * 0.62, me, st.champion(me), row().items_center().gap(10.0).child(under(format!("{}{won}", mode_name(&v.mode)))).children(imported(s)))));
     }
     let foe = s.enemy();
     let top = || lane::face_off(s, st, room, width, if foe > 0 { tall } else { tall * 0.86 }, (me, foe), || top(s, st, b, room));
@@ -79,6 +79,7 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
     let v = &s.view;
     let me = v.pick.champion;
     let mut sub = row().items_center().gap(8.0).child(place(s, "Finding its lane"));
+    if let Some(done) = imported(s) { sub = sub.child(done) }
     if let Some(age) = v.note.as_ref().and_then(|n| old_age(&n.1)) { sub = sub.child(label(age, 13.0, 500.0, bad()).help("The build server doesn't answer, so this is the last saved build")) }
     let left = col().gap(0.0).child(label(st.champion(me), lane::name_size(room), 600.0, ink()).max_lines(1)).child(sub);
     let versus = v.advice.versus.as_ref();
@@ -105,6 +106,15 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
     }
     let right = versus.map_or_else(el, |e| lane::foe_name(st, foe, e.enemy.likely, room, false));
     Top { say, under, left, right, curve, foot: if foe > 0 { None } else { lane::hardest(s, me, room) } }
+}
+
+/// It worked: a tick, with what went into League on hover. What went wrong has a line of its own.
+fn imported(s: &State) -> Option<El> {
+    let v = &s.view;
+    let Some((true, said)) = v.note.as_ref().filter(|_| v.phase == Phase::Select && v.pick.locked) else { return None };
+    let done = said.split(". ").next().filter(|d| d.ends_with("imported"))?;
+    let tick = Shape::new().line([1.5, 6.5], [4.5, 9.5], 1.9, LineCap::Round, good()).line([4.5, 9.5], [10.5, 2.5], 1.9, LineCap::Round, good());
+    Some(row().items_center().gap(5.0).role("status").label(done.to_string()).help(done.to_string()).child(el().size(12.0, 12.0).shape(tick)).child(label("Imported", 13.0, 500.0, ink())))
 }
 
 /// ARAM: what you could swap to, the best first.
@@ -201,9 +211,11 @@ pub fn list(s: &State, st: &Statics, b: &Build, list: &[i64], me: i64, room: Roo
         let others = if me != s.view.pick.champion { vec![] } else { others(s, st, b, list, id) }.into_iter().map(|(i, share)| {
             let note = share.map_or(String::new(), |p| format!("{p}% buy it here"));
             let e = item(s, st, i, z);
-            if tight { return about(e.opacity(0.6), What::Item(i), "or", note) }
+            // The same item can be offered in two rows.
+            let place = format!("or for {id}");
+            if tight { return about(e.opacity(0.6), What::Item(i), &place, note) }
             let e = button(row(), format!("swap-{id}-{i}"), format!("Buy {} instead", st.item(i))).size(z, z).radius(z / 5.5).hover_brightness(1.8).on_press(move |s: &mut State| s.swap(id, i)).child(e.opacity(0.6));
-            row().child(about(e, What::Item(i), "or", note))
+            row().child(about(e, What::Item(i), &place, note))
         }).collect();
         all = all.child(line(id, b.core.contains(&id), why, others));
     }
