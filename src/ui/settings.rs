@@ -47,12 +47,9 @@ fn switch(key: &'static str, name: &'static str, about: &'static str, on: bool, 
 }
 
 fn delete(s: &State) -> El {
-    // The way out comes where the first press was, so pressing twice by accident deletes nothing.
-    let keep = (s.delete == Delete::Confirm).then(|| text_button("keep", "Keep them", |s, _| s.delete = Delete::Idle));
-    let name = match s.delete { Delete::Idle => "Delete them", Delete::Confirm => "Really delete?", Delete::Done(true) => "Deleted", Delete::Done(false) => "Couldn't delete" };
-    row().gap(8.0).children(keep).child(text_button("delete", name, |s, _| s.delete = match s.delete {
-        Delete::Idle => Delete::Confirm,
-        Delete::Confirm => Delete::Done(s.engine.as_ref().is_some_and(|e| e.forget())),
-        Delete::Done(_) => Delete::Idle,
-    }))
+    // The way out takes the first button's place and key, so neither a second click nor a second Enter deletes anything.
+    let name = match s.delete { Delete::Idle => "Delete them", Delete::Confirm => "Keep them", Delete::Done(true) => "Deleted", Delete::Done(false) => "Couldn't delete" };
+    let first = text_button("delete", name, |s, _| s.delete = if s.delete == Delete::Idle { Delete::Confirm } else { Delete::Idle });
+    let sure = (s.delete == Delete::Confirm).then(|| text_button("really", "Really delete?", |s, _| s.delete = Delete::Done(s.engine.as_ref().is_some_and(|e| e.forget()))));
+    row().gap(8.0).child(first).children(sure)
 }

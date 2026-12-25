@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 const FRESH: u64 = 12 * 3600;
 /// The same for matchups and lanes, which move slower.
 const FRESH_LANES: u64 = 24 * 3600;
+/// How long after names and icons couldn't be downloaded they're asked for again.
+const STATICS_RETRY: Duration = Duration::from_secs(30);
 /// How long after a failed import it's tried again.
 const RETRY: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 4000 });
 /// Builds kept ready for the champions this player plays.
@@ -156,6 +158,10 @@ pub const KEPT: &str = "Kept your changes to the rune page";
 #[derive(Clone, Copy, PartialEq)]
 enum Import { Auto, Runes, Items, /** Another style: runes and items. */ Style }
 
+/// What still has to go into League, and why it didn't. Only good while the same build is asked for.
+#[derive(Clone, Default)]
+struct Undone { asked: u64, /** The player asked for these runes, so their own changes to the page don't stop them. */ force: bool, parts: Vec<(&'static str, String)> }
+
 struct Inner {
     view: View,
     settings: Settings,
@@ -165,6 +171,7 @@ struct Inner {
     chosen: Option<String>,
     /// Counts builds asked for; an answer to an older question is dropped.
     asked: u64,
+    undone: Undone,
     /// The page title spells were last set for in this champ select.
     spelled: String,
     /// The one thread that asks OP.GG is running.
@@ -247,14 +254,23 @@ impl Engine {
         let e = Arc::new(Engine::new(settings, OpGg::new(web.clone()), web, statics::dir(), matchups, Box::new(tell)));
         // Names and icons are ready before champ select, also on the first run and a new patch.
         let me = e.clone();
-        std::thread::spawn(move || { me.list_ready(); if let Ok(s) = me.statics() { s.load_items(&me.web); me.change(|_| {}) } });
+        std::thread::spawn(move || {
+            me.list_ready();
+            // On a slow line the first download can fail, with League open or not. A game isn't the time to try again.
+            let s = loop {
+                match me.statics() { Ok(s) => break s, Err(_) => std::thread::sleep(STATICS_RETRY) }
+                while me.lock().view.phase == Phase::Game { std::thread::sleep(STATICS_RETRY) }
+            };
+            s.load_items(&me.web);
+            me.change(|_| {});
+        });
         let me = e.clone();
         std::thread::spawn(move || me.watch());
         e
     }
 
     fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, matchups: bool, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
-        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, chosen: None, asked: 0, spelled: String::new(), working: false, old: None, next_check: None, next_ready: Some(Instant::now()),
+        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, chosen: None, asked: 0, undone: Undone::default(), spelled: String::new(), working: false, old: None, next_check: None, next_ready: Some(Instant::now()),
             board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, enemies: vec![], chosen_enemy: None, lanes: None, versus: None, curious: false, retrying: false, demo: false };
         Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, matchups, tell }
     }
@@ -1022,19 +1038,12 @@ impl Engine {
         Ok(Some(s))
     }
 
-    /// Look for a new patch now and then, only outside champ select and games. Without any names and icons yet,
-    /// as when the first download failed, that's what is tried again.
+    /// Look for a new patch now and then, only outside champ select and games.
     fn check_patch(self: &Arc<Self>) {
         {
             let mut i = self.lock();
-            if i.next_check.is_some_and(|t| Instant::now() < t) { return }
-            let none = i.view.statics.is_none();
-            i.next_check = Some(Instant::now() + if none { Duration::from_secs(30) } else { Duration::from_secs(3 * 3600) });
-            if none {
-                let me = self.clone();
-                std::thread::spawn(move || if let Ok(s) = me.statics() { s.load_items(&me.web); me.change(|_| {}) });
-                return
-            }
+            if i.view.statics.is_none() || i.next_check.is_some_and(|t| Instant::now() < t) { return }
+            i.next_check = Some(Instant::now() + Duration::from_secs(3 * 3600));
         }
         let me = self.clone();
         std::thread::spawn(move || if me.newer_statics().is_err() { me.lock().next_check = Some(Instant::now() + Duration::from_secs(600)) });
@@ -1059,7 +1068,9 @@ impl Engine {
     fn import(&self, what: Import) {
         let by_hand = matches!(what, Import::Runes | Import::Style);
         let _one = self.importing.lock().unwrap_or_else(|p| p.into_inner());
-        let (lcu, view, settings, map, spelled) = { let i = self.lock(); (i.lcu.clone(), i.view.clone(), i.settings, i.map, i.spelled.clone()) };
+        let (lcu, view, settings, map, spelled, asked, before) = { let i = self.lock(); (i.lcu.clone(), i.view.clone(), i.settings, i.map, i.spelled.clone(), i.asked, i.undone.clone()) };
+        let before = if before.asked == asked { before } else { Undone::default() };
+        let force = by_hand || before.force;
         if self.lock().demo { return self.change(|i| i.view.note = Some((true, "Runes, items and spells imported".into()))) }
         let (Some(lcu), Some(b), Some(st)) = (lcu, view.shown(), view.statics) else { return };
         let lane = if view.mode == "ranked" { view.position.as_str() } else { view.mode.as_str() };
@@ -1076,7 +1087,7 @@ impl Engine {
             // What we last put on the page, to see whether the player changed it.
             let file = self.home.join("page.json");
             let last: Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-            let ours: Option<Vec<i64>> = (!by_hand && last["title"] == title.as_str()).then(|| last["perks"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect());
+            let ours: Option<Vec<i64>> = (!force && last["title"] == title.as_str()).then(|| last["perks"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect());
             match lcu.set_runes(&title, b.primary_style, b.sub_style, &perks(&b, &st), ours.as_deref()) {
                 Ok(Some(perks)) => { let _ = cache::write(&file, &json!({"title": title, "perks": perks}).to_string()); tally("runes", Ok(())); }
                 Ok(None) => kept = true,
@@ -1085,6 +1096,9 @@ impl Engine {
         }
         if settings.items && what != Import::Runes { tally("items", lcu.set_items(set())); }
         if settings.spells && !by_hand && !b.spells.is_empty() && spelled != title && tally("spells", lcu.set_spells(&b.spells, view.pick.spells)) { self.lock().spelled = title }
+        // What this import didn't try is still missing.
+        failed.extend(before.parts.into_iter().filter(|f| match f.0 { "items" => settings.items && what == Import::Runes, "spells" => settings.spells && by_hand, _ => false }));
+        let undone = Undone { asked, force: force && failed.iter().any(|f| f.0 == "runes"), parts: failed.clone() };
         let fine = failed.is_empty();
         let mut said = vec![];
         if !done.is_empty() { said.push(capital(&format!("{} imported", list(&done)))) }
@@ -1096,6 +1110,7 @@ impl Engine {
         }
         let note = (!said.is_empty()).then(|| (fine, said.join(". ")));
         self.change(|i| if i.view.pick.champion == view.pick.champion {
+            i.undone = undone;
             i.view.note = note.map(|(fine, n)| (fine, match &i.old { Some(old) if fine => format!("{n}. {old}"), _ => n }));
         });
     }
@@ -1799,6 +1814,44 @@ mod tests {
         e.import(Import::Runes);
         assert_eq!(c.lock().unwrap().pages.last().unwrap()["selectedPerkIds"], json!(AATROX_RUNES));
         assert_eq!(c.lock().unwrap().names(), ["Mine", TITLE]);
+    }
+
+    fn until(what: &str, ok: impl Fn() -> bool) {
+        for _ in 0..200 { if ok() { return } std::thread::sleep(Duration::from_millis(10)) }
+        panic!("never happened: {what}");
+    }
+
+    #[test]
+    fn runes_asked_for_again_go_in_even_when_the_first_try_fails() {
+        let (d, (lcu, c)) = (home("again"), Client::start(vec![], 3));
+        lock_in(&d, &lcu);
+        c.lock().unwrap().pages[0]["selectedPerkIds"][1] = json!(9999);
+        let (e, v) = lock_in(&d, &lcu);
+        assert!(v.note.unwrap().1.contains(KEPT));
+        c.lock().unwrap().no_runes = true;
+        e.import_again();
+        until("the failure is said", || e.lock().view.note.as_ref().is_some_and(|n| !n.0));
+        std::thread::sleep(RETRY * 2); // Failed again by itself, and still not forgotten.
+        c.lock().unwrap().no_runes = false;
+        until("the page is back", || c.lock().unwrap().pages.last().unwrap()["selectedPerkIds"] == json!(AATROX_RUNES));
+        until("and it's said", || e.lock().view.note.as_ref().is_some_and(|n| n.0));
+        // From here on their changes count again.
+        c.lock().unwrap().pages.last_mut().unwrap()["selectedPerkIds"][1] = json!(9999);
+        e.import(Import::Auto);
+        assert!(e.lock().view.note.as_ref().unwrap().1.contains(KEPT));
+    }
+
+    #[test]
+    fn items_that_failed_are_not_forgotten_when_only_runes_go_in() {
+        let (lcu, c) = Client::start(vec![], 3);
+        c.lock().unwrap().no_items = true;
+        let (e, v) = lock_in(&home("items-later"), &lcu);
+        assert_eq!(v.note, Some((false, "Runes and spells imported. Couldn't import items: League client: Item sets down".into())));
+        e.import(Import::Runes);
+        assert_eq!(e.lock().view.note, Some((false, "Runes imported. Couldn't import items: League client: Item sets down".into())));
+        c.lock().unwrap().no_items = false;
+        until("the items arrive", || c.lock().unwrap().sets["itemSets"].as_array().unwrap().len() == 2);
+        until("and it's said", || e.lock().view.note.as_ref().is_some_and(|n| n.0));
     }
 
     #[test]
