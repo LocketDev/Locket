@@ -1,0 +1,30 @@
+// What run.js and game.js share: a throwaway League folder, the fake client and a hexlite of our own.
+// It runs as hexlite-test.exe with HEXLITE_TEST set, so the player's hexlite can stay open beside it.
+const path=require('path'),fs=require('fs'),https=require('https'),{spawn,execSync}=require('child_process');
+const from=path.resolve(process.argv[2]);process.chdir(__dirname);
+module.exports=(data,keep)=>{
+  const home=process.cwd()+'/'+data,env={...process.env,HEXLITE_TEST:'1',HEXLITE_LEAGUE_DIR:process.cwd()+'/League',LOCALAPPDATA:home};
+  if(!keep)fs.rmSync(data,{recursive:true,force:true});fs.mkdirSync(data+'/hexlite',{recursive:true});
+  fs.rmSync('League',{recursive:true,force:true});fs.mkdirSync('League/Config',{recursive:true});
+  // Saved names and icons, so the test needs no downloads. Not in git; without it the app fetches them.
+  if(!keep&&fs.existsSync('seed'))fs.cpSync('seed',data,{recursive:true});
+  const exe=home+'/hexlite-test.exe';fs.copyFileSync(from,exe);
+  // A throwaway certificate for 127.0.0.1, made on first use.
+  if(!fs.existsSync('key.pem'))execSync('openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=127.0.0.1" -keyout key.pem -out cert.pem',{stdio:'ignore',env:{...process.env,MSYS_NO_PATHCONV:'1',PATH:process.env.PATH+';C:\\Program Files\\Git\\usr\\bin;C:\\Program Files\\Git\\mingw64\\bin'}});
+  const fake=spawn('node',['fake.js'],{stdio:'inherit'}),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  const step=s=>new Promise((ok,no)=>https.get({host:'127.0.0.1',port:+fs.readFileSync('port.txt'),path:'/_do/'+s,rejectUnauthorized:false,agent:false},r=>{let b='';r.on('data',d=>b+=d).on('end',()=>ok(JSON.parse(b)))}).on('error',no));
+  const ps=()=>{try{return JSON.parse('['+execSync(`powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"name='hexlite-test.exe'\\" | % { $p=Get-Process -Id $_.ProcessId; @{id=$_.ProcessId;mode=($_.CommandLine -split ' ')[-1];cpu=$p.CPU;mb=[math]::Round($p.PrivateMemorySize64/1MB,1);ws=[math]::Round($p.WorkingSet64/1MB,1);threads=$p.Threads.Count} | ConvertTo-Json -Compress }"`).toString().trim().split(/\r?\n/).filter(Boolean).join(',')+']')}catch(e){return []}};
+  const stop=()=>{for(const x of ps())try{process.kill(x.id)}catch{}};
+  const t={bad:0,home:home+'/hexlite',env,exe,sleep,step,ps,stop,
+    check(n,ok,x){console.log(ok?'PASS':'FAIL',n,ok?'':JSON.stringify(x));if(!ok)t.bad++},
+    async until(f,ms=15000){const from=Date.now();let s;while(Date.now()-from<ms){s=await step('state');if(f(s))return s;await sleep(200)}return s},
+    start:(args=['--tray'],more={})=>spawn(exe,args,{env:{...env,...more},detached:true,stdio:'ignore'}).unref(),
+    async run(f){try{await sleep(800);env.HEXLITE_GAME_URL='https://127.0.0.1:'+fs.readFileSync('port.txt','utf8').trim();await f()}catch(e){console.error('FAIL',e);t.bad++}
+      stop();fake.kill();console.log(t.bad?t.bad+' FAILED':'ALL PASS');process.exit(t.bad?1:0)},
+    /// The stand-in game and the eyes on the hidden desktop: see stage.ps1.
+    async stage(){const p=spawn('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File','stage.ps1'],{stdio:['pipe','pipe','inherit']}),waiting=[],said=[];
+      require('readline').createInterface({input:p.stdout}).on('line',l=>{let v;try{v=JSON.parse(l)}catch{return}waiting.length?waiting.shift()(v):said.push(v)});
+      const next=()=>said.length?Promise.resolve(said.shift()):new Promise(r=>waiting.push(r));await next();
+      return async(...c)=>{p.stdin.write(c.join('|')+'\n');const v=await next();if(v&&v.error)throw Error(c[0]+': '+v.error);return v}}};
+  return t;
+};

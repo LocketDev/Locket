@@ -4,11 +4,15 @@ const PASS='secret',AUTH='Basic '+Buffer.from('riot:'+PASS).toString('base64');
 let phase='None',socks=[],log=[],nextId=100;
 let pages=[{id:1,name:'My own page',isDeletable:true}],sets={accountId:7,timestamp:0,itemSets:[{title:'My own set',uid:'x'}]};
 let champ=0,done=false,pos='top',spells=[4,14],mode='CLASSIC',owned=3,norunes=false,foes=[],banning=false,gameId=500;
+// A whole game of ten for game.js: it loads until `start`.
+let ten=false,began=0;const TEN=[['Camille',164,[1055,3078]],['Vi',254,[3134,1001]],['Lissandra',127,[1056,3802,1001,2003]],['Jinx',222,[1055,1037,1001]],['Thresh',412,[3067,1001]],['Ornn',516,[1054,3068,1001]],['LeeSin',64,[3044,1001,1036]],['Yasuo',157,[1055,3134,2003]],['Caitlyn',51,[1055,1037,1001,1036]],['Nami',267,[1001,1028]]],LANES=['TOP','JUNGLE','MIDDLE','BOTTOM','UTILITY'];
+const everyone=()=>TEN.map(([c,,items],i)=>({riotId:c+'#1',riotIdGameName:c,summonerName:c+'#1',rawChampionName:'game_character_displayname_'+c,team:i<5?'ORDER':'CHAOS',position:LANES[i%5],isDead:false,items:items.map((x,n)=>({itemID:x,count:1,slot:n})),scores:{creepScore:Date.now()-began>2500?60:50}}));
 const session=()=>({localPlayerCellId:1,timer:{phase:'BAN_PICK'},bans:{myTeamBans:[],theirTeamBans:[]},theirTeam:foes.map((c,i)=>({cellId:5+i,championId:c,summonerName:'Someone '+i})),myTeam:[{cellId:1,championId:champ,assignedPosition:pos,spell1Id:spells[0],spell2Id:spells[1]}],
   actions:mode=='ARAM'?[]:[[{actorCellId:1,type:'ban',completed:!banning,championId:0}],[{actorCellId:1,type:'pick',completed:done,championId:champ}]]});
 function frame(s){const b=Buffer.from(s);let h;if(b.length<126)h=Buffer.from([0x81,b.length]);else{h=Buffer.alloc(4);h[0]=0x81;h[1]=126;h.writeUInt16BE(b.length,2)}return Buffer.concat([h,b])}
 const emit=(uri,data)=>socks.forEach(s=>s.write(frame(JSON.stringify([8,'x',{uri,eventType:'Update',data}]))));
 const steps={
+  ten(){ten=true;began=0}, start(){began=Date.now()},
   select(q){mode=q.get('mode')||'CLASSIC';pos=q.has('pos')?q.get('pos'):'top';champ=0;foes=[];banning=q.has('ban');done=false;phase='ChampSelect';emit('/lol-gameflow/v1/gameflow-phase',phase);emit('/lol-champ-select/v1/session',session())},
   hover(q){champ=+q.get('c');emit('/lol-champ-select/v1/session',session())},
   lock(){done=true;emit('/lol-champ-select/v1/session',session())},
@@ -27,13 +31,16 @@ const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSyn
     if(u.pathname.startsWith('/_do/')){steps[u.pathname.slice(5)](u.searchParams);return J({phase,champ,pages,sets,spells,clients:socks.length,log})}
     // Riot's in-game API, which has no password: top lane, killed early by the laner.
     if(u.pathname=='/liveclientdata/allgamedata'){if(phase!='InProgress')return J({message:'no game'},404);
-      const P=(name,c,team,position)=>({riotId:name+'#1',riotIdGameName:name,summonerName:name+'#1',rawChampionName:'game_character_displayname_'+c,team,position,isDead:false,items:[]});
-      return J({activePlayer:{riotId:'Me#1',summonerName:'Me#1',currentGold:500,level:3},allPlayers:[P('Me','Aatrox','ORDER','TOP'),P('Someone','Darius','CHAOS','TOP')],
+      if(ten)return began?J({activePlayer:{riotId:'Lissandra#1',summonerName:'Lissandra#1',currentGold:850,level:6,abilities:{Q:{abilityLevel:3},W:{abilityLevel:1},E:{abilityLevel:1},R:{abilityLevel:0}}},allPlayers:everyone(),events:{Events:[]},gameData:{gameTime:492+(Date.now()-began)/1000}}):J({message:'loading'},404);
+      const P=(name,c,team,position)=>({riotId:name+'#1',riotIdGameName:name,summonerName:name+'#1',rawChampionName:'game_character_displayname_'+c,team,position,isDead:false,items:[{itemID:1055,count:1,slot:0}],scores:{creepScore:30}});
+      return J({activePlayer:{riotId:'Me#1',summonerName:'Me#1',currentGold:500,level:3,abilities:{Q:{abilityLevel:1},W:{abilityLevel:0},E:{abilityLevel:1},R:{abilityLevel:0}}},allPlayers:[P('Me','Aatrox','ORDER','TOP'),P('Someone','Darius','CHAOS','TOP')],
         events:{Events:[{EventName:'ChampionKill',EventTime:200,KillerName:'Someone',VictimName:'Me'}]},gameData:{gameTime:300}})}
     if(q.headers.authorization!==AUTH)return J({message:'no auth'},403);
     log.push(q.method+' '+u.pathname);const body=b?JSON.parse(b):null,p=u.pathname;
     if(p=='/lol-gameflow/v1/gameflow-phase')return J(phase);
-    if(p=='/lol-gameflow/v1/session')return J({gameData:{queue:{gameMode:mode,mapId:mode=='ARAM'?12:11}}});
+    if(p=='/lol-gameflow/v1/session')return J({gameData:{queue:{gameMode:mode,mapId:mode=='ARAM'?12:11},...(phase=='InProgress'&&ten?{teamOne:TEN.slice(0,5).map(([,c],i)=>({championId:c,puuid:'p-a'+i})),teamTwo:TEN.slice(5).map(([,c],i)=>({championId:c,puuid:'p-b'+i}))}:phase=='InProgress'?{teamOne:[{championId:champ,puuid:'p-me',summonerName:'Me'}],teamTwo:foes.map((c,i)=>({championId:c,puuid:'p-foe'+i,summonerName:'Someone'}))}:{})}});
+    if(p.startsWith('/lol-ranked/v1/ranked-stats/'))return J({queueMap:{RANKED_SOLO_5x5:{tier:'EMERALD',division:'IV',wins:180,losses:131}}});
+    if(p.startsWith('/lol-match-history/v1/products/lol/'))return J({games:{games:Array.from({length:20},(_,i)=>({gameMode:'CLASSIC',gameDuration:1800,participants:[{championId:122,stats:{win:i%2==0,totalMinionsKilled:200,neutralMinionsKilled:4}}]}))}});
     if(p=='/lol-champ-select/v1/session')return phase=='ChampSelect'?J(session()):J({message:'No active delegate'},404);
     if(p=='/lol-summoner/v1/current-summoner')return J({summonerId:42});
     if(p=='/lol-champion-mastery/v1/local-player/champion-mastery')return J([{championId:86,championPoints:90000}]);
