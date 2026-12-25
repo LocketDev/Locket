@@ -1,0 +1,81 @@
+# A stand-in for League's game on the hidden desktop, and the eyes of the tests there. Reads a line at a time:
+# open W H | title [Tab] | shot <file.png> [background.png] | click X Y | order | quit. Answers each with one line.
+Add-Type -AssemblyName System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Text; using System.Threading;
+public class Stage {
+  delegate IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l); delegate bool Each(IntPtr h, IntPtr l);
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Class { public uint style; public Proc proc; public int a, b; public IntPtr inst, icon, cur, bg; public string menu, name; }
+  [StructLayout(LayoutKind.Sequential)] struct Msg { public IntPtr h; public uint m; public IntPtr w, l; public uint t; public int x, y, z; }
+  struct Box { public int l, t, r, b; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassW(ref Class c);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex, string c, string t, uint s, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProcW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SetWindowTextW(IntPtr h, string t);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder b, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder b, int n);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box b);
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+  [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
+  [DllImport("user32.dll")] static extern int PeekMessageW(out Msg m, IntPtr h, uint a, uint b, uint r);
+  [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Msg m);
+  static Proc keep; static IntPtr game; static int W = 1920, H = 1080;
+  static string Name(IntPtr h) { var b = new StringBuilder(99); GetClassNameW(h, b, 99); return b.ToString(); }
+  /// hexlite's visible windows and the stand-in, the one on top first.
+  static List<KeyValuePair<IntPtr, string>> All() {
+    var all = new List<KeyValuePair<IntPtr, string>>();
+    EnumWindows((h, l) => { var n = Name(h); if (IsWindowVisible(h) && (h == game || n == "RuneWindow" || n.StartsWith("hexlite", StringComparison.OrdinalIgnoreCase))) all.Add(new KeyValuePair<IntPtr, string>(h, h == game ? "game" : n)); return true; }, IntPtr.Zero);
+    return all;
+  }
+  static string Shot(string file, string back) {
+    var said = new List<string>();
+    using (var all = new Bitmap(W, H)) using (var g = Graphics.FromImage(all)) {
+      g.Clear(Color.FromArgb(38, 52, 44));
+      if (back != null) using (var b = Image.FromFile(back)) g.DrawImage(b, 0, 0, W, H);
+      var list = All(); list.Reverse();
+      foreach (var w in list) {
+        if (w.Value == "game") continue;
+        Box r; GetWindowRect(w.Key, out r); int x = r.r - r.l, y = r.b - r.t; if (x < 1 || y < 1) continue;
+        // Printed on black, so how bright it is stands in for how solid. The dark film over other level-up buttons is lost.
+        using (var one = new Bitmap(x, y, PixelFormat.Format32bppArgb)) {
+          using (var o = Graphics.FromImage(one)) { var dc = o.GetHdc(); PrintWindow(w.Key, dc, 2); o.ReleaseHdc(dc); }
+          var bits = one.LockBits(new Rectangle(0, 0, x, y), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb); var p = new byte[x * y * 4]; Marshal.Copy(bits.Scan0, p, 0, p.Length); int lit = 0;
+          for (int i = 0; i < p.Length; i += 4) { int a = Math.Max(p[i], Math.Max(p[i + 1], p[i + 2])); if (a > 24) lit++; if (w.Value != "RuneWindow") { if (a > 0) for (int k = 0; k < 3; k++) p[i + k] = (byte)(p[i + k] * 255 / a); p[i + 3] = (byte)a; } }
+          Marshal.Copy(p, 0, bits.Scan0, p.Length); one.UnlockBits(bits); g.DrawImage(one, new Rectangle(r.l, r.t, x, y));
+          said.Add("{\"what\":\"" + w.Value + "\",\"x\":" + r.l + ",\"y\":" + r.t + ",\"w\":" + x + ",\"h\":" + y + ",\"lit\":" + lit + "}");
+        }
+      }
+      all.Save(file, ImageFormat.Png);
+    }
+    return "[" + string.Join(",", said) + "]";
+  }
+  static string Do(string[] c) {
+    switch (c[0]) {
+      case "open": W = int.Parse(c[1]); H = int.Parse(c[2]); game = CreateWindowExW(0, "RiotWindowClass", "", 0x90000000, 0, 0, W, H, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); return game != IntPtr.Zero ? "\"ok\"" : "\"failed\"";
+      case "title": SetWindowTextW(game, c.Length > 1 ? c[1] : ""); return "\"ok\"";
+      case "shot": return Shot(c[1], c.Length > 2 ? c[2] : null);
+      case "order": return "[" + string.Join(",", All().ConvertAll(w => "\"" + w.Value + "\"")) + "]";
+      case "click": foreach (var w in All()) if (w.Value == "RuneWindow") { var at = (IntPtr)(int.Parse(c[2]) << 16 | int.Parse(c[1])); PostMessageW(w.Key, 0x200, IntPtr.Zero, at); Thread.Sleep(80); PostMessageW(w.Key, 0x201, (IntPtr)1, at); Thread.Sleep(80); PostMessageW(w.Key, 0x202, IntPtr.Zero, at); return "\"ok\""; } return "\"no window\"";
+      default: return "\"what?\"";
+    }
+  }
+  public static void Run() {
+    SetProcessDpiAwarenessContext((IntPtr)(-4)); keep = (h, m, w, l) => DefWindowProcW(h, m, w, l); var c = new Class { proc = keep, name = "RiotWindowClass" }; RegisterClassW(ref c);
+    var lines = new Queue<string>(); var end = false;
+    new Thread(() => { string s; while ((s = Console.In.ReadLine()) != null) lock (lines) lines.Enqueue(s); end = true; }) { IsBackground = true }.Start();
+    Console.WriteLine("\"ready\"");
+    while (!end) {
+      Msg m; while (PeekMessageW(out m, IntPtr.Zero, 0, 0, 1) != 0) DispatchMessageW(ref m);
+      string s = null; lock (lines) if (lines.Count > 0) s = lines.Dequeue();
+      if (s == null) { Thread.Sleep(20); continue; }
+      if (s == "quit") return;
+      string said; try { said = Do(s.Split('|')); } catch (Exception e) { said = "{\"error\":\"" + e.Message.Replace("\\", "/").Replace("\"", "'").Replace("\r\n", " ") + "\"}"; }
+      Console.WriteLine(said);
+    }
+  }
+}
+'@
+[Stage]::Run()

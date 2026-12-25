@@ -47,7 +47,8 @@ Move right only when the step before is settled. The left side costs nothing, so
 |---|---|
 | Look or layout | `design/ui.html`, then `snap` at three window sizes once ported, then `demo` |
 | Parsing, matchups, saved data | `test` |
-| Importing, tray and window switching | `test`, then `release` and `e2e` |
+| Importing, tray and window switching | `test`, then `e2e` |
+| The marks over the game | `test`, then `game`, and look at `target/x/game-*.png` |
 | Speed or memory | `release` and `e2e`, which prints both |
 | Docs, website | Nothing |
 
@@ -68,7 +69,7 @@ fast ones on searching and repetitive edits.
 |---|---|
 | Game running | Read, write docs and HTML. `x.cmd` refuses builds |
 | Only the League client open | Everything. Prefer `test` over `release` |
-| hexlite open | Everything except `release` and `e2e`, which would replace or stop it |
+| hexlite open | Everything except `release`, which would replace it. `e2e` then tests a debug build, without its speed |
 
 ## GitHub and hosting
 

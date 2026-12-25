@@ -1,6 +1,6 @@
 # The only way to build or test hexlite on this PC: one heavy job at a time, at low priority,
 # and only when there is room for it. See AGENTS.md.
-#   ./x.cmd status | test [filter] | snap [scene] [WxH] | demo | release | e2e | live
+#   ./x.cmd status | test [filter] | snap [scene] [WxH] | demo | game | release | e2e | live
 param([Parameter(Position = 0)][string]$Task = 'status', [Parameter(Position = 1)][string]$Arg = '', [Parameter(Position = 2)][string]$Size = '')
 
 $root = Split-Path $PSScriptRoot
@@ -37,6 +37,12 @@ if ($Task -eq 'status') {
 
 # Every debug build uses the same flags. Different ones make cargo keep another full copy of Rune.
 $dev = "--offline --locked --features dev -j $jobs"
+$hidden = 'powershell -NoProfile -ExecutionPolicy Bypass -File tools\e2e\hidden.ps1'
+# The real exe when it's up to date, else a quick build of the code as it is now.
+$newest = (Get-ChildItem (Join-Path $root 'src'), (Join-Path $root 'assets') -Recurse -File | Sort-Object LastWriteTime | Select-Object -Last 1).LastWriteTime
+$real = Get-Item (Join-Path $root 'target\release\hexlite.exe') -ErrorAction SilentlyContinue
+$kind = if ($real -and $real.LastWriteTime -gt $newest) { 'release' } else { 'debug' }
+$build = if ($kind -eq 'debug') { "cargo build $dev && " } else { '' }
 $cmd = switch ($Task) {
     'test' { "cargo test $dev $Arg" }
     'snap' {
@@ -49,13 +55,14 @@ $cmd = switch ($Task) {
     'demo' { "cargo build $dev" }   # then started by itself, below
     'live' { "cargo test $dev live -- --ignored --nocapture" }
     'release' { "cargo build --release --offline --locked -j $jobs" }
-    'e2e' { 'node tools\e2e\run.js target\release\hexlite.exe' }
-    default { Stop-Here 2 "unknown task '$Task'. Use status, test, snap, demo, release, e2e or live" }
+    # On a hidden desktop with a copy of the exe: nothing pops up, and an open hexlite isn't touched.
+    { $_ -in 'e2e', 'game' } { "$build$hidden node tools\e2e\$(if ($Task -eq 'game') { 'game' } else { 'run' }).js target\$kind\hexlite.exe" }
+    default { Stop-Here 2 "unknown task '$Task'. Use status, test, snap, demo, game, release, e2e or live" }
 }
 if ($Arg -and $Arg -notmatch '^[\w:-]+$') { Stop-Here 2 'that filter has characters that are not allowed' }
 
 if ($game) { Stop-Here 75 'a League game is running. Do not build now; carry on with work that needs no build' }
-if ($app -and $Task -in 'release', 'e2e') { Stop-Here 75 'hexlite is open and this would replace or stop it. Ask the user to close it; do not close it yourself' }
+if ($app -and $Task -eq 'release') { Stop-Here 75 'hexlite is open and this would replace it. Ask the user to close it; do not close it yourself' }
 
 $mutex = New-Object System.Threading.Mutex($false, 'Local\hexlite-build')
 try { $mine = $mutex.WaitOne($waitSec * 1000) } catch [System.Threading.AbandonedMutexException] { $mine = $true }
@@ -83,7 +90,7 @@ try {
         }
     }
     $code = $p.ExitCode
-    Get-Content $log | Where-Object { $_ -match '^(error|warning)|^\s+-->|panicked|FAILED|test result|^PASS|^FAIL|ALL PASS|cpu s|cpu seconds' } | Select-Object -First 60
+    Get-Content $log | Where-Object { $_ -match '^(error|warning)|^\s+-->|panicked|FAILED|test result|^PASS|^FAIL|ALL PASS|^picture|cpu s|cpu seconds' } | Select-Object -First 60
     if ($code -ne 0) { Write-Output '--- end of log'; Get-Content $log -Tail 15 }
     if ($Task -eq 'snap' -and $code -eq 0) { Write-Output "image: $out\$name.png" }
     if ($Task -eq 'demo' -and $code -eq 0) { Start-Process (Join-Path $root 'target\debug\hexlite.exe') -ArgumentList '--demo' }

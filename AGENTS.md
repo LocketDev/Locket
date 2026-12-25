@@ -26,11 +26,13 @@ They work in PowerShell and Git Bash.
 | `./x.cmd test [filter]` | After a set of edits. Also your compile check | about 3 s |
 | `./x.cmd snap <scene> [WxH]` | See a Rust screen without League, at any window size. Saves a picture in `target/x/` | about 8 s |
 | `./x.cmd demo` | The real window with a random usual matchup and buttons for every moment. Imports nothing | about 10 s |
-| `./x.cmd release` | Only when the user wants to try the app, or before `e2e` | about 70 s |
-| `./x.cmd e2e` | Real exe against a fake League client. After import or process changes | about 1 min |
+| `./x.cmd game` | A whole fake game, champ select to Quit, with pictures of the marks over it. After changes to them, the tray or the window | about 40 s |
+| `./x.cmd release` | Only when the user wants to try the app, or to measure speed with `e2e` | about 70 s |
+| `./x.cmd e2e` | Real exe against a fake League client. After import or process changes | about 1.5 min |
 | `./x.cmd live` | Real OP.GG and Riot calls. Only when their format is in question | uses internet |
 
 - `x.cmd` queues builds, limits CPU use and stops when memory runs low. Output is trimmed; full logs are in `target/x/`.
+- `game` and `e2e` run on a desktop nobody sees, with a hexlite of their own. **Never ask the user to start a game to test something they can show.**
 - **Exit code 75 means "not now".** Read the reason and do other work. Don't loop, and don't go around it.
 - Exit code 76 means memory ran out. Stop and tell the user.
 
@@ -40,7 +42,7 @@ They work in PowerShell and Git Bash.
 2. **Claim** your files on the board.
 3. **Think without compiling.** Settle the design in HTML or in the spec first.
 4. **Edit in batches**, then run `test` once. Don't compile after every line.
-5. **Prove it** with the cheapest check that could fail: `test`, then `snap`, then `e2e`.
+5. **Prove it** with the cheapest check that could fail: `test`, then `snap`, then `game` or `e2e`.
 6. **Hand over:** update the board, and tell the user what you did not test.
 
 ## Limits
