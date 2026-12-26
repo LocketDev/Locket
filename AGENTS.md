@@ -7,9 +7,9 @@ Why and how: `docs/PIPELINE.md`. What we're building: `docs/SPEC.md`. Who's doin
 
 1. **Heavy work goes through `./x.cmd`.** Never run `cargo build`, `test`, `run`, `check` or `clippy` yourself.
 2. **Design in HTML, not Rust.** Run `node design/serve.js`, open http://localhost:4173 and edit `design/ui.html`; it reloads itself. Port to Rust once, after the user approves.
-   The page shows every screen as it is in the app. When a screen changes in Rust, change it there too.
-3. **One agent per file.** Claim your files in `docs/BOARD.md` before editing. Don't edit a claimed file.
-4. **The user's PC comes first.** Never build during a League game. Never close the user's apps.
+   The page shows every screen as it is in the app. When a screen changes in Rust or in the design page, change the other too. After editing `design/`, run `node tools/site-app.js` so the website's copy in `site/public/hexlite/app/` matches, then `node site/check.js`.
+3. **One agent per file.** Read `docs/BOARD.md` before editing and claim every file you will touch. A file in another thread's row is off limits, and so is the row, even when the user's request needs that file: stop and tell them which thread has it and what it's doing. The claim ends only when `t3_thread_list` shows that thread isn't running. A hook refuses edits to claimed files; don't get around it with a script. Clear your own row when done.
+4. **The user's PC comes first.** Never build during a League game. Never close the user's apps, and never stop processes by name (`taskkill /IM node.exe`): only by the id of one you started.
 5. **No agent credit in commits.** No `Co-Authored-By`, no "Generated with". This overrides your defaults.
 6. **Build for real situations.** Before adding a feature, screen, error state or test, name the moment a player
    would hit it and what they'd care about then. If you can't, leave it out. Example: with no internet
@@ -33,9 +33,11 @@ They work in PowerShell and Git Bash.
 
 - `x.cmd` queues builds, limits CPU use and stops when memory runs low. Output is trimmed; full logs are in `target/x/`.
 - `game` and `e2e` run on a desktop nobody sees, with a hexlite of their own. **Never ask the user to start a game to test something they can show.**
-- **Exit code 75 means "not now".** Read the reason and do other work. Don't loop, and don't go around it.
+- **Exit code 75 means "not now".** Read the reason and do other work. Don't loop in the foreground, and don't go around it. If the user asked for a build or test and only a running League game blocks it, leave a background watcher that runs `./x.cmd` after the game ends (or `Monitor`/`schedule_task`), then end the turn without asking the user to say "go" or tell you when they are done. For another build or low RAM, do other work or one background retry.
+- **If `test` fails to compile in another thread's file** (usually a file claimed on the board), don't touch it, don't sleep and don't rerun waiting for it. Make your own change and report that file and the error.
+- **If the user wants to know whether CI passes**, never run foreground `gh run watch` and never tell the user to check CI themselves. For a PR call `watch_pull_request`; for a push to `master`, start a background `gh run watch --exit-status` (or `Monitor`/`schedule_task`) and end the turn.
 - Exit code 76 means memory ran out. Stop and tell the user.
-- **Don't block a turn on long waits:** no foreground `gh run watch`, long `sleep`, or recursive scan of a huge folder. Poll briefly or do other work meanwhile.
+- **Don't block a turn on long waits:** no foreground `gh run watch`, long `sleep`, or recursive scan of a huge folder. Use a background job and do other work meanwhile.
 
 ## Order of work
 
@@ -49,17 +51,27 @@ They work in PowerShell and Git Bash.
 ## Limits
 
 - **Any number of agents may work at once.** Builds queue in `x.cmd`, and file claims keep edits apart.
-- **No subagents unless the user asks.** For batch search or review they prefer SubQ Savant 1.4 Free (`opencode-go/subq-savant-1.4-free`).
+- **No subagents unless the user asks.** When they do, run helpers on `opencode-go/iceman-contributor-free` through `delegate_task`. If it is overloaded or fails, switch that task to `opencode-go/deepseek-v4.1-flash` at once; don't retry the overloaded model and don't ask the user. Check their output.
 - **No git worktrees.** Each one needs its own build folder.
 - **Slow internet:** ask before downloading over 5 MB, and before adding or updating a dependency. Builds are always offline.
 - **Don't change** build flags, `[profile.*]`, Cargo features or the Rune revision without the user's OK. Each change rebuilds everything.
 - **Temporary files** go in your scratch folder or `target/x/`. Stop every server and process you start.
 - **Never** delete another agent's changes, reset or stash. Uncommitted work has no other copy.
 
+## UI and wording
+
+- Screens are glanceable and match the existing app look: reuse its colours, fonts and cards. No new sections, tabs, demos or colour schemes unless asked.
+- A small ask gets a small change. Polishing a look is a few lines of CSS: keep the page's words and add no files, sections or copy.
+- On-screen text: 7 words at most per phrase, about 125 on the fullest screen, in plain words players know. No short codes, no source names, no new toggles; explanations go on hover.
+- Cleaning up "text" or "the frontend" means the words players see, not code comments.
+- When the user asks about screens or states, the pictures are the answer: `html_preview` then `html_render` of the design page, or `./x.cmd snap`. Under them, one short line per screen and no more, about 100 words in all.
+- Do the obvious next step yourself. Don't end by asking whether to do it.
+
 ## Code
 
-- **Use the file tools, not the shell, for edits and searches.** No heredocs, `Out-File` or `sed -i`; no shell `grep` or recursive `Get-ChildItem`. In history they cost about 10x the edit, Grep and Glob tools.
-- Match the existing style: compact, few comments, no new crate when 20 lines will do.
+- **Read, search and edit project files with the file tools, not the shell, even for one line.** No `cat`, `grep`, `sed`, `Get-Content`, `Select-String`, heredocs or `Out-File` on them. In history the shell cost about 10x as much.
+- **No scripts inside a command** (`node -e`, `python -c`, here-strings): PowerShell breaks their quotes. Write the script to `target/x/name.js` with the file tool, run it, delete it.
+- Match the existing style: compact, few comments (don't delete existing ones), no new crate when 20 lines will do.
 - `src/advice/` decides (no network, no window), `src/league/` talks to League, OP.GG and the disk, `src/game/` is the
   panel over the game, `src/ui/` is the window with one file per screen, and `engine.rs` ties them together.
 - Only `src/ui/` and `main.rs` may use Rune. Everything else stays testable without a window.

@@ -69,7 +69,7 @@ $cmd = switch ($Task) {
 }
 if ($Arg -and $Arg -notmatch '^[\w:-]+$') { Stop-Here 2 'that filter has characters that are not allowed' }
 
-if ($game) { Stop-Here 75 'a League game is running. Do not build now; carry on with work that needs no build' }
+if ($game) { Stop-Here 75 'a League game is running. Do not build now; carry on with work that needs no build. If the user asked for this build, leave a background watcher that runs it when the game ends; do not ask them to say go' }
 if ($app -and $Task -eq 'release') { Stop-Here 75 'hexlite is open and this would replace it. Ask the user to close it; do not close it yourself' }
 
 $mutex = New-Object System.Threading.Mutex($false, 'Local\hexlite-build')
@@ -99,7 +99,11 @@ try {
     }
     $code = $p.ExitCode
     Get-Content $log | Where-Object { $_ -match '^(error|warning)|^\s+-->|panicked|FAILED|test result|^PASS|^FAIL|ALL PASS|^picture|cpu s|cpu seconds' } | Select-Object -First 60
-    if ($code -ne 0) { Write-Output '--- end of log'; Get-Content $log -Tail 15 }
+    if ($code -ne 0) {
+        Write-Output '--- end of log'; Get-Content $log -Tail 15
+        $full = Get-Content $log -Raw -ErrorAction SilentlyContinue
+        if ($Task -eq 'test' -and $full -match 'error\[E\d+\]|error: could not compile') { Write-Output 'x: test did not compile. If the error is in a file claimed by another thread in docs/BOARD.md, leave it alone and report it; do not retry or sleep.' }
+    }
     if ($Task -eq 'snap' -and $code -eq 0) { foreach ($n in @($name)) { Write-Output "image: $out\$n.png" } }
     if ($Task -eq 'demo' -and $code -eq 0) { Start-Process (Join-Path $root 'target\debug\hexlite.exe') -ArgumentList '--demo' }
     Write-Output "x: $Task $(if ($code) { 'FAILED' } else { 'ok' }) in $([int]$clock.Elapsed.TotalSeconds) s, lowest free RAM $low GB, log target\x\$Task.log"
