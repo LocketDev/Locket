@@ -35,7 +35,8 @@ Move right only when the step before is settled. The left side costs nothing, so
 | Importing, tray and window switching | `test`, then `e2e` |
 | The marks over the game | `test` (pictures in `target/x/panel/`), then `game`, and look at `target/x/game-*.png` |
 | Speed or memory | `release` and `e2e`, which prints both |
-| Website | `node site/check.js` |
+| Website | `node site/check.js`, and `node site/download-test.mjs` for `download.js` |
+| Installer | `design/installer.html`, then `release` and `tools/installer-test.js` |
 | Docs | Nothing |
 
 Put strong models on design decisions and tricky code, and cheap fast ones on searching and repetitive edits.
@@ -54,11 +55,11 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
 
 | Stage | Workflow | Does |
 |---|---|---|
-| Push to `master` or a PR that touches what `cargo test` sees | `ci.yml` | `cargo test --locked` on Windows, and a site check |
+| Push to `master` or a PR that touches what `cargo test` sees | `ci.yml` | `cargo test --locked` on Windows, the installer's test, and a site check |
 | By hand | `ci.yml` | The same, and `cargo clippy` |
-| Push of a `v*` tag | `release.yml` | Tests, clean release build, the installer, signed checksums, draft release. By hand on a branch: only a build |
+| Push of a `v*` tag | `release.yml` | Tests, clean release build, the installer and its test, signed checksums, draft release. By hand on a branch: only a build |
 | Publishing a release | `release.yml`, then `deploy-site.yml` | The website gets the download, and `version.json`, which the app asks for new versions |
-| Every day | `smoke.yml` | Fetches the live site, checks required text, headers and a 404 |
+| Every day | `smoke.yml` | Fetches the live site, checks required text, headers, a 404, and the download against its checksum |
 | Push touching `site/` | `deploy-site.yml` | Checks the site, then deploys `hexlite-site` to https://gspil.dev/hexlite/ |
 | By hand | `deploy-api.yml` | Tests the shared cache in `api/`, then deploys `hexlite-api`, which answers on `gspil.dev/hexlite/v1/` |
 
@@ -73,11 +74,14 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
 - **Releases stay drafts until Riot has answered** (`SHARING.md`). After that, set the repository variable `RELEASE_LIVE` to `yes`: a tag then publishes and reaches the website by itself.
 - **The checksum** is SHA-256, signed with an Ed25519 key. The secret half is only in the GitHub secret `RELEASE_KEY`, the public half is `tools/release.pem`. Every site deploy stops if the file, checksum and
   signature don't belong together. If the key is lost or leaks: delete `tools/release.pem`, run `node tools/release.js key` and make a new release.
+  The app checks the same signature before it updates itself, with the public half it was built with. So after a new key, everyone's "Update" fails once and sends them to the website.
 - **The download is not in the site's own files.** Cloudflare takes 25 MiB (26,214,400 bytes) for one file in `site/public`, which the exe passed on 26 December at 25,991,680, so the program lives in the R2 bucket
   `hexlite-downloads` and `site/download.js` streams it out of it, with ranges, on the same `gspil.dev/hexlite*` route. `deploy-site.yml` fills the bucket from the release. Nothing the exe does can hit a size limit now;
   `tools/release.js` only refuses anything over 200 MB, which would be a build gone wrong.
-- **Players download `hexlite.exe`, and it is an installer**, about 9 MB, which is the same exe compressed: it asks for no
-  administrator rights, asks once whether hexlite should start with Windows (off unless the player ticks it), offers the folder, and adds the Start menu entry, the entry in Windows' apps list, the uninstaller, and replaces a running hexlite. There is no second download: one file, the plain name, and it sets everything up.
+- **Players download `hexlite.exe`, and it is an installer**, 9.6 MB: the small program in `src/installer/` with the app behind it, put there by `tools/pack.ps1`. What it does is in F11 of the spec.
+  If hexlite is open it asks, then has it quit through the event `Local\hexlite-quit`. It never stops programs by name: it's called `hexlite.exe` itself.
+  `tools/installer-test.js` installs, updates and removes it for real, as `hexlite-test`. Run it after `./x.cmd release` when you change `src/installer/`; how is at the top of the file.
+- **A bad release:** every version stays on GitHub. Run `gh release edit v0.1.0 --latest` with the good one, then `deploy-site.yml` by hand: the website hands that one out again. Players who run it are asked if they want to go back.
   The three Barlow fonts only have ASCII, Europe's Latin letters and the few other signs our texts use. A new sign needs them cut again from the full ones, else Windows' own font shows it.
   `node tools/release.js test` checks the rules without a release.
 

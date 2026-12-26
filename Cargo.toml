@@ -2,6 +2,12 @@
 name = "hexlite"
 version = "0.1.0"
 edition = "2024"
+default-run = "hexlite"
+
+# What players download, with hexlite packed behind it: tools/pack.ps1. It uses none of the libraries below.
+[[bin]]
+name = "installer"
+path = "src/installer/main.rs"
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a", default-features = false, features = ["accessibility", "cpu-boot", "desktop-shell", "partial-damage", "png", "retained-paint", "uber-shaders"] }

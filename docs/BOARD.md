@@ -9,11 +9,10 @@ Every thread reads this file, so it holds only what's going on and what's left. 
 
 | Task | Files |
 |---|---|
-| **The installer has never been built.** There is no `makensis` on this PC, so `tools/hexlite.nsi` has only been read, not compiled. Run `release.yml` by hand on a branch and look at the size it prints, then install it once: the question about starting with Windows (off unless ticked, and remembered on an update), the folder, the Start menu entry, the apps list entry, and that uninstall takes back the startup entry and `%LOCALAPPDATA%\hexlite` | `tools/hexlite.nsi`, `.github/workflows/release.yml` |
-| Release build with the new Settings: it ran out of memory (exit 76), so its size isn't known | |
-| The design page doesn't show the newest states: jungle, bot and support with a partner, autofill, the Swiftplay lobby, camp timers, a champion with two build styles. Look at `./x.cmd snap` of `build-styles`, `jungle`, `jungle-maybe`, `bot`, `bot-partner`, `support`, `autofill`, `autofill-bans`, `swiftplay`. Then `node tools/site-app.js` and `node site/check.js` | `design/ui.js`, `design/ui.html`, `site/` |
+| Once pushed, look at `ci.yml`, and run `release.yml` by hand on a branch: neither has run on GitHub with the installer's test in it | `.github/workflows/` |
+| The design page doesn't show the newest states: jungle, bot and support with a partner, autofill, the Swiftplay lobby, camp timers, a champion with two build styles, an update. Look at `./x.cmd snap` of `update`, `update-getting`, `update-failed`, `build-styles`, `jungle`, `jungle-maybe`, `bot`, `bot-partner`, `support`, `autofill`, `autofill-bans`, `swiftplay`. Then `node tools/site-app.js` and `node site/check.js` | `design/ui.js`, `design/ui.html`, `site/` |
 | The first time a champion is picked costs 0.86 s of processor time, over the 0.7 s limit (spec section 7) | `src/ui/mod.rs`, `src/engine.rs` |
-| Run `./x.cmd e2e` with the laptop plugged in. On battery "opening and importing" always fails its 0.7 s: 1.26 s now, 1.11 s at dcb5f29, too noisy to tell apart | `src/ui/`, `src/engine.rs` |
+| Run `./x.cmd e2e` with the laptop plugged in. On battery "opening and importing" always fails its 0.7 s: between 0.92 and 1.63 s, too noisy to compare | `src/ui/`, `src/engine.rs` |
 | Icons on disk are never deleted (spec section 6) | `src/league/statics.rs` |
 
 ## Only a real game can tell
@@ -26,4 +25,4 @@ Never ask the user to play for these. When they send a picture or say how a game
 - **Swiftplay:** both champions filled, whether the client keeps the runes, which one was dealt. "Turn on" for camp timers.
 - **The minutes under the curve (F17):** how close they are in each lane. They're worked out, not measured; the jungle's most of all.
 - **After a game:** the first item's time and the item list in "Last games".
-- **In the window:** "Report a problem" and "Get the update" were never pressed by hand.
+- **In the window:** "Report a problem" was never pressed by hand. "Update" was, against a server on this PC; from the website only once there are two releases.

@@ -53,6 +53,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("full-screen", full_screen),
     ("settings-full-screen", settings_full_screen),
     ("settings-delete", settings_delete),
+    ("update", |s| update(s, Update::No)),
+    ("update-getting", |s| update(s, Update::Getting(45))),
+    ("update-failed", |s| update(s, Update::Failed)),
     ("browse", browse),
     ("no-lane", no_lane),
     ("first-run", first_run),
@@ -186,6 +189,8 @@ fn played(champion: i64, enemy: i64, won: bool, hours: u64) -> Game { Game { id:
 
 /// The same with what a newer hexlite keeps: the build, the first item's second and who killed you early.
 fn kept(items: &[i64], first: i64, minutes: i64, early: usize, g: Game) -> Game { Game { keystone: 8112, first: Some((items[0], first)), items: items.to_vec(), minutes: Some(minutes), early: Some(vec![g.enemy; early]), ..g } }
+
+fn update(s: &mut State, far: Update) { ready(s); (s.update, s.updating) = (Some("0.2.0".into()), far) }
 
 fn ready(s: &mut State) {
     let pool = vec![

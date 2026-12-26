@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>hexlite installer</title><style>
+@font-face{font-family:Barlow;font-weight:400;src:url(barlow-400.woff2)}@font-face{font-family:Barlow;font-weight:500;src:url(barlow-500.woff2)}@font-face{font-family:Barlow;font-weight:600;src:url(barlow-600.woff2)}
+/* the app's own colours, from ui.html */
+:root{--page:#101214;--card:#1b1d21;--up:#272a2f;--ink:#f3f4f5;--dim:#a0a5ab;--bad:#ff7b6b;--light:#dfe2e5;--hi:#34383f}
+*{box-sizing:border-box;margin:0}button{font:inherit;color:inherit;border:0;background:none;padding:0;text-align:left;cursor:pointer}:focus-visible{outline:2px solid var(--light);outline-offset:2px}
+#all{display:grid;grid-template-columns:repeat(auto-fit,340px);gap:24px 28px;justify-content:center}
+.when{font:500 13px/1.3 Barlow,sans-serif;color:var(--muted-foreground,#777);margin-bottom:8px}
+.win{width:340px;height:400px;background:var(--page);color:var(--ink);font:400 14px/1.3 Barlow,sans-serif;position:relative;overflow:hidden;border-radius:8px;display:flex;flex-direction:column;justify-content:flex-end;padding:20px;box-shadow:0 0 0 1px #ffffff1f,0 10px 30px #0006}
+.art{position:absolute;left:0;top:0;width:100%;height:270px;object-fit:cover;object-position:50% 30%;-webkit-mask:linear-gradient(#000 35%,transparent);mask:linear-gradient(#000 35%,transparent)}
+.win>*:not(.art):not(.x){position:relative}.x{position:absolute;right:0;top:0;width:46px;height:40px;display:grid;place-items:center}.x:hover{background:#c42b1c}.x svg{stroke:#f3f4f5;stroke-width:1.2;filter:drop-shadow(0 0 2px #101214)}
+h1{font-size:28px;line-height:1.1;font-weight:600;display:flex;align-items:center;gap:10px}.dim{color:var(--dim)}.sub{margin-top:4px}
+.sw{display:flex;align-items:center;gap:14px;width:100%;padding:10px 12px;background:var(--card);border-radius:10px;margin-top:16px}.sw span{flex:1}.sw b{display:block;font-size:15px;font-weight:500}.sw .dim{font-size:13px}.sw i{width:28px;height:16px;border-radius:8px;background:var(--hi);position:relative;flex:none}.sw i::after{content:'';position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--dim)}.sw.on i{background:var(--light)}.sw.on i::after{left:14px;background:var(--page)}
+.go{height:42px;margin-top:12px;border-radius:10px;background:var(--light);color:#141517;font-size:15px;font-weight:600;text-align:center;overflow:hidden}.go:hover{background:#fff}.go.no{background:var(--bad);color:#1a0d0b}.go.no:hover{background:#ff9384}
+.go.wait{background:linear-gradient(90deg,var(--hi) 62%,var(--card) 62%);color:var(--dim);cursor:default}
+</style></head><body>
+<div id="all"></div>
+<script>
+const logo = '<svg width="28" height="28" viewBox="0 0 32 32"><path d="M16 .32L29.58 8.16V23.84L16 31.68L2.42 23.84V8.16Z" fill="#e2b85c"/><path d="M16 6.08L24.59 11.04V20.96L16 25.92L7.41 20.96V11.04Z" fill="#121826"/><path d="M16 11.2L20.16 13.6V18.4L16 20.8L11.84 18.4V13.6Z" fill="#e2b85c"/></svg>';
+const league = on => ['Start with League', 'Waits in the tray once Windows starts', on];
+// The app shows another one each time.
+const art = 'ahri akali caitlyn ekko jinx katarina leesin lux thresh vi yasuo zed'.split(' ').sort(() => Math.random() - .5);
+const screens = [
+  ['The first second', 'hexlite', 'Builds that import themselves', league(0), ['Installing', 'wait']],
+  ['Done, before you finish reading', 'hexlite', 'Builds that import themselves', league(0), ['Open hexlite', '']],
+  ['Updating while hexlite is open', 'Update to 0.2.0', 'hexlite closes and opens again', null, ['Update', '']],
+  ['Uninstalling', 'Remove hexlite?', '', ['Keep my settings', 'Champions and last games too', 1], ['Remove', 'no']],
+];
+document.getElementById('all').innerHTML = screens.map(([when, h, sub, sw, [go, kind]], n) => `<div><p class="when">${when}</p><div class="win">
+  <img class="art" alt="" src="../assets/riot/art-${art[n % art.length]}.jpg"><button class="x" aria-label="Close"><svg width="11" height="11"><path d="M.5.5l10 10M10.5.5l-10 10"/></svg></button>
+  <h1>${logo}${h}</h1>${sub ? `<p class="dim sub">${sub}</p>` : ''}
+  ${sw ? `<button class="sw ${sw[2] ? 'on' : ''}"><span><b>${sw[0]}</b><span class="dim">${sw[1]}</span></span><i></i></button>` : ''}
+  <button class="go ${kind}">${go}</button></div></div>`).join('');
+document.querySelectorAll('.sw').forEach(b => b.onclick = () => b.classList.toggle('on'));
+</script></body></html>
