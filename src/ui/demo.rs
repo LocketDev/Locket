@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::counter::{self, Good, Reason};
-use crate::engine::{Advice, Rank, Timers, You};
+use crate::engine::{Advice, Timers, You};
+use super::settings::Part;
 use crate::history::{Beat, Game};
 use crate::matchup::{Matchup, Versus};
 use crate::opgg::Build;
@@ -20,6 +21,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pick-no-lane", pick_no_lane),
     ("waiting", waiting),
     ("settings", settings),
+    ("settings-importing", |s| part(s, Part::Importing)),
+    ("settings-opening", |s| part(s, Part::Opening)),
+    ("settings-game", |s| part(s, Part::Game)),
+    ("settings-about", |s| part(s, Part::About)),
     ("bans", bans),
     ("bans-none", bans_none),
     ("pick-unknown", pick_unknown),
@@ -80,7 +85,8 @@ const VEX: i64 = 711;
 const VEIGAR: i64 = 45;
 const XERATH: i64 = 101;
 
-fn defaults() -> Settings { Settings { runes: true, items: true, spells: true, popup: true, rank: Rank::Emerald, show: true, hud: 0.0 } }
+/// `HEXLITE_THEME=2` draws any scene in that theme.
+fn defaults() -> Settings { Settings { theme: std::env::var("HEXLITE_THEME").ok().and_then(|t| t.parse().ok()).unwrap_or(0), ..Settings::default() } }
 /// With the usual settings, not the ones on this PC.
 fn show(s: &mut State, v: View) { s.settings = defaults(); s.show(v) }
 /// A ranked draft in mid, without your own games.
@@ -217,6 +223,8 @@ fn settings(s: &mut State) {
     s.delete = Delete::Idle;
     show(s, View { phase: Phase::Idle, ..View::default() });
 }
+
+fn part(s: &mut State, p: Part) { settings(s); s.part = p }
 
 fn bans(s: &mut State) {
     let advice = Advice {
@@ -502,11 +510,11 @@ fn full_screen(s: &mut State) {
 }
 
 fn settings_full_screen(s: &mut State) {
-    settings(s);
+    part(s, Part::Game);
     s.covered = true;
 }
 
-fn settings_delete(s: &mut State) { settings(s); s.delete = super::Delete::Confirm }
+fn settings_delete(s: &mut State) { part(s, Part::About); s.delete = super::Delete::Confirm }
 
 fn browse(s: &mut State) {
     build(s);

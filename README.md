@@ -6,7 +6,10 @@ Builds come from OP.GG.
 
 ## Use
 
-Run `hexlite.exe`. Pick a champion, lock in, and the build is imported. The window shows how to play
+Run `hexlite.exe`. It installs hexlite for your account, without admin rights, and asks once whether it should
+start with Windows. To remove it, use Windows' list of installed apps.
+
+Pick a champion, lock in, and the build is imported. The window shows how to play
 the matchup and what to buy. Closing it leaves hexlite in the tray; quit from Settings or the tray menu.
 
 In game it adds a few marks to League's own screen: everyone's rank while it loads, then your next item
@@ -16,8 +19,8 @@ which fills the screen too. If League is in full screen, hexlite offers to switc
 - Rune pages and item sets it makes start with `hexlite`. It only ever replaces those, never yours.
   If all your rune pages are in use, delete one to make room.
 - Flash stays on the key you have it on.
-- Under "Show hexlite" in Settings, turn off "In champ select" to import from the tray without a window,
-  or "In game" for no marks over the game.
+- In Settings, under Opening, turn off "Open in champ select" to import from the tray without a window.
+  Under In game, turn each mark over the game on or off. Under Look, pick a theme.
 
 ## Why it's light
 

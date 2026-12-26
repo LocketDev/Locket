@@ -1,5 +1,5 @@
 /* The lane, played out by the two portraits at the top of the window. One unit is one pixel of the smallest window. */
-.scene{position:relative;overflow:hidden;color:#eceef0;font-family:App,Barlow,system-ui,sans-serif;font-weight:500;width:calc(var(--w)*1px);height:calc(var(--h)*1px);background:#101214}
+.scene{position:relative;overflow:hidden;color:#eceef0;font-family:App,Barlow,system-ui,sans-serif;font-weight:500;width:calc(var(--w)*1px);height:calc(var(--h)*1px);background:var(--page,#101214)}
 .scene canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.scene svg{position:absolute;overflow:visible}
 .scene .top,.scene .do{position:absolute;left:0;right:0;text-align:center}.scene .top{top:10px}.scene .top b{display:block;font-size:21px;line-height:26px;font-weight:600}.scene.roomy .top b{font-size:26px;line-height:31px}
 .scene .top span{font-size:14px;line-height:19px;color:#9aa0a6}.scene .top i{font-style:normal;color:#eceef0;margin:0 6px}

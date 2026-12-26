@@ -119,6 +119,9 @@ pub struct State {
     /// Whether switching League to Borderless worked, once asked for.
     uncovered: Option<bool>,
     boot: bool,
+    /// The part of Settings that's open, and how large League draws its HUD.
+    part: settings::Part,
+    usual_size: f32,
     /// The newer version that's out.
     update: Option<String>,
     /// Whether the report was copied, once asked for.
@@ -158,7 +161,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         State {
             view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), wanted: RefCell::default(), art: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, update: crate::update::known(&statics::dir()), reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", sel: 0, ban: 0,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", sel: 0, ban: 0,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, looks: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), demo: None, drawn: mpsc::channel(),
         }
     }
@@ -274,7 +277,10 @@ impl State {
         self.covered = self.is_covered();
     }
 
-    fn open_settings(&mut self) { (self.settings_open, self.boot, self.delete, self.reported, self.covered) = (true, crate::win::starts_with_windows(), Delete::Idle, None, self.is_covered()) }
+    fn open_settings(&mut self) {
+        (self.settings_open, self.boot, self.delete, self.reported, self.covered) = (true, crate::win::starts_with_windows(), Delete::Idle, None, self.is_covered());
+        self.usual_size = if rune::is_headless() { 1.0 } else { crate::overlay::usual_size() };
+    }
 
     pub fn newer(&mut self, version: String) { (self.update, self.news) = (Some(version), self.news + 1) }
 
@@ -284,7 +290,13 @@ impl State {
         open(tx, "report");
     }
 
-    fn push_settings(&mut self) { match &self.engine { Some(e) => e.set_settings(self.settings), None => self.settings.save() } }
+    /// One step larger or smaller than now. Back at League's own size it follows that again.
+    fn resize_marks(&mut self, by: f32) {
+        self.settings.hud = resized(self.settings.hud, self.usual_size, by);
+        self.push_settings();
+    }
+
+    fn push_settings(&mut self) { self.news += 1; crate::overlay::tune(self.settings.hud, self.settings.marks); match &self.engine { Some(e) => e.set_settings(self.settings), None => self.settings.save() } }
 
     fn set_lane(&mut self, lane: &'static str) {
         (self.ask_lane, self.news) = (false, self.news + 1);
@@ -391,6 +403,11 @@ impl State {
         let (Some(e), tx, waker) = (self.engine.clone(), self.drawn.0.clone(), self.waker.clone()) else { return };
         std::thread::spawn(move || if let Ok(d) = e.draw() { e.play(&d, step); let _ = tx.send((d, step)); if let Some(w) = waker { w() } });
     }
+}
+
+fn resized(hud: f32, usual: f32, by: f32) -> f32 {
+    let next = ((if hud > 0.0 { hud } else { usual } + by) * 20.0).round() / 20.0;
+    if (next - usual).abs() < 0.026 { 0.0 } else { next.clamp(0.5, 1.5) }
 }
 
 /// How large an icon is kept, in points. Runes are drawn smaller, and there are many.
@@ -539,6 +556,7 @@ pub fn app() -> App<State> {
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
+    wear(s.settings.theme);
     let (w, h) = cx.window_size();
     let (w, h) = (w * s.zoom.get(), h * s.zoom.get()); // It comes divided by the zoom the last run set.
     let room = Room::of(w, h);
@@ -561,7 +579,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let warn = notice(s);
     let high = h / k - demo - if warn.is_some() { 40.0 } else { 0.0 };
     let (top, body) = match (screen, st) {
-        (Screen::Settings, _) => (el(), settings::view(s)),
+        (Screen::Settings, _) => (el(), settings::view(s, inner.min(860.0), high - 21.0)),
         (Screen::Find, Some(st)) => (el(), find::view(s, st, room, inner)),
         (Screen::Draft, Some(st)) => draft::view(s, st, room, width, inner, high),
         (Screen::Build, Some(st)) => build::view(s, st, room, width, inner, lane::tall(room, high)),
@@ -709,9 +727,14 @@ mod tests {
     }
 
     #[test]
+    fn the_marks_go_back_to_leagues_own_size() {
+        assert_eq!((resized(0.0, 0.83, 0.05), resized(0.9, 0.83, -0.05), resized(1.5, 1.0, 0.05)), (0.9, 0.0, 1.5));
+    }
+
+    #[test]
     fn enter_twice_on_delete_keeps_the_results() {
         let mut s = finding();
-        (s.find, s.settings_open) = (None, true);
+        (s.find, s.settings_open, s.part) = (None, true, settings::Part::About);
         let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
         rt.on_key = Some(key);
         rt.frame(0.0);

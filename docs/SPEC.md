@@ -203,7 +203,12 @@ The moment: the ban timer is running and you're hovering the champion you want t
 
 ### F11. Settings
 
-Runes, items and spells to import; whether hexlite shows itself in champ select and in game; start with Windows (off by default); whose builds (F13); delete your results; report a problem; quit.
+The download is an installer, `hexlite.exe`: without admin rights, it asks once whether hexlite should start with Windows, offers the folder, and adds the Start menu entry, the entry in Windows' list of apps and an uninstaller. See `tools/hexlite.nsi`.
+
+Five parts: **Look** (theme), **Importing** (runes, items, spells, whose builds: F13), **Opening** (start with League, open in champ select), **In game** (marks at all, each one, their size) and **About** (report a problem, delete your results, legal). Quit is always at the bottom left.
+
+- **Themes:** Graphite, Black, Gold, Ice, Violet and Pink change the background, cards and accent. Green, red and Riot's colours stay. The marks over the game keep League's look.
+- **What deletes or quits is red.** Deleting asks once more.
 
 - **Report a problem** copies the version, the settings and a small log, without your Windows name or long ids, and opens a form on GitHub. Nothing is sent by itself.
 - **"hexlite X is out"** shows on the first screen, the build and Settings, never while banning or picking, and beside a failed import that an update could fix. The button opens the website; hexlite downloads nothing itself.
@@ -256,7 +261,7 @@ League client on this PC gives each player's rank and last 20 games. No memory r
 **League's own look.** Two fonts and one picture of HUD parts (0.5 MB) come from CommunityDragon the first time and are kept in `hud/`. They're Riot's, so they're never in the exe or in git. Without them Barlow stands in and the lit button stays away.
 
 **Places** are on League's own grid (1600 by 1200, anchored like its HUD; 1920 by 1440 for the loading screen), taken from its layout files. `GlobalScale` in `game.cfg` is a multiplier on it, and League's old unset value 0 draws at 100%.
-`"hud": 0.9` in `settings.json` sets the size by hand.
+**Size** in Settings sets it by hand, and changes during a game too. Each mark has a switch there.
 
 **Windows.** One small layered window for each mark, drawn on the processor and only when it changes. Always on top, ignores the mouse, never takes focus. In full screen a window on top never reaches the monitor (tried), and
 drawing from inside League is what cheats do.
@@ -380,7 +385,7 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=1 ./x.cmd 
 - **Hover** any item, rune, spell or ability, everywhere, for its name, price or cooldown, stats and what it does, in Riot's words for the patch, with what each word changes coloured as in the game.
 - **Hover a champion's face** for how often it usually wins, in this lane or else its main one, and in how many games. Not in ARAM.
 - **Keyboard:** Tab reaches everything, Enter activates, and 1–3 switches builds.
-- **The look:** neutral dark greys, Barlow, champion art at the top, white for what matters. Green and red only mean good and bad. Over the game it's League's own look (F16).
+- **The look:** neutral dark greys, Barlow, champion art at the top, white for what matters, or the accent of the chosen theme (F11). Green and red only mean good and bad; red is also for buttons that delete or quit. Over the game it's League's own look (F16).
 - **No title bar:** the art runs to the top edge, with Windows' own three buttons on it. That line moves the window and holds search and settings.
 - **One logo,** the gold hexagon. `tools/logo.js` makes every copy, with the version Windows shows.
 - **Something has to give.** The main answer must still read in two seconds at 640 × 720. If an addition slows that down, shorten it, move detail to hover or leave it out.

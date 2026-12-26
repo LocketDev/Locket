@@ -26,7 +26,22 @@ impl Room {
     }
 }
 
-pub fn theme() -> Theme { tok::theme(true) }
+/// The page, a card, what's on, the light colour of what's chosen, and quiet words. None is green or red: those mean good and bad.
+pub const THEMES: [(&str, [u32; 5]); 6] = [
+    ("Graphite", [0x101214, 0x1b1d21, 0x4c4f53, 0xdfe2e5, 0xa0a5ab]), ("Black", [0x000000, 0x111214, 0x3a3d42, 0xf3f4f5, 0x9a9fa5]), ("Gold", [0x0d1220, 0x171e30, 0x3a4766, 0xdfb45a, 0xa3abbd]),
+    ("Ice", [0x0c141b, 0x16212b, 0x365062, 0x8fd0f2, 0x9fb0bd]), ("Violet", [0x130f1c, 0x1f192c, 0x483c63, 0xc3a6ff, 0xaca4bd]), ("Pink", [0x170f17, 0x241924, 0x543c54, 0xf0a6dc, 0xb8a6b6]),
+];
+thread_local! { static WORN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+/// The theme everything is drawn in from now on.
+pub fn wear(n: usize) { WORN.set(n.min(THEMES.len() - 1)) }
+
+pub fn theme() -> Theme {
+    let t = tok::theme(true);
+    let n = WORN.get();
+    if n == 0 { return t }
+    let [bg, card, indicator, _, text_secondary] = THEMES[n].1.map(Color::srgb);
+    Theme { bg, card, indicator, text_secondary, ..t }
+}
 pub fn ink() -> Color { theme().text }
 pub fn dim() -> Color { theme().text_secondary }
 pub fn card() -> Color { theme().card }
@@ -39,7 +54,7 @@ pub fn clock(secs: i64) -> String { format!("{}:{:02}", secs / 60, secs % 60) }
 /// What a price is written in, as in the game.
 pub fn gold() -> Color { tree(8000) }
 /// The light fill of whatever is chosen.
-pub fn light() -> Color { rune::oklch(0.90, 0.005, 265.0) }
+pub fn light() -> Color { match WORN.get() { 0 => rune::oklch(0.90, 0.005, 265.0), n => Color::srgb(THEMES[n].1[3]) } }
 
 /// A rune tree's own colour, as in the League client. Nothing else in the window uses these.
 pub fn tree(style: i64) -> Color {
@@ -174,7 +189,14 @@ pub fn text_button(key: &'static str, name: &'static str, press: impl Fn(&mut St
     button(row(), key, name).h(30.0).px(12.0).radius(7.0).items_center().fill(t.control_off).hover_fill(t.indicator).on_press(move |s: &mut State, tx: &mut Tx| press(s, tx)).child(label(name, 13.5, 600.0, t.text))
 }
 
-fn circle(cx: f32, cy: f32, r: f32) -> Path {
+/// A button that deletes or ends something is red, and full red when the next press does it.
+pub fn red_button(key: &'static str, name: &'static str, sure: bool, press: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    let e = button(row(), key, name).h(30.0).px(12.0).radius(7.0).items_center().on_press(move |s: &mut State, tx: &mut Tx| press(s, tx));
+    let e = if sure { e.fill(bad()).hover_brightness(1.1) } else { e.fill(bad().alpha(0.13)).hover_fill(bad().alpha(0.24)) };
+    e.child(label(name, 13.5, 600.0, if sure { Color::srgb(0x1a0d0b) } else { bad() }))
+}
+
+pub fn circle(cx: f32, cy: f32, r: f32) -> Path {
     let mut p = Path::new();
     for i in 0..24 {
         let (sin, cos) = (i as f32 / 24.0 * std::f32::consts::TAU).sin_cos();
