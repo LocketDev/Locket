@@ -14,6 +14,7 @@ mod league { pub mod cache; pub mod lcu; pub mod opgg; pub mod players; pub mod 
 mod game { pub mod hud; pub mod live; pub mod overlay; pub mod panel; }
 mod engine;
 mod report;
+mod signed;
 mod ui;
 mod update;
 mod win;
@@ -38,6 +39,8 @@ fn main() {
         Some("--tray") => watcher(),
         Some("--open") => window(),
         Some("--demo") => demo(),
+        // Asked by the uninstaller, which waits for it: 3 when League isn't open, so what's ours in it stays.
+        Some("--forget") => std::process::exit(match lcu::Lcu::find(&lcu::install_dir()).map(|l| l.forget()) { Some(Ok(())) => 0, _ => 3 }),
         // Windows only lets the program the user just started come to the front, so that one passes it on.
         None if { rune::allow_foreground(None); win::show_running_watcher() } => {}
         _ => window(),
@@ -73,9 +76,9 @@ fn watcher() {
         overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), settings.hud, settings.marks);
         if settings.popup && v.phase == Phase::Select { show.set() }
     });
-    show.wait();
+    let wanted = show.wait();
     drop(icon);
-    if !QUIT.load(SeqCst) { start("--open") }
+    if wanted && !QUIT.load(SeqCst) { start("--open") }
 }
 
 fn window() {
@@ -85,6 +88,7 @@ fn window() {
     // A picture of a screen isn't somebody using it.
     if !rune::is_headless() { report::start("window"); win::keep_starting() }
     let handle = app.handle();
+    if !rune::is_headless() { let quit = handle.clone(); win::on_quit(move || { QUIT.store(true, SeqCst); quit.quit() }) }
     app.on_ready(move |_| {
         let (open, quit, feed) = (handle.clone(), handle.clone(), handle.clone());
         let icon = tray(move || open.open(), move || { QUIT.store(true, SeqCst); quit.quit() });
@@ -105,6 +109,7 @@ fn window() {
         // The window often opens for a pick with 30 seconds on the clock; the build goes first.
         if !win::test() { std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(15));
+            update::tidy(&statics::dir());
             if let Some(v) = update::check(&web, &statics::dir()) { news.update(move |s, _| s.newer(v)); }
         }); }
     })

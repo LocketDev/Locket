@@ -127,6 +127,14 @@ impl Lcu {
         self.send("PUT", &path, Some(&all)).map(|_| ())
     }
 
+    /// Take our rune pages and item sets out of League again, for the uninstaller.
+    pub fn forget(&self) -> Result<(), String> {
+        for p in self.get("/lol-perks/v1/pages")?.as_array().into_iter().flatten().filter(|p| made_here(&p["name"]) && p["isDeletable"] != false) {
+            if let Some(id) = p["id"].as_i64() { self.send("DELETE", &format!("/lol-perks/v1/pages/{id}"), None)?; }
+        }
+        self.set_items(vec![])
+    }
+
     pub fn set_spells(&self, spells: &[i64], current: (i64, i64)) -> Result<(), String> {
         let &[a, b] = spells else { return Ok(()) };
         let (d, f) = keep_flash((a, b), current);
@@ -405,6 +413,15 @@ pub mod tests {
         assert!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None).unwrap_err().starts_with("all your rune pages"));
         let c = c.lock().unwrap();
         assert_eq!((c.names(), c.log.len()), (vec!["Mine"], 0));
+    }
+
+    #[test]
+    fn uninstalling_takes_only_our_own_out_of_league() {
+        let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "hexlite Ashe adc", &[8]), page(3, "Hexlite: Ahri Mid", &[9])], 5);
+        c.lock().unwrap().sets = json!({"itemSets": [{"title": "My set"}, {"title": "Hexlite: Ahri Mid"}]});
+        assert_eq!(lcu.forget(), Ok(()));
+        let c = c.lock().unwrap();
+        assert_eq!((c.names(), &c.sets), (vec!["Mine"], &json!({"itemSets": [{"title": "My set"}]})));
     }
 
     #[test]

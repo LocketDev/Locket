@@ -46,14 +46,17 @@ jobs:
           test "$(curl -fsS https://hexlite.gspil.dev/riot.txt)" = "$(curl -fsS https://gspil.dev/hexlite/riot.txt)"
 
           # The programs aren't in the site's own files any more: R2 hands them out, through the Worker.
-          # Ask for the length only, and compare it with what the release wrote down, so a file that
-          # never reached R2 fails here and not in a player's browser.
+          # Fetch it as a player does and hold it against its checksum, so a file that never reached R2,
+          # or only half did, fails here and not in a player's browser.
           json=$(curl -sS -o version.json -w '%{http_code}' https://gspil.dev/hexlite/version.json || true)
           if [ "$json" = 200 ]; then
-            want=$(sed -n 's/.*"installer"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' version.json)
-            test -n "$want" || { echo "::error::version.json names no installer size"; exit 1; }
-            got=$(curl -sS -D - -o /dev/null --max-time 30 https://gspil.dev/hexlite/hexlite.exe | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
-            test "$want" = "$got" || { echo "::error::the download answers $got bytes, and version.json says $want"; exit 1; }
+            curl -fsS -o hexlite.exe.sha256 https://gspil.dev/hexlite/hexlite.exe.sha256
+            code=$(curl --max-time 60 -o hexlite.exe -w '%{http_code}' https://gspil.dev/hexlite/hexlite.exe)
+            test "$code" = 200 || { echo "::error::the download answered $code"; exit 1; }
+            sha256sum -c hexlite.exe.sha256 || { echo "::error::the download isn't the file its checksum is for"; exit 1; }
+            # On a bad line the browser asks for the rest only.
+            code=$(curl -r 0-1 -o start -w '%{http_code}' https://gspil.dev/hexlite/hexlite.exe)
+            test "$code $(cat start)" = "206 MZ" || { echo "::error::a download that stopped can't go on: $code"; exit 1; }
           else
             echo "no release on the site yet, so there is no download to check"
           fi

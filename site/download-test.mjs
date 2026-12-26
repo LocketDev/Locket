@@ -1,0 +1,38 @@
+// What download.js answers, against a stand-in for R2. Run: node site/download-test.mjs
+import assert from "node:assert";
+import fs from "node:fs";
+
+const source = fs.readFileSync(new URL("./download.js", import.meta.url));
+const worker = (await import(`data:text/javascript;base64,${source.toString("base64")}`)).default;
+const file = "MZ0123456789", etag = '"new"';
+const env = {
+  ASSETS: { fetch: () => new Response("page") },
+  DOWNLOADS: {
+    async get(key, { range, onlyIf } = {}) {
+      if (key != "hexlite.exe") return null;
+      const object = { size: file.length, httpEtag: etag, writeHttpMetadata() {} };
+      if (onlyIf?.get("if-none-match") == etag) return object;
+      const [, from, to] = /bytes=(\d*)-(\d*)/.exec(range?.get("range") ?? "bytes=0-");
+      // As R2 does: a range is there whether or not one was asked for.
+      const got = from == "" ? { suffix: +to } : { offset: +from, length: (to == "" ? file.length : +to + 1) - from };
+      const start = got.offset ?? file.length - got.suffix;
+      return { ...object, range: got, body: new Response(file.slice(start, start + (got.length ?? got.suffix))).body };
+    },
+  },
+};
+const ask = async (headers = {}, method = "GET", path = "hexlite.exe") => {
+  const r = await worker.fetch(new Request(`https://gspil.dev/hexlite/${path}`, { headers, method }), env);
+  return [r.status, await r.text(), r.headers.get("content-range"), r.headers.get("content-length")];
+};
+
+assert.deepEqual(await ask(), [200, file, null, "12"], "the whole file is a 200");
+assert.deepEqual(await ask({ range: "bytes=4-" }), [206, file.slice(4), "bytes 4-11/12", "8"]);
+assert.deepEqual(await ask({ range: "bytes=0-1" }), [206, "MZ", "bytes 0-1/12", "2"]);
+assert.deepEqual(await ask({ range: "bytes=-3" }), [206, "789", "bytes 9-11/12", "3"]);
+assert.deepEqual(await ask({ range: "bytes=4-", "if-range": etag }), [206, file.slice(4), "bytes 4-11/12", "8"], "goes on where it stopped");
+assert.deepEqual(await ask({ range: "bytes=4-", "if-range": '"old"' }), [200, file, null, "12"], "a new release starts over");
+assert.equal((await ask({ "if-none-match": etag }))[0], 304);
+assert.deepEqual((await ask({}, "HEAD")).slice(0, 2), [200, ""]);
+assert.equal((await ask({}, "POST"))[0], 405);
+assert.equal((await ask({}, "GET", "privacy"))[1], "page");
+console.log("download ok");

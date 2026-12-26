@@ -72,5 +72,12 @@ for (const name of ['name = "hexlite-site"', 'main = "./download.js"', 'binding 
 // What download.js comes here for. A name it doesn't know goes to the site's own files instead.
 const worker = fs.readFileSync(path.join(site, "download.js"), "utf8");
 for (const name of ['"/hexlite/hexlite.exe": "hexlite.exe"']) if (!worker.includes(name)) fail(`download.js doesn't hand out ${name}`);
+// The download's name is written in each step that passes it on: one that differs is a 404 for players.
+for (const [file, text] of [
+  ["tools/release.js", "const EXE = 'hexlite.exe'"],
+  [".github/workflows/release.yml", "sign target/dist/hexlite.exe"],
+  [".github/workflows/deploy-site.yml", "hexlite-downloads/hexlite.exe --file site/staged/hexlite.exe"],
+  [".github/workflows/smoke.yml", "https://gspil.dev/hexlite/hexlite.exe"],
+]) if (!fs.readFileSync(path.join(site, "..", file), "utf8").includes(text)) fail(`${file} no longer has: ${text}`);
 
 console.log(`site ok: ${bytes} bytes uncompressed`);

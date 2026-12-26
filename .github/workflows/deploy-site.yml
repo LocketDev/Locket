@@ -29,7 +29,7 @@ jobs:
       - run: node tools/release.js test && node tools/release.js site
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: node site/check.js
+      - run: node site/check.js && node site/download-test.mjs
       # Neither the program nor the page carries the download on its own: the checksum stays with the
       # site, and the program goes to R2. Nothing to upload until the first release.
       - if: hashFiles('site/staged/hexlite.exe') != ''

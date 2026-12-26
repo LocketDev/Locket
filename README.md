@@ -6,8 +6,8 @@ Builds come from OP.GG.
 
 ## Use
 
-Run `hexlite.exe`. It installs hexlite for your account, without admin rights, and asks once whether it should
-start with Windows. To remove it, use Windows' list of installed apps.
+Run `hexlite.exe`. It installs hexlite for your account, without admin rights. Switch on "Start with League"
+if it should start with Windows. When a new version is out, press "Update" in the app. To remove it, use Windows' list of installed apps.
 
 Pick a champion, lock in, and the build is imported. The window shows how to play
 the matchup and what to buy. Closing it leaves hexlite in the tray; quit from Settings or the tray menu.

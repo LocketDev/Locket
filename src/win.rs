@@ -27,7 +27,27 @@ impl ShowSignal {
         }
     }
     pub fn set(&self) { unsafe { SetEvent(self.0); } }
-    pub fn wait(&self) { unsafe { WaitForSingleObject(self.0, INFINITE); } }
+    /// Until the window is wanted, or the installer wants hexlite gone: then false.
+    pub fn wait(&self) -> bool {
+        let quit = quit_event();
+        // SAFETY: without the second event only the first is waited for.
+        unsafe { WaitForMultipleObjects(if quit.is_null() { 1 } else { 2 }, [self.0, quit].as_ptr(), 0, INFINITE) != 1 }
+    }
+}
+
+/// The installer sets this to have hexlite quit, and sees by it whether one runs, so every hexlite keeps
+/// it open for as long as it lives. Once set it stays set: the window and the tray may be changing places.
+fn quit_event() -> HANDLE {
+    let name = wide(&format!("Local\\{}-quit", id()));
+    // SAFETY: the name is NUL-terminated and outlives the call.
+    unsafe { CreateEventW(std::ptr::null(), 1, 0, name.as_ptr()) }
+}
+
+/// Run this when the installer asks hexlite to quit.
+pub fn on_quit(f: impl FnOnce() + Send + 'static) {
+    let quit = quit_event() as usize;
+    // SAFETY: an event handle may be used from any thread, and this one is never closed.
+    if quit != 0 { std::thread::spawn(move || if unsafe { WaitForSingleObject(quit as HANDLE, INFINITE) } == 0 { f() }); }
 }
 
 /// Ask a running watcher for the window; false when none runs.

@@ -203,7 +203,7 @@ The moment: the ban timer is running and you're hovering the champion you want t
 
 ### F11. Settings
 
-The download is an installer, `hexlite.exe`: without admin rights, it asks once whether hexlite should start with Windows, offers the folder, and adds the Start menu entry, the entry in Windows' list of apps and an uninstaller. See `tools/hexlite.nsi`.
+The download is an installer, `hexlite.exe`: one small window in the app's look with another champion each time (`design/installer.html`). It installs as the window shows, without admin rights, to `%LOCALAPPDATA%\hexlite`, with a switch for starting with Windows (off at first) and a button that opens hexlite. It adds the Start menu entry, the entry in Windows' list of apps and an uninstaller. An update only asks when hexlite is open, and an older version only goes in if the player says so. Uninstalling keeps settings, champions and last games unless the player switches that off, and takes hexlite's rune page and item sets out of League; when League isn't open they stay, and the window says so. All of it works with Tab, Space, Enter, Esc and a screen reader. See `src/installer/`.
 
 Five parts: **Look** (theme), **Importing** (runes, items, spells, whose builds: F13), **Opening** (start with League, open in champ select), **In game** (marks at all, each one, their size) and **About** (report a problem, delete your results, legal). Quit is always at the bottom left.
 
@@ -211,7 +211,7 @@ Five parts: **Look** (theme), **Importing** (runes, items, spells, whose builds:
 - **What deletes or quits is red.** Deleting asks once more.
 
 - **Report a problem** copies the version, the settings and a small log, without your Windows name or long ids, and opens a form on GitHub. Nothing is sent by itself.
-- **"hexlite X is out"** shows on the first screen, the build and Settings, never while banning or picking, and beside a failed import that an update could fix. The button opens the website; hexlite downloads nothing itself.
+- **"hexlite X is out"** shows on the first screen, the build and Settings, never while banning or picking, and beside a failed import that an update could fix. "Update" downloads the installer, checks that it's signed with our key (`src/signed.rs`), runs it silently and opens the new hexlite. Nothing is downloaded before that press. If the download ends during champ select or a game it waits, unless it was asked for in that champ select. When it fails, hexlite stays as it is and a button opens the website.
 - **Use Borderless** is offered while League is in full screen, where no marks can show. It changes `WindowMode` in League's `game.cfg`, only when pressed and never during a game.
 
 ### F12. Whole-team view
@@ -422,7 +422,8 @@ Two processes, one exe: the window, and a tray without a window or the GPU. JSON
 | `advice/cards.rs`, `duels.rs`, `play.rs`, `power.rs` | A card per champion; the answer to the enemy laner and how it moves; when each is strong |
 | `game/live.rs`, `hud.rs`, `panel.rs`, `overlay.rs` | Reads the running game; where each mark goes; draws them; keeps them up to date |
 | `ui/home.rs`, `find.rs`, `draft.rs`, `build.rs`, `settings.rs` | One file per screen. `lane.rs` has the face-off and curve, `looks.rs` its pictures, `runes.rs` the rune board, `tip.rs` the hover card, `kit.rs` shared parts, `demo.rs` the scenes |
-| `report.rs`, `update.rs`, `win.rs` | The log and report, the newest version, and Windows itself |
+| `installer/` | A small program of its own, without Rune: what players download, and the uninstaller |
+| `report.rs`, `update.rs`, `signed.rs`, `win.rs` | The log and report, getting the newest version, whether it's really ours, and Windows itself |
 
 ## 11. Sources
 

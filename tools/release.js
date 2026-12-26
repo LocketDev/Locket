@@ -72,9 +72,8 @@ if (what == 'key') {
   if (why) fail(`${tag}: ${why}`);
   fs.copyFileSync(staged(`${EXE}.sha256`), at(`${EXE}.sha256`));
   fs.copyFileSync(staged(`${EXE}.sha256.sig`), at(`${EXE}.sha256.sig`));
-  // version.json is what the app asks for a newer hexlite. The size is what the daily check compares
-  // against the download, so a file that never reached R2 is noticed before a player finds it.
-  fs.writeFileSync(at('version.json'), JSON.stringify({ version: v, installer: bytes.length }) + '\n');
+  // version.json is what the app asks for a newer hexlite.
+  fs.writeFileSync(at('version.json'), JSON.stringify({ version: v }) + '\n');
   fs.writeFileSync(at('index.html'), page(fs.readFileSync(at('index.html'), 'utf8'), v, bytes.length));
   console.log(`${tag} is on the site`);
 } else if (what == 'test') {

@@ -17,6 +17,7 @@ mod tip;
 use crate::counter::Page;
 use crate::engine::{Draft, Engine, KEPT, Look, Phase, Settings, Step, View};
 use crate::styles::{self, Style};
+use crate::update::Update;
 use crate::words::{self, Told, What};
 use crate::duels::{self, Answer};
 use crate::{panel, play, riot, statics};
@@ -45,7 +46,7 @@ enum Delete { #[default] Idle, Confirm, Done(bool) }
 
 struct Retry { done: u8, due: f64 }
 
-enum Loaded { Icon(String, Option<Image>), Art(i64, Option<Pixels>), Told(What, Vec<(What, Told)>) }
+enum Loaded { Icon(String, Option<Image>), Art(i64, Option<Pixels>), Told(What, Vec<(What, Told)>), Update(Update) }
 
 enum Missing { Icon(String), Art(i64), Told(What) }
 
@@ -124,6 +125,9 @@ pub struct State {
     usual_size: f32,
     /// The newer version that's out.
     update: Option<String>,
+    /// How far getting it is, and whether that was asked for during champ select, so it can't wait for the end of it.
+    updating: Update,
+    hurry: bool,
     /// Whether the report was copied, once asked for.
     reported: Option<bool>,
     delete: Delete,
@@ -161,7 +165,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         State {
             view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), wanted: RefCell::default(), art: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", sel: 0, ban: 0,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", sel: 0, ban: 0,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, looks: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), demo: None, drawn: mpsc::channel(),
         }
     }
@@ -206,7 +210,7 @@ impl State {
             match n {
                 Loaded::Icon(path, i) => { self.icons.get_mut().insert(path, i); }
                 Loaded::Art(c, art) => if let Some(a) = self.art.get_mut().iter_mut().find(|a| a.0 == c) { a.1 = art },
-                Loaded::Told(..) => {}
+                Loaded::Told(..) | Loaded::Update(_) => {}
             }
         }
         true
@@ -235,6 +239,31 @@ impl State {
         if about(self) != before { self.tip = None }
         if self.lane() != lane { self.answer = 0 }
         self.news += 1;
+        self.install();
+    }
+
+    /// Download it, away from the window. What's here already goes in now, whatever League is doing.
+    fn get_update(&mut self) {
+        if self.demo.is_some() { return }
+        if matches!(self.updating, Update::Ready(_)) { self.hurry = true; return self.install() }
+        let Some(waker) = self.waker.clone() else { return };
+        (self.updating, self.hurry, self.news) = (Update::Getting(0), self.view.phase == Phase::Select, self.news + 1);
+        let (web, tx) = (self.web(), self.tx.clone());
+        std::thread::spawn(move || {
+            let say = |u| { let _ = tx.send(Loaded::Update(u)); waker() };
+            say(crate::update::get(&web, |n| say(Update::Getting(n))).map_or(Update::Failed, Update::Ready))
+        });
+    }
+
+    /// Whether what was downloaded waits: hexlite never closes by itself while you pick or as a game starts.
+    fn holds(&self) -> bool { !self.hurry && matches!(self.view.phase, Phase::Select | Phase::Game) }
+
+    /// Put the new hexlite in this one's place, which closes this one.
+    fn install(&mut self) {
+        if !matches!(self.updating, Update::Ready(_)) || self.holds() { return }
+        let (Update::Ready(new), Some(waker)) = (std::mem::replace(&mut self.updating, Update::Installing), self.waker.clone()) else { return };
+        let tx = self.tx.clone();
+        std::thread::spawn(move || { crate::update::install(&statics::dir(), &new); let _ = tx.send(Loaded::Update(Update::Failed)); waker() });
     }
 
     fn type_in(&mut self, t: Option<String>) {
@@ -451,6 +480,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         let path = match got {
             Loaded::Icon(path, Some(i)) => { s.retries.remove(&path); s.came.push(Loaded::Icon(path, Some(i))); continue }
             Loaded::Icon(path, None) => path,
+            Loaded::Update(u) => { (s.updating, changed) = (u, true); s.install(); continue }
             Loaded::Art(c, art) => { if art.is_none() { s.missing.push((clock + AGAIN_SECS, Missing::Art(c))) } s.came.push(Loaded::Art(c, art)); continue }
             Loaded::Told(what, all) => { changed = true; if all.is_empty() { s.missing.push((clock + AGAIN_SECS, Missing::Told(what))) } s.told.get_mut().extend(all.into_iter().map(|(w, t)| (w, Some(Arc::new(t))))); continue }
         };
@@ -617,7 +647,16 @@ fn notice(s: &State) -> Option<El> {
     let ask = here && s.can_uncover();
     // Not while picking: there's no time for it then.
     let newer = s.update.as_ref().filter(|_| matches!(s.screen(), Screen::Home | Screen::Build | Screen::Settings) && v.look != Look::Browse);
+    // Pressed, so it comes before everything else there is to say.
+    let going = newer.and(match &s.updating {
+        Update::No => None,
+        Update::Getting(n) => Some(format!("Updating hexlite, {n}%")),
+        Update::Ready(_) if s.holds() => Some("The new hexlite is ready".into()),
+        Update::Ready(_) | Update::Installing => Some("Updating hexlite".into()),
+        Update::Failed => Some("Couldn't update hexlite".into()),
+    });
     let words = match &v.note {
+        _ if let Some(w) = &going => w.clone(),
         // An old build says so by itself, under your champion's name.
         Some((false, n)) if v.build.is_none() || build::old_age(n).is_none() => n.replace("OP.GG", "The build server"),
         // The rest that went well is a tick under your champion's name.
@@ -629,16 +668,18 @@ fn notice(s: &State) -> Option<El> {
         _ => return None,
     };
     let ours = words == SWITCH;
-    let fine = words == KEPT || newer.is_some_and(|n| words == format!("hexlite {n} is out"));
+    let failed = going.is_some() && s.updating == Update::Failed;
+    let fine = words == KEPT || going.is_some() && !failed || newer.is_some_and(|n| words == format!("hexlite {n} is out"));
     // Also beside a failed import: after a patch, an old copy is the likeliest reason.
-    let update = newer.is_some() && (fine && words != KEPT || matches!(&v.note, Some((false, n)) if may_be_old(n)));
+    let update = matches!(s.updating, Update::Ready(_)) && s.holds() || newer.is_some() && going.is_none() && (fine && words != KEPT || matches!(&v.note, Some((false, n)) if may_be_old(n)));
     // Also beside something that went wrong: the runes don't have to wait for that.
     let again = kept(s) && words.contains(KEPT);
     let bad = if v.mode.is_empty() || fine { dim() } else { bad() };
     // On these two it's as high as the window's own buttons.
     let aside = if matches!(s.screen(), Screen::Settings | Screen::Find) { s.buttons.get() } else { 0.0 };
-    Some(row().w_full().min_h(26.0).mb(14.0).pr(aside).gap(10.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(bad)).child(label(words, 14.0, 500.0, bad).wrap().max_lines(3).grow(1.0).min_w(0.0))
-        .children((ask && ours).then(use_borderless)).children(update.then(|| text_button("update", "Get the update", |_, tx| open(tx, "")))).children(again.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
+    // As high with its button as without, so nothing jumps when it's pressed.
+    Some(row().w_full().min_h(if going.is_some() { 30.0 } else { 26.0 }).mb(14.0).pr(aside).gap(10.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(bad)).child(label(words, 14.0, 500.0, bad).wrap().max_lines(3).grow(1.0).min_w(0.0))
+        .children((ask && ours).then(use_borderless)).children(update.then(|| text_button("update", "Update", |s, _| s.get_update()))).children(failed.then(|| text_button("website", "Open website", |_, tx| open(tx, "")))).children(again.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
 }
 
 /// Whether a newer hexlite could help with what went wrong. Full rune pages are for the player to sort out.
@@ -724,6 +765,20 @@ mod tests {
     fn an_update_is_offered_only_where_it_could_help() {
         assert!(may_be_old("Couldn't import runes: League client: Perks service down"));
         assert!(!may_be_old("Couldn't import runes: all your rune pages are in use. Delete one and hexlite will use that slot from then on"));
+    }
+
+    #[test]
+    fn an_update_waits_for_champ_select_to_end_unless_asked_for_there() {
+        let mut s = finding();
+        s.updating = Update::Ready(vec![]);
+        for (phase, hurry, holds) in [(Phase::Select, false, true), (Phase::Game, false, true), (Phase::Select, true, false), (Phase::Idle, false, false), (Phase::NoClient, false, false)] {
+            (s.view.phase, s.hurry) = (phase, hurry);
+            assert_eq!(s.holds(), holds);
+        }
+        // Without a window to wake, as here, nothing is run.
+        (s.view.phase, s.hurry) = (Phase::Select, false);
+        s.show(s.view.clone());
+        assert!(matches!(s.updating, Update::Ready(_)));
     }
 
     #[test]

@@ -12,7 +12,15 @@ export default {
     if (request.method != "GET" && request.method != "HEAD") return new Response("Only downloads here", { status: 405, headers: { allow: "GET, HEAD" } });
 
     // A stop and go on a slow line asks for a range, and gets only that part.
-    const object = await env.DOWNLOADS.get(key, { range: request.headers, onlyIf: request.headers });
+    let part = request.headers.has("range");
+    let object = await env.DOWNLOADS.get(key, { ...(part && { range: request.headers }), onlyIf: request.headers });
+    // The first half is of the release before this one: start over, or the two halves make a broken program.
+    const since = request.headers.get("if-range");
+    if (object && part && since && since != object.httpEtag) {
+      part = false;
+      await object.body?.cancel();
+      object = await env.DOWNLOADS.get(key);
+    }
     if (!object) return new Response("Not out yet", { status: 404, headers: { "cache-control": "no-store" } });
 
     const headers = new Headers();
@@ -26,18 +34,19 @@ export default {
     headers.set("cache-control", "public, max-age=300");
     headers.set("x-content-type-options", "nosniff");
 
-    // No body at all when nothing changed since last time (a 304), and nothing to send for a HEAD.
-    const body = "body" in object && object.body ? object.body : null;
-    if (!body) return new Response(null, { status: !("body" in object) ? 304 : 200, headers });
+    // No body at all when nothing changed since last time.
+    if (!object.body) return new Response(null, { status: 304, headers });
+    const body = request.method == "HEAD" ? null : object.body;
 
-    const range = object.range;
-    if (range && range.offset !== undefined) {
-      const start = range.offset, length = range.length ?? object.size - start;
+    // R2 names a range even when nobody asked for one, and a whole file sent as a part confuses browsers.
+    if (part && object.range) {
+      const { suffix } = object.range, start = suffix === undefined ? object.range.offset ?? 0 : object.size - suffix;
+      const length = suffix ?? object.range.length ?? object.size - start;
       headers.set("content-range", `bytes ${start}-${start + length - 1}/${object.size}`);
       headers.set("content-length", String(length));
-      return new Response(request.method == "HEAD" ? null : body, { status: 206, headers });
+      return new Response(body, { status: 206, headers });
     }
     headers.set("content-length", String(object.size));
-    return new Response(request.method == "HEAD" ? null : body, { status: 200, headers });
+    return new Response(body, { status: 200, headers });
   },
 };
