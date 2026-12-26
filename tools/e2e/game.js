@@ -23,9 +23,12 @@ t.run(async()=>{
   check('League in full screen: nothing is drawn',!l.length,l);
   cfg(2);l=await see('loading',back('loading'),l=>l.length>=5,12000);check('loading screen: marks once it is Borderless',l.length>=5,l);
   check('they are inside the game',l.every(w=>w.x>=0&&w.y>=0&&w.x+w.w<=1920&&w.y+w.h<=1080),l);
-  await step('start');l=await see('playing',null,l=>l.length>=2&&!l.some(w=>w.y<200&&w.h>300));check('playing: marks',l.length>=1,l);const few=l.length;
-  await stage('title','Tab');l=await see('tab',back('tab'),l=>l.length>few);check('Tab brings the scoreboard marks',l.length>few,l);
-  await stage('title','');l=await see('after-tab',null,l=>l.length<=few);check('and they go with it',l.length<=few,l);
+  // Told apart by place, not by number: the loading screen's ten can still be up for a moment. While playing nothing is in
+  // the middle, and with Tab only the tall column of gold leads is.
+  const middle=l=>l.filter(w=>w.y>100&&w.y<880),hud=l=>l.length>=2&&!middle(l).length,board=l=>middle(l).length==1&&middle(l)[0].h>300;
+  await step('start');l=await see('playing',null,hud);check('playing: marks, and the loading screen\'s are gone',hud(l),l);
+  await stage('title','Tab');l=await see('tab',back('tab'),board);check('Tab brings the scoreboard marks',board(l),l);
+  await stage('title','');l=await see('after-tab',null,hud);check('and they go with it',hud(l),l);
   start([]);let p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('opened during the game',p.length==1&&p[0].mode=='--open',p);
   l=await see('with-window',null,l=>l.length>=1);check('the marks stay while the window is open',l.length>=1,l);
   await step('over');l=await see('game-over',null,l=>!l.length,5000);check('the game is over: no marks left',!l.length,l);
