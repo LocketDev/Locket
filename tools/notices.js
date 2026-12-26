@@ -39,8 +39,7 @@ for (const p of [...used].map(id => packages.get(id)).sort((a, b) => a.name.loca
 // Fonts, and what Rune took from others. A file that moves in a newer Rune stops this here, so nothing goes missing quietly.
 const rune = path.resolve(path.dirname(packages.get([...used].find(id => packages.get(id).name == 'rune')).manifest_path), '..');
 add(fs.readFileSync('assets/OFL.txt', 'utf8'), 'the Barlow font');
-for (const [f, who] of [['rune-text-fonts/assets/Inter-LICENSE.txt', 'the Inter font'], ['rune-text-fonts/assets/IBMPlexMono-LICENSE.txt', 'the IBM Plex Mono font'],
-  ['../THIRD_PARTY_NOTICES.md', 'in Rune'], ['rune-a11y/THIRD_PARTY_NOTICES.md', 'in Rune, for screen readers']]) add(fs.readFileSync(path.join(rune, f), 'utf8'), who);
+for (const [f, who] of [['../THIRD_PARTY_NOTICES.md', 'in Rune'], ['rune-a11y/THIRD_PARTY_NOTICES.md', 'in Rune, for screen readers']]) add(fs.readFileSync(path.join(rune, f), 'utf8'), who);
 if (missing.length) { console.error('no licence text found for:\n  ' + missing.join('\n  ')); process.exit(1) }
 
 const line = '-'.repeat(78);
