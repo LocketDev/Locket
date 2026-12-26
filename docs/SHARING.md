@@ -80,3 +80,4 @@ Without registration Riot can cut off access, take legal action, or shut the pro
 - **Privacy page:** `gspil.dev/hexlite/privacy`. Change it when the app sends or keeps something new. No accounts, analytics or crash reports, which keeps privacy duties small.
 - **Reports** hold no player names or client password. The player pastes them on GitHub.
 - **Windows warns** about a program without a paid certificate. Left as it is, decided 26 December. The website says what to press once there's a download.
+- **The download is an installer, under the plain name `hexlite.exe`.** It asks for no administrator rights, asks once whether hexlite should start with Windows and leaves it off unless the player ticks the box, puts hexlite in `%LOCALAPPDATA%\hexlite` unless the player picks another folder, and its uninstaller takes back the Start menu entry, the startup entry and the saved data.

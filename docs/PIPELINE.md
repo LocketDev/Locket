@@ -56,7 +56,7 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
 |---|---|---|
 | Push to `master` or a PR that touches what `cargo test` sees | `ci.yml` | `cargo test --locked` on Windows, and a site check |
 | By hand | `ci.yml` | The same, and `cargo clippy` |
-| Push of a `v*` tag | `release.yml` | Tests, clean release build, signed checksum, draft release. By hand on a branch: only a build |
+| Push of a `v*` tag | `release.yml` | Tests, clean release build, the installer, signed checksums, draft release. By hand on a branch: only a build |
 | Publishing a release | `release.yml`, then `deploy-site.yml` | The website gets the download, and `version.json`, which the app asks for new versions |
 | Every day | `smoke.yml` | Fetches the live site, checks required text, headers and a 404 |
 | Push touching `site/` | `deploy-site.yml` | Checks the site, then deploys `hexlite-site` to https://gspil.dev/hexlite/ |
@@ -73,7 +73,11 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
 - **Releases stay drafts until Riot has answered** (`SHARING.md`). After that, set the repository variable `RELEASE_LIVE` to `yes`: a tag then publishes and reaches the website by itself.
 - **The checksum** is SHA-256, signed with an Ed25519 key. The secret half is only in the GitHub secret `RELEASE_KEY`, the public half is `tools/release.pem`. Every site deploy stops if the file, checksum and
   signature don't belong together. If the key is lost or leaks: delete `tools/release.pem`, run `node tools/release.js key` and make a new release.
-- **The exe must stay under 25 MiB** (26,214,400 bytes), Cloudflare's limit for one file. Signing stops above it. On 26 December the local one was 25,991,680; GitHub's is about 0.7 million smaller, and its build prints the size.
+- **The download is not in the site's own files.** Cloudflare takes 25 MiB (26,214,400 bytes) for one file in `site/public`, which the exe passed on 26 December at 25,991,680, so the program lives in the R2 bucket
+  `hexlite-downloads` and `site/download.js` streams it out of it, with ranges, on the same `gspil.dev/hexlite*` route. `deploy-site.yml` fills the bucket from the release. Nothing the exe does can hit a size limit now;
+  `tools/release.js` only refuses anything over 200 MB, which would be a build gone wrong.
+- **Players download `hexlite.exe`, and it is an installer**, about 9 MB, which is the same exe compressed: it asks for no
+  administrator rights, asks once whether hexlite should start with Windows (off unless the player ticks it), offers the folder, and adds the Start menu entry, the entry in Windows' apps list, the uninstaller, and replaces a running hexlite. There is no second download: one file, the plain name, and it sets everything up.
   The three Barlow fonts only have ASCII, Europe's Latin letters and the few other signs our texts use. A new sign needs them cut again from the full ones, else Windows' own font shows it.
   `node tools/release.js test` checks the rules without a release.
 

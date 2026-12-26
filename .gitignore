@@ -1,4 +1,6 @@
 /target
+# The release's programs, on their way to R2. Too big for the site's own files, so never committed.
+/site/staged
 /tools/e2e/seed
 /tools/e2e/data*
 /tools/e2e/League
