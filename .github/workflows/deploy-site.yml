@@ -5,6 +5,7 @@ on:
     branches: [master]
     paths:
       - "site/**"
+      - "tools/release.*"
       - ".github/workflows/deploy-site.yml"
   workflow_dispatch:
 
@@ -23,6 +24,10 @@ jobs:
       url: https://gspil.dev/hexlite/
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      # The exe isn't in git: every deploy fetches the newest release, or the site would lose its download.
+      - run: node tools/release.js test && node tools/release.js site
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: node site/check.js
       - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:

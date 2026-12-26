@@ -1,0 +1,16 @@
+name: Report a problem
+description: Something in hexlite doesn't work
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What you did, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: In hexlite, open Settings and press "Report a problem". Then paste here with Ctrl+V. Read it first; anyone can see it here.
+      render: text
