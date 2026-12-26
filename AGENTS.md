@@ -24,10 +24,10 @@ They work in PowerShell and Git Bash.
 |---|---|---|
 | `./x.cmd status` | See free memory, disk and running builds | 1 s |
 | `./x.cmd test [filter]` | After a set of edits. Also your compile check | about 3 s |
-| `./x.cmd snap <scene> [WxH[+WxH...]]` | See a Rust screen without League, at one or more window sizes at once. Saves pictures in `target/x/` | about 8 s |
+| `./x.cmd snap <scene> [WxH+WxH...]` | See a Rust screen without League, at two or more window sizes at once. Saves pictures in `target/x/` | about 8 s |
 | `./x.cmd demo` | The real window with a random usual matchup and buttons for every moment. Imports nothing | about 10 s |
 | `./x.cmd game` | A whole fake game, champ select to Quit, with pictures of the marks over it. After changes to them, the tray or the window | about 40 s |
-| `./x.cmd release` | Only when the user wants to try the app, or to measure speed with `e2e` | about 70 s |
+| `./x.cmd release` | Only when the user wants to try the app, or to measure speed with `e2e` | about 15 s, 2 min from nothing |
 | `./x.cmd e2e` | Real exe against a fake League client. After import or process changes | about 1.5 min |
 | `./x.cmd live` | Real OP.GG and Riot calls. Only when their format is in question | uses internet |
 
@@ -46,7 +46,8 @@ They work in PowerShell and Git Bash.
 3. **Think without compiling.** Settle the design in HTML or in the spec first.
 4. **Edit in batches**, then run `test` once. Don't compile after every line.
 5. **Prove it** with the cheapest check that could fail: `test`, then `snap`, then `game` or `e2e`.
-6. **Hand over:** update the board, and tell the user what you did not test.
+6. **Hand over:** clear your row, put what's left or untested on the board, and tell the user what you did not test.
+   No history in any md file: what was done goes in the commit message. When a feature changes, change its lines in the spec instead of adding to them.
 
 ## Limits
 
