@@ -1,4 +1,7 @@
 name = "hexlite-site"
+# The two programs players download are too big for this bundle: Cloudflare takes 25 MiB for one file
+# in ./public. download.js hands them out of R2 instead, and leaves the rest of the site alone.
+main = "./download.js"
 compatibility_date = "2026-12-23"
 workers_dev = true
 
@@ -14,4 +17,11 @@ routes = [
 
 [assets]
 directory = "./public"
+# download.js needs this to hand a page back when it doesn't recognise the path.
+binding = "ASSETS"
 not_found_handling = "404-page"
+
+# deployment: for the newest release's two programs, which deploy-site.yml puts there.
+[[r2_buckets]]
+binding = "DOWNLOADS"
+bucket_name = "hexlite-downloads"

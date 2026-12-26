@@ -1,30 +1,36 @@
 // What release.yml and deploy-site.yml run. No dependencies.
 //   node tools/release.js key          once: makes the key pair. The secret half goes straight to GitHub, the public half to tools/release.pem
 //   node tools/release.js check v0.2.0 the tag is the version in Cargo.toml
-//   node tools/release.js sign <exe>   writes <exe>.sha256 and, signed with RELEASE_KEY, <exe>.sha256.sig
+//   node tools/release.js version      the version in Cargo.toml, for the installer's name
+//   node tools/release.js sign <exe>... writes <exe>.sha256 and, signed with RELEASE_KEY, <exe>.sha256.sig
 //   node tools/release.js site         puts the newest published release on the website, if it's the file we signed
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), { execFileSync } = require('child_process');
 process.chdir(path.join(__dirname, '..'));
-const PUBLIC = 'tools/release.pem', SITE = 'site/public/hexlite', EXE = 'hexlite.exe';
-const LIMIT = 25 * 1024 * 1024; // Cloudflare's, for one file on a website.
+const PUBLIC = 'tools/release.pem', SITE = 'site/public/hexlite', STAGED = 'site/staged';
+// One file, and the plain name players expect: run it, and hexlite is on the PC.
+const EXE = 'hexlite.exe';
+// It goes to R2, which takes 5 TB in one object: this only catches a build that went wrong.
+const MAX = 200 * 1024 * 1024;
 const NONE = '<span class="download none">Not out yet</span>';
 const fail = why => { console.error(`release: ${why}`); process.exit(1) };
 const gh = (...a) => execFileSync('gh', a, { encoding: 'utf8' });
-const sum = exe => `${crypto.createHash('sha256').update(exe).digest('hex')}  ${EXE}\n`;
+const sum = (name, bytes) => `${crypto.createHash('sha256').update(bytes).digest('hex')}  ${name}\n`;
 const version = tag => /^v(\d+\.\d+\.\d+)$/.exec(tag || '')?.[1] ?? fail(`${tag} isn't a version such as v0.2.0`);
+const own = () => fs.readFileSync('Cargo.toml', 'utf8').match(/^version = "([^"]+)"/m)[1];
 
 /** Why this file may not be handed out, or nothing. */
-const wrong = (exe, sums, sig, key) => exe.length > LIMIT ? `${exe.length} bytes, but the website takes ${LIMIT} at most`
-  : exe.toString('latin1', 0, 2) != 'MZ' ? "it isn't a Windows program"
-  : sums != sum(exe) ? "the checksum doesn't match the file"
-  : !crypto.verify(null, Buffer.from(sums), key, Buffer.from(sig, 'base64')) ? "the checksum isn't signed with our key" : '';
+const wrong = (name, bytes, sums, sig, key) => bytes.length > MAX ? `${bytes.length} bytes, more than the ${MAX} we would ship`
+  : bytes.toString('latin1', 0, 2) != 'MZ' ? `${name} isn't a Windows program`
+  : sums != sum(name, bytes) ? `the checksum doesn't match ${name}`
+  : !crypto.verify(null, Buffer.from(sums), key, Buffer.from(sig, 'base64')) ? `the checksum isn't signed with our key` : '';
 
 /** The page with the download in place of "Not out yet". */
 const page = (html, v, bytes) => html.includes(NONE) ? html.replace(NONE, `<a class="download" href="/hexlite/${EXE}" download>Download for Windows</a>
-    <p class="small">Version ${v}, ${Math.round(bytes / 1e6)} MB. <a href="/hexlite/${EXE}.sha256">Checksum</a></p>
-    <p class="small">If Windows warns you, press More info, then Run anyway. Updating? Quit hexlite first.</p>`) : fail(`index.html no longer has: ${NONE}`);
+    <p class="small">Version ${v}, ${Math.round(bytes / 1e6)} MB. No admin rights. Shows in your apps list. <a href="/hexlite/${EXE}.sha256">Checksum</a></p>
+    <p class="small">It sets itself up. To remove it, use Windows' own list of apps.</p>
+    <p class="small">If Windows warns you, press More info, then Run anyway.</p>`) : fail(`index.html no longer has: ${NONE}`);
 
-const [, , what, arg] = process.argv;
+const [, , what, ...rest] = process.argv;
 if (what == 'key') {
   if (fs.existsSync(PUBLIC)) fail(`${PUBLIC} is there already. A new key means old files no longer check out; delete it first if you mean it`);
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519', { publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
@@ -32,36 +38,57 @@ if (what == 'key') {
   fs.writeFileSync(PUBLIC, publicKey);
   console.log(`secret RELEASE_KEY set, ${PUBLIC} written`);
 } else if (what == 'check') {
-  const v = version(arg), own = fs.readFileSync('Cargo.toml', 'utf8').match(/^version = "([^"]+)"/m)[1];
-  if (v != own) fail(`the tag says ${v} and Cargo.toml ${own}`);
+  const v = version(rest[0]), mine = own();
+  if (v != mine) fail(`the tag says ${v} and Cargo.toml ${mine}`);
   console.log(`version ${v}`);
+} else if (what == 'version') {
+  console.log(own());
 } else if (what == 'sign') {
-  const exe = fs.readFileSync(arg), sums = sum(exe), sig = crypto.sign(null, Buffer.from(sums), process.env.RELEASE_KEY || fail('no RELEASE_KEY')).toString('base64');
-  const why = wrong(exe, sums, sig, fs.readFileSync(PUBLIC));
-  if (why) fail(why);
-  fs.writeFileSync(`${arg}.sha256`, sums);
-  fs.writeFileSync(`${arg}.sha256.sig`, sig + '\n');
-  console.log(sums.trim());
+  const key = process.env.RELEASE_KEY || fail('no RELEASE_KEY'), public = fs.readFileSync(PUBLIC);
+  if (!rest.length) fail('name the program to sign');
+  for (const file of rest) {
+    const name = path.basename(file), bytes = fs.readFileSync(file), sums = sum(name, bytes);
+    const sig = crypto.sign(null, Buffer.from(sums), key).toString('base64');
+    const why = wrong(name, bytes, sums, sig, public);
+    if (why) fail(why);
+    fs.writeFileSync(`${file}.sha256`, sums);
+    fs.writeFileSync(`${file}.sha256.sig`, sig + '\n');
+    console.log(sums.trim());
+  }
 } else if (what == 'site') {
   if (!process.env.CI) fail('this changes index.html for the deploy only, so it runs on GitHub');
   // A failed question stops the deploy: an empty answer would take the download off the website.
   const tag = JSON.parse(gh('release', 'list', '--exclude-drafts', '--exclude-pre-releases', '--json', 'tagName,isLatest')).find(r => r.isLatest)?.tagName;
   if (!tag) { console.log('no release yet, so no download'); process.exit(0) }
-  const v = version(tag), at = f => path.join(SITE, f), files = [EXE, `${EXE}.sha256`, `${EXE}.sha256.sig`];
-  gh('release', 'download', tag, '--dir', SITE, '--clobber', ...files.flatMap(f => ['--pattern', f]));
-  const exe = fs.readFileSync(at(EXE)), why = wrong(exe, ...files.slice(1).map(f => fs.readFileSync(at(f), 'utf8')), fs.readFileSync(PUBLIC));
+  const v = version(tag), at = f => path.join(SITE, f), staged = f => path.join(STAGED, f);
+  const all = [EXE, `${EXE}.sha256`, `${EXE}.sha256.sig`];
+  // The checksum stays beside the page, where it is small enough to live. The program goes to R2, which
+  // deploy-site.yml fills from here, because a file this big stops the site's own deploy.
+  fs.rmSync(STAGED, { recursive: true, force: true });
+  fs.mkdirSync(STAGED, { recursive: true });
+  gh('release', 'download', tag, '--dir', STAGED, '--clobber', ...all.flatMap(f => ['--pattern', f]));
+  const bytes = fs.readFileSync(staged(EXE)), key = fs.readFileSync(PUBLIC);
+  const why = wrong(EXE, bytes, fs.readFileSync(staged(`${EXE}.sha256`), 'utf8'), fs.readFileSync(staged(`${EXE}.sha256.sig`), 'utf8'), key);
   if (why) fail(`${tag}: ${why}`);
-  fs.writeFileSync(at('version.json'), JSON.stringify({ version: v }) + '\n');
-  fs.writeFileSync(at('index.html'), page(fs.readFileSync(at('index.html'), 'utf8'), v, exe.length));
+  fs.copyFileSync(staged(`${EXE}.sha256`), at(`${EXE}.sha256`));
+  fs.copyFileSync(staged(`${EXE}.sha256.sig`), at(`${EXE}.sha256.sig`));
+  // version.json is what the app asks for a newer hexlite. The size is what the daily check compares
+  // against the download, so a file that never reached R2 is noticed before a player finds it.
+  fs.writeFileSync(at('version.json'), JSON.stringify({ version: v, installer: bytes.length }) + '\n');
+  fs.writeFileSync(at('index.html'), page(fs.readFileSync(at('index.html'), 'utf8'), v, bytes.length));
   console.log(`${tag} is on the site`);
 } else if (what == 'test') {
-  const assert = require('assert'), pair = () => crypto.generateKeyPairSync('ed25519'), a = pair(), exe = Buffer.from('MZ a program'), sums = sum(exe);
+  const assert = require('assert'), pair = () => crypto.generateKeyPairSync('ed25519'), a = pair(), bytes = Buffer.from('MZ a program'), sums = sum(EXE, bytes);
   const sign = k => crypto.sign(null, Buffer.from(sums), k.privateKey).toString('base64');
-  assert.equal(wrong(exe, sums, sign(a), a.publicKey), '');
-  assert.match(wrong(Buffer.from('MZ another'), sums, sign(a), a.publicKey), /match/);
-  assert.match(wrong(exe, sums, sign(pair()), a.publicKey), /our key/);
-  assert.match(wrong(Buffer.from('<html>'), sums, sign(a), a.publicKey), /Windows program/);
-  assert.match(wrong(Buffer.alloc(LIMIT + 1), sums, sign(a), a.publicKey), /at most/);
-  assert.match(page(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), '1.2.3', 19e6), /Download for Windows<\/a>\s+<p class="small">Version 1\.2\.3, 19 MB/);
+  assert.equal(wrong(EXE, bytes, sums, sign(a), a.publicKey), '');
+  assert.match(wrong(EXE, Buffer.from('MZ another'), sums, sign(a), a.publicKey), /match/);
+  assert.match(wrong('hexlite-other.exe', bytes, sums, sign(a), a.publicKey), /match/, "a checksum that names another file is not this one");
+  assert.match(wrong(EXE, bytes, sums, sign(pair()), a.publicKey), /our key/);
+  assert.match(wrong(EXE, Buffer.from('<html>'), sums, sign(a), a.publicKey), /Windows program/);
+  assert.match(wrong(EXE, Buffer.alloc(MAX + 1), sums, sign(a), a.publicKey), /more than/);
+  assert.equal(version('v0.2.0'), '0.2.0');
+  const shown = page(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), '1.2.3', 9320416);
+  assert.match(shown, /Version 1\.2\.3, 9 MB\. No admin rights\./);
+  assert.equal(shown.match(/class="download(?: small)?"/g).length, 1, 'one download, not two');
   console.log('release ok');
-} else fail('use key, check, sign, site or test');
+} else fail('use key, check, version, sign, site or test');

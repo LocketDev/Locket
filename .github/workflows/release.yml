@@ -42,18 +42,30 @@ jobs:
           Get-ChildItem "$cargo\git\checkouts\rune-*\*" -Directory | ForEach-Object { $env:RUSTFLAGS += " --remap-path-prefix=$($_.FullName)=rune" }
           cargo build --release --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "$((Get-Item target/release/hexlite.exe).Length) bytes of the 26214400 the website takes"
+          "$((Get-Item target/release/hexlite.exe).Length) bytes of exe"
         env:
           CARGO_PROFILE_RELEASE_LTO: thin
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 4
+      # The installer: the same exe, compressed, with the folder, the shortcut, the apps list entry and
+      # the uninstaller the loose file never had. About 2.8 times smaller, which is the point: a website
+      # file may not be 25 MiB, and this is nowhere near it. It keeps the plain name players expect.
+      - run: choco install nsis --no-progress -y
+      - name: Build the installer
+        run: |
+          $v = node tools/release.js version
+          New-Item -ItemType Directory -Force target/dist | Out-Null
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          & $nsis /DPRODUCT_VERSION=$v /DAPPEXE="$pwd\target\release\hexlite.exe" /DOUTDIR="$pwd\target\dist" tools/hexlite.nsi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "version $v, $((Get-Item target/dist/hexlite.exe).Length) bytes, from $((Get-Item target/release/hexlite.exe).Length) of exe"
       - if: github.ref_type == 'tag'
-        run: node tools/release.js sign target/release/hexlite.exe
+        run: node tools/release.js sign target/dist/hexlite.exe
         env:
           RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: hexlite
-          path: target/release/hexlite.exe*
+          path: target/dist/*
           if-no-files-found: error
 
   publish:
@@ -73,7 +85,7 @@ jobs:
           name: hexlite
       - run: |
           draft=--draft; if [ "$LIVE" = yes ]; then draft=; fi
-          gh release create "$GITHUB_REF_NAME" hexlite.exe hexlite.exe.sha256 hexlite.exe.sha256.sig --verify-tag --title "hexlite ${GITHUB_REF_NAME#v}" --generate-notes $draft
+          gh release create "$GITHUB_REF_NAME" *.exe *.exe.sha256 *.exe.sha256.sig --verify-tag --title "hexlite ${GITHUB_REF_NAME#v}" --generate-notes $draft
       # What a workflow publishes itself doesn't start the job below.
       - if: vars.RELEASE_LIVE == 'yes'
         run: gh workflow run deploy-site.yml --ref master

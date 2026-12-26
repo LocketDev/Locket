@@ -50,9 +50,13 @@ for (const [name, texts] of Object.entries(required)) {
   if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, ""))) fail(`${name} should only link out to OP.GG`);
 }
 // The download is only there in a deploy after a release (tools/release.js), and then all of it is.
+// The program itself isn't here: it is far too big for a file in this folder, so download.js hands it
+// out of R2 and only the small checksum sits beside the page.
 const home = fs.readFileSync(path.join(dir, "hexlite/index.html"), "utf8");
-const release = ["hexlite.exe", "hexlite.exe.sha256", "hexlite.exe.sha256.sig", "version.json"].filter((name) => fs.existsSync(path.join(dir, "hexlite", name)));
-if (home.includes('href="/hexlite/hexlite.exe"') ? release.length < 4 : release.length || !home.includes("Not out yet")) fail(`the download button and the files don't belong together: ${release.join(", ") || "no files"}`);
+const kept = ["hexlite.exe.sha256", "hexlite.exe.sha256.sig", "version.json"];
+const release = kept.filter((name) => fs.existsSync(path.join(dir, "hexlite", name)));
+if (home.includes('href="/hexlite/hexlite.exe"') ? release.length < kept.length : release.length || !home.includes("Not out yet")) fail(`the download button and the files don't belong together: ${release.join(", ") || "no files"}`);
+if (fs.readdirSync(path.join(dir, "hexlite")).some((name) => name.endsWith(".exe"))) fail("a program is in the site's own files: it goes to R2, or the deploy stops at Cloudflare's 25 MiB");
 
 if (/url\(\s*["']?(?:https?:)?\/\//i.test(fs.readFileSync(path.join(dir, "hexlite/style.css"), "utf8"))) fail("style.css must not load remote files");
 
@@ -62,8 +66,11 @@ for (const name of ["Content-Security-Policy", "X-Content-Type-Options", "Cache-
 }
 
 const config = fs.readFileSync(path.join(site, "wrangler.toml"), "utf8");
-for (const name of ['name = "hexlite-site"', 'pattern = "gspil.dev/hexlite*"', 'pattern = "hexlite.gspil.dev"', 'pattern = "hexlite.gspil.dev/*"', 'directory = "./public"']) {
+for (const name of ['name = "hexlite-site"', 'main = "./download.js"', 'binding = "ASSETS"', 'binding = "DOWNLOADS"', 'bucket_name = "hexlite-downloads"', 'pattern = "gspil.dev/hexlite*"', 'pattern = "hexlite.gspil.dev"', 'pattern = "hexlite.gspil.dev/*"', 'directory = "./public"']) {
   if (!config.includes(name)) fail(`wrangler.toml is missing ${name}`);
 }
+// What download.js comes here for. A name it doesn't know goes to the site's own files instead.
+const worker = fs.readFileSync(path.join(site, "download.js"), "utf8");
+for (const name of ['"/hexlite/hexlite.exe": "hexlite.exe"']) if (!worker.includes(name)) fail(`download.js doesn't hand out ${name}`);
 
 console.log(`site ok: ${bytes} bytes uncompressed`);
