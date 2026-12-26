@@ -24,7 +24,7 @@ They work in PowerShell and Git Bash.
 |---|---|---|
 | `./x.cmd status` | See free memory, disk and running builds | 1 s |
 | `./x.cmd test [filter]` | After a set of edits. Also your compile check | about 3 s |
-| `./x.cmd snap <scene> [WxH+WxH...]` | See a Rust screen without League, at two or more window sizes at once. Saves pictures in `target/x/` | about 8 s |
+| `./x.cmd snap <scene> [WxH[+WxH...]]` | See a Rust screen without League, at one or more window sizes at once. Saves pictures in `target/x/` | about 8 s |
 | `./x.cmd demo` | The real window with a random usual matchup and buttons for every moment. Imports nothing | about 10 s |
 | `./x.cmd game` | A whole fake game, champ select to Quit, with pictures of the marks over it. After changes to them, the tray or the window | about 40 s |
 | `./x.cmd release` | Only when the user wants to try the app, or to measure speed with `e2e` | about 15 s, 2 min from nothing |
@@ -52,7 +52,7 @@ They work in PowerShell and Git Bash.
 ## Limits
 
 - **Any number of agents may work at once.** Builds queue in `x.cmd`, and file claims keep edits apart.
-- **No subagents unless the user asks.** When they do, run helpers on `opencode-go/iceman-contributor-free` through `delegate_task`. If it is overloaded or fails, switch that task to `opencode-go/deepseek-v4.1-flash` at once; don't retry the overloaded model and don't ask the user. Check their output.
+- **No subagents unless the user asks.** When they do, run helpers on `opencode-go/iceman-contributor-free` through `delegate_task`. If it is overloaded or fails, switch that task to Mistral's DeepSeek at once (`acpRegistry_mistral_vibe`, model `deepseek-v4-1-flash-1017`), never the `opencode-go` one; don't retry the overloaded model and don't ask the user. Check their output.
 - **No git worktrees.** Each one needs its own build folder.
 - **Slow internet:** ask before downloading over 5 MB, and before adding or updating a dependency. Builds are always offline.
 - **Don't change** build flags, `[profile.*]`, Cargo features or the Rune revision without the user's OK. Each change rebuilds everything.
