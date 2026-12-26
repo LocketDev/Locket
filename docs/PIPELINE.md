@@ -74,7 +74,7 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
 - **The checksum** is SHA-256, signed with an Ed25519 key. The secret half is only in the GitHub secret `RELEASE_KEY`, the public half is `tools/release.pem`. Every site deploy stops if the file, checksum and
   signature don't belong together. If the key is lost or leaks: delete `tools/release.pem`, run `node tools/release.js key` and make a new release.
 - **The exe must stay under 25 MiB** (26,214,400 bytes), Cloudflare's limit for one file. Signing stops above it. On 26 December the local one was 25,991,680; GitHub's is about 0.7 million smaller, and its build prints the size.
-  The three Barlow fonts only have ASCII, Latin-1 and the few other signs our texts use: a new sign needs them cut again from the full ones.
+  The three Barlow fonts only have ASCII, Europe's Latin letters and the few other signs our texts use. A new sign needs them cut again from the full ones, else Windows' own font shows it.
   `node tools/release.js test` checks the rules without a release.
 
 ## When something goes wrong
