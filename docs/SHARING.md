@@ -74,7 +74,7 @@ the same: no public download before Riot answers. Ask in the application whether
 ### Rules that shape the app
 
 - **Legal notice** where players can easily see it. Copy the current text from the policy page. It says
-  hexlite isn't endorsed by Riot and that Riot's names are its trademarks. Our README's one line isn't enough.
+  hexlite isn't endorsed by Riot and that Riot's names are its trademarks. It's in Settings, the README and on the website.
 - **No Riot logos**, and nothing that looks like an official Riot product. This includes the icon and website.
 - **Free.** Riot's pages disagree on donations: the developer policy allows them for registered,
   approved products, but the older [fan project rules](https://www.riotgames.com/en/legal) want a
@@ -89,22 +89,23 @@ that risk but doesn't remove it: the client API is unsupported and can change wi
 
 ## 3. Smaller things
 
-| What | Why | Do |
+| What | Why | State, 26 December 2026 |
 |---|---|---|
-| **Licence for hexlite** | There's none, so nobody else may legally reuse the code | MIT if open source. Rune is MIT too |
-| **Other people's licences** | Rune, its fonts and the Rust libraries require their notices | Ship a generated `THIRD_PARTY_NOTICES` |
-| **Privacy page** | hexlite contacts OP.GG and Riot, which see the user's IP address | One short page: what's sent, what stays on the PC, how to delete it |
-| **Windows warnings** | Unsigned downloads can trigger SmartScreen | Sign it. [Microsoft's service](https://azure.microsoft.com/en-us/pricing/details/artifact-signing/) is about $10 a month; check that individuals in your country qualify |
-| **Updates** | A League patch can break old copies | Show "new version available" with a link. No silent updates at first |
-| **Name** | Another product may already use "hexlite" | Search before making a website |
-| **Bug reports** | Logs could contain player names or the client password | Strip both; send nothing automatically |
+| **Licence for hexlite** | Without one nobody else may legally reuse the code | MIT, in `LICENSE`. Riot's pictures aren't under it |
+| **Other people's licences** | Rune, its fonts and the Rust libraries require their notices | `assets/THIRD_PARTY_NOTICES.txt`, in the exe and opened from Settings. A release fails when it's out of date |
+| **Privacy page** | hexlite contacts OP.GG and Riot, which see the user's IP address | `gspil.dev/hexlite/privacy`. Keep it true when the app sends or keeps something new |
+| **Checking a download** | Someone may want to know a file is ours | Every release has a SHA-256 checksum, signed with our key. The website takes nothing else |
+| **Windows warnings** | Windows warns about a program without a paid certificate | Left as it is, decided 26 December. The website says what to press |
+| **Updates** | A League patch can break old copies | "hexlite 0.2.0 is out" with a button to the website. Nothing downloads by itself |
+| **Name** | Another product may already use "hexlite" | **To do:** search |
+| **Bug reports** | Logs could contain player names or the client password | "Report a problem" copies a log without either. The player pastes it on GitHub. **Needs a public repo,** or players see a 404 |
 
 Collecting no accounts, analytics or crash reports keeps privacy duties small. Keep it that way.
 
 ## Order
 
-1. Add the licence, legal notice, notices file and privacy page.
+1. Done: licence, legal notice, notices file, privacy page, website and release pipeline.
 2. Test on the real client and take screenshots.
-3. Make a one-page website.
-4. Register with Riot.
-5. **Release when Riot has answered.**
+3. Register with Riot.
+4. Make the repo public, or give reports another place (one line in `site/public/_redirects`).
+5. **Release when Riot has answered:** publish the draft, or set `RELEASE_LIVE` to `yes` so that tags publish by themselves.

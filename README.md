@@ -40,4 +40,29 @@ The logo and the version Windows shows come from `node tools/logo.js`; run it af
 Settings and icons are kept in `%LOCALAPPDATA%\hexlite`. If League isn't found, set
 `HEXLITE_LEAGUE_DIR` to its install folder.
 
-hexlite isn't endorsed by Riot Games or OP.GG.
+## Release
+
+Change the version in `Cargo.toml`, run `node tools/logo.js`, and get both onto `master`. Then:
+
+    git tag v0.2.0
+    git push origin v0.2.0
+
+GitHub builds it, signs its checksum and drafts a release. Publishing that puts it on the
+[website](https://gspil.dev/hexlite/), and copies already out there say there's a new version.
+More in `docs/PIPELINE.md`.
+
+## Something doesn't work
+
+Press **Report a problem** in Settings. It copies what hexlite did lately, from
+`%LOCALAPPDATA%\hexlite\log.txt`, and opens a page to paste it in. Nothing is sent by itself.
+What hexlite sends and keeps is on the [privacy page](https://gspil.dev/hexlite/privacy).
+
+## Legal
+
+The code is under the [MIT licence](LICENSE). It's built on the work in
+[THIRD_PARTY_NOTICES.txt](assets/THIRD_PARTY_NOTICES.txt), made by `node tools/notices.js`. Run that after changing
+a dependency. Pictures from League, such as those in `assets/riot`, belong to Riot Games and aren't under that licence.
+
+hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially
+involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks
+or registered trademarks of Riot Games, Inc. OP.GG doesn't endorse hexlite either.

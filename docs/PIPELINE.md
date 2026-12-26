@@ -80,7 +80,8 @@ Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on fre
 |---|---|---|
 | Every push and PR touching code or workflows | GitHub Actions `ci.yml` | Windows `cargo test --locked` and a site check |
 | Manual `CI` dispatch | GitHub Actions `ci.yml` lint job | `cargo clippy --features dev` on Windows |
-| Push of a `v*` tag, or manual | GitHub Actions `release.yml` | Clean release build, uploaded as a workflow artifact |
+| Push of a `v*` tag | GitHub Actions `release.yml` | Tests, clean release build, signed checksum, draft release. Manual on a branch: only a build |
+| Publishing a release | `release.yml`, then `deploy-site.yml` | The website gets the download, and `version.json`, which the app asks for new versions |
 | Every day | GitHub Actions `smoke.yml` | Fetches the live site, checks required text, headers and a 404 |
 | Push touching `site/` | GitHub Actions `deploy-site.yml` | Checks the site, then deploys `hexlite-site` |
 | Website | https://gspil.dev/hexlite/ | Static HTML from `site/public`, served by the `hexlite-site` Worker |
@@ -120,8 +121,13 @@ Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on fre
 - **Shared cache:** `node --test api/test.mjs` tests it without internet; `node api/local.mjs` runs it against the real OP.GG.
   Any status but 200 means the app should ask OP.GG itself. Saved answers live per Cloudflare data centre and may be dropped early.
   The website's privacy text must mention it before the app uses it.
-- Releases stay drafts until Riot has answered (`SHARING.md`). A release workflow and the site's
-  GitHub download link wait for the licence and Riot registration.
+- **Releases stay drafts until Riot has answered** (`SHARING.md`). After that, set the repository variable `RELEASE_LIVE`
+  to `yes`: a tag then publishes and reaches the website without anyone pressing anything.
+- **The checksum** is SHA-256, signed with an Ed25519 key. The secret half is only in the GitHub secret `RELEASE_KEY`, the public
+  half is `tools/release.pem`. Every site deploy fetches the newest release and stops if the file, checksum and signature don't
+  belong together. If the key is lost or leaks: delete `tools/release.pem`, run `node tools/release.js key` and make a new release.
+- **The exe must stay under 25 MiB,** Cloudflare's limit for one file. The deploy stops above it.
+  `node tools/release.js test` checks the rules without a release.
 
 ## When something goes wrong
 
