@@ -96,6 +96,11 @@ Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on fre
   plain `curl` from GitHub's addresses (`403`, `cf-mitigated: challenge`), so every run of `smoke.yml` failed at its
   first request from 24 to 26 December, however healthy the site was. The workflow sends a browser's user agent and
   headers, and when it is challenged anyway it fails with that said outright, not as "the site answered 403".
+- **No rule can exempt the check, so it keeps looking like a browser.** The zone's Bot Fight Mode is the only
+  protection on the site (`fight_mode: true`, no WAF custom rules, security level medium, AI Crawl Control and
+  crawler protection off). Bot Fight Mode runs outside the ruleset engine, so a WAF custom rule with the Skip
+  action does not reach it; Cloudflare's own docs say so, and only Super Bot Fight Mode (a paid plan) supports
+  skip rules. Decided on 26 December: leave Bot Fight Mode on and let the check send a browser's headers.
 - **GitHub:** deployments use the `production` environment, restricted to `master`. Its
   `CLOUDFLARE_API_TOKEN` secret holds a token scoped to this account's Workers Scripts and Account
   Settings and to `gspil.dev`'s Workers Routes, DNS and Zone Read. `CLOUDFLARE_ACCOUNT_ID` is an

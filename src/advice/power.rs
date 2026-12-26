@@ -72,6 +72,13 @@ fn sides(c: &Curve) -> Vec<(bool, usize, usize)> {
 /// The one thing to do about it.
 pub fn advice(c: &Curve) -> String { words(&sides(c)).0 }
 
+/// The same in words for this lane. A jungler has no lane to play safe in: they choose when to meet the other one.
+pub fn advice_in(c: &Curve, lane: &str) -> String {
+    let say = advice(c);
+    if lane != "jungle" { return say }
+    [("Play safe until", "Avoid them until"), ("Careful from", "Avoid them"), ("Win before", "Fight them before")].iter().find_map(|(was, now)| Some(format!("{now}{}", say.strip_prefix(was)?))).unwrap_or(say)
+}
+
 /// That, and the levels in it.
 fn words(sides: &[(bool, usize, usize)]) -> (String, Vec<i32>) {
     let at = |i: usize| level(i).round() as i32;
@@ -160,6 +167,8 @@ mod tests {
         let say = |a, b| advice(&curve(&p(a, &[]), Some(&p(b, &[])), 0.0));
         let all = [([3, 3, 3], [3, 3, 3], "Even all game"), ([5, 4, 4], [3, 3, 3], "You're stronger all game"), ([2, 2, 2], [4, 4, 4], "They're stronger all game"), ([2, 4, 5], [4, 3, 3], "Play safe until level 8"), ([5, 3, 2], [3, 3, 4], "Win before level 12"), ([3, 3, 5], [3, 3, 3], "You take over at level 12"), ([3, 5, 3], [3, 3, 3], "Your time: level 5 to 15"), ([4, 2, 4], [3, 3, 3], "Careful from level 8 to 13")];
         assert_eq!(all.map(|(a, b, _)| say(a, b)), all.map(|c| c.2.to_string()));
+        let jungle = |a, b| advice_in(&curve(&p(a, &[]), Some(&p(b, &[])), 0.0), "jungle");
+        assert_eq!([jungle([2, 4, 5], [4, 3, 3]), jungle([5, 3, 2], [3, 3, 4]), jungle([4, 2, 4], [3, 3, 3]), jungle([3, 3, 5], [3, 3, 3])], ["Avoid them until level 8", "Fight them before level 12", "Avoid them level 8 to 13", "You take over at level 12"]);
         // The lane's real results count, most of all early; so does a jump, for a while.
         let even = p([3, 3, 3], &[]);
         let c = curve(&even, Some(&even), -0.025);
@@ -176,7 +185,7 @@ mod tests {
             let c = curve(a, Some(b), 0.0);
             assert!(c.iter().all(|v| v.is_finite() && v.abs() < 6.5));
             let s = advice(&c);
-            assert!(s.len() <= 28, "{s}");
+            assert!(s.len() <= 28 && advice_in(&c, "jungle").len() <= 28, "{s}");
             let l = light(&c);
             assert!(l.y.iter().all(|y| (0.0..=1.0).contains(y)) && l.turns.len() <= 2);
             assert!(l.turns.iter().all(|t| (2..=17).contains(t) && s.contains(&t.to_string())), "{s} {:?}", l.turns);

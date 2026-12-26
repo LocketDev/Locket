@@ -108,12 +108,16 @@ fn draw(st: &Statics, mut plan: Plan, screen: &Screen, fresh: bool, found: &Foun
     let bytes = |p: Pic| match p { Pic::Item(i) => statics::saved_icon(&st.item_icon(i)), Pic::Hud => statics::saved_hud(statics::HUD[2]) };
     let mut windows: HashMap<u8, (Panel, Option<(Piece, (i32, i32))>)> = HashMap::new();
     let (mut lane, mut pace, mut ahead, mut at) = (Lane::of(&plan), Pace::default(), None, 0.0);
+    let home = statics::dir();
     while PLAYING.load(SeqCst) {
         let now = lock(&found.now).clone();
+        // In Swiftplay the enemies, and which of your two champions it is, come only while the game loads.
+        let other = match &now { None if fresh && plan.enemy == 0 => Plan::load(&home), Some(n) if at == 0.0 => Plan::playing(&home, n), _ => None };
+        if let Some(p) = other.filter(|p| *p != plan) { (lane, coming) = (Lane::of(&p), fetch(&p, st)); plan = p }
         if let Some(n) = now.as_ref().filter(|n| n.time != at) {
-            let enemy = plan.enemy;
+            let faced = (plan.enemy, plan.partner);
             plan.seen(n);
-            if plan.enemy != enemy { lane = Lane::of(&plan) }
+            if (plan.enemy, plan.partner) != faced { lane = Lane::of(&plan) }
             (at, ahead) = (n.time, lock(&found.usual).and_then(|u| pace.ahead(n, u)));
         }
         if coming.as_ref().is_some_and(|c| c.is_finished()) {

@@ -2,7 +2,7 @@
 //! Riot's Live Client Data on this PC: the clock, your gold and levels, and the scoreboard. No window here.
 
 use crate::counter::{self, Damage, Reason};
-use crate::power;
+use crate::{draft, power};
 use crate::statics::Statics;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -18,6 +18,8 @@ pub struct Plan {
     /// Empty outside the Rift's five lanes.
     pub lane: String,
     pub enemy: i64,
+    /// In a bot lane, the other one you face. 0 when unknown.
+    pub partner: i64,
     /// How much more of these lanes you win than half.
     pub edge: f64,
     pub foes: Vec<i64>,
@@ -30,23 +32,48 @@ pub struct Plan {
 }
 
 impl Plan {
-    pub fn save(&self, home: &Path) {
-        let v = json!({"champion": self.champion, "lane": self.lane, "enemy": self.enemy, "edge": self.edge, "foes": self.foes, "items": self.items, "skills": self.skills.iter().collect::<String>(), "max": self.max.iter().collect::<String>()});
+    pub fn save(&self, home: &Path) { Plan::save_all(std::slice::from_ref(self), home) }
+
+    /// Swiftplay has two champions ready and deals one of them out. The likelier one goes first.
+    pub fn save_all(all: &[Plan], home: &Path) {
+        let Some((first, rest)) = all.split_first() else { return };
+        let mut v = first.value();
+        if !rest.is_empty() { v["or"] = rest.iter().map(Plan::value).collect() }
         let _ = crate::cache::write(&home.join(FILE), &v.to_string());
     }
 
-    pub fn load(home: &Path) -> Option<Plan> {
-        let v: Value = serde_json::from_str(&std::fs::read_to_string(home.join(FILE)).ok()?).ok()?;
+    fn value(&self) -> Value {
+        json!({"champion": self.champion, "lane": self.lane, "enemy": self.enemy, "partner": self.partner, "edge": self.edge, "foes": self.foes, "items": self.items, "skills": self.skills.iter().collect::<String>(), "max": self.max.iter().collect::<String>()})
+    }
+
+    fn read(v: &Value) -> Option<Plan> {
         let ids = |k: &str| v[k].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
         let keys = |k: &str| v[k].as_str().unwrap_or("").chars().collect();
-        Some(Plan { champion: v["champion"].as_i64()?, lane: v["lane"].as_str()?.into(), enemy: v["enemy"].as_i64()?, edge: v["edge"].as_f64().unwrap_or(0.0), foes: ids("foes"), items: ids("items"), skills: keys("skills"), max: keys("max") })
+        Some(Plan { champion: v["champion"].as_i64()?, lane: v["lane"].as_str()?.into(), enemy: v["enemy"].as_i64()?, partner: v["partner"].as_i64().unwrap_or(0), edge: v["edge"].as_f64().unwrap_or(0.0), foes: ids("foes"), items: ids("items"), skills: keys("skills"), max: keys("max") })
+    }
+
+    fn file(home: &Path) -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(home.join(FILE)).ok()?).ok() }
+    pub fn load(home: &Path) -> Option<Plan> { Plan::read(&Plan::file(home)?) }
+
+    /// Of two plans, the one for what's really being played. With one plan there's nothing to choose.
+    pub fn playing(home: &Path, now: &Now) -> Option<Plan> {
+        let v = Plan::file(home)?;
+        let or = v["or"].as_array().filter(|o| !o.is_empty())?;
+        let mut all: Vec<Plan> = [&v].into_iter().chain(or).filter_map(Plan::read).filter(|p| p.champion == now.champion).collect();
+        all.sort_by_key(|p| p.lane != now.lane);
+        let mut p = all.into_iter().next()?;
+        if !now.lane.is_empty() { p.lane = now.lane.clone() }
+        Some(p)
     }
 
     /// The scoreboard knows the lanes for certain; champ select only let us guess.
     pub fn seen(&mut self, now: &Now) {
         if now.champion != self.champion || now.foes.len() < self.foes.len() { return }
         self.foes = now.foes.iter().map(|f| f.0).collect();
-        if let Some(f) = now.foes.iter().find(|f| !self.lane.is_empty() && f.1 == self.lane) { if f.0 != self.enemy { (self.enemy, self.edge) = (f.0, 0.0) } }
+        let at = |lane: &str| now.foes.iter().find(|f| !lane.is_empty() && f.1 == lane).map(|f| f.0);
+        if let Some(f) = at(&self.lane) { if f != self.enemy { (self.enemy, self.edge) = (f, 0.0) } }
+        if let Some(l) = draft::lane(&self.lane).and_then(draft::partner_lane) { self.partner = at(draft::LANES[l]).unwrap_or(self.partner) }
+        if self.partner == self.enemy { self.partner = 0 }
     }
 }
 
@@ -67,6 +94,8 @@ pub struct Bag { pub ours: bool, pub lane: String, pub items: Vec<i64> }
 pub struct Now {
     pub time: f64,
     pub champion: i64,
+    /// The one League gave you, empty when it doesn't say.
+    pub lane: String,
     pub gold: i64,
     pub level: usize,
     /// How far Q, W, E and R are levelled.
@@ -98,6 +127,7 @@ pub fn read(v: &Value, champion: &dyn Fn(&str) -> Option<i64>) -> Option<Now> {
     Some(Now {
         time: v["gameData"]["gameTime"].as_f64()?,
         champion: id(mine),
+        lane: lane(mine),
         gold: me["currentGold"].as_f64().unwrap_or(0.0) as i64,
         level: me["level"].as_u64().unwrap_or(1) as usize,
         ranks: ["Q", "W", "E", "R"].map(|k| me["abilities"][k]["abilityLevel"].as_u64().unwrap_or(0) as usize),
@@ -117,18 +147,21 @@ pub fn read(v: &Value, champion: &dyn Fn(&str) -> Option<i64>) -> Option<Now> {
 pub struct Lane {
     /// "Hold your E" and "Until their W is used".
     pub tip: Option<(String, String)>,
+    /// The same for the other one in a bot lane.
+    pub partner: Option<(String, String)>,
     /// "Play safe until level 12", and the level it's over at.
     pub care: Option<(String, usize)>,
 }
 
 impl Lane {
     pub fn of(plan: &Plan) -> Lane {
-        if plan.lane.is_empty() || plan.enemy == 0 { return Lane::default() }
+        if plan.lane.is_empty() { return Lane::default() }
+        let tip = |enemy: i64| crate::duels::answers(plan.champion, enemy).into_iter().next().map(|a| (a.head, a.say));
         let care = power::power(plan.champion).zip(power::power(plan.enemy)).and_then(|(me, them)| {
             let curve = power::curve(me, Some(them), plan.edge);
-            Some((power::advice(&curve), power::light(&curve).turns.into_iter().max()? as usize))
+            Some((power::advice_in(&curve, &plan.lane), power::light(&curve).turns.into_iter().max()? as usize))
         });
-        Lane { tip: crate::duels::answers(plan.champion, plan.enemy).into_iter().next().map(|a| (a.head, a.say)), care }
+        Lane { tip: tip(plan.enemy), partner: tip(plan.partner), care }
     }
 }
 
@@ -171,8 +204,8 @@ const JAYCE: i64 = 126;
 const UDYR: i64 = 77;
 
 impl Now {
-    /// A point is waiting to be spent.
-    pub fn unspent(&self) -> bool { self.level > self.ranks.iter().sum::<usize>() - self.gift() }
+    /// A point is waiting to be spent. The two levels a top laner can go past 18 give none.
+    pub fn unspent(&self) -> bool { self.level.min(18) >self.ranks.iter().sum::<usize>() - self.gift() }
     fn gift(&self) -> usize { (FORMS.contains(&self.champion) && self.ranks[3] > 0) as usize }
     fn open(&self) -> [bool; 4] {
         // Without a real ultimate their other abilities have a sixth rank.
@@ -322,7 +355,7 @@ mod tests {
         s
     }
 
-    fn plan() -> Plan { Plan { champion: AATROX, edge: 0.0, lane: "top".into(), enemy: DARIUS, foes: vec![DARIUS, VI, SORAKA], items: vec![3071, 3047, 3123, 3004], skills: "QEWQQRQEQE".chars().collect(), max: vec!['Q', 'E', 'W'] } }
+    fn plan() -> Plan { Plan { champion: AATROX, edge: 0.0, lane: "top".into(), enemy: DARIUS, partner: 0, foes: vec![DARIUS, VI, SORAKA], items: vec![3071, 3047, 3123, 3004], skills: "QEWQQRQEQE".chars().collect(), max: vec!['Q', 'E', 'W'] } }
     fn at(time: f64, gold: i64, items: &[i64]) -> Now { Now { time, gold, items: items.to_vec(), level: 3, champion: AATROX, ranks: [1, 1, 1, 0], ..Default::default() } }
 
     #[test]
@@ -359,6 +392,7 @@ mod tests {
         assert_eq!(of(AATROX, 4, [2, 1, 0, 0]), Some('E'), "Q can't go to three yet");
         assert_eq!(of(AATROX, 12, [5, 1, 4, 1]), Some('R'), "past the plan: the ultimate first");
         assert_eq!(of(AATROX, 13, [5, 1, 4, 2]), Some('E'));
+        assert_eq!(of(AATROX, 20, [5, 5, 5, 3]), None, "a top laner's last two levels");
         assert_eq!(point(&p, &Now { level: 1, ranks: [0; 4], ..at(9.0, 0, &[]) }).unwrap().open, [true, true, true, false]);
         // Karma starts with her R, and Jayce never levels his.
         assert_eq!((of(43, 3, [1, 1, 1, 1]), of(43, 6, [3, 1, 1, 1])), (None, Some('R')));
@@ -376,12 +410,31 @@ mod tests {
     #[test]
     fn careful_is_said_until_it_is_over() {
         let (s, p) = (shop(), plan());
-        let lane = Lane { tip: None, care: Some(("Play safe until level 6".into(), 6)) };
+        let lane = Lane { care: Some(("Play safe until level 6".into(), 6)), ..Lane::default() };
         let care = |time, level| look(&p, &lane, &Now { level, ..at(time, 0, &[]) }, false, None, &s).care.is_some();
         assert_eq!([care(100.0, 1), care(400.0, 5), care(400.0, 6), care(900.0, 5)], [true, true, false, false]);
         assert_eq!(Lane::of(&Plan { lane: String::new(), ..p.clone() }), Lane::default(), "ARAM has no lane");
         assert_eq!(Lane::of(&Plan { enemy: 0, ..p.clone() }), Lane::default());
-        assert!(Lane::of(&p).tip.is_some());
+        assert!(Lane::of(&p).tip.is_some() && Lane::of(&p).partner.is_none());
+        let bot = Lane::of(&Plan { champion: 222, lane: "adc".into(), enemy: 0, partner: 89, ..p.clone() });
+        assert!(bot.tip.is_none() && bot.partner.is_some() && bot.care.is_none(), "the support can be known first: {bot:?}");
+        let words = |lane: &str| Lane::of(&Plan { champion: 45, lane: lane.into(), enemy: 64, ..p.clone() }).care.unwrap().0;
+        assert!(words("mid").starts_with("Play safe until") && words("jungle").starts_with("Avoid them until"), "a jungler has no lane to play safe in");
+    }
+
+    #[test]
+    fn of_two_swiftplay_champions_the_one_in_the_game_counts() {
+        let d = crate::cache::tests::home("plans");
+        let two = [plan(), Plan { champion: SORAKA, lane: "support".into(), enemy: 0, ..plan() }, Plan { champion: SORAKA, lane: "mid".into(), enemy: 0, ..plan() }];
+        Plan::save_all(&two, &d);
+        let got = |champion, lane: &str| Plan::playing(&d, &Now { champion, lane: lane.into(), ..at(5.0, 0, &[]) }).map(|p| p.lane);
+        assert_eq!([got(SORAKA, "mid"), got(SORAKA, ""), got(AATROX, "jungle"), got(VI, "top")], [Some("mid".into()), Some("support".into()), Some("jungle".into()), None]);
+        plan().save(&d);
+        assert_eq!(got(AATROX, "mid"), None, "after champ select there's one plan, and the lane chosen there stays");
+        let mut p = Plan { champion: 222, lane: "adc".into(), enemy: 0, foes: vec![], ..plan() };
+        p.seen(&Now { champion: 222, foes: vec![(51, "adc".into()), (89, "support".into())], ..at(5.0, 0, &[]) });
+        assert_eq!((p.enemy, p.partner), (51, 89));
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
