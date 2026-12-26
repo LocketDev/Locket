@@ -20,6 +20,8 @@ Only when `t3_thread_list` shows that thread isn't running may you take over: re
 
 ## Done
 
+- 26 Dec: why the daily site check cannot be exempted at Cloudflare. The zone runs Bot Fight Mode and nothing else (`fight_mode: true`, no WAF custom rules, security level medium), and Bot Fight Mode runs outside the ruleset engine, so a WAF rule with the Skip action never reaches it; only Super Bot Fight Mode does that, and it is a paid plan. Decided: leave Bot Fight Mode on and keep the check sending a browser's headers, which passes. The zone was not changed.
+
 - 26 Dec: the daily site check works again. Plain `curl` from GitHub's addresses was getting Cloudflare's "Just a moment..." challenge (`403`, `cf-mitigated: challenge`) on `gspil.dev/hexlite/` and `hexlite.gspil.dev`, so all five runs from 24 to 26 December died on their first request while the site was up. `smoke.yml` now sends a browser's user agent and headers, and when it is challenged anyway it fails saying Cloudflare did it, not that the site is down. Three dispatches on a branch and the merged run pass. The site itself was never broken: every page, header and the 404 answered correctly. Not done: no change on Cloudflare's side, so if its bot protection starts challenging browser-looking requests too, the check will say so.
 
 - 26 Dec: `game` no longer fails now and then at "Tab brings the scoreboard marks". It counted marks, and the loading screen's ten could still be up; now it tells them apart by where they are. Four runs in a row pass.
