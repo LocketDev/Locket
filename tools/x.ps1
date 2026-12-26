@@ -48,7 +48,8 @@ $cmd = switch ($Task) {
     'snap' {
         if (-not $Arg) { $Arg = 'build' }
         if ($Arg -notmatch '^[a-z0-9-]+$') { Stop-Here 2 'a scene name has only letters, digits and dashes' }
-        $sizes = if ($Size) { @($Size -split '[\s+,]+' | Where-Object { $_ }) } else { @() }
+        # The @() goes around all of it: PowerShell makes a list of one into plain text on its way out of an `if`.
+        $sizes = @(if ($Size) { $Size -split '[\s+,]+' | Where-Object { $_ } })
         foreach ($s in $sizes) { if ($s -notmatch '^\d{3,4}x\d{3,4}$') { Stop-Here 2 'a size looks like 960x1000' } }
         if ($sizes.Count -le 1) {
             $one = if ($sizes.Count) { $sizes[0] } else { '' }

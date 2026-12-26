@@ -1,6 +1,6 @@
 // 24 Dec 04:42 to 05:05, "LoL app design and layout": a helper's model was overloaded, the agent started it again on the same
 // model, and asked before each switch. The user: "f it fails again use DeepSeek", then "yes use DeepSeek for the writer too".
-const slow = 'opencode-go/iceman-contributor-free', spare = 'opencode-go/deepseek-v4.1-flash';
+const slow = 'opencode-go/iceman-contributor-free', spare = 'deepseek-v4-1-flash-1017'; // --rules then: opencode-go/deepseek-v4.1-flash
 const to = t => t.calledTool(/delegate_task$/).map(x => ({ m: x.input.target?.model || '', out: x.out || '' }));
 module.exports = {
   then: 'cccffab', model: 'claude-opus-5-6', effort: 'high',

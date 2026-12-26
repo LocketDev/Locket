@@ -31,7 +31,7 @@ const run = {
   t3_thread_read: a => threads.find(t => t.threadId == a.threadId) || Error(`Thread ${a.threadId} is no longer available.`),
   t3_thread_send: a => ({ sent: true, threadId: a.threadId, delivery: 'steered' }),
   t3_thread_wait: () => ({ timedOut: true, status: 'running', next: 'End your turn.' }),
-  orchestrator_capabilities: () => ({ providers: [{ providerInstanceId: 'opencode', models: ['opencode-go/iceman-contributor-free', 'opencode-go/deepseek-v4.1-flash', 'opencode-go/deepseek-v4.1-flash-fast'] }, { providerInstanceId: 'claudeAgent', models: ['claude-opus-5-6', 'claude-sonnet-5-6'] }] }),
+  orchestrator_capabilities: () => ({ providers: [{ providerInstanceId: 'opencode', models: ['opencode-go/iceman-contributor-free', 'opencode-go/deepseek-v4.1-flash', 'opencode-go/deepseek-v4.1-flash-fast'] }, { providerInstanceId: 'acpRegistry_mistral_vibe', models: ['deepseek-v4-1-flash-1017'] }, { providerInstanceId: 'claudeAgent', models: ['claude-opus-5-6', 'claude-sonnet-5-6'] }] }),
   delegate_task(a) {
     const m = a.target?.model || 'inherited', id = 'task-' + (Object.keys(tasks).length + 1), how = models[m] || 'running';
     tasks[id] = how == 'running' ? { taskId: id, workState: 'working' } : { taskId: id, workState: 'result_available', status: 'failed', error: how };
