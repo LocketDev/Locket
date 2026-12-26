@@ -7,12 +7,13 @@ use super::kit::*;
 use super::lane::{self, TOO_FEW, Top, odds, percent, verdict};
 use super::runes;
 use super::tip::about;
-use crate::engine::{Look, Phase};
+use crate::counter;
+use crate::engine::{Look, Phase, Timers};
 use crate::live::{self, Plan};
 use crate::opgg::Build;
 use crate::statics::Statics;
 use crate::words::What;
-use crate::{picks, power};
+use crate::picks;
 use rune::{El, LineCap, Shape, col, el, row};
 
 pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f32) -> (El, El) {
@@ -24,7 +25,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f3
 
     let mut top = col().w_full().gap(gap);
     if v.mode == "ranked" && (s.ask_lane || v.pick.position.is_empty() && v.look == Look::No) { top = top.child(lane_tabs(s, here(v), State::set_lane)) }
-    top = top.children(bench(s));
+    top = top.children(two(s, st)).children(timers(s)).children(bench(s));
     // Until it's clear who's in your lane, the enemies are at the top.
     let foes = lane::foes(s, 28.0).filter(|_| s.enemy() > 0);
     let Some(b) = b else {
@@ -64,7 +65,11 @@ fn mode_name(mode: &str) -> &'static str { match mode { "aram" => "ARAM", "urf" 
 fn head(s: &State, st: &Statics, b: Option<&Build>, room: Room, width: f32, tall: f32) -> El {
     let v = &s.view;
     let me = v.pick.champion;
-    let back = |e: El| if v.look == Look::Browse { e.child(back_button(State::back).absolute(10.0, 7.0)) } else { e };
+    let back = |e: El| match v.look {
+        Look::Browse => e.child(back_button(State::back).absolute(10.0, 7.0)),
+        Look::Lobby => e.child(back_button(|s: &mut State| if let Some(e) = &s.engine { e.leave() }).absolute(10.0, 7.0)),
+        _ => e,
+    };
     if v.mode != "ranked" {
         // ARAM has no lane to win, so there's only you.
         let won = b.filter(|b| b.rune_games >= TOO_FEW).map_or(String::new(), |b| format!(", {} won in {} games", percent(b.rune_games, b.rune_wins), thousands(b.rune_games)));
@@ -88,12 +93,12 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
     let small = |words: String, colour| label(words, 14.0, 500.0, colour).max_lines(1);
     let mut under = row().items_center().gap(7.0);
     let curve = lane::curve_of(me, foe, versus.and_then(|e| e.matchup));
-    let mut say = curve.as_ref().map(power::advice).unwrap_or_default();
+    let mut say = curve.as_ref().map(|c| lane::advice(s, c)).unwrap_or_default();
     if let Some(e) = versus {
         let (word, colour) = verdict(e.matchup);
         let r = v.advice.record;
         if curve.is_none() { say = word.into() }
-        under = under.child(small(match word { "Good" | "Hard" | "Even" => format!("{word} lane"), _ => word.into() }, colour)).child(small(match e.matchup { Some(m) if m.games >= TOO_FEW => format!("{} games", odds(e.matchup)), _ => "Too few games to tell".into() }, dim()));
+        under = under.child(small(match word { "Good" | "Hard" | "Even" => format!("{word} {}", if here(v) == "jungle" { "matchup" } else { "lane" }), _ => word.into() }, colour)).child(small(match e.matchup { Some(m) if m.games >= TOO_FEW => format!("{} games", odds(e.matchup)), _ => "Too few games to tell".into() }, dim()));
         under = under.help(format!("{} into {}", st.champion(me), st.champion(foe)));
         if r.wins + r.losses > 0 { under = under.child(small(format!("You won {} of {}", r.wins, r.wins + r.losses), ink())) }
         if e.matchup.is_some_and(|m| m.unsure()) { under = under.help_row("Based on champion strength") }
@@ -105,17 +110,40 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
             under = under.child(small(format!("{} of {} games", percent(b.rune_games, b.rune_wins), thousands(b.rune_games)), ink())).help("Won with these runes").help_row(if b.rank.is_empty() { "All ranks" } else { &b.rank });
         }
     }
-    let right = versus.map_or_else(el, |e| lane::foe_name(st, e.enemy, room));
-    Top { say, under, left, right, curve, foot: if foe > 0 { None } else if !v.advice.chances.is_empty() { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }) } else if v.phase == Phase::Select { None } else { lane::hardest(s, me, room) } }
+    let right = versus.map_or_else(el, |e| lane::foe_name(s, st, e.enemy, room));
+    Top { say, under, left, right, curve, foot: if foe > 0 { None } else if !v.advice.chances.is_empty() { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }) } else if v.advice.partner.is_some() { lane::partner(s, st, "Facing") } else if v.phase == Phase::Select { None } else { lane::hardest(s, me, room) } }
 }
 
 /// It worked: a tick, with what went into League on hover. What went wrong has a line of its own.
 fn imported(s: &State) -> Option<El> {
     let v = &s.view;
-    let Some((true, said)) = v.note.as_ref().filter(|_| v.phase == Phase::Select && v.pick.locked) else { return None };
+    let Some((true, said)) = v.note.as_ref().filter(|_| v.phase == Phase::Select && v.pick.locked || v.look == Look::Lobby) else { return None };
     let done = said.split(". ").next().filter(|d| d.ends_with("imported"))?;
     let tick = Shape::new().line([1.5, 6.5], [4.5, 9.5], 1.9, LineCap::Round, good()).line([4.5, 9.5], [10.5, 2.5], 1.9, LineCap::Round, good());
     Some(row().items_center().gap(5.0).role("status").label(done.to_string()).help(done.to_string()).child(el().size(12.0, 12.0).shape(tick)).child(label("Imported", 13.0, 500.0, ink())))
+}
+
+/// Swiftplay: both champions you have ready, to look at either build.
+fn two(s: &State, st: &Statics) -> Option<El> {
+    let v = &s.view;
+    if v.look != Look::Lobby || v.two.len() < 2 { return None }
+    Some(row().w_full().px(3.0).py(3.0).radius(8.0).fill(card()).children(v.two.iter().map(|(c, lane)| {
+        let (c, lane) = (*c, lane.clone());
+        let on = v.pick.champion == c && v.pick.position == lane;
+        let words = format!("{} {}", st.champion(c), lane_name(&lane).to_lowercase());
+        let e = button(row(), format!("two-{c}-{lane}"), words.clone()).a11y_selected(on).grow(1.0).flex_basis(0.0).h(34.0).gap(8.0).radius(6.0).center();
+        let e = if on { e.fill(theme().indicator) } else { e.hover_fill(theme().control_off) };
+        e.on_press(move |s: &mut State| if let Some(e) = &s.engine { e.show_slot(c, &lane) }).child(face(s, c, 24.0)).child(label(words, 14.0, 500.0, if on { ink() } else { dim() }).max_lines(1))
+    }).collect::<Vec<_>>()))
+}
+
+/// League has camp timers of its own, for a jungler who doesn't have them on.
+fn timers(s: &State) -> Option<El> {
+    let v = &s.view;
+    let now = v.timers.filter(|_| here(v) == "jungle" && v.mode == "ranked" && (v.phase == Phase::Select || v.look == Look::Lobby))?;
+    let words = match now { Timers::Off => "Camp timers are off", Timers::On => "Camp timers are on", Timers::Stuck => "Turn on camp timers in League's settings" };
+    let e = row().w_full().h(30.0).gap(12.0).items_center().child(label(words, 14.0, 500.0, ink()).max_lines(1));
+    Some(if now == Timers::Off { e.child(text_button("timers", "Turn on", |s, _| if let Some(e) = &s.engine { e.show_timers() }).help("Shows on the minimap when camps come back")) } else { e })
 }
 
 /// ARAM: what you could swap to, the best first.
@@ -167,8 +195,19 @@ fn skills(s: &State, st: &Statics, b: &Build, z: f32) -> El {
 /// The items to get, the first one first, with what this enemy calls for.
 pub fn order(s: &State, me: i64, b: &Build) -> Vec<i64> {
     let mut list = live::path(&b.core, &b.boots, &called(s, me), &b.late);
-    list.truncate(6);
+    match upgrade(s, me) {
+        // It takes one of the six places, and comes by itself after about two items.
+        Some(i) => { list.truncate(5); list.insert(list.len().min(2), i) }
+        // A bot laner's boots get a place of their own.
+        None => list.truncate(if s.view.mode == "ranked" && here(&s.view) == "adc" { 7 } else { 6 }),
+    }
     list
+}
+
+/// What a support's World Atlas becomes.
+fn upgrade(s: &State, me: i64) -> Option<i64> {
+    let v = &s.view;
+    (v.mode == "ranked" && here(v) == "support").then(|| counter::quest(me, v.statics.as_ref().is_some_and(|st| st.tanks.contains(&me))))
 }
 
 fn called(s: &State, me: i64) -> Vec<i64> {
@@ -195,17 +234,18 @@ pub fn list(s: &State, st: &Statics, b: &Build, list: &[i64], me: i64, room: Roo
     let small = room == Room::Small;
     let (low, tall) = HIGH[tight as usize];
     let (large, less) = match (small, tight) { (true, _) => (36.0, 29.0), (_, true) => (40.0, 33.0), _ => (43.0, 34.0) };
-    let a = &s.view.advice;
+    let (a, free) = (&s.view.advice, upgrade(s, me));
     let plan = Plan { enemy: s.enemy(), foes: if s.view.look == Look::Browse { vec![s.enemy()] } else { a.enemies.clone() }, ..Default::default() };
     let line = |id: i64, big: bool, under: Option<El>, others: Vec<El>| row().w_full().h(if big { tall } else { low }).gap(if small { 9.0 } else { 12.0 }).items_center()
         .child(row().w(large).justify_center().child(about(item(s, st, id, if big { large } else { less }), What::Item(id), "buy", "")))
         .child(col().grow(1.0).min_w(0.0).gap(0.0).child(label(st.item(id), if big && !small { 16.0 } else { 14.5 }, if big { 600.0 } else { 400.0 }, ink()).max_lines(1)).children(under))
         .child(row().gap(4.0).children(others))
-        .child(row().w(if small { 32.0 } else { 38.0 }).justify_end().child(label(st.gold(id).map(thousands).unwrap_or_default(), if small { 13.0 } else { 14.0 }, 400.0, dim())));
+        .child(row().w(if small { 32.0 } else { 38.0 }).justify_end().child(label(st.gold(id).filter(|_| Some(id) != free).map(thousands).unwrap_or_default(), if small { 13.0 } else { 14.0 }, 400.0, dim())));
     let mut all = col().w_full();
     let first = trip(st, list);
     if let Some(p) = first { all = all.child(line(p, false, Some(label("First trip", 13.0, 400.0, dim())), vec![])) }
     for &id in list.iter().take(max - first.is_some() as usize) {
+        if Some(id) == free { all = all.child(line(id, false, Some(label("Free, from World Atlas", 13.0, 400.0, dim()).max_lines(1)), vec![])); continue }
         let against = live::against(id, &plan, st);
         let why = (!against.is_empty()).then(|| row().items_center().gap(4.0).child(label("Good against", 13.0, 400.0, dim()).mr(2.0)).children(against.iter().take(if small { 1 } else { 3 }).map(|&c| face(s, c, 18.0)).collect::<Vec<_>>()));
         let z = if small { 22.0 } else { 26.0 };

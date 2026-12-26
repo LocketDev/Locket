@@ -166,6 +166,22 @@ const HEALS: [i64; 12] = [2, 8, 9, 16, 19, 36, 50, 233, 266, 350, 420, 517];
 /// Whether a champion heals a lot. Reviewed by hand.
 pub fn heals(champion: i64) -> bool { HEALS.contains(&champion) }
 
+/// What a support starts with, and the item it grows into before the upgrade is chosen.
+pub const ATLAS: i64 = 3865;
+const ENCHANTERS: [i64; 13] = [16, 26, 37, 40, 43, 44, 117, 147, 267, 350, 427, 888, 902];
+const ENGAGE: [i64; 14] = [12, 53, 54, 57, 78, 79, 89, 98, 111, 201, 412, 432, 497, 526];
+
+/// The World Atlas upgrade that fits how a support plays. By hand and no statistic: builds don't say which one is taken.
+pub fn quest(support: i64, tank: bool) -> i64 {
+    if ENCHANTERS.contains(&support) { 3870 } // Dream Maker: your heals and shields protect more.
+    else if tank || ENGAGE.contains(&support) { 3869 } // Celestial Opposition: you go in first and take less.
+    else if damage(support) == Some(Damage::Physical) { 3877 } // Bloodsong: your hits make them take more.
+    else { 3871 } // Zaz'Zak's Realmspike: more damage with abilities.
+}
+
+/// Swiftplay sells no Doran's items; the Guardian's ones take their place.
+pub fn swift(start: i64) -> i64 { match start { 1055 => 3184, 1056 => 3112, 1054 => 2051, i => i } }
+
 /// Sum up the enemy team's damage and healers.
 pub fn team(enemies: &[i64]) -> Team {
     let mut t = Team::default();
@@ -337,6 +353,13 @@ mod tests {
         assert_eq!(reason(3075, &armor, None, &all_magic), None);
         // The laner is magic, but the whole team is physical.
         assert_eq!(reason(3157, &armor, Some(Damage::Magic), &Team { physical: 5, magic: 0, mixed: 0, healers: vec![] }), Some(Reason::Armour));
+    }
+
+    #[test]
+    fn a_supports_upgrade_fits_how_they_play() {
+        // Leona, Lulu, Lux, Pyke, and a tank nobody listed.
+        assert_eq!([(89, true), (117, false), (99, false), (555, false), (36, true)].map(|(c, t)| quest(c, t)), [3869, 3870, 3871, 3877, 3869]);
+        assert!(ENCHANTERS.iter().all(|c| !ENGAGE.contains(c)));
     }
 
     #[test]

@@ -7,7 +7,7 @@ use super::looks::{self, Look as Pic, Mood, OVER, PLAIN, Side};
 use super::tip::{about, saying};
 use crate::cards;
 use crate::draft::MAYBE;
-use crate::duels::{Answer, Tone};
+use crate::duels::{self, Answer, Tone};
 use crate::engine::Look;
 use crate::matchup::{Matchup, Verdict};
 use crate::play::{self, Mark, Part, Who};
@@ -56,9 +56,12 @@ fn light_of(s: &State, c: &Curve, w: f32, h: f32, line: f32, fade: bool) -> El {
     match p { Some(p) => e.pixels(&p), None => e }
 }
 
+/// When you're strong, in the words for your lane.
+pub fn advice(s: &State, c: &Curve) -> String { power::advice_in(c, draft::here(&s.view)) }
+
 /// The curve small enough for a list.
 pub fn spark(s: &State, c: &Curve, w: f32, h: f32) -> El {
-    let say = power::advice(c);
+    let say = advice(s, c);
     light_of(s, c, w, h, 2.0, false).role("img").label(say.clone()).help(say)
 }
 
@@ -77,7 +80,7 @@ fn graph(s: &State, st: &Statics, c: &Curve, (me, foe): (i64, i64), w: f32, h: f
     let name = |c: i64| if c > 0 { st.champion(c) } else { "the average champion" };
     let mut wave = light_of(s, c, w, h, 3.0, true).help(format!("{} against {}, level 1 to 18", name(me), name(foe))).help_row("Green means you're stronger, red means they are, grey means even");
     for (who, c) in [("You", me), ("They", foe)] { if let Some(p) = power::power(c) { wave = wave.help_row(format!("{who} jump with {}", jumps(p))) } }
-    let mut e = el().size(w, h).role("img").label(power::advice(c)).child(wave.absolute(0.0, 0.0));
+    let mut e = el().size(w, h).role("img").label(advice(s, c)).child(wave.absolute(0.0, 0.0));
     let mut last = -99.0_f32;
     for t in l.turns {
         let x = ((t as f32 - 1.0) / 17.0 * w).max(last + Z + 2.0);
@@ -94,9 +97,10 @@ pub fn tall(room: Room, high: f32) -> f32 {
 }
 
 /// A champion's art that runs out into the page towards the middle and at the bottom, for a place `w` wide. `left` is the side it stands on.
-/// There's more of it outside that place. The face stands in until the art is there. It comes with its size, in whole pixels of the screen.
+/// There's more of it outside that place. The face stands in when the art takes long. It comes with its size, in whole pixels of the screen.
 fn portrait(s: &State, champion: i64, w: f32, h: f32, left: bool, mood: Mood) -> Option<El> {
     let art = s.art(champion);
+    if art.is_none() && s.soon(champion) { return None }
     let id = if art.is_some() { champion } else { -champion };
     let from = art.or_else(|| Some(s.image(s.view.statics.as_ref()?.champion_icon(champion)?)?.pixels().clone()))?;
     let px = s.px.get();
@@ -175,14 +179,14 @@ pub fn face_off(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me,
             .children(chart(s, st, &t.curve, (me, foe), width - 2.0 * x + 68.0, high - y - if small { 163.0 } else { 167.0 }).map(|g| g.absolute(((x - 34.0) * s.px.get()).round() / s.px.get(), y)))
             .child(col().absolute(0.0, 9.0).w(width).items_center().gap(1.0).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under))
             .child(row().absolute(at.pad, high - 69.0).size(width - 2.0 * at.pad, 60.0).items_end().child(t.left).child(el().grow(1.0)).child(t.right))
-            .children((!all.is_empty()).then(|| words(s, st, foe, &all, small).absolute(at.pad + 116.0, high - 6.0 - if small { 74.0 } else { 80.0 }).w(width - 2.0 * (at.pad + 116.0))))
+            .children((!all.is_empty()).then(|| words(s, st, (me, foe), &all, small).absolute(at.pad + 116.0, high - 6.0 - if small { 74.0 } else { 80.0 }).w(width - 2.0 * (at.pad + 116.0))))
     });
     el().size(width, high).child(behind(s, &at, me, foe, &marks).absolute(0.0, 0.0)).children(corner(s, width)).child(still.absolute(0.0, 0.0)).child(before(s, st, &at, me, foe, &marks, p).absolute(0.0, 0.0))
 }
 
 /// The answer being played, and the others in one quiet row: a press plays one, or the same again.
-/// The longer tip for the matchup, where there is one, is on hover.
-fn words(s: &State, st: &Statics, foe: i64, all: &[Answer], small: bool) -> El {
+/// The longer tip for the matchup, where there is one, is on hover. In a bot lane the last one is for the other enemy.
+fn words(s: &State, st: &Statics, (me, foe): (i64, i64), all: &[Answer], small: bool) -> El {
     let on = s.answer.min(all.len() - 1);
     let colour = |a: &Answer| match a.tone { Tone::In => good(), Tone::Out => bad(), _ => ink() };
     let a = &all[on];
@@ -190,11 +194,15 @@ fn words(s: &State, st: &Statics, foe: i64, all: &[Answer], small: bool) -> El {
         .child(label(a.head.clone(), if small { 23.0 } else { 27.0 }, 600.0, colour(a)).max_lines(1)).child(label(a.say.clone(), 14.0, 500.0, rune::oklch(0.85, 0.005, 265.0)).max_lines(1));
     let tip = s.view.advice.versus.as_ref().filter(|v| v.enemy == foe).and_then(|v| v.tip.clone());
     let main = match tip { Some(t) => saying(main, "how to play it", t), None => main };
-    let others = all.iter().enumerate().filter(|(i, _)| *i != on).map(|(i, x)| {
+    let partner = s.view.advice.partner.and_then(|p| Some((p, duels::answers(me, p).into_iter().next()?)));
+    // With one for the partner there's room for one more, so that's the next each time.
+    let rest = (1..all.len()).map(|n| (on + n) % all.len()).take(if partner.is_some() { 1 } else { 9 }).collect::<Vec<_>>();
+    let others = all.iter().enumerate().filter(|(i, _)| rest.contains(i)).map(|(i, x)| {
         button(row(), format!("answer-{i}"), format!("{}. {}", x.head, x.say)).items_center().gap(6.0).radius(5.0).opacity(0.85).hover_brightness(1.2).help(x.say.clone())
             .on_press(move |s: &mut State| (s.answer, s.news) = (i, s.news + 1)).child(ability(s, st, foe, x.theirs.key, 20.0)).child(label(x.head.clone(), 14.0, 500.0, colour(x)).max_lines(1))
     }).collect::<Vec<_>>();
-    col().items_center().child(main).child(row().h(24.0).mt(4.0).gap(18.0).items_center().children(others))
+    let partner = partner.map(|(p, x)| row().items_center().gap(6.0).opacity(0.85).child(face(s, p, 20.0)).child(label(x.head.clone(), 14.0, 500.0, colour(&x)).max_lines(1)).role("img").label(format!("{}: {}. {}", st.champion(p), x.head, x.say)).help(format!("{}: {}", st.champion(p), x.say)));
+    col().items_center().child(main).child(row().h(24.0).mt(4.0).gap(18.0).items_center().children(others).children(partner))
 }
 
 /// Under the words: the champions, and the ground one of you can't stand on.
@@ -310,9 +318,16 @@ pub fn hero(s: &State, room: Room, width: f32, high: f32, champion: i64, say: &s
     e.child(col().absolute(pad, 0.0).size(width - 2.0 * pad, h - 12.0).justify_end().gap(3.0).child(label(say, if small { 26.0 } else { 32.0 }, 600.0, ink()).max_lines(1)).child(under))
 }
 
-/// The enemy laner's name.
-pub fn foe_name(st: &Statics, enemy: i64, room: Room) -> El {
-    col().items_end().gap(0.0).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1)).child(label("In your lane", 13.0, 400.0, dim()))
+/// The enemy laner's name, and who comes with them.
+pub fn foe_name(s: &State, st: &Statics, enemy: i64, room: Room) -> El {
+    let what = if draft::here(&s.view) == "jungle" { "Their jungler" } else { "In your lane" };
+    col().items_end().gap(0.0).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1)).child(partner(s, st, "With").unwrap_or_else(|| label(what, 13.0, 400.0, dim())))
+}
+
+/// The other one you face in a bot lane, once that's clear.
+pub fn partner(s: &State, st: &Statics, say: &str) -> Option<El> {
+    let p = s.view.advice.partner?;
+    Some(row().h(17.0).items_center().gap(5.0).child(label(say, 13.0, 400.0, dim())).child(face(s, p, 17.0)).child(label(st.champion(p), 13.0, 500.0, ink()).max_lines(1)))
 }
 
 pub fn name_size(room: Room) -> f32 { if room == Room::Small { 21.0 } else { 27.0 } }
@@ -325,12 +340,13 @@ pub fn foes(s: &State, size: f32) -> Option<El> {
     let sure = a.versus.is_some();
     // The small window has no room for the question beside five faces and more than two chances.
     let short = size < 30.0 && a.chances.iter().filter(|c| c.1 >= MAYBE).count() > 2;
-    let ask = if browsing { "Against" } else if sure { "Their team" } else if short { "Your lane?" } else { "Who's in your lane?" };
+    let jungle = draft::here(&s.view) == "jungle";
+    let ask = match (jungle, short) { _ if browsing => "Against", _ if sure => "Their team", (true, true) => "Their jungler?", (true, _) => "Who's their jungler?", (_, true) => "Your lane?", _ => "Who's in your lane?" };
     let all: Vec<(i64, f64)> = if sure || a.chances.is_empty() { a.enemies.iter().map(|&c| (c, 0.0)).collect() } else { a.chances.clone() };
     let faces = all.into_iter().take(5).map(|(c, chance)| {
-        let e = button(row(), format!("foe-{c}"), if sure { st.champion(c).into() } else { format!("{} is in your lane", st.champion(c)) }).h(size).radius(size / 5.5).items_center().gap(5.0).hover_brightness(1.2).on_press(move |s: &mut State| s.choose_enemy(c)).child(face(s, c, size));
+        let e = button(row(), format!("foe-{c}"), if sure { st.champion(c).into() } else { format!("{} is {}", st.champion(c), if jungle { "their jungler" } else { "in your lane" }) }).h(size).radius(size / 5.5).items_center().gap(5.0).hover_brightness(1.2).on_press(move |s: &mut State| s.choose_enemy(c)).child(face(s, c, size));
         let e = if chance >= MAYBE { e.child(label(format!("{:.0}%", chance * 100.0), 14.0, 600.0, ink()).mr(3.0)) } else { e };
-        let e = if s.enemy() == c { e.outline(2.0, 1.5, light()) } else { e };
+        let e = if s.enemy() == c { e.outline(2.0, 1.5, light()) } else if sure && a.partner == Some(c) { e.outline(1.5, 1.5, dim()).help("In your lane too") } else { e };
         match cards::respect(c).filter(|_| sure && !browsing) { Some(k) => about(e, What::Ability(c, k), "team", "Watch for this in fights"), None => e }
     }).collect::<Vec<_>>();
     Some(row().items_center().gap(7.0).child(label(ask, 13.5, 400.0, dim()).max_lines(1).mr(2.0)).children(faces))

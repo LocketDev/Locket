@@ -62,6 +62,9 @@ Import, early fetching and the tray were seen working in the real client on 23 D
 - Opened during a game the window stays, and so do the marks over the game (F16).
 - One logo, the gold hexagon, in the exe, taskbar, tray, Settings and website. `tools/logo.js` makes them all, with the version Windows shows.
 - Settings shows the version, says that closing the window keeps hexlite in the tray, and has a button to quit.
+- **Report a problem** in Settings copies the version, the settings and a small log, without your Windows name or long ids, and opens a form on GitHub. Nothing is sent by itself.
+- "hexlite X is out" shows on the first screen, the build and Settings, never while banning or picking, and beside a failed import that an update could fix.
+  **Get the update** opens the website; hexlite downloads nothing itself.
 - With League in full screen nothing can show over the game, so the first screen and Settings offer **Use Borderless**. It changes one line of League's `game.cfg`
   (`WindowMode` 0 to 2), only when pressed and never during a game. During a game the window says where to change it by hand.
 
@@ -281,7 +284,9 @@ adjusted = (wins + 750 × expected) / (games + 750)
 - **Named from 80%, or when the player presses one.** Below that nothing in the build changes for a guess: no items, runes or verdict.
   From 10% an enemy's chance shows beside their face; when nobody reaches it, the enemy laner "hasn't picked".
 - The player can always change it. A manual choice stays until champ select ends.
-- For bot lane, show the enemy marksman and support together.
+- For bot lane, show the enemy marksman and support together: "Caitlyn, with Leona", with the best answer to the other one beside your own opponent's.
+  Whichever of the two is clear first shows alone ("Facing Leona"). Verdict, items and runes still go by your own opponent, as OP.GG has no numbers for the pair.
+- A jungler reads "their jungler" and "matchup" instead of "in your lane" and "lane".
 - Measured on 90 real ranked teams (`tests/drafts.json`): the likeliest of a whole team is right for 406 of 450 laners. 370 of them are named, 98% of those rightly;
   with three enemies showing, 94%. On 4,021 other games filling the gaps took it from 87.4% to 89.9%. Trained models added nothing to that
   (`docs/research/reports/Guessing the enemy laner.md`).
@@ -311,6 +316,8 @@ chance = normal curve below 48%, centred on my lane win rate, as wide as spread
 - **What it fears:** name a champion only if it's common and Hard after adjusting. One or two at most.
 - Only list champions the client says you can pick.
 - Pool size: 3–15 champions per player, with a lane for each.
+- **Autofilled** into a lane none of your champions is for: champions you've played that also fit this lane come first, then what's strong and common in it.
+  That's the one exception to "only champions you play", as there's nothing else to offer. One you never played says "New to you". Bans that your own games don't fill are the strongest common ones there.
 
 ### F7. Items for this enemy, with reasons
 
@@ -318,6 +325,8 @@ chance = normal curve below 48%, centred on my lane win rate, as wide as spread
 - "Into others" is the average over the champion's other saved matchups. With fewer than three saved, show plain popularity and don't claim it's a counter.
 - Give a reason only when a simple rule supports it: armour into physical damage, magic resist into magic damage, anti-heal into heavy healing. No rule means no reason shown.
 - Healing champions come from a small reviewed list in the app.
+- **Support:** World Atlas is the start and its upgrade is in the list and in the item set, after about two items and without a price. Which of the upgrades is a rule by hand in
+  `counter.rs` (healers, tanks, attack damage, the rest), not a statistic: OP.GG doesn't say. **Bot:** seven items, as boots have a place of their own.
 - At most three items, in the same row as the rest of the build in the item set, with the other suggested items and without starting items. The window shows one of them, in the same row as the rest.
 
 ### F8. Matchup tip
@@ -348,6 +357,7 @@ The moment: the ban timer is running and you're hovering the champion you want t
 
 ### F10. Personal record
 
+- In a bot lane both enemies are saved, and either one can become a ban (F9). The record and "beats you" on the first screen stay with your own opponent.
 - Save result, champion, enemy laner, style and patch, and for the last games: score, minions a minute, items, length, early deaths and
   when the first big item was there. No names of other players.
 - **Last games** on the first screen: a row each with keystone and items, first item, CS/min, KDA and the result. The small window leaves out the build
@@ -424,6 +434,9 @@ League client on this PC gives each player's rank and last 20 games. No memory r
 - **Minions.** Your usual is from your saved games in that lane, or your last games in the client; at least three. League tells other programs only every tenth minion, so the difference is taken when the number moves. Not for supports.
 - **Skills.** The build's order, corrected for what you really took. Only buttons that can be pressed are touched.
 - **Leads** count what items cost, not gold in the pocket, which League doesn't tell.
+- **Bot lane:** on the loading screen the other enemy's card has its own answer too.
+- **Camp timers are League's own.** Riot's API doesn't say when a camp dies; other apps get that from Overwolf, and reading memory or the screen is ruled out. League has
+  timers on the minimap since patch 25.17. When they're off, a jungler sees "Camp timers are off" with a button that turns that League setting on (`HUD.MinimapEnableAllTimers`). It's never changed without that press.
 
 **League's own look.** Two fonts and one picture of HUD parts (0.5 MB) come from CommunityDragon the first time and are kept in `hud/`.
 They're Riot's, so they're never in the exe or in git. Without them Barlow stands in and the lit button stays away.
@@ -451,7 +464,7 @@ on top of everything never reached the monitor. Drawing from inside League would
 
 - Each champion has a strength from 1 to 5 for early, mid and late, the levels or items it jumps at, and a plan of a few words. All 173 are in `src/advice/power.txt`.
 - Against a known enemy it's one curve over levels 1 to 18, between the two champions' art: a light that's green and high where you're stronger, red and low where they are, and grey where it's even. It has no axis. The only marks are the levels where it turns, the same ones as in the sentence. What makes each of you jump is on hover. The lane's win rate moves the early part. In a window under about 600 high there's no room for it, and the sentence stays.
-- One line above it says what to do: "Play safe until level 9".
+- One line above it says what to do: "Play safe until level 9". For a jungler: "Avoid them until level 9", "Fight them before level 12".
 - While picking, each of your champions has a small curve of its own against this enemy.
 - In game the same sentence stands by your portrait until its last level.
 - **It's judgement, not a statistic.** OP.GG has no win rate by game length, and that would mix up strength with who was already ahead. So the curve has no scale and the screen never shows a number for it. A good player still has to check the table.
@@ -460,11 +473,20 @@ on top of everything never reached the monitor. Drawing from inside League would
 
 | Mode | Runes, items, spells | Matchups |
 |---|---|---|
-| Ranked, Draft, Swiftplay | Yes | Yes |
+| Ranked, Draft | Yes | Yes |
+| Swiftplay, Quickplay | Yes, for both champions, in the lobby | From the loading screen on |
 | Practice Tool, custom | Yes | When there's an enemy |
 | ARAM, ARAM: Mayhem | Yes, where the client allows rune pages (check Mayhem) | No lanes |
 | URF, ARURF, Nexus Blitz | "No builds for this mode" until OP.GG's endpoint accepts them | No |
 | Arena, TFT, others | "No builds for this mode" | No |
+
+**Swiftplay** has no champ select to speak of, so everything happens in the lobby, where you choose two champions with a lane each.
+
+- Choosing one puts its runes and spells into its place in the lobby, and both item sets into the shop. No rune page of yours is touched. Nothing can be changed once the queue has started.
+- What you change there yourself stays; choosing other runes in hexlite puts those in. "Imported" shows only while League says the runes are really there.
+- The window shows either build, and a press goes to the other. The tray does all this without a window.
+- When the game starts, League says which champion and lane you got. The marks (F16) use that one, with the enemies' lanes.
+- Starting items are Swiftplay's own (Guardian's instead of Doran's).
 
 ## 6. Data
 
@@ -515,6 +537,8 @@ In `%LOCALAPPDATA%\hexlite`:
 | Picks (`picks.json`: champion, lane, time) | – | Forever, never sent anywhere | Last 300 |
 | Results (`history.json`: champion, lane, enemy champion, won, keystone, patch) | – | Forever, never sent anywhere | – |
 | Record, settings | – | Forever | – |
+| Newest hexlite version | – | 6 hours | One line |
+| Log (`log.txt`: starts, imports, failures) | – | Never sent by itself | 64 KB |
 
 - Old data still works when OP.GG doesn't answer; it's labelled, not hidden.
 - Keep the last complete patch until the new one is fully saved.
@@ -538,7 +562,7 @@ Baseline numbers were measured with the simulated client.
 | Tray private memory | about 7 MB | Under 10 MB |
 | Window memory | about 50 MB, 68 MB maximised, while a lane plays | Under 80 MB |
 | Window CPU, idle | 0.000 s over 8 s | Same |
-| Open and import | about 0.5 s CPU | Under 0.7 s |
+| Open and import | 0.62 s CPU; 0.86 s the first time you pick a champion, with 65 pictures to download | Under 0.7 s |
 | The lane playing, first 13 s after an enemy shows | 6–7% of one core, 8–9% maximised (1920x1200) | Under 10% |
 | Saved build on screen | Not possible | Under 100 ms after the pick |
 | New build, no saved copy | No limit under 20 s | Answer or clear error within 5 s |
@@ -562,6 +586,8 @@ Baseline numbers were measured with the simulated client.
 10. **A mark is drawn only when it changes.** Nothing moves.
 11. **The window draws on the processor** (`CpuFirst::Only`). The graphics driver alone took 60 MB, and the CPU use is the same.
 12. **Moving things go in fixed steps, and state changes are instant.** Rune otherwise animates every change for 0.7 s at full speed.
+13. **One drawing for each burst.** A whole window costs 20–40 ms of processor time to draw. News from League waits until it's been quiet for 30 ms, 100 ms at most.
+    Pictures asked for together come up together. If that takes over 150 ms they're being downloaded, and what's there is shown every half second. Both wait outside the window: waking it already draws.
 
 Optional and low value: replace the 4-second check for the League client with a Windows file
 notification. Measured CPU use is already zero.
@@ -611,7 +637,7 @@ From Riot's developer policies, read 23 December 2026. Riot says it's rewriting 
 | Don't show win rates for augments or Arena items | Neither is shown |
 | No game memory access (blocked since 6 October 2026) | Uses only the local client API |
 | Register products that serve players | **To do: blocks release** |
-| Show Riot's legal notice where players see it | In Settings. **To do:** the full text in the README |
+| Show Riot's legal notice where players see it | In Settings, the README and the website |
 
 **hexlite will be shared publicly.** Riot registration is the release blocker; steps are in
 [SHARING.md](SHARING.md). All provider code stays behind one interface so the source can be swapped.
@@ -651,6 +677,8 @@ League client endpoints to add. All exist in the published client schema, but no
 - `/lol-ranked/v1/current-ranked-stats` – your rank
 - `/lol-gameflow/v1/session` – who's in the game; `/lol-ranked/v1/ranked-stats/{puuid}` and `/lol-match-history/v1/products/lol/{puuid}/matches` – their rank and last games
 - `PUT /lol-perks/v1/pages/{id}` – update a page in place
+- `/lol-lobby/v2/lobby` – the queue and your two Swiftplay champions; `GET` and `PUT /lol-lobby/v1/lobby/members/localMember/player-slots` – their runes and spells
+- `GET` and `PATCH /lol-game-settings/v1/game-settings` – League's camp timers; nothing else in there is touched
 
 ## 11. Plan
 

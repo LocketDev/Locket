@@ -4,7 +4,7 @@ use super::kit::*;
 use super::lane::{self, TOO_FEW, Top, curve_of, odds, percent, spark, verdict};
 use super::tip::about;
 use super::{State, build, home};
-use crate::engine::View;
+use crate::engine::{Look, View};
 use crate::history::Record;
 use crate::opgg::Build;
 use crate::picks::{self, Ban, Choice, Why};
@@ -41,7 +41,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
         let below = if on.is_none() && v.mode == "ranked" && !here(v).is_empty() { row().child(place(s, "")) } else { under(why) };
         let head = lane::hero(s, room, full, tall, who, &say, below);
         let mut left = col().w_full();
-        if !bans.is_empty() { left = left.child(heading("Worst for you", (v.mode == "ranked" && !v.pick.position.is_empty()).then(|| place(s, "")))).child(col().w_full().gap(GAP).children(bans.iter().map(|b| ban(s, st, room, b, b.champion == who)).collect::<Vec<_>>())) }
+        if !bans.is_empty() { left = left.child(heading(if a.filled { "Strongest now" } else { "Worst for you" }, (v.mode == "ranked" && !v.pick.position.is_empty()).then(|| place(s, "")))).child(col().w_full().gap(GAP).children(bans.iter().map(|b| ban(s, st, room, b, b.champion == who)).collect::<Vec<_>>())) }
         if !a.mates.is_empty() { left = left.child(heading("Your team wants to play", None).mt(12.0)).child(faces(s, &a.mates, 40.0)) }
         return (head, page.child(two(left, mine(s, st, room, &known, 0))))
     }
@@ -67,7 +67,7 @@ pub fn here(v: &View) -> &str { if v.position.is_empty() { &v.pick.position } el
 
 /// Whether the enemy in your lane has picked, as far as anyone can tell.
 pub fn unseen(v: &View) -> String {
-    let lane = lane_name(here(v)).to_lowercase();
+    let lane = match here(v) { "jungle" => "jungler".into(), l => lane_name(l).to_lowercase() };
     if lane.is_empty() { return String::new() }
     // With the whole team there, one of them is.
     format!("Enemy {lane} {}", if v.advice.chances.is_empty() { "hasn't picked" } else if v.advice.enemies.len() < 5 { "may not have picked" } else { "isn't clear" })
@@ -89,12 +89,12 @@ fn face(s: &State, st: &Statics, room: Room, width: f32, tall: f32, now: &(Choic
         let hidden = unseen(v);
         let tip = if hidden.is_empty() { "Which lane are you?".into() }
             else if known.len() < 2 { hidden }
-            else if me == first { format!("{hidden}. Your {}", if maybe { "best pick so far" } else { "safest pick" }) }
+            else if me == first { format!("{hidden}. {} {}", if v.advice.filled { "The" } else { "Your" }, if maybe { "best pick so far" } else { "safest pick" }) }
             else { format!("{hidden}. {} {}", st.champion(v.advice.late.unwrap_or(first)), if maybe { "looks better" } else { "is safer" }) };
-        (curve.as_ref().map_or_else(|| "Your pick".into(), power::advice), tip)
+        (curve.as_ref().map_or_else(|| "Your pick".into(), |c| lane::advice(s, c)), tip)
     };
     let left = col().gap(0.0).child(label(st.champion(me), lane::name_size(room), 600.0, ink()).max_lines(1)).child(place(s, ""));
-    let foot = if foe > 0 || maybe { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }) } else { lane::hardest(s, me, room) };
+    let foot = if foe > 0 || maybe { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }) } else { lane::partner(s, st, "Facing").or_else(|| lane::hardest(s, me, room)) };
     lane::alone(s, st, room, width, tall, (me, foe), Top { say, under: label(under, 14.0, 400.0, dim()).max_lines(1), left, right: el(), curve, foot })
 }
 
@@ -102,7 +102,8 @@ fn face(s: &State, st: &Statics, room: Room, width: f32, tall: f32, now: &(Choic
 pub fn place(s: &State, or: &str) -> El {
     let what = lane_name(here(&s.view));
     let words = label(if what.is_empty() { or } else { what }, 13.0, 400.0, dim());
-    if s.view.pick.position.is_empty() { return words }
+    // In the Swiftplay lobby a champion's lane is chosen in League.
+    if s.view.pick.position.is_empty() || s.view.look == Look::Lobby { return words }
     button(row(), "lane", "Change lane").help("Change lane").radius(4.0).hover_fill(theme().control_off).on_press(|s: &mut State| s.ask_lane = !s.ask_lane).child(words)
 }
 
@@ -124,6 +125,7 @@ fn reason(why: &Why, name: &dyn Fn(i64) -> String) -> (String, String) {
         Why::KillsYou { deaths, usual } => ("Kills you early".into(), often(deaths, usual)),
         Why::GanksYou { deaths, usual } => ("Ganks you early".into(), often(deaths, usual)),
         Why::HardFor(c) => (format!("Hard for your {}", name(c)), String::new()),
+        Why::Strong { rate } => (format!("Wins {:.1}% in this lane", 100.0 * rate), "Strong and common now".into()),
     }
 }
 
@@ -136,8 +138,8 @@ fn known(s: &State) -> Vec<(Choice, Record)> {
     if all.is_empty() {
         // Nothing for this lane, or no lane yet: still better than an empty page.
         let some = |same: bool| v.ready.iter().filter(|r| !same || r.1 == here(v)).map(|(c, _, blind)| (Choice { champion: *c, matchup: None, blind: blind.clone().filter(|_| s.enemy() == 0) }, Record::default())).collect::<Vec<_>>();
-        all = some(true);
-        if all.is_empty() { all = some(false) }
+        // Yours from other lanes are no pick for this one.
+        all = some(!here(v).is_empty());
     }
     // One you hover that isn't among them, or too far down, still belongs in the list.
     let hovered = v.pick.champion;
@@ -173,7 +175,7 @@ fn mine(s: &State, st: &Statics, room: Room, known: &[(Choice, Record)], on: i64
         let e = if room == Room::Small { e } else { e.child(label("Your team", 13.5, 400.0, dim())) };
         e.child(count("stat-attack", t.physical, "physical")).child(count("stat-power", t.magic, "magic"))
     });
-    let name = if room == Room::Small && on == 0 { "Your champions".into() } else { name };
+    let name = if s.view.advice.filled && foe == 0 { format!("Good {} picks", lane_name(here(&s.view)).to_lowercase()) } else if room == Room::Small && on == 0 { "Your champions".into() } else { name };
     col().w_full().child(heading(name, team)).child(col().w_full().gap(GAP).children(known.iter().take(5).map(|c| choice(s, st, room, &c.0, on)).collect::<Vec<_>>()))
 }
 
@@ -224,6 +226,7 @@ mod tests {
         let say = |w| reason(&w, &|_| "Yasuo".into());
         assert_eq!(say(Why::BeatYou { lost: 3, games: 4 }).0, "Beat you 3 of 4 times");
         assert_eq!(say(Why::HardFor(157)).0, "Hard for your Yasuo");
+        assert_eq!(say(Why::Strong { rate: 0.5234 }), ("Wins 52.3% in this lane".into(), "Strong and common now".into()));
         assert_eq!(say(Why::KillsYou { deaths: 2.0, usual: 1.26 }), ("Kills you early".into(), "2 early deaths a game, usually 1.3".into()));
     }
 }

@@ -24,7 +24,9 @@ use kit::*;
 use rune::{App, AppSpec, CpuFirst, Cx, El, Image, ImageCache, Key, KeyEvent, Pixels, Titlebar, Tx, WakeKey, Waker, col, el, row};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::{Arc, mpsc};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 const RETRY_SECS: [f64; 3] = [5.0, 15.0, 60.0];
 const RETRY_WAKE: WakeKey = WakeKey::new(1);
@@ -43,9 +45,38 @@ enum Delete { #[default] Idle, Confirm, Done(bool) }
 
 struct Retry { done: u8, due: f64 }
 
-enum Loaded { Icon(String, Option<Vec<u8>>), Art(i64, Option<Pixels>), Told(What, Vec<(What, Told)>) }
+enum Loaded { Icon(String, Option<Image>), Art(i64, Option<Pixels>), Told(What, Vec<(What, Told)>) }
 
 enum Missing { Icon(String), Art(i64), Told(What) }
+
+/// Drawing the window is most of what opening it costs, and news comes in bursts: League says five things as it
+/// connects. The last of them is shown once it's been quiet this long, or this long after the first.
+const QUIET: Duration = Duration::from_millis(30);
+const MOST: Duration = Duration::from_millis(100);
+/// Pictures that were asked for together are shown together, if they're all here within this long.
+const PATIENCE: f64 = 0.15;
+/// When they aren't, they're being downloaded, and what came is shown this often.
+const TRICKLE: f64 = 0.5;
+
+/// Passes on the last of every burst. It waits here and not in the window, as a window that has rested draws all of
+/// itself when it's woken, whatever for.
+pub fn gather<T: Send + 'static>(show: impl Fn(T) + Send + Sync + 'static) -> impl Fn(T) + Send + Sync + 'static {
+    let (show, held) = (Arc::new(show), Arc::new(Mutex::new((None, Instant::now()))));
+    move |v| {
+        let mut h = held.lock().unwrap_or_else(|p| p.into_inner());
+        let first = h.0.is_none();
+        *h = (Some(v), Instant::now());
+        if !first { return }
+        let (show, held, most) = (show.clone(), held.clone(), h.1 + MOST);
+        std::thread::spawn(move || loop {
+            let mut h = held.lock().unwrap_or_else(|p| p.into_inner());
+            let left = (h.1 + QUIET).min(most).saturating_duration_since(Instant::now());
+            if left.is_zero() { let v = h.0.take(); drop(h); if let Some(v) = v { show(v) } return }
+            drop(h);
+            std::thread::sleep(left);
+        });
+    }
+}
 
 /// A champion's art as it's kept, all of it: enough for the widest window, and 1.3 MB.
 const ART: (i32, i32) = (768, 432);
@@ -64,6 +95,11 @@ pub struct State {
     art: RefCell<Vec<(i64, Option<Pixels>)>>,
     /// What things do, as Riot tells it. `None` is asked for and not here yet.
     told: RefCell<HashMap<What, Option<Arc<Told>>>>,
+    /// How many pictures are on their way, those that came, since when they're waited for, and that it took too long.
+    coming: Arc<AtomicUsize>,
+    came: Vec<Loaded>,
+    waiting: Option<f64>,
+    slow: Arc<AtomicBool>,
     /// What the mouse is on.
     tip: Option<tip::Tip>,
     /// Goes up with everything new to show, apart from the lane moving.
@@ -73,7 +109,7 @@ pub struct State {
     retries: HashMap<String, Retry>,
     /// What couldn't be fetched, and until when it's left alone.
     missing: Vec<(f64, Missing)>,
-    cache: Option<ImageCache>,
+    cache: Option<Arc<ImageCache>>,
     waker: Option<Waker>,
     tx: mpsc::Sender<Loaded>,
     rx: mpsc::Receiver<Loaded>,
@@ -121,7 +157,7 @@ impl State {
     fn new() -> State {
         let (tx, rx) = mpsc::channel();
         State {
-            view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), wanted: RefCell::default(), art: RefCell::default(), told: RefCell::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
+            view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), wanted: RefCell::default(), art: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
             tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, update: crate::update::known(&statics::dir()), reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", sel: 0, ban: 0,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, looks: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), demo: None, drawn: mpsc::channel(),
         }
@@ -150,6 +186,36 @@ impl State {
         let mut d = self.duel.borrow_mut();
         if d.0 != (me, foe) { *d = ((me, foe), duels::answers(me, foe).into()) }
         d.1.clone()
+    }
+
+    /// Whether the pictures that came are shown now: all of them at once, or what there is when it takes long.
+    fn hang(&mut self, clock: f64, coming: bool, tx: &mut Tx) -> bool {
+        let slow = self.slow.load(SeqCst);
+        let nothing = self.came.is_empty() && (!coming || slow);
+        if !nothing {
+            let until = *self.waiting.get_or_insert(clock) + if slow { TRICKLE } else { PATIENCE };
+            if coming && clock < until { tx.wake_after(Duration::from_secs_f64(until - clock)); return false }
+        }
+        self.waiting = None;
+        self.slow.store(coming, SeqCst);
+        if nothing { return false }
+        for n in std::mem::take(&mut self.came) {
+            match n {
+                Loaded::Icon(path, i) => { self.icons.get_mut().insert(path, i); }
+                Loaded::Art(c, art) => if let Some(a) = self.art.get_mut().iter_mut().find(|a| a.0 == c) { a.1 = art },
+                Loaded::Told(..) => {}
+            }
+        }
+        true
+    }
+
+    /// Whether a champion's art may still be here in a moment, so nothing needs to stand in for it.
+    fn soon(&self, champion: i64) -> bool { self.coming.load(SeqCst) > 0 && !self.slow.load(SeqCst) && !self.missing.iter().any(|m| matches!(m.1, Missing::Art(c) if c == champion)) }
+
+    /// What a thread brings a picture with. Only the last one on its way wakes the window, unless it takes long.
+    fn bring(&self) -> Option<impl Fn(Loaded) + Clone + Send + 'static> {
+        let (waker, tx, coming, slow) = (self.waker.clone()?, self.tx.clone(), self.coming.clone(), self.slow.clone());
+        Some(move |n| { let _ = tx.send(n); if coming.fetch_sub(1, SeqCst) == 1 || slow.load(SeqCst) { waker() } })
     }
 
     pub fn show(&mut self, v: View) {
@@ -258,16 +324,11 @@ impl State {
     /// An icon, or `None` until it's there. The first time a screen wants one is what loads it.
     fn image(&self, path: String) -> Option<Image> {
         if let Some(i) = self.icons.borrow().get(&path) { return i.clone() }
-        if let Some(name) = path.strip_prefix("riot/") {
-            let i = self.cache.as_ref()?.load_scaled(riot::icon(name)?.to_vec(), icon_size(&path), 2.0);
-            if rune::is_headless() { let _ = i.wait(); }
-            self.icons.borrow_mut().insert(path, Some(i.clone()));
-            return Some(i)
-        }
         // A snapshot is one frame, so what's on disk is decoded for it at once.
-        let now = rune::is_headless().then(|| { let i = self.cache.as_ref()?.load_scaled(statics::saved_icon(&path)?, icon_size(&path), 2.0); let _ = i.wait(); Some(i) }).flatten();
+        let now = rune::is_headless().then(|| decode(self.cache.as_ref()?, &path, ours(&path).unwrap_or_else(|| statics::saved_icon(&path)))).flatten();
         self.icons.borrow_mut().insert(path.clone(), now.clone());
         if now.is_none() {
+            self.coming.fetch_add(1, SeqCst);
             self.wanted.borrow_mut().push(path);
             if let Some(w) = &self.waker { w() }
         }
@@ -283,8 +344,10 @@ impl State {
         let read = |bytes: Vec<u8>| crate::panel::art(&bytes, ART.0, ART.1).map(|p| Pixels::from_rgba(ART.0 as u32, ART.1 as u32, p));
         if rune::is_headless() { all.push((champion, statics::saved_icon(&path).and_then(read))); return all.last()?.1.clone() }
         all.push((champion, None));
-        let (waker, tx, web) = (self.waker.clone()?, self.tx.clone(), self.web());
-        std::thread::spawn(move || { let _ = tx.send(Loaded::Art(champion, statics::icon(&web, &path).and_then(read))); waker() });
+        let (bring, web) = (self.bring()?, self.web());
+        self.coming.fetch_add(1, SeqCst);
+        std::thread::spawn(move || bring(Loaded::Art(champion, statics::icon(&web, &path).and_then(read))));
+        if let Some(w) = &self.waker { w() } // It's only waited for so long.
         None
     }
 
@@ -312,11 +375,11 @@ impl State {
 
     /// Fetch icons off the UI thread, a few at a time.
     fn fetch_icons(&self, paths: Vec<String>) {
-        let Some(waker) = self.waker.clone().filter(|_| !paths.is_empty()) else { return };
+        let (Some(bring), Some(cache), false) = (self.bring(), &self.cache, paths.is_empty()) else { return };
         let web = self.web();
         for part in paths.chunks(paths.len().div_ceil(4)) {
-            let (part, web, tx, waker) = (part.to_vec(), web.clone(), self.tx.clone(), waker.clone());
-            std::thread::spawn(move || for p in part { let bytes = statics::icon(&web, &p); let _ = tx.send(Loaded::Icon(p, bytes)); waker() });
+            let (part, web, bring, cache) = (part.to_vec(), web.clone(), bring.clone(), cache.clone());
+            std::thread::spawn(move || for p in part { let i = decode(&cache, &p, ours(&p).unwrap_or_else(|| statics::icon(&web, &p))); bring(Loaded::Icon(p, i)) });
         }
     }
 
@@ -329,6 +392,16 @@ impl State {
 
 /// How large an icon is kept, in points. Runes are drawn smaller, and there are many.
 fn icon_size(path: &str) -> f32 { if path.contains("perk-images") { 44.0 } else { 60.0 } }
+
+/// One of the icons that are in the exe, if the path is of those.
+fn ours(path: &str) -> Option<Option<Vec<u8>>> { path.strip_prefix("riot/").map(|n| riot::icon(n).map(<[u8]>::to_vec)) }
+
+/// An icon that's ready to draw.
+fn decode(cache: &ImageCache, path: &str, bytes: Option<Vec<u8>>) -> Option<Image> {
+    let i = cache.load_scaled(bytes?, icon_size(path), 2.0);
+    let _ = i.wait();
+    Some(i)
+}
 
 /// The two ways to play, each with what choosing it sets: `None` for the one the popular build already is.
 fn ways(v: &View) -> Vec<(Option<Style>, Style)> {
@@ -347,33 +420,28 @@ fn alt_pages(v: &View) -> Vec<Page> {
     v.advice.pages.iter().filter(|p| { let k = key(&p.primary, p.sub_style); let new = !seen.contains(&k); seen.push(k); new }).take(2).cloned().collect()
 }
 
-fn setup(s: &mut State, waker: Waker) { (s.cache, s.waker) = (Some(ImageCache::new(waker.clone())), Some(waker)) }
+/// A picture is only handed over once it's decoded, so the cache has nothing to wake the window for.
+fn setup(s: &mut State, waker: Waker) { (s.cache, s.waker) = (Some(Arc::new(ImageCache::new(Arc::new(|| {})))), Some(waker)) }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
+    // Asked first: then none of them can have come in between.
+    let coming = s.coming.load(SeqCst) > 0;
     while let Ok(got) = s.rx.try_recv() {
-        let (path, bytes) = match got {
-            Loaded::Icon(path, bytes) => (path, bytes),
-            Loaded::Art(c, art) => { if art.is_none() { s.missing.push((clock + AGAIN_SECS, Missing::Art(c))) } if let Some(a) = s.art.get_mut().iter_mut().find(|a| a.0 == c) { (a.1, changed) = (art, true) } continue }
+        let path = match got {
+            Loaded::Icon(path, Some(i)) => { s.retries.remove(&path); s.came.push(Loaded::Icon(path, Some(i))); continue }
+            Loaded::Icon(path, None) => path,
+            Loaded::Art(c, art) => { if art.is_none() { s.missing.push((clock + AGAIN_SECS, Missing::Art(c))) } s.came.push(Loaded::Art(c, art)); continue }
             Loaded::Told(what, all) => { changed = true; if all.is_empty() { s.missing.push((clock + AGAIN_SECS, Missing::Told(what))) } s.told.get_mut().extend(all.into_iter().map(|(w, t)| (w, Some(Arc::new(t))))); continue }
         };
-        match (bytes, &s.cache) {
-            (Some(b), Some(cache)) => {
-                s.icons.borrow_mut().insert(path.clone(), Some(cache.load_scaled(b, icon_size(&path), 2.0)));
-                s.retries.remove(&path);
-                changed = true;
-            }
-            _ => {
-                let done = s.retries.get(&path).map_or(0, |r| r.done);
-                match RETRY_SECS.get(done as usize) { Some(wait) => { s.retries.insert(path, Retry { done: done + 1, due: clock + wait }); } None => { s.retries.remove(&path); s.missing.push((clock + AGAIN_SECS, Missing::Icon(path))); } }
-            }
-        }
+        let done = s.retries.get(&path).map_or(0, |r| r.done);
+        match RETRY_SECS.get(done as usize) { Some(wait) => { s.retries.insert(path, Retry { done: done + 1, due: clock + wait }); } None => { s.retries.remove(&path); s.missing.push((clock + AGAIN_SECS, Missing::Icon(path))); } }
     }
-    changed |= forget_missing(s, clock);
+    changed |= s.hang(clock, coming, tx) | forget_missing(s, clock);
     while let Ok(d) = s.drawn.1.try_recv() { (s.demo, changed) = (Some(d), true) }
     if changed { s.news += 1 }
     let mut now = s.wanted.take();
-    for (p, r) in s.retries.iter_mut().filter(|(_, r)| r.due <= clock) { r.due = f64::INFINITY; now.push(p.clone()) }
+    for (p, r) in s.retries.iter_mut().filter(|(_, r)| r.due <= clock) { r.due = f64::INFINITY; s.coming.fetch_add(1, SeqCst); now.push(p.clone()) }
     s.fetch_icons(now);
     // What stayed away is only worth waking up for while someone's looking.
     let missing = s.missing.iter().map(|m| m.0).filter(|_| tx.window_visible());
@@ -461,6 +529,8 @@ pub fn app() -> App<State> {
     })
     // Without the graphics driver the window takes 40 MB instead of 104, for the same CPU.
     .cpu_first(CpuFirst::Only)
+    // As long as a pick: otherwise it drops its letters and pictures after 2 s and makes them again for each one.
+    .rest_after(Duration::from_secs(40))
     // The art runs to the top edge, with Windows' own three buttons on it.
     .titlebar(Titlebar::new(BAR))
 }
@@ -540,7 +610,7 @@ fn notice(s: &State) -> Option<El> {
     let ours = words == SWITCH;
     let fine = words == KEPT || newer.is_some_and(|n| words == format!("hexlite {n} is out"));
     // Also beside a failed import: after a patch, an old copy is the likeliest reason.
-    let update = newer.is_some() && (fine && words != KEPT || matches!(v.note, Some((false, _))));
+    let update = newer.is_some() && (fine && words != KEPT || matches!(&v.note, Some((false, n)) if may_be_old(n)));
     // Also beside something that went wrong: the runes don't have to wait for that.
     let again = kept(s) && words.contains(KEPT);
     let bad = if v.mode.is_empty() || fine { dim() } else { bad() };
@@ -549,6 +619,9 @@ fn notice(s: &State) -> Option<El> {
     Some(row().w_full().min_h(26.0).mb(14.0).pr(aside).gap(10.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(bad)).child(label(words, 14.0, 500.0, bad).wrap().max_lines(3).grow(1.0).min_w(0.0))
         .children((ask && ours).then(use_borderless)).children(update.then(|| text_button("update", "Get the update", |_, tx| open(tx, "")))).children(again.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
 }
+
+/// Whether a newer hexlite could help with what went wrong. Full rune pages are for the player to sort out.
+fn may_be_old(note: &str) -> bool { !note.contains("rune pages are in use") }
 
 /// Whether an import could have left the player's own runes alone just now.
 fn kept(s: &State) -> bool { s.view.phase == Phase::Select && s.view.pick.locked && s.screen() == Screen::Build }
@@ -627,6 +700,12 @@ mod tests {
     }
 
     #[test]
+    fn an_update_is_offered_only_where_it_could_help() {
+        assert!(may_be_old("Couldn't import runes: League client: Perks service down"));
+        assert!(!may_be_old("Couldn't import runes: all your rune pages are in use. Delete one and hexlite will use that slot from then on"));
+    }
+
+    #[test]
     fn enter_twice_on_delete_keeps_the_results() {
         let mut s = finding();
         (s.find, s.settings_open) = (None, true);
@@ -650,6 +729,57 @@ mod tests {
         let v = View { pick: crate::lcu::Pick { champion: 103, ..Default::default() }, ..s.view.clone() };
         s.show(v);
         assert!(s.tip.is_none());
+    }
+
+    #[test]
+    fn a_burst_of_news_is_drawn_once() {
+        let (tx, shown) = mpsc::channel();
+        let show = gather(move |n: i32| { let _ = tx.send(n); });
+        for n in 1..=3 { show(n) }
+        assert_eq!(shown.recv_timeout(Duration::from_secs(5)), Ok(3), "only the last");
+        assert!(shown.recv_timeout(MOST * 2).is_err());
+        // One that doesn't end is shown now and then all the same.
+        let began = Instant::now();
+        while began.elapsed() < MOST * 4 { show(4); std::thread::sleep(QUIET / 10) }
+        assert!(shown.try_iter().count() >= 2);
+    }
+
+    #[test]
+    fn on_a_slow_line_pictures_come_up_as_they_arrive() {
+        let mut s = finding();
+        let woken = Arc::new(AtomicUsize::new(0));
+        s.waker = Some({ let woken = woken.clone(); Arc::new(move || { woken.fetch_add(1, SeqCst); }) });
+        s.coming.store(3, SeqCst);
+        let bring = s.bring().unwrap();
+        bring(Loaded::Art(1, None));
+        assert_eq!(woken.load(SeqCst), 0, "the others may be here in a moment");
+        assert!(!poll(&mut s, 1.0, &mut Tx::default()) && poll(&mut s, 1.2, &mut Tx::default()));
+        bring(Loaded::Art(2, None));
+        assert_eq!(woken.load(SeqCst), 1);
+        bring(Loaded::Art(3, None));
+        assert!(woken.load(SeqCst) == 2 && poll(&mut s, 1.3, &mut Tx::default()) && !s.slow.load(SeqCst));
+    }
+
+    #[test]
+    fn pictures_asked_for_together_come_up_together_unless_one_is_slow() {
+        let mut s = finding();
+        let mut tx = Tx::default();
+        let art = || Loaded::Art(103, Some(Pixels::from_rgba(1, 1, vec![9; 4])));
+        s.art.get_mut().extend([(103, None), (1, None)]);
+        s.coming.store(2, SeqCst);
+        assert!(s.soon(103) && !poll(&mut s, 1.0, &mut tx));
+        s.tx.send(art()).unwrap();
+        assert!(!poll(&mut s, 1.05, &mut tx) && s.art.get_mut()[0].1.is_none(), "the other may be here in a moment");
+        s.tx.send(Loaded::Art(1, None)).unwrap();
+        s.coming.store(0, SeqCst);
+        assert!(poll(&mut s, 1.1, &mut tx) && s.art.get_mut()[0].1.is_some());
+        s.art.get_mut()[0].1 = None;
+        s.coming.store(2, SeqCst);
+        assert!(s.soon(103) && !s.soon(1), "that one failed, so something has to stand in for it");
+        assert!(!poll(&mut s, 2.0, &mut tx) && poll(&mut s, 2.16, &mut tx) && !s.soon(103), "drawn again with what stands in");
+        assert!(!poll(&mut s, 3.0, &mut tx), "nothing new");
+        s.tx.send(art()).unwrap();
+        assert!(!poll(&mut s, 4.0, &mut tx) && !poll(&mut s, 4.4, &mut tx) && poll(&mut s, 4.51, &mut tx) && s.art.get_mut()[0].1.is_some());
     }
 
     #[test]

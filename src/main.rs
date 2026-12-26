@@ -89,6 +89,7 @@ fn window() {
         let (open, quit, feed) = (handle.clone(), handle.clone(), handle.clone());
         let icon = tray(move || open.open(), move || { QUIT.store(true, SeqCst); quit.quit() });
         let (last, going) = (std::sync::Mutex::new(Phase::NoClient), AtomicBool::new(false));
+        let show = { let feed = feed.clone(); ui::gather(move |v| { feed.update(move |s, _| s.show(v)); }) };
         let engine = Engine::start(Settings::load(), true, move |v| {
             report::seen(&v);
             let before = std::mem::replace(&mut *last.lock().unwrap_or_else(|p| p.into_inner()), v.phase);
@@ -97,10 +98,10 @@ fn window() {
             // The tray that shows the marks isn't there while the window is.
             if !going.load(SeqCst) { let s = Settings::load(); overlay::follow(s.show && v.phase == Phase::Game, v.statics.as_ref(), s.hud) }
             if v.phase == Phase::Select && before != Phase::Select && Settings::load().popup { win::raise() }
-            feed.update(move |s, _| s.show(v));
+            show(v);
         });
         let (web, news) = (engine.web().clone(), handle.clone());
-        handle.update(move |s, _| { s.engine = Some(engine); s.tray = icon });
+        handle.update(move |s, tx| { s.engine = Some(engine); s.tray = icon; tx.live_only() });
         // The window often opens for a pick with 30 seconds on the clock; the build goes first.
         if !win::test() { std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(15));

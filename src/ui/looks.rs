@@ -67,7 +67,10 @@ pub struct Picture { pub w: u32, pub h: u32, pub rgba: Vec<u8> }
 
 /// Each pixel from where it is, `0.5, 0.5` being the middle of the first.
 fn paint(w: u32, h: u32, mut at: impl FnMut(f32, f32) -> [f32; 4]) -> Picture {
-    let rgba = (0..w * h).flat_map(|i| at((i % w) as f32 + 0.5, (i / w) as f32 + 0.5).map(|v| (v + 0.5) as u8)).collect();
+    let mut rgba = vec![0; (w * h * 4) as usize];
+    for (y, line) in rgba.chunks_exact_mut((w * 4).max(4) as usize).enumerate() {
+        for (x, p) in line.chunks_exact_mut(4).enumerate() { p.copy_from_slice(&at(x as f32 + 0.5, y as f32 + 0.5).map(|v| (v + 0.5) as u8)) }
+    }
     Picture { w, h, rgba }
 }
 
@@ -108,20 +111,49 @@ pub fn portrait(art: (u32, u32, &[u8]), w: u32, h: u32, left: bool, mood: Mood, 
         stops(if left { x - (wide - own) } else { own - x } / own, &[(0.0, 1.0), (0.42, 1.0), (0.72, 0.5), (1.0, 0.0)])
     }).collect();
     let down: Vec<f32> = (0..h).map(|y| stops((y as f32 + 0.5) / high, &[(0.0, 1.0), (0.45, 1.0), (0.80, 0.28), (1.0, 0.06)])).collect();
-    let (sin, cos) = if mood.stunned { TILT * if left { -1.0 } else { 1.0 } } else { 0.0 }.sin_cos();
-    let (ax, ay) = (anchor(left).0 * wide, anchor(left).1 * high);
     let light = [1.0, 1.4, 1.8][mood.hit.min(2) as usize];
-    let page = page.map(f32::from);
     let seen = if mood.dim { 0.55 } else { 1.0 };
+    if !mood.stunned { return upright(art, w, h, (x0, y0, k), (&side, &down), light, seen, page) }
+    let (sin, cos) = (TILT * if left { -1.0 } else { 1.0 }).sin_cos();
+    let (ax, ay) = (anchor(left).0 * wide, anchor(left).1 * high);
+    let page = page.map(f32::from);
     paint(w, h, |x, y| {
         let a = side[x as usize] * down[y as usize];
         if a < 0.002 { return [0.0; 4] }
         let (dx, dy) = (x - ax, y - ay);
         let c = sample(art, (ax + dx * cos + dy * sin - x0) / k, (ay + dy * cos - dx * sin - y0) / k);
-        let c = if mood.stunned { grey(c, 0.75) } else { c };
+        let c = grey(c, 0.75);
         let c: [f32; 3] = std::array::from_fn(|i| page[i] + ((c[i] * light).min(255.0) - page[i]) * a * seen);
         [c[0], c[1], c[2], 255.0]
     })
+}
+
+/// The same for one that doesn't tilt, which is nearly every one: in whole numbers, as it's made while the lane plays.
+/// `place` is where the art starts and how much larger it's drawn; `ends` how much of it is seen across and down.
+fn upright(art: (u32, u32, &[u8]), w: u32, h: u32, place: (f32, f32, f32), ends: (&[f32], &[f32]), light: f32, seen: f32, page: [u8; 3]) -> Picture {
+    let (x0, y0, k) = place;
+    // The two nearest pixels and how far it is to the second, out of 256.
+    let near = |at: f32, most: u32| { let at = (at - 0.5).clamp(0.0, most as f32 - 1.0); (at as usize, (at as usize + 1).min(most as usize - 1), (at.fract() * 256.0) as u32) };
+    let across: Vec<_> = (0..w).map(|x| { let (a, b, f) = near((x as f32 + 0.5 - x0) / k, art.0); (a * 4, b * 4, f) }).collect();
+    let (light, line) = ((light * 256.0) as u32, art.0 as usize * 4);
+    let mut rgba = vec![0; (w * h * 4) as usize];
+    for (y, out) in rgba.chunks_exact_mut((w * 4).max(4) as usize).enumerate() {
+        let (top, low, fy) = near((y as f32 + 0.5 - y0) / k, art.1);
+        let (top, low) = (&art.2[top * line..][..line], &art.2[low * line..][..line]);
+        for ((p, &(l, r, fx)), side) in out.chunks_exact_mut(4).zip(&across).zip(ends.0) {
+            let a = side * ends.1[y];
+            if a < 0.002 { continue }
+            let a = (a * seen * 256.0) as i32;
+            for c in 0..3 {
+                let mix = |line: &[u8]| line[l + c] as u32 * (256 - fx) + line[r + c] as u32 * fx;
+                let v = (mix(top) * (256 - fy) + mix(low) * fy + 0x8000) >> 16;
+                let (v, page) = ((v * light >> 8).min(255) as i32, page[c] as i32);
+                p[c] = (page + ((v - page) * a + 128 >> 8)) as u8;
+            }
+            p[3] = 255;
+        }
+    }
+    Picture { w, h, rgba }
 }
 
 /// A light between the two champions: high where you're ahead, low where they are, and brighter the further it is from even.
@@ -217,6 +249,24 @@ mod tests {
             assert!(p.rgba.chunks(4).all(|c| c[3] == 255 || c[3] == 0), "solid, or it's slow to draw");
             let hit = portrait((64, 36, &art), 130, 90, left, Mood { stunned: true, dim: false, hit: 1 }, [16, 18, 20]);
             assert_eq!(hit.rgba[(5 * 130 + 65) * 4], 210);
+        }
+    }
+
+    #[test]
+    fn an_upright_portrait_is_the_art_itself_between_its_pixels() {
+        // Every pixel its own colour, so a wrong place or a wrong mix shows.
+        let art: Vec<u8> = (0..64 * 36).flat_map(|i| [(i % 64 * 4) as u8, (i / 64 * 7) as u8, (i % 7 * 30) as u8, 255]).collect();
+        let (w, h, k, x0, y0) = (100, 80, 2.3, -11.0, -1.7);
+        let (side, down) = (vec![0.7; w as usize], vec![0.9; h as usize]);
+        let p = upright((64, 36, &art), w, h, (x0, y0, k), (&side, &down), 1.4, 0.55, [16, 18, 20]);
+        for (i, got) in p.rgba.chunks(4).enumerate() {
+            let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+            let c = sample((64, 36, &art), (x - x0) / k, (y - y0) / k);
+            for n in 0..3 {
+                let page = [16.0, 18.0, 20.0][n];
+                let want = page + ((c[n] * 1.4).min(255.0) - page) * 0.63 * 0.55;
+                assert!((got[n] as f32 - want).abs() <= 2.5, "{x} {y}: {} for {want}", got[n]);
+            }
         }
     }
 

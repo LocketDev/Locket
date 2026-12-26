@@ -6,8 +6,11 @@ module.exports=(data,keep)=>{
   const home=process.cwd()+'/'+data,env={...process.env,HEXLITE_TEST:'1',HEXLITE_LEAGUE_DIR:process.cwd()+'/League',LOCALAPPDATA:home};
   if(!keep)fs.rmSync(data,{recursive:true,force:true});fs.mkdirSync(data+'/hexlite',{recursive:true});
   fs.rmSync('League',{recursive:true,force:true});fs.mkdirSync('League/Config',{recursive:true});
-  // Saved names and icons, so the test needs no downloads. Not in git; without it the app fetches them.
-  if(!keep&&fs.existsSync('seed'))fs.cpSync('seed',data,{recursive:true});
+  // Saved names and icons, so the test needs no downloads. Not in git; without it the app fetches them, and a run that
+  // passes keeps them for the next. FRESH=1 leaves the icons out: a champion's very first pick.
+  if(!keep&&fs.existsSync('seed'))fs.cpSync('seed',data,{recursive:true,filter:f=>!process.env.FRESH||!/[\\/]icons/.test(f)});
+  const saved=dir=>{try{return fs.readdirSync(dir+'/hexlite/icons')}catch{return[]}},had=saved(data).length;
+  const save=()=>{try{const v=fs.readFileSync(data+'/hexlite/patch.txt','utf8');fs.mkdirSync('seed/hexlite',{recursive:true});for(const x of ['icons',v,'patch.txt'])fs.cpSync(data+'/hexlite/'+x,'seed/hexlite/'+x,{recursive:true})}catch(e){console.log('names and icons not kept:',e.message)}};
   const exe=home+'/hexlite-test.exe';fs.copyFileSync(from,exe);
   // A throwaway certificate for 127.0.0.1, made on first use.
   if(!fs.existsSync('key.pem'))execSync('openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=127.0.0.1" -keyout key.pem -out cert.pem',{stdio:'ignore',env:{...process.env,MSYS_NO_PATHCONV:'1',PATH:process.env.PATH+';C:\\Program Files\\Git\\usr\\bin;C:\\Program Files\\Git\\mingw64\\bin'}});
@@ -21,11 +24,17 @@ module.exports=(data,keep)=>{
     async until(f,ms=15000){const from=Date.now();let s;while(Date.now()-from<ms){s=await step('state');if(f(s))return s;await sleep(200)}return s},
     start:(args=['--tray'],more={})=>spawn(exe,args,{env:{...env,...more},detached:true,stdio:'ignore'}).unref(),
     async run(f){try{await sleep(800);env.HEXLITE_GAME_URL='https://127.0.0.1:'+fs.readFileSync('port.txt','utf8').trim();await f()}catch(e){console.error('FAIL',e);t.bad++}
-      stop();fake.kill();console.log(t.bad?t.bad+' FAILED':'ALL PASS');process.exit(t.bad?1:0)},
+      stop();fake.kill();if(!t.bad&&!keep)save();console.log(t.bad?t.bad+' FAILED':'ALL PASS');process.exit(t.bad?1:0)},
+    /// How many pictures the app had to download so far.
+    fetched:()=>saved(data).length-had,
+    /// A PowerShell script that answers a line with a line.
+    async helper(file,read){const p=spawn('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File',file],{stdio:['pipe','pipe','inherit']}),waiting=[],said=[];
+      require('readline').createInterface({input:p.stdout}).on('line',l=>{let v;try{v=read(l)}catch{return}waiting.length?waiting.shift()(v):said.push(v)});
+      const next=()=>said.length?Promise.resolve(said.shift()):new Promise(r=>waiting.push(r));await next();return{p,next}},
+    /// Seconds of processor time a process has used: see clock.ps1.
+    async clock(){const{p,next}=await t.helper('clock.ps1',l=>l);return id=>{p.stdin.write(id+'\n');return next().then(Number)}},
     /// The stand-in game and the eyes on the hidden desktop: see stage.ps1.
-    async stage(){const p=spawn('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File','stage.ps1'],{stdio:['pipe','pipe','inherit']}),waiting=[],said=[];
-      require('readline').createInterface({input:p.stdout}).on('line',l=>{let v;try{v=JSON.parse(l)}catch{return}waiting.length?waiting.shift()(v):said.push(v)});
-      const next=()=>said.length?Promise.resolve(said.shift()):new Promise(r=>waiting.push(r));await next();
+    async stage(){const{p,next}=await t.helper('stage.ps1',JSON.parse);
       return async(...c)=>{p.stdin.write(c.join('|')+'\n');const v=await next();if(v&&v.error)throw Error(c[0]+': '+v.error);return v}}};
   return t;
 };

@@ -139,13 +139,13 @@ pub fn loading((w, h): (f32, f32), teams: &Teams, plan: &Plan, lane: &Lane) -> V
     let u = h / 1440.0;
     let grid = Grid { x: w / 2.0 - 960.0 * u, y: 0.0, u };
     // The enemies are on the side with most of those seen in champ select, and without you when nobody was.
-    let foes = |t: &Vec<Player>| 2 * t.iter().filter(|p| p.champion == plan.enemy || plan.foes.contains(&p.champion)).count() as i32 - t.iter().any(|p| p.champion == plan.champion) as i32;
+    let foes = |t: &Vec<Player>| 2 * t.iter().filter(|p| [plan.enemy, plan.partner].contains(&p.champion) || plan.foes.contains(&p.champion)).count() as i32 - t.iter().any(|p| p.champion == plan.champion) as i32;
     let theirs = usize::from(foes(&teams[1]) >= foes(&teams[0]));
     let mut all = vec![];
     for (t, team) in teams.iter().enumerate() {
         let n = team.len().min(5);
         for (i, who) in team.iter().take(n).enumerate() {
-            let tip = lane.tip.as_ref().filter(|_| t == theirs && who.champion == plan.enemy);
+            let tip = match who.champion { _ if t != theirs => None, c if c == plan.enemy => lane.tip.as_ref(), c if c == plan.partner => lane.partner.as_ref(), _ => None };
             if who.rank.is_empty() && who.form.is_empty() && who.fact.is_empty() && tip.is_none() { continue }
             // The upper row is measured on a real loading screen (25 December), the lower one fits what League puts around it.
             let (left, top) = (960.0 - (n as f32 * 390.0 - 6.0) / 2.0 + 390.0 * i as f32, if t == 0 { 37.0 } else { 740.0 });
@@ -176,7 +176,7 @@ pub mod tests {
         let p = |champion, rank: &str, form: &str, fact: &str| Player { champion, rank: rank.into(), form: form.into(), fact: fact.into() };
         let blue = vec![p(266, "Gold III", "Won 52% of 41", "Aatrox main"), p(64, "Silver I", "Won 5 of last 12", "Lost last 3"), p(103, "Gold II", "Won 55% of 88", "Ahri main"), p(222, "Platinum IV", "Won 54% of 150", "Won last 4"), p(412, "Gold IV", "Won 3 of last 7", "")];
         let red = vec![p(122, "Gold I", "Won 53% of 203", "Only plays Darius"), p(254, "Platinum III", "Won 51% of 64", "Vi main"), p(238, "Emerald IV", "Won 58% of 311", "Only plays Zed"), p(51, "Grandmaster", "Won 48% of 25", ""), p(267, "Unranked", "", "")];
-        ([blue, red], Plan { champion: 103, lane: "mid".into(), enemy: 238, foes: vec![122, 238], ..Default::default() }, Lane { tip: Some(("Hold your E".into(), "Until their W is used".into())), care: None })
+        ([blue, red], Plan { champion: 103, lane: "mid".into(), enemy: 238, foes: vec![122, 238], ..Default::default() }, Lane { tip: Some(("Hold your E".into(), "Until their W is used".into())), ..Default::default() })
     }
 
     fn says(p: &Piece) -> Vec<&str> { p.ops.iter().filter_map(|o| match o { Op::Text { say, .. } => Some(say.as_str()), _ => None }).collect() }
@@ -225,6 +225,11 @@ pub mod tests {
         assert_eq!((all[0].x, all[0].y, all[7].x, all[7].y), (249, 252, 834, 780));
         assert_eq!(says(&all[7]), ["Hold your E", "Until their W is used", "Emerald IV", "Won 58% of 311", "Only plays Zed"]);
         assert_eq!(says(&all[9]), ["Unranked"]);
+        // In the bot lane both of them get one, and the support's stays when the other isn't known.
+        let bot = Lane { partner: Some(("Dodge the bubble".into(), "Stand behind your wave".into())), ..lane.clone() };
+        let all = loading((1920.0, 1080.0), &teams, &Plan { partner: 267, enemy: 0, ..plan.clone() }, &bot);
+        assert_eq!(says(&all[9]), ["Dodge the bubble", "Stand behind your wave", "Unranked"]);
+        assert_eq!(says(&all[7]).len(), 3);
         // The same champion on both sides: the tip belongs to the other one.
         let mirror = [vec![Player { champion: 238, ..Default::default() }], vec![Player { champion: 238, ..Default::default() }, Player { champion: 122, ..Default::default() }]];
         let all = loading((1920.0, 1080.0), &mirror, &Plan { champion: 238, ..plan }, &lane);
