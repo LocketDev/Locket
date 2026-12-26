@@ -8,6 +8,8 @@ Only when `t3_thread_list` shows that thread isn't running may you take over: re
 
 | Thread | Doing | Files claimed | Since |
 |---|---|---|---|
+| Public release readiness (75c7eedd) | Signed releases, download, update notice, problem report, legal files. Leaves `engine.rs`, `draft.rs`, `ui/build.rs` and `src/game/` alone | `src/main.rs`, `src/win.rs`, `src/ui/mod.rs`, `src/ui/settings.rs`, `src/ui/home.rs`, `src/report.rs`, `src/update.rs`, `design/ui.js`, `design/ui.html`, `site/`, `tools/site-app.js`, `tools/notices.js`, `tools/release.js`, `.github/workflows/release.yml`, `.github/workflows/deploy-site.yml`, `.github/ISSUE_TEMPLATE/`, `README.md`, `LICENSE`, `assets/THIRD_PARTY_NOTICES.txt`, `docs/SHARING.md`, `docs/PIPELINE.md` | 26 Dec |
+| Pre-release feature gaps (da57f0a2) | Bot, support, jungle and autofill brought up to top and mid; Swiftplay from the lobby; League's own camp timers | `src/engine.rs`, `src/league/lcu.rs`, `src/advice/` (all but `duels`, `play`, `cards`), `src/game/`, `src/ui/build.rs`, `src/ui/draft.rs`, `src/ui/lane.rs`, `src/ui/demo.rs`, `design/overlay.js`, `tools/e2e/fake.js`, `tools/e2e/run.js`, `docs/SPEC.md` | 26 Dec |
 
 ## Next, in order
 

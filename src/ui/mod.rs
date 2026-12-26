@@ -83,6 +83,10 @@ pub struct State {
     /// Whether switching League to Borderless worked, once asked for.
     uncovered: Option<bool>,
     boot: bool,
+    /// The newer version that's out.
+    update: Option<String>,
+    /// Whether the report was copied, once asked for.
+    reported: Option<bool>,
     delete: Delete,
     /// The row to say who your lane opponent is, and the one to change your lane.
     ask_lane: bool,
@@ -118,7 +122,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         State {
             view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), wanted: RefCell::default(), art: RefCell::default(), told: RefCell::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", sel: 0, ban: 0,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, update: crate::update::known(&statics::dir()), reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", sel: 0, ban: 0,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, looks: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), demo: None, drawn: mpsc::channel(),
         }
     }
@@ -201,7 +205,15 @@ impl State {
         self.covered = self.is_covered();
     }
 
-    fn open_settings(&mut self) { (self.settings_open, self.boot, self.delete, self.covered) = (true, crate::win::starts_with_windows(), Delete::Idle, self.is_covered()) }
+    fn open_settings(&mut self) { (self.settings_open, self.boot, self.delete, self.reported, self.covered) = (true, crate::win::starts_with_windows(), Delete::Idle, None, self.is_covered()) }
+
+    pub fn newer(&mut self, version: String) { (self.update, self.news) = (Some(version), self.news + 1) }
+
+    /// Copy what's needed to find a problem and open the page to paste it in. The player reads it before it goes anywhere.
+    fn report(&mut self, tx: &mut Tx) {
+        tx.copy_then(crate::report::text(&self.view, &self.settings, self.update.as_deref()), |s: &mut State, done, _| s.reported = Some(done.is_ok()));
+        open(tx, "report");
+    }
 
     fn push_settings(&mut self) { match &self.engine { Some(e) => e.set_settings(self.settings), None => self.settings.save() } }
 
@@ -502,6 +514,9 @@ const COVERED: &str = "Set League to Borderless window mode so hexlite can show 
 const SWITCH: &str = "hexlite can't show over full-screen League";
 const SWITCHED: &str = "League will use Borderless from your next game";
 
+/// A page of our website, in the browser.
+fn open(tx: &mut Tx, page: &str) { let _ = tx.open_url(&format!("{}{page}", crate::update::SITE)); }
+
 fn use_borderless() -> El { text_button("borderless", "Use Borderless", |s, _| s.uncover()) }
 
 /// What went wrong or can't be done, in one line under the top. When all is well there's nothing to say.
@@ -509,6 +524,8 @@ fn notice(s: &State) -> Option<El> {
     let v = &s.view;
     let here = s.settings.show && matches!(s.screen(), Screen::Home | Screen::Build) && v.look != Look::Browse;
     let ask = here && s.can_uncover();
+    // Not while picking: there's no time for it then.
+    let newer = s.update.as_ref().filter(|_| matches!(s.screen(), Screen::Home | Screen::Build | Screen::Settings) && v.look != Look::Browse);
     let words = match &v.note {
         // An old build says so by itself, under your champion's name.
         Some((false, n)) if v.build.is_none() || build::old_age(n).is_none() => n.replace("OP.GG", "The build server"),
@@ -516,18 +533,21 @@ fn notice(s: &State) -> Option<El> {
         Some((true, n)) if kept(s) && n.contains(KEPT) => KEPT.into(),
         _ if v.phase == Phase::Select && v.mode.is_empty() => "No builds for this game mode".into(),
         _ if here && s.uncovered == Some(true) => SWITCHED.into(),
+        _ if let Some(n) = newer => format!("hexlite {n} is out"),
         _ if here && s.covered && v.phase != Phase::Select => if ask { SWITCH } else { COVERED }.into(),
         _ => return None,
     };
     let ours = words == SWITCH;
-    let fine = words == KEPT;
+    let fine = words == KEPT || newer.is_some_and(|n| words == format!("hexlite {n} is out"));
+    // Also beside a failed import: after a patch, an old copy is the likeliest reason.
+    let update = newer.is_some() && (fine && words != KEPT || matches!(v.note, Some((false, _))));
     // Also beside something that went wrong: the runes don't have to wait for that.
     let again = kept(s) && words.contains(KEPT);
     let bad = if v.mode.is_empty() || fine { dim() } else { bad() };
     // On these two it's as high as the window's own buttons.
     let aside = if matches!(s.screen(), Screen::Settings | Screen::Find) { s.buttons.get() } else { 0.0 };
     Some(row().w_full().min_h(26.0).mb(14.0).pr(aside).gap(10.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(bad)).child(label(words, 14.0, 500.0, bad).wrap().max_lines(3).grow(1.0).min_w(0.0))
-        .children((ask && ours).then(use_borderless)).children(again.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
+        .children((ask && ours).then(use_borderless)).children(update.then(|| text_button("update", "Get the update", |_, tx| open(tx, "")))).children(again.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
 }
 
 /// Whether an import could have left the player's own runes alone just now.

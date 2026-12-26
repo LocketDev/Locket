@@ -92,6 +92,9 @@ pub fn starts_with_windows() -> bool { command().is_some_and(|c| started(RUN, "h
 /// Start in the tray when the user logs in, or no longer.
 pub fn start_with_windows(on: bool) -> bool { let c = command(); if on { c.is_some_and(|c| start(RUN, "hexlite", Some(&c))) } else { start(RUN, "hexlite", None) } }
 
+/// After an update the new file is often somewhere else. Windows then starts the one opened last, not the old one.
+pub fn keep_starting() { if !test() && !cfg!(debug_assertions) && started(RUN, "hexlite").is_some() && !starts_with_windows() { start_with_windows(true); } }
+
 fn command() -> Option<String> { Some(format!("\"{}\" --tray", std::env::current_exe().ok()?.display())) }
 
 fn started(key: &str, name: &str) -> Option<String> {
@@ -109,6 +112,18 @@ fn start(key: &str, name: &str, command: Option<&str>) -> bool {
         Some(c) => RegSetKeyValueW(USER, key.as_ptr(), name.as_ptr(), 1, c.as_ptr(), c.len() as u32 * 2) == 0,
         None => matches!(RegDeleteKeyValueW(USER, key.as_ptr(), name.as_ptr()), 0 | 2),
     } }
+}
+
+#[link(name = "ntdll")]
+unsafe extern "system" { fn RtlGetVersion(info: *mut [u32; 69]) -> i32; }
+
+/// `10.0.26200`: what Windows really is, which it doesn't tell every program that asks the usual way.
+pub fn version() -> String {
+    let mut v = [0; 69];
+    v[0] = size_of_val(&v) as u32;
+    // SAFETY: OSVERSIONINFOW is five numbers and 128 letters of two bytes, 276 bytes in all, and starts with its size.
+    unsafe { RtlGetVersion(&mut v); }
+    format!("{}.{}.{}", v[1], v[2], v[3])
 }
 
 /// Below-normal priority and efficiency mode: the game always goes first.
@@ -137,5 +152,6 @@ mod tests {
         assert_eq!(started(key, name).as_deref(), Some("\"C:\\Program Files\\hexlite.exe\" --tray"));
         assert!(start(key, name, None) && start(key, name, None), "off twice is fine");
         assert_eq!(started(key, name), None);
+        assert!(version().starts_with("10.0."), "{}", version());
     }
 }

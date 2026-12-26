@@ -1,11 +1,11 @@
 //! What goes into League, whose builds, and when hexlite shows itself.
 
 use super::kit::*;
-use super::{Delete, State, use_borderless};
+use super::{Delete, State, open, use_borderless};
 use crate::engine::Rank;
-use rune::{El, col, el, row};
+use rune::{El, Tx, col, el, row};
 
-const LEGAL: &str = "hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.";
+const LEGAL: &str = "hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. OP.GG doesn't endorse hexlite either.";
 const RANKS: [(&str, &str); 3] = [("emerald", "Emerald+"), ("mine", "My rank"), ("all", "All ranks")];
 
 pub fn view(s: &State) -> El {
@@ -26,10 +26,23 @@ pub fn view(s: &State) -> El {
     let half = |all: Vec<El>| col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(20.0).children(all);
     let page = col().w_full().gap(20.0).child(row().items_center().gap(12.0).child(back_button(State::back)).child(label("Settings", 26.0, 600.0, ink())));
     let page = page.child(row().w_full().items_start().gap(28.0).child(half(vec![into, rank])).child(half(vec![show, history])));
+    let said = match s.reported { None => "Closing the window keeps it in the tray", Some(true) => "Copied. Paste it on the page that opened", Some(false) => "Couldn't copy the report" };
     let about = row().w_full().items_center().gap(12.0).child(mark(s, "logo", 34.0))
-        .child(col().grow(1.0).min_w(0.0).gap(1.0).child(label(concat!("hexlite ", env!("CARGO_PKG_VERSION")), 15.0, 600.0, ink())).child(label("Closing the window keeps it in the tray", 13.0, 400.0, dim()).max_lines(1)))
+        .child(col().grow(1.0).min_w(0.0).gap(1.0).child(label(concat!("hexlite ", env!("CARGO_PKG_VERSION")), 15.0, 600.0, ink())).child(label(said, 13.0, 400.0, dim()).max_lines(1)))
+        .child(text_button("report", "Report a problem", |s, tx| s.report(tx)))
         .child(text_button("quit", "Quit hexlite", |_, tx| tx.quit()));
-    page.child(about).child(label(LEGAL, 12.0, 400.0, dim()).wrap().w_full())
+    let links = row().gap(16.0).child(link("op.gg", "Builds by OP.GG", |tx| { let _ = tx.open_url("https://op.gg"); })).child(link("privacy", "Privacy", |tx| open(tx, "privacy"))).child(link("licences", "Licences", licences));
+    page.child(about).child(col().w_full().gap(6.0).child(links).child(label(LEGAL, 12.0, 400.0, dim()).wrap().w_full()))
+}
+
+fn link(key: &'static str, name: &'static str, press: fn(&mut Tx)) -> El {
+    button(row(), key, name).role("link").radius(4.0).hover_brightness(1.3).on_press(move |_: &mut State, tx: &mut Tx| press(tx)).child(label(name, 13.0, 500.0, theme().text_secondary))
+}
+
+/// The licences come with the exe, as they ask, and are read in whatever opens text files.
+fn licences(tx: &mut Tx) {
+    let file = crate::statics::dir().join("THIRD_PARTY_NOTICES.txt");
+    if crate::cache::write(&file, include_str!("../../assets/THIRD_PARTY_NOTICES.txt")).is_ok() { let _ = tx.open_path(&file); }
 }
 
 fn rows(all: Vec<El>) -> El {

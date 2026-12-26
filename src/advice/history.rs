@@ -1,6 +1,6 @@
 //! Your own results, kept on this PC only (F10). Never any player's name.
 
-use crate::cache;
+use crate::{cache, draft};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::ErrorKind;
@@ -8,7 +8,12 @@ use std::path::{Path, PathBuf};
 
 /// One finished game. `id` is League's number for it, so that none is counted twice.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Game { pub id: i64, pub at: u64, pub champion: i64, pub lane: String, /** 0 when unknown. */ pub enemy: i64, pub won: bool, /** The keystone played, 0 when unknown. */ pub keystone: i64, pub patch: String, /** Who killed you before the lanes broke up; `None` when the panel wasn't there to see it. */ pub early: Option<Vec<i64>>, /** Kills, deaths and assists. */ pub score: Option<[i64; 3]>, /** Minions a minute. */ pub cs: Option<f64>, /** What you carried at the end, in League's order and without the ward. */ pub items: Vec<i64>, pub minutes: Option<i64>, /** The first big item and the second you had it; `None` when the panel wasn't there to see it. */ pub first: Option<(i64, i64)> }
+pub struct Game { pub id: i64, pub at: u64, pub champion: i64, pub lane: String, /** 0 when unknown. */ pub enemy: i64, /** In a bot lane, the other one there. 0 when unknown. */ pub partner: i64, pub won: bool, /** The keystone played, 0 when unknown. */ pub keystone: i64, pub patch: String, /** Who killed you before the lanes broke up; `None` when the panel wasn't there to see it. */ pub early: Option<Vec<i64>>, /** Kills, deaths and assists. */ pub score: Option<[i64; 3]>, /** Minions a minute. */ pub cs: Option<f64>, /** What you carried at the end, in League's order and without the ward. */ pub items: Vec<i64>, pub minutes: Option<i64>, /** The first big item and the second you had it; `None` when the panel wasn't there to see it. */ pub first: Option<(i64, i64)> }
+
+impl Game {
+    /// They stood across from you in your lane.
+    fn faced(&self, champion: i64) -> bool { champion > 0 && (self.enemy == champion || self.partner == champion) }
+}
 
 /// Someone who mostly beats you, and what you play into them.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +34,7 @@ fn parse(v: &Value) -> Option<Game> {
         champion: v["champion"].as_i64()?,
         lane: v["lane"].as_str()?.into(),
         enemy: v["enemy"].as_i64()?,
+        partner: v["partner"].as_i64().unwrap_or(0),
         won: v["won"].as_bool()?,
         keystone: v["keystone"].as_i64()?,
         patch: v["patch"].as_str()?.into(),
@@ -46,7 +52,7 @@ fn parse(v: &Value) -> Option<Game> {
 pub fn first(v: &Value) -> Option<(i64, i64)> { Some((v[0].as_i64()?, v[1].as_i64()?)) }
 
 fn value(g: &Game) -> Value {
-    json!({"id": g.id, "at": g.at, "champion": g.champion, "lane": g.lane, "enemy": g.enemy, "won": g.won, "keystone": g.keystone, "patch": g.patch, "early": g.early, "score": g.score, "cs": g.cs, "items": g.items, "minutes": g.minutes, "first": g.first})
+    json!({"id": g.id, "at": g.at, "champion": g.champion, "lane": g.lane, "enemy": g.enemy, "partner": g.partner, "won": g.won, "keystone": g.keystone, "patch": g.patch, "early": g.early, "score": g.score, "cs": g.cs, "items": g.items, "minutes": g.minutes, "first": g.first})
 }
 
 pub fn load(home: &Path) -> Vec<Game> {
@@ -103,7 +109,7 @@ pub fn usual_first(games: &[Game]) -> HashMap<String, i64> {
 
 /// Who beats you in any lane, the worst first. Once is bad luck.
 pub fn beats(games: &[Game]) -> Vec<Beat> {
-    let mut all: Vec<Beat> = crate::draft::LANES.iter().flat_map(|lane| beaten_by(games, lane).into_iter().filter(|b| b.1 >= 2 && b.1 * 2 > b.2).map(|(enemy, lost, n)| {
+    let mut all: Vec<Beat> = crate::draft::LANES.iter().flat_map(|lane| lost_to(games, lane, |g| [g.enemy, 0]).into_iter().filter(|b| b.1 >= 2 && b.1 * 2 > b.2).map(|(enemy, lost, n)| {
         let mut with: Vec<(i64, usize)> = vec![];
         for g in games.iter().filter(|g| g.enemy == enemy && g.lane == *lane) { match with.iter_mut().find(|w| w.0 == g.champion) { Some(w) => w.1 += 1, None => with.push((g.champion, 1)) } }
         Beat { enemy, lane: lane.to_string(), lost, games: n, with: with.into_iter().max_by_key(|w| w.1).map_or(0, |w| w.0) }
@@ -112,13 +118,17 @@ pub fn beats(games: &[Game]) -> Vec<Beat> {
     all
 }
 
-/// Enemy laners in this lane who have beaten the player, worst first.
-pub fn beaten_by(games: &[Game], lane: &str) -> Vec<(i64, u32, u32)> {
+/// Enemies in this lane who have beaten the player, worst first. A bot lane has two of them.
+pub fn beaten_by(games: &[Game], lane: &str) -> Vec<(i64, u32, u32)> { lost_to(games, lane, |g| [g.enemy, g.partner]) }
+
+fn lost_to(games: &[Game], lane: &str, who: impl Fn(&Game) -> [i64; 2]) -> Vec<(i64, u32, u32)> {
     let mut out: Vec<(i64, u32, u32)> = vec![];
-    for g in games.iter().filter(|g| g.lane == lane && g.enemy != 0) {
-        match out.iter_mut().find(|e| e.0 == g.enemy) {
-            Some(e) => { e.2 += 1; if !g.won { e.1 += 1 } }
-            None => out.push((g.enemy, u32::from(!g.won), 1)),
+    for g in games.iter().filter(|g| g.lane == lane) {
+        for enemy in who(g).into_iter().filter(|c| *c != 0) {
+            match out.iter_mut().find(|e| e.0 == enemy) {
+                Some(e) => { e.2 += 1; if !g.won { e.1 += 1 } }
+                None => out.push((enemy, u32::from(!g.won), 1)),
+            }
         }
     }
     out.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.cmp(&b.2)).then(a.0.cmp(&b.0)));
@@ -127,22 +137,23 @@ pub fn beaten_by(games: &[Game], lane: &str) -> Vec<(i64, u32, u32)> {
 
 /// An enemy who kills you early: how often per game, and how often others in the same place do.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Killer { pub champion: i64, /** Your lane opponent, and not someone passing by. */ pub laner: bool, pub deaths: f64, pub usual: f64, pub games: usize }
+pub struct Killer { pub champion: i64, /** From your lane, and not someone passing by. */ pub laner: bool, pub deaths: f64, pub usual: f64, pub games: usize }
 
 /// Who stands out from your usual game, the worst first. Dying early to everyone says nothing about one champion.
 pub fn killers(games: &[Game], lane: &str) -> Vec<Killer> {
     let seen: Vec<(&Game, &Vec<i64>)> = games.iter().filter(|g| g.lane == lane).filter_map(|g| Some((g, g.early.as_ref()?))).collect();
     let by = |early: &[i64], c: i64| early.iter().filter(|k| **k == c).count() as f64;
     let mean = |v: Vec<f64>| if v.is_empty() { 0.0 } else { v.iter().sum::<f64>() / v.len() as f64 };
-    let mut names: Vec<i64> = seen.iter().flat_map(|(g, e)| e.iter().copied().chain([g.enemy])).filter(|c| *c > 0).collect();
+    let mut names: Vec<i64> = seen.iter().flat_map(|(g, e)| e.iter().copied().chain([g.enemy, g.partner])).filter(|c| *c > 0).collect();
     names.sort_unstable();
     names.dedup();
     let mut out: Vec<Killer> = names.iter().flat_map(|&c| {
-        let (lost, other): (Vec<_>, Vec<_>) = seen.iter().filter(|(g, _)| g.enemy > 0).partition(|(g, _)| g.enemy == c);
-        let lane = Killer { champion: c, laner: true, games: lost.len(), deaths: mean(lost.iter().map(|(_, e)| by(e, c)).collect()), usual: mean(other.iter().map(|(g, e)| by(e, g.enemy)).collect()) };
+        let (lost, other): (Vec<_>, Vec<_>) = seen.iter().filter(|(g, _)| g.enemy > 0).partition(|(g, _)| g.faced(c));
+        // Of two in the lane, the worse one is what you're used to.
+        let lane = Killer { champion: c, laner: true, games: lost.len(), deaths: mean(lost.iter().map(|(_, e)| by(e, c)).collect()), usual: mean(other.iter().map(|(g, e)| by(e, g.enemy).max(if g.partner > 0 { by(e, g.partner) } else { 0.0 })).collect()) };
         // Whether they were in the other games isn't saved, so only games with a gank can count.
-        let ganked: Vec<_> = seen.iter().filter(|(g, e)| g.enemy != c && e.contains(&c)).collect();
-        let calm = seen.iter().filter(|(g, e)| g.enemy == c || !e.contains(&c)).map(|(g, e)| e.iter().filter(|k| **k != g.enemy).count() as f64).collect();
+        let ganked: Vec<_> = seen.iter().filter(|(g, e)| !g.faced(c) && e.contains(&c)).collect();
+        let calm = seen.iter().filter(|(g, e)| g.faced(c) || !e.contains(&c)).map(|(g, e)| e.iter().filter(|k| !g.faced(**k)).count() as f64).collect();
         [lane, Killer { champion: c, laner: false, games: ganked.len(), deaths: mean(ganked.iter().map(|(_, e)| by(e, c)).collect()), usual: mean(calm) }]
     }).filter(|k| k.games >= 2 && k.deaths >= k.usual + 1.0).collect();
     out.sort_by(|a, b| (b.deaths - b.usual).total_cmp(&(a.deaths - a.usual)).then(a.champion.cmp(&b.champion)));
@@ -184,19 +195,19 @@ pub fn finished(stats: &Value, lane: &str, laner: i64, keystone: i64, patch: &st
     let won = ours["isWinningTeam"].as_bool()?; // Not said is not lost.
     let lane = pos_lane(me["detectedTeamPosition"].as_str().unwrap_or("")).unwrap_or(lane);
     let theirs = teams.iter().find(|t| t["isPlayerTeam"].as_bool() == Some(false));
-    let enemy = theirs.map_or(0, |t| {
-        let players = t["players"].as_array().map_or(&[][..], |p| p);
+    let players = theirs.and_then(|t| t["players"].as_array()).map_or(&[][..], |p| p);
+    let only = |lane: &str| {
         let same: Vec<i64> = players.iter().filter(|p| pos_lane(p["detectedTeamPosition"].as_str().unwrap_or("")) == Some(lane)).filter_map(|p| p["championId"].as_i64()).filter(|&c| c != 0).collect();
-        if same.len() == 1 { same[0] }
-        else if laner != 0 && players.iter().any(|p| p["championId"].as_i64() == Some(laner)) { laner }
-        else { 0 }
-    });
+        (same.len() == 1).then(|| same[0])
+    };
+    let enemy = only(lane).or_else(|| (laner != 0 && players.iter().any(|p| p["championId"].as_i64() == Some(laner))).then_some(laner)).unwrap_or(0);
+    let partner = draft::lane(lane).and_then(draft::partner_lane).and_then(|l| only(draft::LANES[l])).filter(|p| *p != enemy).unwrap_or(0);
     let count = |k: &str| me["stats"][k].as_i64();
     let score = (|| Some([count("CHAMPIONS_KILLED")?, count("NUM_DEATHS")?, count("ASSISTS")?]))();
     let minutes = stats["gameLength"].as_f64().filter(|s| *s >= 60.0).map(|s| s / 60.0);
     let cs = count("MINIONS_KILLED").zip(minutes).map(|(n, m)| ((n + count("NEUTRAL_MINIONS_KILLED").unwrap_or(0)) as f64 / m * 10.0).round() / 10.0);
     let items = me["items"].as_array().into_iter().flatten().take(6).filter_map(Value::as_i64).filter(|i| *i > 0).collect();
-    Some(Game { id, at, champion, lane: lane.into(), enemy, won, keystone, patch: patch.into(), early: None, score, cs, items, minutes: minutes.map(|m| m as i64), first: None })
+    Some(Game { id, at, champion, lane: lane.into(), enemy, partner, won, keystone, patch: patch.into(), early: None, score, cs, items, minutes: minutes.map(|m| m as i64), first: None })
 }
 
 #[cfg(test)]
@@ -231,6 +242,19 @@ mod tests {
         add(&d, all[3].clone());
         assert_eq!(load(&d), [all[3].clone()]);
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn in_a_bot_lane_both_enemies_count_as_yours() {
+        const DRAVEN: i64 = 119;
+        const LEONA: i64 = 89;
+        let bot = |id, enemy, partner, killers: &[i64]| Game { partner, early: Some(killers.to_vec()), ..game(id, 222, enemy, "adc", false) };
+        let all = [bot(1, 51, 117, &[]), bot(2, 22, 16, &[]), bot(3, DRAVEN, LEONA, &[LEONA, LEONA]), bot(4, 51, LEONA, &[LEONA])];
+        let k = killers(&all, "adc");
+        assert_eq!((k.len(), k[0].champion, k[0].laner, k[0].games), (1, LEONA, true, 2), "she kills you from your lane, not as a gank");
+        assert_eq!(beaten_by(&all, "adc")[..2], [(51, 2, 2), (LEONA, 2, 2)]);
+        assert_eq!(beats(&all).iter().map(|b| b.enemy).collect::<Vec<_>>(), [51], "the home screen opens a lane, so only its opponent");
+        assert_eq!(parse(&value(&all[2])), Some(all[2].clone()));
     }
 
     #[test]
@@ -370,7 +394,7 @@ mod tests {
     fn finished_reads_the_result_and_never_names_anyone() {
         let d = cache::tests::home("history-finished");
         let g = finished(&eog(), "mid", 999, 8214, "16.24", 1_800_000_000).unwrap();
-        assert_eq!(g, Game { id: 747001, at: 1_800_000_000, champion: 266, lane: "mid".into(), enemy: 103, won: true, keystone: 8214, patch: "16.24".into(), early: None, score: Some([8, 3, 7]), cs: Some(7.4), items: vec![6692, 3047, 3071, 1036], minutes: Some(30), first: None });
+        assert_eq!(g, Game { id: 747001, at: 1_800_000_000, champion: 266, lane: "mid".into(), enemy: 103, partner: 0, won: true, keystone: 8214, patch: "16.24".into(), early: None, score: Some([8, 3, 7]), cs: Some(7.4), items: vec![6692, 3047, 3071, 1036], minutes: Some(30), first: None });
         let g = Game { first: Some((6692, 612)), ..g };
         assert!(add(&d, g.clone()));
         assert_eq!(load(&d), [g]);
@@ -399,6 +423,11 @@ mod tests {
         s["teams"][0]["players"][1]["detectedTeamPosition"] = json!("JUNGLE");
         let g = finished(&s, "top", 999, 0, "p", 1).unwrap();
         assert_eq!((g.lane.as_str(), g.enemy), ("support", 103));
+        assert_eq!(g.partner, 0, "nobody was seen in the bot lane");
+        let mut bot = s.clone();
+        bot["teams"][0]["players"][1]["detectedTeamPosition"] = json!("BOTTOM");
+        let g = finished(&bot, "top", 999, 0, "p", 1).unwrap();
+        assert_eq!((g.lane.as_str(), g.enemy, g.partner), ("support", 103, 81));
         s["localPlayer"]["detectedTeamPosition"] = json!("JUNGLE");
         let g = finished(&s, "top", 999, 0, "p", 1).unwrap();
         assert_eq!((g.lane.as_str(), g.enemy), ("jungle", 81));

@@ -13,7 +13,9 @@ mod league { pub mod cache; pub mod lcu; pub mod opgg; pub mod players; pub mod 
 /// The marks over the game.
 mod game { pub mod hud; pub mod live; pub mod overlay; pub mod panel; }
 mod engine;
+mod report;
 mod ui;
+mod update;
 mod win;
 
 use advice::{cards, counter, draft, duels, farm, history, matchup, picks, play, pool, power, styles};
@@ -61,11 +63,13 @@ fn tray(open: impl Fn() + Send + Sync + 'static, quit: impl Fn() + Send + Sync +
 fn watcher() {
     let Some(show) = win::ShowSignal::create() else { return };
     win::eco();
+    report::start("in the tray");
     let settings = Settings::load();
     let icon = tray(move || show.set(), move || { QUIT.store(true, SeqCst); show.set() });
     // With the popup on, the window it opens does the importing.
     let mine = if settings.popup { Settings { runes: false, items: false, spells: false, popup: true, ..settings } } else { settings };
     Engine::start(mine, true, move |v| {
+        report::seen(&v);
         overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), settings.hud);
         if settings.popup && v.phase == Phase::Select { show.set() }
     });
@@ -78,12 +82,15 @@ fn window() {
     rune::set_app_icon_resource(1);
     let app = ui::app();
     if !rune::is_headless() && !rune::single_instance(win::id()) { return }
+    // A picture of a screen isn't somebody using it.
+    if !rune::is_headless() { report::start("window"); win::keep_starting() }
     let handle = app.handle();
     app.on_ready(move |_| {
         let (open, quit, feed) = (handle.clone(), handle.clone(), handle.clone());
         let icon = tray(move || open.open(), move || { QUIT.store(true, SeqCst); quit.quit() });
         let (last, going) = (std::sync::Mutex::new(Phase::NoClient), AtomicBool::new(false));
         let engine = Engine::start(Settings::load(), true, move |v| {
+            report::seen(&v);
             let before = std::mem::replace(&mut *last.lock().unwrap_or_else(|p| p.into_inner()), v.phase);
             // A window opened during a game stays; one left over from champ select goes.
             if v.phase == Phase::Game && matches!(before, Phase::Select | Phase::Idle) { going.store(true, SeqCst); feed.close() }
@@ -92,7 +99,13 @@ fn window() {
             if v.phase == Phase::Select && before != Phase::Select && Settings::load().popup { win::raise() }
             feed.update(move |s, _| s.show(v));
         });
+        let (web, news) = (engine.web().clone(), handle.clone());
         handle.update(move |s, _| { s.engine = Some(engine); s.tray = icon });
+        // The window often opens for a pick with 30 seconds on the clock; the build goes first.
+        if !win::test() { std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(15));
+            if let Some(v) = update::check(&web, &statics::dir()) { news.update(move |s, _| s.newer(v)); }
+        }); }
     })
     .on_close(|_, _| if !QUIT.load(SeqCst) { rune::release_instance(); start("--tray") })
     .run();
