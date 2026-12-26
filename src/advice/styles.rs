@@ -196,6 +196,13 @@ pub fn popular(styles: &[Style], keystone: i64, core: &[i64]) -> Option<usize> {
     (0..styles.len()).rev().max_by_key(|&i| score(&styles[i]))
 }
 
+/// Games and wins with a style's runes. Nothing where both have the same page: that says nothing about either.
+pub fn won(styles: &[Style], name: &str) -> Option<(i64, i64)> {
+    let page = styles.iter().find(|s| s.name == name)?.page.as_ref()?;
+    let shared = styles.iter().any(|s| s.name != name && s.page.as_ref() == Some(page));
+    (!shared).then_some((page.games, page.wins))
+}
+
 /// What the player last chose for a champion and lane, so the next game starts with it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Chosen { Style(String), /** Keystone and second tree. */ Page(i64, i64) }
@@ -263,6 +270,16 @@ mod tests {
         let s = kayn("jungle");
         assert_eq!(popular(&s, 8128, &[6699, 3071, 6696]), Some(0));
         assert_eq!(popular(&s, 8010, &[6699, 3071, 6333]), Some(1));
+    }
+
+    #[test]
+    fn a_style_shows_its_own_games_or_none() {
+        let mut s = kayn("jungle");
+        assert_eq!((won(&s, "Blue"), won(&s, "Red")), (Some((949, 470)), Some((706, 350))));
+        s[1].page = s[0].page.clone();
+        assert_eq!((won(&s, "Blue"), won(&s, "Red")), (None, None), "the same runes for both");
+        s[1].page = None;
+        assert_eq!((won(&s, "Blue"), won(&s, "Red")), (Some((949, 470)), None));
     }
 
     /// One keystone whose players buy 3 twice as often and 1 hardly at all.

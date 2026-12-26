@@ -35,9 +35,12 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, tall: f32) -> (El, El
         None => under(lane_name(&v.ready[0].1)),
     };
     let few = v.recent.is_empty();
-    let champions = v.ready.iter().take(if few { 8 } else { 4 }).map(|(c, lane, _)| champion(s, room, st, *c, lane)).collect::<Vec<_>>();
+    let across = if room == Room::Full { 4 } else { 2 };
+    // All you added are there, in full lines.
+    let show = (v.added + 1).max(if few { 8 } else { 4 }).next_multiple_of(across);
+    let champions = v.ready.iter().take(show).map(|(c, lane, _)| champion(s, room, st, *c, lane)).collect::<Vec<_>>();
     let mut page = page;
-    if !champions.is_empty() { page = page.child(group("Your champions", columns(champions, if room == Room::Full { 4 } else { 2 }, GAP))) }
+    if !champions.is_empty() { page = page.child(group("Your champions", columns(champions, across, GAP))) }
     let beats = v.you.beats.iter().take(2).map(|b| beat(s, room, st, b)).collect::<Vec<_>>();
     if !beats.is_empty() { page = page.child(group("Who beats you", columns(beats, 2, GAP))) }
     if !few { page = page.child(group("Last games", col().w_full().gap(GAP).children(v.recent.iter().take(5).map(|g| game(s, room, st, g)).collect::<Vec<_>>()))) }

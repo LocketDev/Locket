@@ -27,7 +27,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f3
     if v.mode == "ranked" && (s.ask_lane || v.pick.position.is_empty() && v.look == Look::No) { top = top.child(lane_tabs(s, here(v), State::set_lane)) }
     top = top.children(two(s, st)).children(timers(s)).children(bench(s));
     // Until it's clear who's in your lane, the enemies are at the top.
-    let foes = lane::foes(s, 28.0).filter(|_| s.enemy() > 0);
+    let foes = lane::foes(s, 28.0, 0.0).filter(|_| s.enemy() > 0);
     let Some(b) = b else {
         // The page's shape, still, so nothing jumps while a slow connection answers.
         let blank = |h: f32| el().w_full().h(h).radius(12.0).fill(track());
@@ -66,7 +66,7 @@ fn head(s: &State, st: &Statics, b: Option<&Build>, room: Room, width: f32, tall
     let v = &s.view;
     let me = v.pick.champion;
     let back = |e: El| match v.look {
-        Look::Browse => e.child(back_button(State::back).absolute(10.0, 7.0)),
+        Look::Browse => e.child(back_button(State::back).absolute(10.0, 7.0)).children(s.is_mine().map(|on| star(on, move |s| if let Some(e) = &s.engine { e.keep(!on) }).absolute(50.0, 7.0))),
         Look::Lobby => e.child(back_button(|s: &mut State| if let Some(e) = &s.engine { e.leave() }).absolute(10.0, 7.0)),
         _ => e,
     };
@@ -111,7 +111,7 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
         }
     }
     let right = versus.map_or_else(el, |e| lane::foe_name(s, st, e.enemy, room));
-    Top { say, under, left, right, curve, foot: if foe > 0 { None } else if !v.advice.chances.is_empty() { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }) } else if v.advice.partner.is_some() { lane::partner(s, st, "Facing") } else if v.phase == Phase::Select { None } else { lane::hardest(s, me, room) } }
+    Top { say, under, left, right, curve, over: None, foot: if foe > 0 { None } else if !v.advice.chances.is_empty() { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }, 0.0) } else if v.advice.partner.is_some() { lane::partner(s, st, "Facing") } else if v.phase == Phase::Select { None } else { lane::hardest(s, me, room) } }
 }
 
 /// It worked: a tick, with what went into League on hover. What went wrong has a line of its own.

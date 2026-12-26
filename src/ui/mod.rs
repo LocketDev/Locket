@@ -19,7 +19,7 @@ use crate::engine::{Draft, Engine, KEPT, Look, Phase, Settings, Step, View};
 use crate::styles::{self, Style};
 use crate::words::{self, Told, What};
 use crate::duels::{self, Answer};
-use crate::{play, riot, statics};
+use crate::{panel, play, riot, statics};
 use kit::*;
 use rune::{App, AppSpec, CpuFirst, Cx, El, Image, ImageCache, Key, KeyEvent, Pixels, Titlebar, Tx, WakeKey, Waker, col, el, row};
 use std::cell::{Cell, RefCell};
@@ -245,11 +245,14 @@ impl State {
 
     /// The same from the search: in the lane listed there if it's played in it, else in its own.
     fn open(&mut self, champion: i64) {
-        let games = self.view.lanes.as_ref().and_then(|l| l.0.get(&champion).copied()).unwrap_or_default();
-        let all = games.iter().map(|g| g.0).sum::<i64>();
-        let listed = crate::draft::lane(self.find_lane).is_some_and(|l| games[l].0 * 10 >= all.max(1));
-        let main = (0..5).max_by_key(|&l| games[l].0).filter(|_| all > 0).map_or("", |l| crate::draft::LANES[l]);
-        self.browse(champion, if listed { self.find_lane } else { main }, 0)
+        let lane = self.view.lanes.as_ref().and_then(|l| l.usual(champion, crate::draft::lane(self.find_lane))).map_or("", |u| crate::draft::LANES[u.0]);
+        self.browse(champion, lane, 0)
+    }
+
+    /// Whether the champion being looked up is one of yours in this lane. `None` until its lane is known.
+    fn is_mine(&self) -> Option<bool> {
+        let v = &self.view;
+        (v.look == Look::Browse && v.pick.champion > 0 && !v.position.is_empty()).then(|| v.ready.iter().any(|r| r.0 == v.pick.champion && r.1 == v.position))
     }
 
     /// The champion being looked up, against somebody else.
@@ -520,7 +523,7 @@ pub fn app() -> App<State> {
         poll: Some(poll),
         on_key: Some(key),
         min_size: Some((600.0, 440.0)),
-        fonts: &[include_bytes!("../../assets/Barlow-Regular.ttf"), include_bytes!("../../assets/Barlow-Medium.ttf"), include_bytes!("../../assets/Barlow-SemiBold.ttf")],
+        fonts: &panel::BARLOW,
         families: ("Barlow", "ui-monospace"),
         #[cfg(feature = "dev")]
         scenes: demo::SCENES,

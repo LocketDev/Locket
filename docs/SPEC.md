@@ -26,12 +26,6 @@ It's for a player with a small champion pool, on a low-end machine, in any lane.
 
 ## 2. Not built, and turned down
 
-**Wanted by the user, not built:**
-
-- Add or remove champions of your own.
-- The enemy team's damage beside "Your team" on the pick screen. Today it only decides item reasons (F7).
-- Win rate on the cards of a build style, and a champion's usual win rate on hover.
-
 **Later, if it proves worth it:**
 
 - **Patch day:** a new matchup table is thin. Blend in last patch's at a lower weight until it fills up. First check on a patch day whether OP.GG's table already covers more than one patch.
@@ -53,6 +47,7 @@ into games. A pick counts for half after a month, and one recent game outweighs 
 
 - **Fetched ahead:** builds for the top ten that are a day old, from an older patch or missing, with a matchup guide each, and guides against four common enemies for the
   first three. One at a time, only between games. It stops for champ select, a game or an error, then rests for half an hour.
+- **Your own say:** the star on a champion you look up adds it to yours in that lane, or takes it off, until you press it again. Added ones come right after your favourite, all show on the first screen, and they're fetched ahead like the rest.
 - **Your lane:** when League assigns none, the one you usually play that champion in, else OP.GG's most popular one.
 - The first screen shows your champions, who beats you and your last games. Press a champion to look up its build; nothing is imported.
 
@@ -216,7 +211,7 @@ Runes, items and spells to import; whether hexlite shows itself in champ select 
 
 ### F12. Whole-team view
 
-The damage your team deals shows on the pick screen, and a champion of yours that can take hits is marked when nobody else on your team can.
+The pick screen shows both teams at the top, one row under the other: the faces, you among yours, and how many of them deal physical and magic damage. A champion of yours that can take hits is marked when nobody else on your team can.
 Damage mix makes little difference between 20% and 80% physical, so it never changes the order.
 
 ### F13. Choice of rank
@@ -231,6 +226,7 @@ Damage mix makes little difference between 20% and 80% physical, so it never cha
 The moment: you lock in Kayn and want Red, but the popular build is Blue, or a mix of both.
 
 - Eight champions with two real ways to play get two buttons: Kayn, Shaco, Varus, Vayne, Udyr, Nocturne, Miss Fortune and Malphite. One click changes runes, items and boots together.
+  Each shows how often its runes win, unless both ways use the same page.
 - All 173 were screened and 21 checked in top players' games. **Left out:** Katarina, Galio, Volibear and Swain (unclear); Senna, Ashe, Ekko, Pantheon, Jarvan and Seraphine only looked split. AP Malphite is thin (14 games).
 - What belongs to a style is a list in `styles.rs`, checked by a person on big patches. Buying order and rune pages come from the matchup guide.
 - **Everyone else** has OP.GG's two or three most-used rune pages, and the items follow the page where players clearly buy something else with that keystone. Each card then shows the item that tells it apart.
@@ -272,10 +268,10 @@ drawing from inside League is what cheats do.
 **Moment:** picking ("do I want a late champion here?"), locked in, and in game ("do I fight now or wait?").
 
 - Each champion has a strength from 1 to 5 for early, mid and late, the levels or items it jumps at, and a plan of a few words, in `src/advice/power.txt`.
-- Against a known enemy it's one curve over levels 1 to 18 between the two champions: green and high where you're stronger, red and low where they are, grey where it's even. The only marks are the levels where it turns. The lane's win rate moves the early part.
+- Against a known enemy it's one curve over levels 1 to 18 between the two champions: green and high where you're stronger, red and low where they are, grey where it's even, with a dotted line for even. The only marks are the levels where it turns: a dotted line down to "Level 6", and about the minute it comes in your lane (`power::minute`: worked out from League's waves and experience, not measured; level 6 is 5 minutes in mid and 7 in bot). The lane's win rate moves the early part.
 - One line says what to do: "Play safe until level 9". For a jungler: "Avoid them until level 9".
 - While picking, each of your champions has a small curve of its own against this enemy.
-- **It's judgement, not a statistic,** so the curve has no scale and the screen never shows a number for it.
+- **It's judgement, not a statistic,** so the curve has no scale for strength and the screen never shows a number for it.
 
 ## 5. Game modes
 
@@ -334,7 +330,7 @@ In `%LOCALAPPDATA%\hexlite`:
 | Names and item types, reduced to needed fields | Until the next patch | Two patches |
 | Icons | Forever | None yet: 8 MB after a few days |
 | Picks (`picks.json`: champion, lane, time) | Forever | Last 300 |
-| Results (`history.json`, F10), chosen styles, settings | Forever | – |
+| Results (`history.json`, F10), chosen styles, champions added or taken off (`own.json`), settings | Forever | – |
 | Log (`log.txt`: starts, imports, failures) | – | 64 KB |
 
 - Old data still works when OP.GG doesn't answer; it's labelled, not hidden. The last complete patch stays until the new one is fully saved.
@@ -381,7 +377,8 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=1 ./x.cmd 
 - **Items are one thing, like Blitz:** one list in buying order.
 - **No screen is ever just empty.** While something loads or is missing, it shows what is known and says what's coming.
 - **Colour is never the only signal.** Verdicts always have a word.
-- **Hover** any item, rune, spell or ability, everywhere, for its name, price or cooldown, stats and what it does, in Riot's words for the patch.
+- **Hover** any item, rune, spell or ability, everywhere, for its name, price or cooldown, stats and what it does, in Riot's words for the patch, with what each word changes coloured as in the game.
+- **Hover a champion's face** for how often it usually wins, in this lane or else its main one, and in how many games. Not in ARAM.
 - **Keyboard:** Tab reaches everything, Enter activates, and 1–3 switches builds.
 - **The look:** neutral dark greys, Barlow, champion art at the top, white for what matters. Green and red only mean good and bad. Over the game it's League's own look (F16).
 - **No title bar:** the art runs to the top edge, with Windows' own three buttons on it. That line moves the window and holds search and settings.

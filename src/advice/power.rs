@@ -126,6 +126,28 @@ pub fn light(c: &Curve) -> Light {
     Light { y: soft.map(|v| 0.5 - 0.5 * v.signum() * (v.abs() / most).powf(0.8)), whose: std::array::from_fn(|i| mix(&whose, i, 1.2)), turns: words(&sides).1 }
 }
 
+/// About the minute a level comes in this lane, or none without a lane. It's an estimate: how many whole waves a level takes alone
+/// or shared by two (League's wiki, patch 26.1), when that wave leaves the base, and a moment to walk and die.
+pub fn minute(level: i32, lane: &str) -> Option<i32> {
+    const ALONE: [i32; 17] = [2, 3, 4, 6, 9, 11, 14, 18, 21, 25, 30, 34, 39, 45, 49, 54, 60];
+    const SHARED: [i32; 17] = [2, 4, 6, 9, 13, 16, 21, 26, 31, 37, 43, 49, 55, 62, 69, 76, 84];
+    let i = usize::try_from(level - 2).ok()?;
+    let (alone, shared) = (*ALONE.get(i)?, SHARED[i]);
+    let n = match lane {
+        "mid" => alone,
+        // Their quest gives experience, about when the lane ends.
+        "top" => alone - if level >= 12 { 3 } else { 0 },
+        // Once the lane ends, about 14 minutes in, they take waves alone.
+        "adc" => shared.min(alone + 9),
+        "support" => shared,
+        // Camps aren't waves, but a full clear and level 6 come about halfway between the two.
+        "jungle" => (alone + shared) / 2,
+        _ => return None,
+    };
+    // One every 30 seconds from 0:30, and every 25 from 14:00.
+    Some((n * 30 - (n - 28).max(0) * 5 + 45 + 30) / 60)
+}
+
 /// A curve's value at any level.
 pub fn at(c: &Curve, level: f32) -> f32 {
     let i = ((level - 1.0) * 2.0).clamp(0.0, 34.0);
@@ -204,6 +226,14 @@ mod tests {
         assert!(say(122).starts_with("Win before level"), "Darius: {}", say(122));
         assert!(say(45).starts_with("Play safe until level"), "Veigar: {}", say(45));
         for i in 0..35 { let sum: f32 = all().values().map(|p| curve(p, None, 0.0)[i]).sum(); assert!((sum / all().len() as f32).abs() < 0.01) }
+    }
+
+    #[test]
+    fn each_lane_gets_its_levels_at_its_own_time() {
+        let at = |lane| [4, 6, 11, 16].map(|l| minute(l, lane).unwrap());
+        assert_eq!([at("mid"), at("top"), at("jungle"), at("adc"), at("support")], [[3, 5, 13, 24], [3, 5, 13, 22], [3, 6, 16, 28], [4, 7, 17, 27], [4, 7, 19, 32]]);
+        for lane in ["top", "jungle", "mid", "adc", "support"] { assert!((3..=18).all(|l| minute(l, lane) >= minute(l - 1, lane)), "{lane}") }
+        assert!(minute(6, "").is_none() && minute(1, "mid").is_none() && minute(19, "mid").is_none());
     }
 
     #[test]

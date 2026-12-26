@@ -4,6 +4,7 @@ use super::kit::*;
 use super::lane::{self, TOO_FEW, Top, curve_of, odds, percent, spark, verdict};
 use super::tip::about;
 use super::{State, build, home};
+use crate::counter::Team;
 use crate::engine::{Look, View};
 use crate::history::Record;
 use crate::opgg::Build;
@@ -55,10 +56,13 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
     let list = b.as_deref().map(|b| build::order(s, me, b));
     let need = rows_high(known.len().min(5)).max(HEAD + ROW + GAP + b.as_deref().zip(list.as_ref()).map_or(0.0, |(b, l)| build::list_high(st, b, l, true, 6)));
     let head = face(s, st, room, full, grow(need, if small { 210.0 } else { 230.0 }), &now, &known);
+    // Whose build it is, and how often its runes win.
+    let won = b.as_deref().filter(|b| b.rune_games >= lane::FEW).map(|b| row().items_center().gap(5.0).child(label(percent(b.rune_games, b.rune_wins), 14.0, 600.0, ink())).child(label(format!("of {}", thousands(b.rune_games)), 14.0, 400.0, dim())).help("Games won with these runes"));
+    let name = heading(format!("{}'s build", st.champion(me)), won);
     let play = match (&b, list) {
-        (Some(b), Some(list)) => col().w_full().child(heading("What you'd play", None)).child(keystone(s, st, room, b)).child(build::list(s, st, b, &list, me, room, true, 6).mt(GAP)),
-        _ if v.loading => col().w_full().child(heading("What you'd play", None)).child(el().w_full().h(200.0).radius(10.0).fill(track())),
-        _ => col().w_full().child(heading("What you'd play", None)).child(label(format!("Hover {} in League to see it", st.champion(me)), 14.0, 400.0, dim()).wrap().w_full()),
+        (Some(b), Some(list)) => col().w_full().child(name).child(keystone(s, st, room, b)).child(build::list(s, st, b, &list, me, room, true, 6).mt(GAP)),
+        _ if v.loading => col().w_full().child(name).child(el().w_full().h(200.0).radius(10.0).fill(track())),
+        _ => col().w_full().child(name).child(label(format!("Hover {} in League to see it", st.champion(me)), 14.0, 400.0, dim()).wrap().w_full()),
     };
     (head, page.child(two(mine(s, st, room, &known, me), play)))
 }
@@ -94,8 +98,24 @@ fn face(s: &State, st: &Statics, room: Room, width: f32, tall: f32, now: &(Choic
         (curve.as_ref().map_or_else(|| "Your pick".into(), |c| lane::advice(s, c)), tip)
     };
     let left = col().gap(0.0).child(label(st.champion(me), lane::name_size(room), 600.0, ink()).max_lines(1)).child(place(s, ""));
-    let foot = if foe > 0 || maybe { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }) } else { lane::partner(s, st, "Facing").or_else(|| lane::hardest(s, me, room)) };
-    lane::alone(s, st, room, width, tall, (me, foe), Top { say, under: label(under, 14.0, 400.0, dim()).max_lines(1), left, right: el(), curve, foot })
+    let small = room == Room::Small;
+    // Both teams, one under the other: who's there, and how many of them deal which damage.
+    let (z, words) = (if small { 28.0 } else { 30.0 }, if foe > 0 || !maybe { 64.0 } else if small { 112.0 } else { 118.0 });
+    let wide = (width * 0.622 - if small { 16.0 } else { 28.0 }).min(if foe > 0 || !maybe { 340.0 } else { 440.0 });
+    let side = |faces: El, deal: Option<El>| row().w(wide).items_center().child(faces).child(el().grow(1.0)).children(deal);
+    // Four faces and their chances leave no room for it in a small window.
+    let theirs = deals(s, &v.advice.team, "their").filter(|_| foe > 0 || !small || v.advice.enemies.len() < 4);
+    let foot = if foe > 0 || maybe { lane::foes(s, z, words).map(|f| side(f, theirs)) } else { lane::partner(s, st, "Facing").or_else(|| lane::hardest(s, me, room)) };
+    let mut ours = v.advice.mates.clone();
+    ours.retain(|c| *c != me);
+    // In a low window the curve matters more.
+    let over = (!ours.is_empty() && foot.is_some() && tall >= 250.0).then(|| {
+        let place = ["top", "jungle", "mid", "adc", "support"].iter().position(|l| *l == here(v)).unwrap_or(4);
+        ours.insert(place.min(ours.len()), me);
+        let faces = ours.iter().map(|&c| { let e = super::kit::face(s, c, z); if c == me { e.radius(z / 5.5).outline(2.0, 1.5, light()) } else { e } }).collect::<Vec<_>>();
+        side(row().items_center().gap(7.0).child(label("Your team", 13.5, 400.0, dim()).max_lines(1).min_w(words).mr(2.0)).children(faces), deals(s, &crate::counter::team(&ours), "your"))
+    });
+    lane::alone(s, st, room, width, tall, (me, foe), Top { say, under: label(under, 14.0, 400.0, dim()).max_lines(1), left, right: el(), curve, foot, over })
 }
 
 /// Your lane under your name; a press changes it, for a swap.
@@ -163,20 +183,18 @@ pub fn build_of(s: &State, champion: i64) -> Option<Arc<Build>> {
     v.advice.builds.get(&champion).cloned()
 }
 
+/// How many on a team deal physical and magic damage. Too much of one kind and the other side buys against it.
+fn deals(s: &State, t: &Team, who: &str) -> Option<El> {
+    let count = |icon: &str, n: usize, what: &str| row().items_center().gap(4.0).help(format!("{n} on {who} team deal {what} damage")).child(mark(s, icon, 17.0)).child(label(n.to_string(), 14.0, 500.0, ink()).min_w(9.0));
+    (t.physical + t.magic > 0).then(|| row().items_center().gap(10.0).child(count("stat-attack", t.physical, "physical")).child(count("stat-power", t.magic, "magic")))
+}
+
 fn mine(s: &State, st: &Statics, room: Room, known: &[(Choice, Record)], on: i64) -> El {
     if known.is_empty() { return label("Hover a champion in League to see its build here", 14.0, 400.0, dim()).wrap().w_full() }
     let foe = s.enemy();
     let name = if foe > 0 { format!("Best into {} first", st.champion(foe)) } else if !s.view.advice.chances.is_empty() { "Best so far".into() } else { "Safest first".into() };
-    let t = crate::counter::team(&s.view.advice.mates);
-    let count = |icon: &str, n: usize, what: &str| row().items_center().gap(3.0).help(format!("{n} on your team deal {what} damage")).child(mark(s, icon, 17.0)).child(label(n.to_string(), 14.0, 500.0, ink()));
-    // Too much of one kind and the enemy buys against it.
-    let team = (on > 0 && t.physical + t.magic > 0).then(|| {
-        let e = row().items_center().gap(8.0);
-        let e = if room == Room::Small { e } else { e.child(label("Your team", 13.5, 400.0, dim())) };
-        e.child(count("stat-attack", t.physical, "physical")).child(count("stat-power", t.magic, "magic"))
-    });
     let name = if s.view.advice.filled && foe == 0 { format!("Good {} picks", lane_name(here(&s.view)).to_lowercase()) } else if room == Room::Small && on == 0 { "Your champions".into() } else { name };
-    col().w_full().child(heading(name, team)).child(col().w_full().gap(GAP).children(known.iter().take(5).map(|c| choice(s, st, room, &c.0, on)).collect::<Vec<_>>()))
+    col().w_full().child(heading(name, None)).child(col().w_full().gap(GAP).children(known.iter().take(5).map(|c| choice(s, st, room, &c.0, on)).collect::<Vec<_>>()))
 }
 
 fn choice(s: &State, st: &Statics, room: Room, c: &Choice, on: i64) -> El {
@@ -199,15 +217,16 @@ fn choice(s: &State, st: &Statics, room: Room, c: &Choice, on: i64) -> El {
     button(e, format!("mine-{me}"), st.champion(me)).a11y_selected(on == me).hover_fill(theme().control_off).on_press(move |s: &mut State| (s.sel, s.news) = (me, s.news + 1))
 }
 
-/// The one rune that decides the page, and the spells.
+/// The runes, the one that decides the page largest, and the spells.
 fn keystone(s: &State, st: &Statics, room: Room, b: &Build) -> El {
     let key = b.primary.first().copied().unwrap_or(0);
     let name = |id: i64| st.runes.get(&id).map_or("", |r| r.0.as_str());
     let z = if room == Room::Small { 27.0 } else { 32.0 };
-    let words = col().grow(1.0).min_w(0.0).gap(0.0).child(label(name(key), 16.0, 600.0, ink()).max_lines(1)).child(under(format!("{} second", name(b.sub_style))));
+    let rune = |id: &i64| about(pic(s, st.rune_icon(*id), 20.0, 10.0), What::Rune(*id), "rune", "");
+    let rest = row().gap(4.0).children(b.primary.iter().skip(1).map(rune).collect::<Vec<_>>()).child(el().w(4.0)).children(b.secondary.iter().map(rune).collect::<Vec<_>>());
+    let words = col().grow(1.0).min_w(0.0).gap(3.0).child(label(name(key), 16.0, 600.0, ink()).max_lines(1)).child(rest);
     let e = row().w_full().h(ROW).pl(10.0).pr(12.0).gap(12.0).radius(10.0).fill(card()).items_center().child(about(pic(s, st.rune_icon(key), 44.0, 22.0), What::Rune(key), "keystone", "")).child(words);
-    let e = e.child(row().gap(5.0).children(b.spells.iter().map(|&id| build::spell(s, st, id, z)).collect::<Vec<_>>()));
-    if b.rune_games >= lane::FEW { e.help(format!("{} won, {} games", percent(b.rune_games, b.rune_wins), thousands(b.rune_games))) } else { e }
+    e.child(row().gap(5.0).children(b.spells.iter().map(|&id| build::spell(s, st, id, z)).collect::<Vec<_>>()))
 }
 
 /// Whom this champion fears in its lane, from the tables.

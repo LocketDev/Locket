@@ -20,7 +20,7 @@ pub fn stat(name: &str) -> Option<&'static str> {
     Some(match name {
         "Ability Power" => "stat-power", "Attack Damage" => "stat-attack", "Armor Penetration" | "Lethality" => "stat-pen", "Magic Penetration" => "stat-magicpen",
         "Magic Resist" => "stat-resist", "Armor" => "stat-armour", "Attack Speed" => "stat-speed", "Critical Strike Chance" => "stat-crit", "Critical Strike Damage" => "stat-critdamage",
-        "Health" => "stat-health", "Base Health Regen" => "stat-regen", "Mana" => "stat-mana", "Base Mana Regen" => "stat-manaregen",
+        "Health" => "stat-health", "Base Health Regen" => "stat-regen", "Gold Per 10 Seconds" => "stat-gold", "Mana" => "stat-mana", "Base Mana Regen" => "stat-manaregen",
         "Ability Haste" | "Ultimate Ability Haste" => "stat-haste", "Move Speed" | "Movement Speed" => "stat-move", "Life Steal" => "stat-steal", "Omnivamp" => "stat-omnivamp",
         "Heal and Shield Power" => "stat-heal", "Tenacity" => "stat-tenacity", _ => return None,
     })
@@ -30,7 +30,7 @@ pub fn stat(name: &str) -> Option<&'static str> {
 mod tests {
     #[test]
     fn a_stat_that_has_an_icon_has_its_picture() {
-        for s in ["Ability Power", "Lethality", "Armor", "Ultimate Ability Haste", "Tenacity", "Heal and Shield Power"] { assert!(super::icon(super::stat(s).unwrap()).unwrap().starts_with(b"\x89PNG"), "{s}") }
+        for s in ["Ability Power", "Lethality", "Armor", "Ultimate Ability Haste", "Tenacity", "Heal and Shield Power", "Gold Per 10 Seconds"] { assert!(super::icon(super::stat(s).unwrap()).unwrap().starts_with(b"\x89PNG"), "{s}") }
         assert_eq!(super::stat("Gold per 10"), None);
     }
 }

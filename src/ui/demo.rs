@@ -52,6 +52,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("no-lane", no_lane),
     ("first-run", first_run),
     ("tip-item", tip_item),
+    ("tip-atlas", tip_atlas),
     ("tip-rune", tip_rune),
     ("tip-ability", tip_ability),
     ("tip-lane", tip_lane),
@@ -338,6 +339,11 @@ fn tip_game(s: &mut State) { ready(s); s.tip = Some(tip::Tip { at: "game-3".into
 
 fn tip(s: &mut State, what: What, place: &str) { build(s); s.tip = Some(tip::Tip { what: Some(what), at: format!("{place} {what:?}"), ..Default::default() }) }
 fn tip_item(s: &mut State) { tip(s, What::Item(3157), "buy") }
+/// The support's start: World Atlas, whose words Riot never wrote (words.rs, written()).
+fn tip_atlas(s: &mut State) {
+    show(s, in_lane("support", 412, Build { starter: vec![3865, 2003], ..thresh_build() }, into(89, Some(51), vec![DARIUS, 64, ZED, 51, 89])));
+    s.tip = Some(tip::Tip { what: Some(What::Item(3865)), at: format!("start {:?}", What::Item(3865)), ..Default::default() });
+}
 fn tip_rune(s: &mut State) { tip(s, What::Rune(8112), "rune") }
 fn tip_ability(s: &mut State) { tip(s, What::Ability(ZED, 'W'), "theirs") }
 
@@ -504,7 +510,7 @@ fn settings_delete(s: &mut State) { settings(s); s.delete = super::Delete::Confi
 
 fn browse(s: &mut State) {
     build(s);
-    let v = View { phase: Phase::Idle, look: Look::Browse, note: None, pick: p(AHRI, false, "mid"), advice: Arc::new(ahri_advice(vec![YASUO, 112, ZED, 777], YASUO)), ..s.view.clone() };
+    let v = View { phase: Phase::Idle, look: Look::Browse, note: None, ready: Arc::new(vec![(AHRI, "mid".into(), None)]), pick: p(AHRI, false, "mid"), advice: Arc::new(ahri_advice(vec![YASUO, 112, ZED, 777], YASUO)), ..s.view.clone() };
     show(s, v);
 }
 

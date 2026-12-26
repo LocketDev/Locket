@@ -134,6 +134,8 @@ pub struct View {
     pub style: Option<Style>,
     /// Your champions with their lane, and how each does as an early pick, where that's known.
     pub ready: Arc<Vec<(i64, String, Option<Blind>)>>,
+    /// How many of those you added yourself.
+    pub added: usize,
     /// Your last games, the newest first.
     pub recent: Arc<Vec<history::Game>>,
     pub you: Arc<You>,
@@ -152,7 +154,7 @@ impl View {
     /// There's a champion's build to work on: in champ select, or opened outside it.
     fn open(&self) -> bool { self.phase == Phase::Select || self.look != Look::No }
     /// What stays when a draft begins or ends.
-    fn afresh(&self) -> View { View { phase: self.phase, statics: self.statics.clone(), ready: self.ready.clone(), recent: self.recent.clone(), you: self.you.clone(), lanes: self.lanes.clone(), two: self.two.clone(), timers: self.timers, ..View::default() } }
+    fn afresh(&self) -> View { View { phase: self.phase, statics: self.statics.clone(), ready: self.ready.clone(), added: self.added, recent: self.recent.clone(), you: self.you.clone(), lanes: self.lanes.clone(), two: self.two.clone(), timers: self.timers, ..View::default() } }
 
     /// What a support's World Atlas should become.
     pub fn quest(&self) -> Option<i64> {
@@ -665,7 +667,7 @@ impl Engine {
         let mastery = mastery(lcu);
         if pool.is_empty() { pool = pool::likely(&pool::load(&self.home), &mastery, cache::now(), READY) }
         let played = mastery.as_array().into_iter().flatten().filter_map(|m| Some((m["championId"].as_i64()?, pool::games(m["championPoints"].as_i64()?)))).collect();
-        let pool = pool.into_iter().filter_map(|(c, lane)| Some((c, if lane.is_empty() { self.usual_lane(c).or_else(|| self.saved_lane(c))? } else { lane }))).collect();
+        let pool = self.yours(pool).into_iter().filter(|p| !p.1.is_empty()).collect();
         let pickable = lcu.pickable();
         { let mut i = self.lock(); (i.pool, i.pickable, i.played) = (pool, pickable, played) }
         self.face(true);
@@ -673,11 +675,27 @@ impl Engine {
 
     fn saved_pool(&self) -> Vec<(i64, String)> { cache::load(&self.home, "pool").and_then(|s| serde_json::from_str(&s.text).ok()).unwrap_or_default() }
 
+    /// Each with its lane, where that's known.
+    fn laned(&self, pool: Vec<(i64, String)>) -> Vec<(i64, String)> {
+        pool.into_iter().map(|(c, lane)| (c, if lane.is_empty() { self.usual_lane(c).or_else(|| self.saved_lane(c)).unwrap_or_default() } else { lane })).collect()
+    }
+
+    /// These champions, with the ones the player added and without those taken off.
+    fn yours(&self, pool: Vec<(i64, String)>) -> Vec<(i64, String)> { pool::yours(&self.laned(pool), &pool::own(&self.home), READY) }
+
+    /// The player adds the champion being looked up to their own, in this lane, or takes it off.
+    pub fn keep(&self, on: bool) {
+        let (champion, lane) = { let i = self.lock(); (i.view.pick.champion, i.view.position.clone()) };
+        if champion <= 0 || lane.is_empty() { return }
+        pool::keep(&self.home, &self.laned(self.saved_pool()), champion, &lane, on, READY);
+        self.list_ready();
+    }
+
     /// The champions for the Ready screen, each judged as an early pick in its own lane.
     fn list_ready(&self) {
         let lanes = self.known_lanes();
-        let list = self.saved_pool().into_iter().map(|(c, lane)| {
-            let lane = if lane.is_empty() { self.saved_lane(c).unwrap_or_default() } else { lane };
+        let added = pool::own(&self.home).iter().filter(|o| o.2).count();
+        let list = self.yours(self.saved_pool()).into_iter().map(|(c, lane)| {
             let blind = draft::lane(&lane).zip(lanes.as_ref()).and_then(|(l, lanes)| picks::blind(c, l, &self.table(c, l)?, &lanes.0));
             (c, lane, blind)
         }).collect();
@@ -686,7 +704,7 @@ impl Engine {
         recent.sort_by_key(|g| std::cmp::Reverse(g.at));
         recent.truncate(6);
         self.change(|i| {
-            (i.view.ready, i.view.recent) = (Arc::new(list), Arc::new(recent));
+            (i.view.ready, i.view.added, i.view.recent) = (Arc::new(list), added, Arc::new(recent));
             i.view.you = Arc::new(You { rank: i.view.you.rank.clone(), records, beats, first });
             i.view.lanes = i.lanes.as_ref().map(|l| l.0.clone());
         });
@@ -815,9 +833,11 @@ impl Engine {
                 if !idle() { return Ok(()) }
                 me.statics()?; // Decides which patch counts as current.
                 let lcu = me.lock().lcu.clone();
-                let pool = pool::likely(&pool::load(&me.home), &lcu.map(|l| mastery(&l)).unwrap_or_default(), cache::now(), READY);
+                // Some more, to take the place of those the player took off.
+                let pool = pool::likely(&pool::load(&me.home), &lcu.map(|l| mastery(&l)).unwrap_or_default(), cache::now(), READY + pool::own(&me.home).len());
                 let patch = me.patch();
                 cache::save(&me.home, "pool", &patch, &json!(pool).to_string());
+                let pool = me.yours(pool);
                 for (champion, lane) in &pool {
                     if me.saved(*champion, "ranked", lane).is_some_and(|s| s.old.is_none()) { continue }
                     if !idle() { return Ok(()) }
@@ -1786,6 +1806,26 @@ mod tests {
         e.lock().view.phase = Phase::Select;
         e.picked(pick(266));
         assert!(e.lock().view.build.is_some());
+    }
+
+    #[test]
+    fn a_champion_you_add_is_ready_too_and_one_you_take_off_is_not() {
+        let d = home("yours");
+        let (url, _) = fake(|_| (200, "", AATROX.into()));
+        let e = idle(&d, &url, &[(266, "top"), (267, "mid")]);
+        cache::save(&d, "pool", "16.24.1", &json!([[266, "top"], [267, "mid"]]).to_string());
+        let list = || { let v = e.lock().view.clone(); (v.ready.iter().map(|r| r.0).collect::<Vec<_>>(), v.added) };
+        let look = |c: i64, lane: &str, on| { { let mut i = e.lock(); (i.view.pick.champion, i.view.position) = (c, lane.into()) } e.keep(on) };
+        look(268, "", true);
+        assert_eq!(pool::own(&d), [], "not before its lane is known");
+        look(268, "adc", true);
+        look(267, "mid", false);
+        assert_eq!(list(), (vec![266, 268], 1));
+        readied(&e);
+        assert!(e.saved(268, "ranked", "adc").is_some() && e.saved(267, "ranked", "mid").is_none());
+        assert_eq!(list(), (vec![266, 268], 1), "also after the next look at what you play");
+        assert!(e.forget());
+        assert_eq!(list(), (vec![266, 267], 0));
     }
 
     #[test]

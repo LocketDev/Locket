@@ -1,6 +1,7 @@
 //! What every screen is made of: colours, text, icons and buttons.
 
 use super::State;
+use crate::draft;
 pub use crate::hud::thousands;
 use rune::tok::{self, TextStyle, Theme};
 use rune::{Color, Cursor, El, Shape, SurfaceFit, LineCap, Path, Tx, col, el, row, text};
@@ -70,8 +71,19 @@ pub fn icon(s: &State, path: Option<String>, name: &str, size: f32, radius: f32)
     pic(s, path, size, radius).role("img").label(name.to_string()).help(name.to_string())
 }
 
-/// A champion's face.
-pub fn face(s: &State, champion: i64, size: f32) -> El {
+/// How a champion usually does, in the lane this screen is about or else its own: "Wins 51.3% in mid", and in how many games.
+fn usual(s: &State, champion: i64) -> Option<[String; 2]> {
+    // Its lanes say nothing about ARAM.
+    if !matches!(s.view.mode.as_str(), "" | "ranked") { return None }
+    let (lane, games, wins) = s.view.lanes.as_ref()?.usual(champion, draft::lane(super::draft::here(&s.view)))?;
+    (games >= super::lane::TOO_FEW).then(|| [format!("Wins {} in {}", super::lane::percent(games, wins), lane_name(draft::LANES[lane]).to_lowercase()), format!("{} games", thousands(games))])
+}
+
+/// A champion's face, with how it usually does on hover.
+pub fn face(s: &State, champion: i64, size: f32) -> El { usual(s, champion).into_iter().flatten().fold(bare(s, champion, size), |e, line| e.help_row(line)) }
+
+/// Only its name on hover, where its win rate is in sight.
+pub fn bare(s: &State, champion: i64, size: f32) -> El {
     let Some(st) = &s.view.statics else { return el().size(size, size) };
     let (path, name) = (st.champion_icon(champion), st.champion(champion));
     let e = icon(s, path.clone(), name, size, size / 5.5);
@@ -186,6 +198,14 @@ pub fn back_button(press: impl Fn(&mut State) + 'static) -> El {
     button(row(), "back", "Back").help("Back").size(34.0, 34.0).radius(8.0).center().fill(card().alpha(0.85)).hover_fill(theme().control_off).on_press(move |s: &mut State| press(s)).child(el().size(20.0, 20.0).shape(arrow))
 }
 
+/// Filled for a champion of yours; a press adds it or takes it off.
+pub fn star(on: bool, press: impl Fn(&mut State) + 'static) -> El {
+    let p = Path::from_svg("M10 2.2 12.4 7.300 18 8 13.900 11.900 14.900 17.500 10 14.800 5.100 17.500 6.100 11.900 2 8 7.600 7.300Z");
+    let shape = if on { Shape::new().fill_path(&p, ink()) } else { Shape::new().stroke_path(&p, 1.8, LineCap::Round, ink()) };
+    let name = if on { "Remove from your champions" } else { "Add to your champions" };
+    button(row(), "star", name).a11y_selected(on).help(name).size(34.0, 34.0).radius(8.0).center().fill(card().alpha(0.85)).hover_fill(theme().control_off).on_press(move |s: &mut State| press(s)).child(el().size(20.0, 20.0).shape(shape))
+}
+
 pub fn shield(size: f32) -> El {
     let p = Path::from_svg("M10 1 18 4v6.5c0 5-3.6 7.8-8 9.5C5.6 18.3 2 15.500 2 10.500V4z");
     el().size(20.0, 20.0).shape(Shape::new().fill_path(&p, good())).ml((size - 20.0) / 2.0)
@@ -194,6 +214,17 @@ pub fn shield(size: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_face_tells_how_a_champion_usually_does_but_not_in_aram() {
+        let mut s = State::new();
+        let lanes = draft::Lanes([(103, [(0, 0), (71234, 36543), (0, 0), (0, 0), (0, 0)]), (1, [(0, 0), (29, 20), (0, 0), (0, 0), (0, 0)])].into());
+        s.view.lanes = Some(std::sync::Arc::new(lanes));
+        assert_eq!(usual(&s, 103), Some(["Wins 51.3% in mid".into(), "71,234 games".into()]));
+        assert_eq!((usual(&s, 1), usual(&s, 2)), (None, None), "too few games, and nothing known");
+        s.view.mode = "aram".into();
+        assert_eq!(usual(&s, 103), None);
+    }
 
     #[test]
     fn every_window_size_gets_its_columns_and_keeps_them_when_zoomed() {

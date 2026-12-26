@@ -38,7 +38,7 @@
 [data-is] .over{margin-top:-9px;margin-right:122px}[data-is] .over .search{height:34px;border-radius:8px}[data-is] .over .search input{font-size:15px}[data-is] .over .gear{margin-left:auto;margin-right:4px;color:#dfe2e5;filter:drop-shadow(0 0 3px #101214)}[data-is] .over .gear svg{width:17px;height:17px;overflow:visible}
 [data-is=find]{padding-top:7px!important}[data-is=find]>.search{height:34px;border-radius:8px;margin-right:134px}[data-is=find]>.search input{font-size:15px}
 @container (max-width:760px){[data-is] .over{margin-top:-7px}}
-.duel~.back,.hd .back{position:absolute!important;left:10px!important;top:7px!important;width:34px;height:34px;border-radius:8px}
+.duel~.back,.hd .back{position:absolute!important;left:10px!important;top:7px!important;width:34px;height:34px;border-radius:8px}.duel~.star,.hd .star{left:50px!important}
 .wbs{display:flex}
 /* parts that came with later versions of the app */
 .say .row{flex-wrap:nowrap}.say .crest{flex:none}.finder .search{flex:1}.finder .back{position:static}[data-is=find]{padding-top:7px!important}[data-is=find] .finder{margin-right:134px}[data-is=find] .finder .search,[data-is=find] .finder .back{height:34px;border-radius:8px}[data-is=find] .finder .search input{font-size:15px}
@@ -57,6 +57,7 @@
 @container (max-width:760px){.cards .card.last{min-height:54px;padding:6px 12px 6px 8px;gap:9px}.last .bag,.last .roomy{display:none}.last .face{width:34px}}
 @container (min-width:1200px){.card.last{gap:20px}.last .bag{gap:5px;margin-right:18px}.bag img,.bag i{width:28px;height:28px}.two-up{width:76px}.two-up.kda{width:104px}}
 /* you alone at the top until the opponent is known */
+.sides{width:340px;display:flex;flex-direction:column;gap:7px}.sides.ask{width:440px;max-width:100%}.sides>.row{min-height:30px;gap:0}.sides .foes{flex-wrap:nowrap;gap:7px}.alone .sides .foes button{padding:0;border-radius:6px}.alone .sides .foes .on{outline:2px solid var(--light);outline-offset:1.5px;box-shadow:none}.sides .foes .dim,.sides>.row>.dim{min-width:64px;margin-right:2px!important;white-space:nowrap}.sides.ask .foes .dim{min-width:118px}.sides>.row>.row{margin-left:9px}.sides .num .row{min-width:30px}
 .alone .nm{display:flex;flex-direction:column;font-size:14px;line-height:1.3}.alone .nm b{font-size:25px;line-height:1.15}.worst:empty{display:none}.alone .foes button{line-height:0;display:flex;align-items:center;gap:6px}.alone .foes button b{line-height:1;margin-right:6px}.alone .foes .dim{margin-right:4px}
 @container (max-width:760px){.alone .worst{display:flex;gap:10px;bottom:14px}.alone .worst .face{width:28px;height:28px}.alone .worst>.row:nth-of-type(n+5){display:none}.alone .cvw{margin-top:8px}.alone .nm b{font-size:21px}}
 @container (min-width:1500px){.sheet .top5 .foes{order:-1;width:100%;margin-bottom:6px}}

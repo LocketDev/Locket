@@ -7,8 +7,9 @@ use crate::farm::{Mark, farming, pace};
 use crate::history::Game;
 use crate::riot;
 use crate::statics::Statics;
-use crate::words::{Line, What};
-use rune::{Color, Cx, El, col, el, row};
+use crate::words::{Line, Run, What};
+use rune::{Color, Cx, El, Span, col, el, row, text};
+use rune::tok::TextStyle;
 
 #[derive(Clone, Default)]
 pub struct Tip { /** Without one it's only words. */ pub what: Option<What>, /** The key of what the mouse is on. */ pub at: String, /** Why it's in this build, if there's something to say. */ pub note: String, /** One of your last games instead, by League's number for it. */ pub game: Option<i64> }
@@ -59,6 +60,54 @@ fn played(s: &State, st: &Statics, g: &Game) -> Vec<El> {
     all
 }
 
+/// A line of words, each run in the colour of what it changes, as in the game's own tooltips.
+fn said(runs: &[Run]) -> El {
+    let (mut words, mut spans) = (String::new(), vec![]);
+    for r in runs {
+        let at = words.len();
+        words += &r.words;
+        let span = match r.tag.as_deref() {
+            Some("b") => Some(Span::new(at, words.len()).bold()),
+            Some("i") => Some(Span::new(at, words.len()).italic()),
+            Some(tag) => hue(tag).map(|c| Span::new(at, words.len()).color(c)),
+            None => None,
+        };
+        if let Some(s) = span { spans.push(s); }
+    }
+    let e = text(words).font(TextStyle::new(13.5, 400.0)).color(rune::oklch(0.80, 0.005, 265.0)).wrap().w_full();
+    if spans.is_empty() { e } else { e.spans(spans) }
+}
+
+/// The colour of what a tag changes, as in the game's own tooltips: damage by its kind, stats by
+/// theirs, and effects and numbers in gold. A `#rrggbb` tag is Riot's own colour, from `<font color>`.
+fn hue(tag: &str) -> Option<Color> {
+    if let Some(hex) = tag.strip_prefix('#') { return u32::from_str_radix(hex, 16).ok().map(Color::srgb); }
+    Some(match tag {
+        "attention" | "keyword" | "keywordmajor" | "status" | "onhit" | "unique" | "spellname" | "spellpassive" | "lol-uikit-tooltipped-keyword" | "ornbonus" | "gold" => Color::srgb(0xE8C15A),
+        "keywordstealth" => Color::srgb(0x9AA4AE),
+        "magicdamage" => Color::srgb(0x00B0F0),
+        "physicaldamage" | "scalead" | "raritylegendary" => Color::srgb(0xFF8C34),
+        "truedamage" => Color::srgb(0xFFFFFF),
+        "healing" | "shield" => Color::srgb(0x60E08F),
+        "scaleap" => Color::srgb(0x7A6DFF),
+        "scalehealth" | "health" => Color::srgb(0x35C46A),
+        "scalemana" => Color::srgb(0x35A7DF),
+        "scalearmor" => Color::srgb(0xFFD900),
+        "scalemr" => Color::srgb(0x00FFFF),
+        "scalelevel" => Color::srgb(0xA560EB),
+        "scalelethality" | "armorpen" => Color::srgb(0xFF6347),
+        "scalecrit" => Color::srgb(0xFF4500),
+        "speed" | "ms" => Color::srgb(0x9FFF4D),
+        "attackspeed" => Color::srgb(0xF5EE99),
+        "lifesteal" | "omnivamp" => Color::srgb(0xE0457B),
+        "buffedstat" | "jadeunique" | "jadelimit" | "jaderules" => Color::srgb(0x56C456),
+        "danger" | "raritymythic" => Color::srgb(0xE34D4C),
+        "raritygeneric" => Color::srgb(0xDDDDDD),
+        "prismatic" => Color::srgb(0xD158F9),
+        _ => return None,
+    })
+}
+
 /// `w` and `h` are the window's, `k` its zoom.
 pub fn card(s: &State, cx: &mut Cx<State>, w: f32, h: f32) -> Option<El> {
     let (tip, st) = (s.tip.as_ref()?, s.view.statics.as_deref()?);
@@ -99,7 +148,7 @@ pub fn card(s: &State, cx: &mut Cx<State>, w: f32, h: f32) -> Option<El> {
                 row().items_center().gap(7.0).child(icon).child(label(n, 14.0, 600.0, ink())).child(label(name, 13.5, 400.0, dim()))
             }
             Line::Name(t) => label(t.clone(), 13.5, 600.0, ink()).mt(3.0),
-            Line::Text(t) => label(t.clone(), 13.5, 400.0, rune::oklch(0.80, 0.005, 265.0)).wrap().w_full(),
+            Line::Text(runs) => said(runs),
         });
     }
     Some(all)
