@@ -32,7 +32,7 @@ t.run(async()=>{
   start([]);let p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('opened during the game',p.length==1&&p[0].mode=='--open',p);
   l=await see('with-window',null,l=>l.length>=1);check('the marks stay while the window is open',l.length>=1,l);
   await step('over');l=await see('game-over',null,l=>!l.length,5000);check('the game is over: no marks left',!l.length,l);
-  // The sliders at the top, then the button at the bottom of Settings.
+  // The sliders at the top, then the red button at the bottom left of Settings.
   await step('lobby');await sleep(1500);await stage('click',490,32);await sleep(1500);await stage('shot',path.join(out,'game-settings.png'));
-  p=ps();check('Settings is open, hexlite runs',p.length==1,p);await stage('click',579,380);p=await untilPs(p=>!p.length);check('Quit ends it, tray and all',!p.length,p);
+  p=ps();check('Settings is open, hexlite runs',p.length==1,p);await stage('click',98,698);p=await untilPs(p=>!p.length);check('Quit ends it, tray and all',!p.length,p);
 });

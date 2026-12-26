@@ -49,16 +49,21 @@ pub enum Rank { #[default] Emerald, Mine, All }
 
 /// What to import, whether champ select opens the window (`popup`), and whose builds.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Settings { pub runes: bool, pub items: bool, pub spells: bool, pub popup: bool, pub rank: Rank, /** The marks over the game. */ pub show: bool, /** How large League's HUD is, set by hand in the file; 0 goes by League's settings. */ pub hud: f32 }
+pub struct Settings { pub runes: bool, pub items: bool, pub spells: bool, pub popup: bool, pub rank: Rank, /** The marks over the game. */ pub show: bool, /** How large League's HUD is; 0 goes by League's settings. */ pub hud: f32, /** Which of the marks show, by `MARKS`. */ pub marks: [bool; 6], /** A place in `THEMES`. */ pub theme: usize }
+
+pub const MARKS: [&str; 6] = ["loading", "fight", "skill", "item", "minions", "leads"];
+pub const THEMES: [&str; 6] = ["graphite", "black", "gold", "ice", "violet", "pink"];
+
+impl Default for Settings { fn default() -> Settings { Settings { runes: true, items: true, spells: true, popup: true, rank: Rank::Emerald, show: true, hud: 0.0, marks: [true; 6], theme: 0 } } }
 
 impl Settings {
     pub fn load() -> Settings {
         let v: Value = std::fs::read_to_string(statics::dir().join("settings.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let on = |k: &str| v[k].as_bool().unwrap_or(true);
-        Settings { runes: on("runes"), items: on("items"), spells: on("spells"), popup: on("popup"), show: on("show"), hud: v["hud"].as_f64().unwrap_or(0.0) as f32, rank: match v["rank"].as_str() { Some("mine") => Rank::Mine, Some("all") => Rank::All, _ => Rank::Emerald } }
+        Settings { runes: on("runes"), items: on("items"), spells: on("spells"), popup: on("popup"), show: on("show"), hud: v["hud"].as_f64().unwrap_or(0.0) as f32, marks: MARKS.map(|m| v["marks"][m].as_bool().unwrap_or(true)), theme: THEMES.iter().position(|t| v["theme"] == *t).unwrap_or(0), rank: match v["rank"].as_str() { Some("mine") => Rank::Mine, Some("all") => Rank::All, _ => Rank::Emerald } }
     }
     pub fn save(&self) {
-        let _ = cache::write(&statics::dir().join("settings.json"), &json!({"runes": self.runes, "items": self.items, "spells": self.spells, "popup": self.popup, "show": self.show, "hud": self.hud, "rank": match self.rank { Rank::Emerald => "emerald", Rank::Mine => "mine", Rank::All => "all" }}).to_string());
+        let _ = cache::write(&statics::dir().join("settings.json"), &json!({"runes": self.runes, "items": self.items, "spells": self.spells, "popup": self.popup, "show": self.show, "hud": self.hud, "marks": MARKS.iter().zip(self.marks).collect::<HashMap<_, _>>(), "theme": THEMES[self.theme], "rank": match self.rank { Rank::Emerald => "emerald", Rank::Mine => "mine", Rank::All => "all" }}).to_string());
     }
 }
 
@@ -1584,7 +1589,7 @@ mod tests {
     }
 
     fn with_limit(home: &std::path::Path, url: &str, matchups: bool, limit: Duration) -> Arc<Engine> {
-        let off = Settings { runes: false, items: false, spells: false, popup: false, rank: Rank::Emerald, show: false, hud: 0.0 };
+        let off = Settings { runes: false, items: false, spells: false, popup: false, show: false, ..Settings::default() };
         let web = statics::web();
         let e = Engine::new(off, OpGg { agent: web.clone(), url: url.into(), limit, shared: String::new(), resting: Default::default() }, web, home.into(), matchups, Box::new(|_| {}));
         let champions = (266..276).map(|c| (c, (format!("Champ {c}"), String::new()))).collect();
@@ -2381,7 +2386,7 @@ mod tests {
     fn lock_in(home: &std::path::Path, lcu: &Lcu) -> (Arc<Engine>, View) {
         save_old(home, &key(266, "ranked", "top"), "16.24.1", AATROX, 60);
         let e = engine(home, DEAD);
-        { let mut i = e.lock(); i.lcu = Some(lcu.clone()); i.settings = Settings { runes: true, items: true, spells: true, popup: false, rank: Rank::Emerald, show: false, hud: 0.0 } }
+        { let mut i = e.lock(); i.lcu = Some(lcu.clone()); i.settings = Settings { runes: true, items: true, spells: true, popup: false, show: false, ..Settings::default() } }
         e.picked(Pick { locked: true, ..pick(266) });
         until("the import is over", || e.lock().view.note.is_some());
         let v = e.lock().view.clone();
@@ -2525,7 +2530,7 @@ mod tests {
     #[test]
     #[ignore = "uses the network"]
     fn live_builds_are_importable() {
-        let e = Engine::start(Settings { runes: false, items: false, spells: false, popup: false, rank: Rank::Emerald, show: false, hud: 0.0 }, false, |_| {});
+        let e = Engine::start(Settings { runes: false, items: false, spells: false, popup: false, show: false, ..Settings::default() }, false, |_| {});
         let st = e.statics().unwrap();
         st.load_items(e.web());
         for (id, mode, lane) in [(266, "ranked", "top"), (145, "ranked", ""), (20, "ranked", "jungle"), (22, "aram", ""), (555, "ranked", "support")] {

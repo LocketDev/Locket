@@ -20,11 +20,19 @@ use std::time::{Duration, SystemTime};
 static PLAYING: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
+/// The size set by hand, or 0 to go by League's own settings, and which marks show. Both can change during a game.
+static WANT: Mutex<(f32, [bool; 6])> = Mutex::new((0.0, [true; 6]));
+pub fn tune(size: f32, marks: [bool; 6]) { *lock(&WANT) = (size, marks) }
+/// Whether this mark shows: the loading screen's ten have the first switch, the others one each.
+fn on(key: u8, marks: &[bool; 6]) -> bool { marks[(key as usize).saturating_sub(19).min(5)] }
+/// How large League itself draws its HUD.
+pub fn usual_size() -> f32 { Screen::now().hud }
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|p| p.into_inner()) }
 
 /// Call this with everything the engine says; the marks come and go by themselves.
-/// `size` is League's HUD size set by hand, or 0 to go by its own settings.
-pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, size: f32) {
+pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, size: f32, marks: [bool; 6]) {
+    tune(size, marks);
     static EARLY: Once = Once::new();
     PLAYING.store(playing, SeqCst);
     // League's fonts, long before the first game needs them.
@@ -32,7 +40,7 @@ pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, size: f32) {
     let Some(st) = statics.filter(|s| playing && s.items.get().is_some()).cloned() else { return };
     if RUNNING.swap(true, SeqCst) { return }
     std::thread::spawn(move || {
-        run(&st, size);
+        run(&st);
         // A game nobody planned for ends here too; wait it out instead of trying again and again.
         while PLAYING.load(SeqCst) { sleep(Duration::from_secs(1)) }
         RUNNING.store(false, SeqCst);
@@ -43,18 +51,18 @@ pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, size: f32) {
 #[derive(Default)]
 struct Found { now: Mutex<Option<Now>>, teams: Mutex<Teams>, usual: Mutex<Option<f64>> }
 
-fn run(st: &Arc<Statics>, size: f32) {
+fn run(st: &Arc<Statics>) {
     let home = statics::dir();
     let Some(plan) = Plan::load(&home) else { return };
     let found: Arc<Found> = Arc::default();
-    let mut screen = Screen::now(size);
+    let mut screen = Screen::now();
     // A plan left over from another game must not show on the loading screen.
     let fresh = std::fs::metadata(home.join("plan.json")).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok()).is_some_and(|d| d < Duration::from_secs(600));
     let asking = { let (st, found, home) = (st.clone(), found.clone(), home.clone()); std::thread::spawn(move || ask(&st, &found, &home)) };
     let (st2, found2, plan2) = (st.clone(), found.clone(), plan.clone());
     std::thread::spawn(move || look_up(&st2, &found2, &plan2, fresh, &home));
     // It can be changed during a game, and then the marks come right away.
-    while !screen.shows && PLAYING.load(SeqCst) { sleep(Duration::from_secs(5)); screen = Screen::now(size) }
+    while !screen.shows && PLAYING.load(SeqCst) { sleep(Duration::from_secs(5)); screen = Screen::now() }
     if screen.shows { draw(st, plan, &screen, fresh, &found) }
     let _ = asking.join();
 }
@@ -84,7 +92,7 @@ fn look_up(st: &Statics, found: &Found, plan: &Plan, fresh: bool, home: &Path) {
     let lane = !matches!(plan.lane.as_str(), "" | "support");
     if lane { *lock(&found.usual) = usual(&history::load(home), plan.champion, &plan.lane) }
     let Some(lcu) = Lcu::find(&install_dir()) else { return };
-    if fresh {
+    if fresh && lock(&WANT).1[0] {
         // The client can be a moment behind when a game starts.
         for _ in 0..5 {
             if !PLAYING.load(SeqCst) || players::read(&lcu, &|c| st.champion(c).to_string(), &|t| *lock(&found.teams) = t.clone()) { break }
@@ -127,13 +135,15 @@ fn draw(st: &Statics, mut plan: Plan, screen: &Screen, fresh: bool, found: &Foun
         }
         // Only over League itself: never over a browser or a chat the player went to.
         let game = panel::game().filter(|_| now.as_ref().map_or(fresh, |n| n.champion == plan.champion));
-        let (pieces, from) = game.map_or_else(Default::default, |(left, top, right, bottom)| {
+        let (by_hand, marks) = *lock(&WANT);
+        let (mut pieces, from) = game.map_or_else(Default::default, |(left, top, right, bottom)| {
             let size = ((right - left) as f32, (bottom - top) as f32);
             (match &now {
-                Some(n) => hud::playing(size, screen.hud, &live::look(&plan, &lane, n, panel::tab(), ahead, st)),
+                Some(n) => hud::playing(size, if by_hand > 0.0 { by_hand.clamp(0.5, 1.5) } else { screen.hud }, &live::look(&plan, &lane, n, panel::tab(), ahead, st)),
                 None => hud::loading(size, &lock(&found.teams), &plan, &lane),
             }, (left, top))
         });
+        pieces.retain(|p| on(p.key, &marks));
         for (key, w) in &mut windows { if !pieces.iter().any(|p| p.key == *key) && w.1.take().is_some() { w.0.hide() } }
         for p in pieces {
             let Some(w) = (match windows.entry(p.key) {
@@ -168,7 +178,7 @@ fn remember(home: &Path, now: &Now, first: Option<(i64, i64)>) -> bool {
 
 /// League is set to full screen. Tried on 25 December: a window on top of everything still isn't on the
 /// monitor then, and drawing from inside League is what cheats do.
-pub fn covered() -> bool { !Screen::now(0.0).shows }
+pub fn covered() -> bool { !Screen::now().shows }
 
 /// Set League to Borderless, which fills the screen too. Only when the player asks, and not during a game:
 /// League writes this file itself when one ends.
@@ -189,10 +199,10 @@ fn borderless(cfg: &str) -> Option<String> {
 struct Screen { /** See `hud::size`. */ hud: f32, /** Nothing can be shown over a game in full screen. */ shows: bool }
 
 impl Screen {
-    fn now(size: f32) -> Screen { Screen::read(&std::fs::read_to_string(install_dir().join("Config/game.cfg")).unwrap_or_default(), size) }
-    fn read(cfg: &str, size: f32) -> Screen {
+    fn now() -> Screen { Screen::read(&std::fs::read_to_string(install_dir().join("Config/game.cfg")).unwrap_or_default()) }
+    fn read(cfg: &str) -> Screen {
         let get = |k: &str| cfg.lines().find_map(|l| l.trim().strip_prefix(k)?.strip_prefix('=')?.trim().parse::<f32>().ok());
-        Screen { hud: if size > 0.0 { size.clamp(0.5, 1.5) } else { hud::size(get("GlobalScale").unwrap_or(1.0)) }, shows: get("WindowMode") != Some(0.0) }
+        Screen { hud: hud::size(get("GlobalScale").unwrap_or(1.0)), shows: get("WindowMode") != Some(0.0) }
     }
 }
 
@@ -202,12 +212,11 @@ mod tests {
 
     #[test]
     fn the_size_of_the_hud_comes_from_leagues_own_settings() {
-        let s = Screen::read("[General]\nWindowMode=1\n[HUD]\nGlobalScale=1.0000\n", 0.0);
+        let s = Screen::read("[General]\nWindowMode=1\n[HUD]\nGlobalScale=1.0000\n");
         assert!((s.hud - 1.0).abs() < 1e-3 && s.shows);
-        assert_eq!(Screen::read("GlobalScale=0.0000\r\nMinimapScale=1.2", 0.0).hud, 1.0, "unset/old 0 is League's 100%");
-        assert_eq!(Screen::read("GlobalScale=0.8000", 0.0).hud, 0.8);
-        assert_eq!(Screen::read("GlobalScale=0.0000", 0.91).hud, 0.91, "set by hand");
-        assert!(!Screen::read("WindowMode=0\r\n", 0.0).shows);
+        assert_eq!(Screen::read("GlobalScale=0.0000\r\nMinimapScale=1.2").hud, 1.0, "unset/old 0 is League's 100%");
+        assert_eq!(Screen::read("GlobalScale=0.8000").hud, 0.8);
+        assert!(!Screen::read("WindowMode=0\r\n").shows);
     }
 
     #[test]
@@ -223,8 +232,14 @@ mod tests {
         let cfg = "[General]\r\nWidth=1920\r\nWindowMode=0\r\n[HUD]\nGlobalScale=0.0000";
         let new = borderless(cfg).unwrap();
         assert_eq!(new, "[General]\r\nWidth=1920\r\nWindowMode=2\r\n[HUD]\nGlobalScale=0.0000");
-        assert!(Screen::read(&new, 0.0).shows);
+        assert!(Screen::read(&new).shows);
         assert_eq!([borderless(&new), borderless("")], [None, None], "nothing to change");
+    }
+
+    #[test]
+    fn each_mark_has_its_own_switch() {
+        let shown = |off: usize| { let mut m = [true; 6]; m[off] = false; [0, 9, 20, 21, 22, 23, 24].into_iter().filter(|&k| !on(k, &m)).collect::<Vec<u8>>() };
+        assert_eq!([0, 1, 2, 3, 4, 5].map(shown), [vec![0, 9], vec![20], vec![21], vec![22], vec![23], vec![24]]);
     }
 
     #[test]

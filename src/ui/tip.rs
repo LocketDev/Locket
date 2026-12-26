@@ -117,7 +117,7 @@ pub fn card(s: &State, cx: &mut Cx<State>, w: f32, h: f32) -> Option<El> {
     // under the numbers, or over them where the window ends.
     let left = if tip.game.is_some() { x + wide - WIDE } else if x + wide + 10.0 + WIDE <= w - 8.0 { x + wide + 10.0 } else { x - 10.0 - WIDE }.clamp(8.0, (w - WIDE - 8.0).max(8.0));
     let top = if tip.game.is_none() { y - 8.0 } else if y + high + 6.0 + tall <= h - 8.0 { y + high + 6.0 } else { y - 6.0 - tall }.min(h - tall - 8.0).max(8.0);
-    let look = |all: El| all.key("tip").absolute(left, top).w(WIDE).px(14.0).py(12.0).gap(5.0).radius(8.0).fill(rune::oklch(0.24, 0.006, 265.0)).border(1.0, Color::WHITE.alpha(0.10)).shadow(10.0, 30.0, Color::BLACK.alpha(0.55));
+    let look = |all: El| all.key("tip").absolute(left, top).w(WIDE).px(14.0).py(12.0).gap(5.0).radius(8.0).fill(theme().card).border(1.0, Color::WHITE.alpha(0.10)).shadow(10.0, 30.0, Color::BLACK.alpha(0.55));
     if let Some(id) = tip.game { return Some(look(col()).children(played(s, st, s.view.recent.iter().find(|g| g.id == id)?))) }
     let Some(what) = tip.what else { return Some(look(col()).child(label(tip.note.clone(), 14.0, 500.0, ink()).wrap().w_full())) };
     let told = s.told(what);

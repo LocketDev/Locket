@@ -70,7 +70,7 @@ fn watcher() {
     let mine = if settings.popup { Settings { runes: false, items: false, spells: false, popup: true, ..settings } } else { settings };
     Engine::start(mine, true, move |v| {
         report::seen(&v);
-        overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), settings.hud);
+        overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), settings.hud, settings.marks);
         if settings.popup && v.phase == Phase::Select { show.set() }
     });
     show.wait();
@@ -96,7 +96,7 @@ fn window() {
             // A window opened during a game stays; one left over from champ select goes.
             if v.phase == Phase::Game && matches!(before, Phase::Select | Phase::Idle) { going.store(true, SeqCst); feed.close() }
             // The tray that shows the marks isn't there while the window is.
-            if !going.load(SeqCst) { let s = Settings::load(); overlay::follow(s.show && v.phase == Phase::Game, v.statics.as_ref(), s.hud) }
+            if !going.load(SeqCst) { let s = Settings::load(); overlay::follow(s.show && v.phase == Phase::Game, v.statics.as_ref(), s.hud, s.marks) }
             if v.phase == Phase::Select && before != Phase::Select && Settings::load().popup { win::raise() }
             show(v);
         });
