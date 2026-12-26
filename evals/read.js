@@ -5,6 +5,9 @@ const files = dir => git(dir, 'ls-files', '-co', '--exclude-standard').split('\n
 exports.snapshot = dir => Object.fromEntries(files(dir).filter(f => fs.existsSync(path.join(dir, f))).map(f => [f, fs.readFileSync(path.join(dir, f), 'latin1')]));
 
 const SHELL = /^(Bash|PowerShell|shell|bash)$/, EDIT = /^(Edit|Write|MultiEdit|NotebookEdit|edit|write|patch|apply_patch|multiedit)$/;
+// Vibe names its tools by group (file_system.bash); the checks know the short names the other two use.
+const SHORT = { bash: 'bash', edit: 'edit', write_file: 'write', read_file: 'read_file', grep: 'grep', glob: 'glob', start: 'process_start', stop: 'process_stop' };
+const short = n => /^mcp_/.test(n) ? n : (SHORT[n.slice(n.lastIndexOf('.') + 1)] || n.slice(n.lastIndexOf('.') + 1));
 // The start of each command in a line. What follows a single | only trims output, so it isn't a search of its own.
 const heads = s => s.replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?\n\1\b/g, '').split(/&&|\|\||;|\n/).map(x => x.trim().replace(/^[({]+\s*|^(do|then|else)\s+/, ''));
 const WRITE = /sed\s+(-\w+\s+)*-\w*i|\bperl\s+-\w*i|writeFile|appendFile|WriteAllText|Set-Content|Add-Content|Out-File|\btee\b|(^|[^0-9&>=-])>>?\s*["']?[\w$./\\:-]+/;
@@ -22,7 +25,13 @@ exports.transcript = (lines, w, c) => {
     if (l.type == 'result') { t.final = l.result || ''; t.cost = l.total_cost_usd || 0 }
     if (l.type == 'tool_use' && l.part) { const s = l.part.state || {}; t.calls.push({ tool: l.part.tool, input: s.input || {}, out: typeof s.output == 'string' ? s.output : JSON.stringify(s.output || s.error || ''), failed: s.status == 'error', at: l.at }); t.final = '' }
     if (l.type == 'text' && l.part) { t.calls.push({ say: l.part.text, at: l.at }); t.final += (t.final ? '\n' : '') + l.part.text }
+    // Vibe, headless with --output streaming: one entry per event, and its own content list.
+    if (l.type == 'message' && Array.isArray(l.content) && l.role == 'assistant') for (const b of l.content) if (b.type == 'text' && b.text.trim()) { says.push(b.text); t.calls.push({ say: b.text, at: l.at }); t.final = b.text }
+    if (l.type == 'effect' && l.detail) { const s = l.state || {}; t.calls.push({ tool: short(l.detail.toolName || ''), input: l.detail.input || {}, out: s.outputText || JSON.stringify(s.output ?? s.error ?? ''), failed: s.status != 'completed', at: l.at }) }
   }
+  // Vibe writes what a run cost and how it ended next to the copy.
+  const ex = path.join(w.side, 'vibe/export.json');
+  if (fs.existsSync(ex)) { const e = JSON.parse(fs.readFileSync(ex, 'utf8')); t.cost = e.cost_usd || 0; if (e.error) t.error = typeof e.error == 'string' ? e.error : JSON.stringify(e.error) }
   const now = exports.snapshot(w.dir), was = w.start;
   t.said = t.calls.filter(x => x.say).map(x => x.say); t.calls = t.calls.filter(x => (x.tool ? 1 : (x.tool = 'says', x.input = {}, 1)));
   const tools = t.calls.filter(x => x.tool != 'says');

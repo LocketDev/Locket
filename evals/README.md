@@ -10,6 +10,7 @@ node evals/run.js --rules then             with the rules from the day each case
 node evals/run.js compare now better       two results side by side
 node evals/run.js --fresh                  the same traps in other words, for cases that have a `fresh` prompt
 node evals/run.js pizzazz --model <id>     another model, when the usual one is out of quota
+node evals/run.js claimed-file --model mistral-large-4-0   on Vibe, headless
 ```
 
 Never put a case's own words in the rules: it would pass without the rules being any better. `--fresh` is the check on that.
@@ -45,6 +46,20 @@ The first three are the real files, taken as they are on disk. Claude also gets 
 
 Nothing real is touched: pushes go to a local folder, `cargo` and `gh` are stand-ins, and `env/guard.js` stops an
 agent that reaches for the real repo or your apps. It stops by itself if a League game starts.
+
+## The three CLIs a case can name
+
+| The case's model starts with | Run as | Its settings |
+|---|---|---|
+| `claude` | `claude -p --output-format stream-json` | `env/system.md` added to its prompt, `env/t3.js` as an MCP server, its memory of this project copied in |
+| `opencode-go/`, `opencode/` | `opencode run --format json` | the same MCP server; effort as a `#` suffix |
+| `mistral` | `vibe -p --output streaming` | `env/t3.js` as an MCP server from a project `.vibe/config.toml`, and an empty `VIBE_HOME` of its own. The real `vibe` CLI has to be installed (`uv tool install mistral-vibe`); it signs in from the OS keyring |
+
+Two differences on Vibe, both deliberate. Vibe's `--system-prompt-file` *replaces* its own instructions rather than
+adding to them, so its tries run without `env/system.md`. And `ask_user_question` is turned off, since headless mode has
+nobody to ask. Its tools are named by group (`file_system.bash`, `mcp_t3_code.html_render`), so `read.js` shortens them
+to the names the checks already use. Dollars for its models are list prices, set beside the model in the same
+`.vibe/config.toml`.
 
 ## Adding a case
 

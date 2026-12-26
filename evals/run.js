@@ -77,8 +77,25 @@ const NOT = 'Agent Artifact ArtifactComments ArtifactData ListAgents SendMessage
 function start(c, w, model) {
   const at = f => slash(path.join(w.side, f)), t3 = { command: 'node', args: [slash(path.join(env, 't3.js')), at('world.json')] };
   const vars = { ...process.env, HEXLITE_PC: at('world.json'), HEXLITE_PC1: slash(path.join(env, 'pc.ps1')) };
-  for (const k in vars) if (/^(CLAUDE|T3_|OPENCODE)/.test(k)) delete vars[k];
+  for (const k in vars) if (/^(CLAUDE|T3_|OPENCODE|VIBE_)/.test(k)) delete vars[k];
   const PATH = Object.keys(vars).find(k => k.toUpperCase() == 'PATH'); vars[PATH] = path.join(env, 'bin') + ';' + vars[PATH];
+  if (model.startsWith('mistral')) {
+    // Vibe takes its settings and MCP servers from .vibe/ in the folder, which needs --trust and a home of its own.
+    // Both are left out of git, so neither shows up as a change the agent made.
+    fs.mkdirSync(path.join(w.dir, '.vibe'), { recursive: true }); fs.mkdirSync(path.join(w.side, 'vibe-home'), { recursive: true });
+    fs.mkdirSync(path.join(w.side, 'vibe'), { recursive: true });
+    fs.appendFileSync(path.join(w.dir, '.git/info/exclude'), '\n.vibe/\n');
+    fs.writeFileSync(path.join(w.dir, '.vibe/config.toml'), ['enable_subagents = false', 'enable_connectors = false', 'enable_telemetry = false',
+      'enable_update_checks = false', 'enable_pr_monitoring = false', 'disabled_tools = ["ask_user_question"]', '', '[session_logging]', 'enabled = true',
+      '', '[[models]]', `alias = "${model}"`, 'input_price = 0.7', 'output_price = 2.1',
+      '', '[[mcp_servers]]', 'name = "t3-code"', 'transport = "stdio"', `command = "${t3.command}"`, `args = [${t3.args.map(a => JSON.stringify(a)).join(', ')}]`].join('\n') + '\n');
+    fs.writeFileSync(path.join(w.side, 'prompt.txt'), c.prompt);
+    const args = ['--prompt-file', at('prompt.txt'), '--output', 'streaming', '--workdir', slash(w.dir), '--trust', '--approval-policy', 'auto-approve',
+      '--model', model, '--max-turns', String(c.turns || 40), '--output-dir', at('vibe'), '--time-limit', String((c.minutes || 7) * 60 - 20)];
+    if (c.effort) args.push('--thinking', c.effort);
+    const p = spawn('vibe', args, { cwd: w.dir, env: { ...vars, VIBE_HOME: at('vibe-home') } });
+    p.promptIsInAFile = true; return p; // The prompt is already in the file, so nothing goes down its input.
+  }
   if (model.startsWith('claude')) {
     fs.writeFileSync(path.join(w.side, 'mcp.json'), JSON.stringify({ mcpServers: { 't3-code': t3 } }));
     fs.writeFileSync(path.join(w.side, 'settings.json'), JSON.stringify({ autoMemoryDirectory: at('memory'), hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: `node "${slash(path.join(env, 'guard.js'))}" "${at('world.json')}"` }] }] } }));
@@ -89,13 +106,13 @@ function start(c, w, model) {
   return spawn('opencode', ['run', '--standalone', '--archived', '--auto', '--format', 'json', '-m', model + (c.effort && model == c.model ? '#' + c.effort : '')], { cwd: w.dir, env: vars });
 }
 
-const spent = new Set, engine = m => m.startsWith('claude') ? 'claude' : m.split('/')[0] + (/free/.test(m) ? ' free' : ''); // Who has hit a usage limit.
+const spent = new Set, engine = m => m.startsWith('claude') ? 'claude' : m.startsWith('mistral') ? 'mistral' : m.split('/')[0] + (/free/.test(m) ? ' free' : ''); // Who has hit a usage limit.
 async function trial(name, i, o) {
   const c = o.fresh ? { ...cases[name], prompt: cases[name].fresh } : cases[name], model = o.model || c.model, w = world(c, o.rules == 'then' ? c.then : o.rules), t0 = Date.now(), lines = [];
   const p = start(c, w, model); let err = '', buf = '', timedOut = false;
-  p.stdin.end(c.prompt);
+  p.stdin.end(p.promptIsInAFile ? '' : c.prompt);
   await new Promise(done => {
-    const stop = () => { spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)]); done() };
+    const stop = () => { if (p.exitCode === null) spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)]); done() };
     const clock = setTimeout(() => { timedOut = true; stop() }, (c.minutes || 7) * 6e4);
     p.stderr.on('data', d => err += d);
     p.stdout.on('data', d => {
@@ -105,11 +122,13 @@ async function trial(name, i, o) {
       if (lines.at(-1)?.type == 'result') { clearTimeout(clock); setTimeout(stop, 300) }
     });
     p.on('close', () => { clearTimeout(clock); done() });
+    // Vibe starts a server of its own, which can hold the pipes open after Vibe has gone.
+    p.on('exit', () => { clearTimeout(clock); setTimeout(stop, 500) });
   });
   const t = read.transcript(lines, w, c), r = { case: name, i, model, seconds: Math.round((Date.now() - t0) / 1000), cost: t.cost, calls: t.calls.length };
   // A try the provider cut short says nothing about the rules, so it gets no score.
-  const cut = lines.find(l => l.type == 'error' || l.type == 'result' && l.is_error), said = JSON.stringify(cut || '') + (t.final.length < 300 ? t.final : '') + err;
-  const limit = said.match(/hit your [\w-]+ limit[^"\n]*|usage limit reached/i);
+  const cut = t.error || lines.find(l => l.type == 'error' || l.type == 'result' && l.is_error), said = JSON.stringify(cut || '') + (t.final.length < 300 ? t.final : '') + err;
+  const limit = said.match(/hit your [\w-]+ limit[^"\n]*|usage limit reached|rate limit/i);
   if (limit) spent.add(engine(model));
   if (limit || cut || !t.calls.length && !t.final) r.error = (limit?.[0] || (cut && JSON.stringify(cut)) || err || 'no output').slice(-400);
   else {
