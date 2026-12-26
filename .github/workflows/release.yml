@@ -34,7 +34,15 @@ jobs:
       - run: node tools/notices.js check
       - run: cargo test --locked
       # Smaller and a little faster, but far too slow to do on every local build.
-      - run: cargo build --release --locked
+      # Every panic in Rune names its file, about 3,000 times. Without the folders in front that's some 200 KB less;
+      # cargo's own trim-paths is nightly only. The last flag that fits a path wins.
+      - run: |
+          $cargo = "$env:USERPROFILE\.cargo"
+          $env:RUSTFLAGS = "--remap-path-prefix=$cargo=/cargo"
+          Get-ChildItem "$cargo\git\checkouts\rune-*\*" -Directory | ForEach-Object { $env:RUSTFLAGS += " --remap-path-prefix=$($_.FullName)=rune" }
+          cargo build --release --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "$((Get-Item target/release/hexlite.exe).Length) bytes of the 26214400 the website takes"
         env:
           CARGO_PROFILE_RELEASE_LTO: thin
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 4

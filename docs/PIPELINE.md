@@ -73,7 +73,8 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
 - **Releases stay drafts until Riot has answered** (`SHARING.md`). After that, set the repository variable `RELEASE_LIVE` to `yes`: a tag then publishes and reaches the website by itself.
 - **The checksum** is SHA-256, signed with an Ed25519 key. The secret half is only in the GitHub secret `RELEASE_KEY`, the public half is `tools/release.pem`. Every site deploy stops if the file, checksum and
   signature don't belong together. If the key is lost or leaks: delete `tools/release.pem`, run `node tools/release.js key` and make a new release.
-- **The exe must stay under 25 MiB** (26,214,400 bytes), Cloudflare's limit for one file. Signing stops above it. The local one is close, at 26.1 million on 26 December; GitHub's should be smaller.
+- **The exe must stay under 25 MiB** (26,214,400 bytes), Cloudflare's limit for one file. Signing stops above it. On 26 December the local one was 25,991,680; GitHub's is about 0.7 million smaller, and its build prints the size.
+  The three Barlow fonts only have ASCII, Latin-1 and the few other signs our texts use: a new sign needs them cut again from the full ones.
   `node tools/release.js test` checks the rules without a release.
 
 ## When something goes wrong
@@ -85,6 +86,6 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
 | Memory ran out (76) | Stop, tell the user, suggest closing apps |
 | Build folder over 5 GB | Someone used other flags. Find out who, then ask before `cargo clean` |
 | Two agents need one file | The board decides. Never edit a claimed file or its row, even if the user asks for that change; do the rest or tell the user which thread has it |
-| A helper's model is overloaded | Move the task to the fallback, `opencode-go/deepseek-v4.1-flash`, at the first failure. Don't start it again on the same model or ask the user |
+| A helper's model is overloaded | Move the task to the fallback, Mistral's `deepseek-v4-1-flash-1017`, at the first failure. Don't start it again on the same model or ask the user |
 | A look tweak becomes a redesign | Keep it to CSS or a few lines; keep the page's words and add no sections, tabs or files |
 | Code changed under you | Read it again and build on it. Never put your old version back |
