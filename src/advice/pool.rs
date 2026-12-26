@@ -64,9 +64,60 @@ pub fn likely(picks: &[Played], mastery: &Value, now: u64, n: usize) -> Vec<(i64
     all.into_iter().map(|a| a.0).collect()
 }
 
+/// Champions the player added themselves (`true`) or took off the list, each for one lane.
+pub const OWN: &str = "own.json";
+pub type Own = Vec<(i64, String, bool)>;
+
+pub fn own(home: &Path) -> Own { std::fs::read_to_string(home.join(OWN)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
+
+/// The likely ones without those taken off. Added ones come right after the favourite and are never left out; the rest fill up to `n`.
+pub fn yours(likely: &[(i64, String)], own: &Own, n: usize) -> Vec<(i64, String)> {
+    let said = |p: &(i64, String)| own.iter().any(|o| (o.0, &o.1) == (p.0, &p.1));
+    let mut all: Vec<_> = likely.iter().filter(|p| !said(p)).cloned().collect();
+    let added: Vec<_> = own.iter().filter(|o| o.2).map(|o| (o.0, o.1.clone())).collect();
+    all.truncate(n.saturating_sub(added.len()).max(1));
+    let at = all.len().min(1);
+    all.splice(at..at, added);
+    all
+}
+
+/// Put a champion on the list or take it off. Only what differs from the likely ones is kept.
+pub fn keep(home: &Path, likely: &[(i64, String)], champion: i64, lane: &str, on: bool, n: usize) {
+    let mut all = own(home);
+    all.retain(|o| (o.0, o.1.as_str()) != (champion, lane));
+    if yours(likely, &all, n).contains(&(champion, lane.into())) != on { all.push((champion, lane.into(), on)) }
+    let _ = cache::write(&home.join(OWN), &json!(all).to_string());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn champions_of_your_own_stay_until_you_take_them_off() {
+        let d = cache::tests::home("own");
+        let likely: Vec<(i64, String)> = (1..=4).map(|c| (c, "mid".into())).collect();
+        let list = || yours(&likely, &own(&d), 3).into_iter().map(|p| p.0).collect::<Vec<_>>();
+        let set = |c, on| keep(&d, &likely, c, "mid", on, 3);
+        assert_eq!(list(), [1, 2, 3]);
+        set(9, true);
+        assert_eq!(list(), [1, 9, 2], "seen at once, after the favourite");
+        set(1, false);
+        assert_eq!(list(), [2, 9, 3]);
+        set(1, true);
+        assert_eq!((list(), own(&d).len()), (vec![1, 9, 2], 1), "back in its old place");
+        for c in [7, 8] { set(c, true) }
+        assert_eq!(list(), [1, 9, 7, 8], "none you added is left out");
+        // The same champion elsewhere is another matter.
+        keep(&d, &likely, 1, "top", true, 3);
+        set(1, false);
+        assert!(yours(&likely, &own(&d), 3).contains(&(1, "top".into())) && !list()[..1].contains(&1));
+        for c in [7, 8, 9] { set(c, false) }
+        assert_eq!(own(&d).iter().filter(|o| o.2).count(), 1);
+        std::fs::write(d.join(OWN), "[[1,").unwrap();
+        assert_eq!(list(), [1, 2, 3], "a damaged file");
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     const NOW: u64 = 1_800_000_000;
     fn days_ago(d: u64) -> u64 { NOW - d * 24 * 3600 }

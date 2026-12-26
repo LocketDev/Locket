@@ -7,6 +7,7 @@ use super::{State, alt_pages, ways};
 use crate::engine::View;
 use crate::opgg::Build;
 use crate::statics::Statics;
+use crate::styles;
 use crate::words::What;
 use rune::{Color, El, Shape, col, el, row};
 
@@ -117,7 +118,9 @@ pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool) -> El 
             let on = now == set.as_ref().map(|x| x.name);
             let key = way.page.as_ref().map_or(&b.primary, |p| &p.primary).first().copied().unwrap_or(0);
             let core = way.core.first().map(|&i| pic(s, Some(st.item_icon(i)), z - 8.0, 4.0));
-            one(format!("way-{i}"), way.name.into(), key, core, label(way.name, 14.5, 600.0, ink()), on).on_press(move |s: &mut State| s.apply_style(set.clone()))
+            let told = row().gap(8.0).items_center().children(core).child(label(way.name, 14.5, 600.0, ink()));
+            let words = styles::won(&v.advice.styles, way.name).map_or_else(el, |(games, wins)| won(games, wins));
+            one(format!("way-{i}"), way.name.into(), key, Some(told), words, on).help(format!("{} with {}", way.name, name(key))).on_press(move |s: &mut State| s.apply_style(set.clone()))
         }).collect()
     } else {
         let usual = v.build.as_deref().unwrap_or(b);

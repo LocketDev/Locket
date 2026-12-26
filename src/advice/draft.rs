@@ -56,6 +56,14 @@ impl Lanes {
         (games > 0).then(|| wins as f64 / games as f64)
     }
 
+    /// Its lane with games and wins there: `here` if one in ten of its games is played in it, else its main one.
+    pub fn usual(&self, champion: i64, here: Option<usize>) -> Option<(usize, i64, i64)> {
+        let all = self.0.get(&champion)?;
+        let sum: i64 = all.iter().map(|g| g.0).sum();
+        let lane = here.filter(|&l| all[l].0 * 10 >= sum).or_else(|| (0..5).max_by_key(|&l| all[l].0))?;
+        (sum > 0).then(|| (lane, all[lane].0, all[lane].1))
+    }
+
     /// How often this champion is played in `lane`, among all games in that lane.
     pub fn share(&self, champion: i64, lane: usize) -> f64 {
         let all: i64 = self.0.values().filter_map(|l| l.get(lane)).map(|x| x.0).sum();
@@ -286,6 +294,16 @@ pub mod tests {
         let l = Lanes::load(&real().save()).unwrap();
         assert_eq!(l.0[&ZED], real().0[&ZED]);
         assert!(Lanes::load("[]").is_none() && Lanes::load("junk").is_none());
+    }
+
+    #[test]
+    fn a_champion_is_told_about_in_this_lane_unless_its_rare_there() {
+        let l = Lanes([(1i64, [(100, 52), (900, 460), (99, 40), (0, 0), (0, 0)]), (2, [(0, 0); 5])].into());
+        assert_eq!((l.usual(1, None), l.usual(1, Some(1))), (Some((1, 900, 460)), Some((1, 900, 460))));
+        assert_eq!((l.usual(1, Some(0)), l.usual(1, Some(2))), (Some((1, 900, 460)), Some((1, 900, 460))), "under one in ten");
+        let l = Lanes([(1i64, [(100, 52), (900, 460), (0, 0), (0, 0), (0, 0)])].into());
+        assert_eq!(l.usual(1, Some(0)), Some((0, 100, 52)));
+        assert_eq!((l.usual(2, Some(0)), Lanes([(2, [(0, 0); 5])].into()).usual(2, Some(0))), (None, None));
     }
 
     #[test]

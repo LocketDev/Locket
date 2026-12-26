@@ -326,6 +326,9 @@ fn decode(bytes: &[u8]) -> Option<GpImage> {
 // Drawing
 // ---------------------------------------------------------------------------------------------
 
+/// Barlow Regular, Medium and SemiBold, for the window too: `include_bytes!` in two places puts a font in the exe twice.
+pub static BARLOW: [&[u8]; 3] = [include_bytes!("../../assets/Barlow-Regular.ttf"), include_bytes!("../../assets/Barlow-Medium.ttf"), include_bytes!("../../assets/Barlow-SemiBold.ttf")];
+
 /// GDI+ with these fonts loaded. Both stay for as long as hexlite runs: taking a font away makes the
 /// same font loaded again write nothing, so text would vanish once League's own fonts arrive.
 fn faces(files: Fonts) -> Option<*mut c_void> {
@@ -339,7 +342,7 @@ fn faces(files: Fonts) -> Option<*mut c_void> {
         if loaded.is_empty() && GdiplusStartup(&mut token, &input, std::ptr::null_mut()) != 0 { return None }
         if GdipNewPrivateFontCollection(&mut faces) != 0 || faces.is_null() { return None }
         let files: &'static Fonts = Box::leak(Box::new(files));
-        let own: [Option<&[u8]>; 4] = [files.league.as_deref(), files.small.as_deref(), Some(include_bytes!("../../assets/Barlow-Medium.ttf")), Some(include_bytes!("../../assets/Barlow-SemiBold.ttf"))];
+        let own: [Option<&[u8]>; 4] = [files.league.as_deref(), files.small.as_deref(), Some(BARLOW[1]), Some(BARLOW[2])];
         for f in own.into_iter().flatten() { GdipPrivateAddMemoryFont(faces, f.as_ptr().cast(), f.len() as i32); }
         loaded.push((files, faces as usize));
     }

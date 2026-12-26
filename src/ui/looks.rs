@@ -176,7 +176,12 @@ pub fn light(l: &crate::power::Light, w: u32, h: u32, line: f32, fade: bool, col
         // Its edge at the middle and at the line is soft too.
         let inside = ((y - at.min(mid) + 0.5).clamp(0.0, 1.0) * (at.max(mid) - y + 0.5).clamp(0.0, 1.0)).min(1.0);
         let fill = inside * (0.1 + 0.75 * ((y - mid).abs() / mid));
-        [c[0], c[1], c[2], 255.0 * end * (stroke + fill * (1.0 - stroke))]
+        let under = stroke + fill * (1.0 - stroke);
+        // A dotted line where nobody is ahead, behind the curve. The small curves in lists go without.
+        let dot = if fade { (line * 0.27 + 0.5 - (x.rem_euclid(line * 1.7) - line * 0.85).hypot(y - mid)).clamp(0.0, 1.0) * 0.8 * (1.0 - stroke) } else { 0.0 };
+        let all = dot + under * (1.0 - dot);
+        let mix = |i: usize| c[i] + (colours[2][i] as f32 - c[i]) * dot / all.max(0.001);
+        [mix(0), mix(1), mix(2), 255.0 * end * all]
     })
 }
 

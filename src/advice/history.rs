@@ -163,7 +163,7 @@ pub fn killers(games: &[Game], lane: &str) -> Vec<Killer> {
 /// "Delete my history": every saved personal file, missing ones are fine.
 pub fn forget(home: &Path) -> std::io::Result<()> {
     let mut first = None;
-    for name in [HISTORY, BAD, "picks.json", "plan.json", crate::styles::FILE] {
+    for name in [HISTORY, BAD, "picks.json", "plan.json", crate::styles::FILE, crate::pool::OWN] {
         if let Err(e) = std::fs::remove_file(file(home, name)) {
             if e.kind() != ErrorKind::NotFound && first.is_none() { first = Some(e) }
         }

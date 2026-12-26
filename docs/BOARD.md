@@ -9,16 +9,16 @@ Every thread reads this file, so it holds only what's going on and what's left. 
 
 | Thread | Doing | Files claimed | Since |
 |---|---|---|---|
+| Exe size | Fonts cut to the glyphs used, and no build paths in the binary | `assets/Barlow-Regular.ttf`, `assets/Barlow-Medium.ttf`, `assets/Barlow-SemiBold.ttf`, `Cargo.toml`, `docs/PIPELINE.md` | 26 Dec |
 
 ## Next
 
 | Task | Files |
 |---|---|
-| The design page doesn't show the newest states: jungle, bot and support with a partner, autofill, the Swiftplay lobby, camp timers. Look at `./x.cmd snap` of `jungle`, `jungle-maybe`, `bot`, `bot-partner`, `support`, `autofill`, `autofill-bans`, `swiftplay`. Then `node tools/site-app.js` and `node site/check.js` | `design/ui.js`, `design/ui.html`, `site/` |
-| `./x.cmd snap <scene> <one size>` fails: in `x.ps1` a single size becomes text, and `$sizes[0]` is its first letter. Give two sizes until it's fixed | `tools/x.ps1` |
+| The design page doesn't show the newest states: jungle, bot and support with a partner, autofill, the Swiftplay lobby, camp timers, a champion with two build styles. Look at `./x.cmd snap` of `build-styles`, `jungle`, `jungle-maybe`, `bot`, `bot-partner`, `support`, `autofill`, `autofill-bans`, `swiftplay`. Then `node tools/site-app.js` and `node site/check.js` | `design/ui.js`, `design/ui.html`, `site/` |
 | The first time a champion is picked costs 0.86 s of processor time, over the 0.7 s limit (spec section 7) | `src/ui/mod.rs`, `src/engine.rs` |
+| Run `./x.cmd e2e` with the laptop plugged in. On battery "opening and importing" always fails its 0.7 s: 1.26 s now, 1.11 s at dcb5f29, too noisy to tell apart | `src/ui/`, `src/engine.rs` |
 | Icons on disk are never deleted (spec section 6) | `src/league/statics.rs` |
-| Wanted by the user and not built: spec section 2 | – |
 
 ## Only a real game can tell
 
@@ -28,5 +28,6 @@ Never ask the user to play for these. When they send a picture or say how a game
 - **Import:** every rune slot full, a page they edited, "Import again", and whether League keeps Borderless.
 - **Draft:** how early enemy picks show in a ranked queue, and how good the laner guess is there.
 - **Swiftplay:** both champions filled, whether the client keeps the runes, which one was dealt. "Turn on" for camp timers.
+- **The minutes under the curve (F17):** how close they are in each lane. They're worked out, not measured; the jungle's most of all.
 - **After a game:** the first item's time and the item list in "Last games".
 - **In the window:** "Report a problem" and "Get the update" were never pressed by hand.

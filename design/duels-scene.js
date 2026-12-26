@@ -16,8 +16,8 @@ const scene=(()=>{
  function scene(me,foe,{w=640,h=296,zoom=1,at,curve,place='You',say=['Play safe until level 9','Even lane','51.1% of 4,119 games']}={}){
   const root=document.createElement('div'),list=answers(me,foe),dpr=zoom*(window.devicePixelRatio||1),roomy=w>=760;let on=0,start=performance.now();
   root.className='scene'+(roomy?' roomy':'');root.style.cssText=`--w:${w};--h:${h};zoom:${zoom}`;
-  const aw=w*(w>1000?.34:.37),cw=w-2*aw*.86,ch=h-(roomy?232:222),chart=typeof curve=='function'?curve(cw,ch):'',withCurve=!!chart,band=withCurve?h*.625:h*.42;
-  root.innerHTML=`<canvas></canvas>${withCurve?`<div style="position:absolute;left:${aw*.86}px;top:${roomy?66:60}px">${chart}</div><div class="top"><b>${say[0]}</b><span><i>${say[1]}</i>${say[2]}</span></div>`:''}<canvas></canvas><div class="who me"><b>${me.name}</b><small>${place}</small></div><div class="who foe"><b>${foe.name}</b><small>Your lane</small></div><div class="do"></div>`;
+  const aw=w*(w>1000?.34:.37),cw=w-2*aw*.86,ch=h-(roomy?216:209),chart=typeof curve=='function'?curve(cw,ch):'',withCurve=!!chart,band=withCurve?h*.625:h*.42;
+  root.innerHTML=`<canvas></canvas>${withCurve?`<div style="position:absolute;left:${aw*.86}px;top:${roomy?61:56}px">${chart}</div><div class="top"><b>${say[0]}</b><span><i>${say[1]}</i>${say[2]}</span></div>`:''}<canvas></canvas><div class="who me"><b>${me.name}</b><small>${place}</small></div><div class="who foe"><b>${foe.name}</b><small>Your lane</small></div><div class="do"></div>`;
   const glow=sheet(1,1),[back,front]=root.querySelectorAll('canvas'),words=root.querySelector('.do');for(const c of[back,front]){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
   const tone=a=>a.tone=='in'||a.tone=='out'?a.tone:'';
   const show=()=>{const a=list[on];words.innerHTML=`<button class="now" aria-label="${a.head}. ${a.say}. Play again"><b class="${tone(a)}">${a.head}</b><span>${a.say}</span></button><div class="also"></div>`;words.firstChild.onclick=()=>start=performance.now();

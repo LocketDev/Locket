@@ -20,8 +20,7 @@ pub fn champions(s: &State, st: &Statics, room: Room, width: f32) -> El {
     let win = |c: i64| lanes.zip(draft::lane(s.find_lane)).filter(|_| typed.is_empty()).and_then(|(l, lane)| Some((l.win_rate(c, lane)?, l.0.get(&c)?[lane].0)));
     let cells = list.iter().map(|&c| {
         let won = win(c);
-        let face = face(s, c, 58.0);
-        let face = match won { Some((_, games)) => face.help_row(format!("{} games", thousands(games))), None => face };
+        let face = match won { Some((_, games)) => bare(s, c, 58.0).help_row(format!("{} games", thousands(games))), None => face(s, c, 58.0) };
         let e = button(col(), format!("find-{c}"), st.champion(c)).w_full().py(4.0).gap(3.0).radius(8.0).items_center().hover_fill(card()).on_press(move |s: &mut State| s.open(c))
             .child(face).child(label(st.champion(c), 13.0, 400.0, ink()).max_lines(1));
         match won { Some((w, _)) => e.child(label(format!("{:.1}%", w * 100.0), 13.0, 400.0, dim())), None => e }
