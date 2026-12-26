@@ -10,6 +10,9 @@ use tungstenite::{Message, WebSocket, client::IntoClientRequest};
 /// Marks the rune pages and item sets this app made, and so may replace.
 pub const TAG: &str = "Hexlite";
 
+const SETTINGS: &str = "/lol-game-settings/v1/game-settings";
+const TIMERS: &str = "MinimapEnableAllTimers";
+
 /// Whether this app made it. Early versions wrote the name in lowercase.
 fn made_here(name: &Value) -> bool { name.as_str().and_then(|n| n.get(..TAG.len())).is_some_and(|n| n.eq_ignore_ascii_case(TAG)) }
 
@@ -94,11 +97,33 @@ impl Lcu {
         Ok(Some(if has.is_empty() { perks.to_vec() } else { has }))
     }
 
-    /// Put `set` in the in-game shop, next to the player's own sets.
-    pub fn set_items(&self, set: Value) -> Result<(), String> {
+    /// Put runes and spells into the Swiftplay champions they're for, and read back what's there now.
+    /// Nobody may change these any more once the queue has started.
+    pub fn fill_slots(&self, want: &[Fill]) -> Result<Vec<Slot>, String> {
+        const AT: &str = "/lol-lobby/v1/lobby/members/localMember/player-slots";
+        if self.get("/lol-gameflow/v1/gameflow-phase")? != "Lobby" { return Err("you're already in the queue".into()) }
+        let before = self.get(AT)?;
+        let mut all = before.clone();
+        for s in all.as_array_mut().ok_or("League client: couldn't read your Swiftplay champions")? {
+            let now = Slot::read(s);
+            let Some(f) = want.iter().find(|f| f.champion == now.champion && f.lane == now.lane) else { continue };
+            if let Some((tree, second, perks)) = f.runes.as_ref().filter(|r| !same(&r.2, &now.perks)) {
+                let page = json!({"perkIds": perks, "perkStyle": tree, "perkSubStyle": second});
+                s["perks"] = if s["perks"].is_object() { page } else { page.to_string().into() };
+            }
+            if let [a, b] = f.spells[..] { let (d, f) = keep_flash((a, b), now.spells); (s["spell1"], s["spell2"]) = (d.into(), f.into()) }
+        }
+        if all != before { self.send("PUT", AT, Some(&all))?; }
+        let now: Vec<Slot> = self.get(AT)?.as_array().into_iter().flatten().map(Slot::read).collect();
+        let took = |f: &Fill| f.runes.as_ref().is_none_or(|r| now.iter().any(|s| s.champion == f.champion && s.lane == f.lane && same(&s.perks, &r.2)));
+        if want.iter().all(took) { Ok(now) } else { Err("League didn't take the runes".into()) }
+    }
+
+    /// Put `sets` in the in-game shop, next to the player's own.
+    pub fn set_items(&self, sets: Vec<Value>) -> Result<(), String> {
         let me = self.get("/lol-summoner/v1/current-summoner")?["summonerId"].as_i64().ok_or("League client: not signed in")?;
         let path = format!("/lol-item-sets/v1/item-sets/{me}/sets");
-        let all = with_set(self.get(&path)?, set).ok_or("League client: couldn't read your item sets, so left them alone")?;
+        let all = with_sets(self.get(&path)?, sets).ok_or("League client: couldn't read your item sets, so left them alone")?;
         self.send("PUT", &path, Some(&all)).map(|_| ())
     }
 
@@ -106,6 +131,14 @@ impl Lcu {
         let &[a, b] = spells else { return Ok(()) };
         let (d, f) = keep_flash((a, b), current);
         self.send("PATCH", "/lol-champ-select/v1/session/my-selection", Some(&json!({"spell1Id": d, "spell2Id": f}))).map(|_| ())
+    }
+
+    /// Whether the player's own settings show League's camp timers on the minimap. `None` when that was never set, or isn't said.
+    pub fn camp_timers(&self) -> Option<bool> { self.get(SETTINGS).ok()?["HUD"][TIMERS].as_bool() }
+
+    /// Turn them on, the same as in League's settings, and look whether it worked.
+    pub fn show_camp_timers(&self) -> bool {
+        self.send("PATCH", SETTINGS, Some(&json!({"HUD": {TIMERS: true}}))).is_ok() && self.camp_timers() == Some(true)
     }
 
     /// Champions the client says the player can pick. `None` when the list is missing or empty,
@@ -123,7 +156,7 @@ impl Lcu {
         self.get("/lol-end-of-game/v1/eog-stats-block").ok().filter(|v| v.is_object())
     }
 
-    /// Subscribe to champ select and game phase changes, and nothing else.
+    /// Subscribe to the lobby, champ select and game phase changes, and nothing else.
     pub fn listen(&self) -> Result<Events, String> {
         let e = |e: &dyn std::fmt::Display| format!("League client: {e}");
         let mut req = format!("wss://127.0.0.1:{}/", self.port).into_client_request().map_err(|x| e(&x))?;
@@ -134,7 +167,7 @@ impl Lcu {
             .build().map_err(|x| e(&x))?.connect("127.0.0.1", tcp).map_err(|x| e(&x))?;
         let (mut ws, _) = tungstenite::client(req, tls).map_err(|x| e(&x))?;
         let _ = ws.get_ref().get_ref().set_read_timeout(None);
-        for topic in ["OnJsonApiEvent_lol-champ-select_v1_session", "OnJsonApiEvent_lol-gameflow_v1_gameflow-phase"] {
+        for topic in ["OnJsonApiEvent_lol-champ-select_v1_session", "OnJsonApiEvent_lol-gameflow_v1_gameflow-phase", "OnJsonApiEvent_lol-lobby_v2_lobby"] {
             ws.send(Message::text(json!([5, topic]).to_string())).map_err(|x| e(&x))?;
         }
         Ok(Events(ws))
@@ -161,17 +194,17 @@ impl Events {
 pub fn ids(v: &Value) -> Vec<i64> { v.as_array().into_iter().flatten().filter_map(Value::as_i64).collect() }
 
 /// The same runes; the client may list them in another order.
-fn same(a: &[i64], b: &[i64]) -> bool {
+pub fn same(a: &[i64], b: &[i64]) -> bool {
     let sorted = |v: &[i64]| { let mut v = v.to_vec(); v.sort_unstable(); v };
     sorted(a) == sorted(b)
 }
 
-/// `all` with `set` in place of this app's earlier ones. `None` when `all` isn't an item set
+/// `all` with `new` in place of this app's earlier ones. `None` when `all` isn't an item set
 /// list: writing it back would lose the player's own sets.
-fn with_set(mut all: Value, set: Value) -> Option<Value> {
+fn with_sets(mut all: Value, new: Vec<Value>) -> Option<Value> {
     let sets = all.get_mut("itemSets")?.as_array_mut()?;
     sets.retain(|s| !made_here(&s["title"]));
-    sets.push(set);
+    sets.extend(new);
     Some(all)
 }
 
@@ -207,6 +240,37 @@ impl Rank {
     pub fn name(&self) -> String { let (first, rest) = self.tier.split_at(1); format!("{}{rest} {}", first.to_uppercase(), self.division).trim_end().into() }
 }
 
+/// League's name for a lane as ours; empty when it's none of the five.
+pub fn position(v: &Value) -> &'static str {
+    match v.as_str().unwrap_or("").to_lowercase().as_str() {
+        "top" => "top", "jungle" => "jungle", "middle" | "mid" => "mid", "bottom" | "adc" => "adc", "utility" | "support" => "support", _ => "",
+    }
+}
+
+/// One of the two champions you bring to Swiftplay, with the runes and spells it has.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Slot { pub champion: i64, pub lane: String, pub perks: Vec<i64>, pub spells: (i64, i64) }
+
+/// What should go into one: tree, second tree and the nine runes, and the spells. What's empty stays as it is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fill { pub champion: i64, pub lane: String, pub runes: Option<(i64, i64, Vec<i64>)>, pub spells: Vec<i64> }
+
+impl Slot {
+    fn read(v: &Value) -> Slot {
+        let id = |k: &str| v[k].as_i64().unwrap_or(0);
+        // The runes come as text inside the text.
+        let page = v["perks"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or_else(|| v["perks"].clone());
+        Slot { champion: id("championId"), lane: position(&v["positionPreference"]).into(), perks: ids(&page["perkIds"]), spells: (id("spell1"), id("spell2")) }
+    }
+
+    /// The champions chosen in a lobby. Other queues can keep some from an earlier Swiftplay lobby, and those mean nothing.
+    pub fn all(lobby: &Value) -> Vec<Slot> {
+        let game = &lobby["gameConfig"];
+        if game["gameMode"] != "SWIFTPLAY" && !matches!(game["queueId"].as_i64(), Some(480 | 490)) { return vec![] }
+        lobby["localMember"]["playerSlots"].as_array().into_iter().flatten().map(Slot::read).filter(|s| s.champion > 0).collect()
+    }
+}
+
 /// What champ select says about the local player.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pick { pub champion: i64, pub locked: bool, pub position: String, pub spells: (i64, i64) }
@@ -218,16 +282,13 @@ impl Pick {
         let id = |k: &str| me[k].as_i64().unwrap_or(0);
         let picks: Vec<&Value> = s["actions"].as_array().into_iter().flatten().flat_map(|r| r.as_array().into_iter().flatten())
             .filter(|a| a["actorCellId"].as_i64() == Some(cell) && a["type"] == "pick").collect();
-        let position = match me["assignedPosition"].as_str().unwrap_or("").to_lowercase().as_str() {
-            "top" => "top", "jungle" => "jungle", "middle" | "mid" => "mid", "bottom" | "adc" => "adc", "utility" | "support" => "support", _ => "",
-        };
         let hovered = picks.iter().rev().find_map(|a| a["championId"].as_i64().filter(|&c| c > 0));
         let champion = Some(id("championId")).filter(|&c| c > 0).or(hovered).unwrap_or_else(|| id("championPickIntent"));
         Some(Pick {
             champion,
             // Modes that deal champions out (ARAM) have no pick of your own to complete.
             locked: id("championId") > 0 && (picks.is_empty() || picks.iter().any(|a| a["completed"] == true)),
-            position: position.into(),
+            position: position(&me["assignedPosition"]).into(),
             spells: (id("spell1Id"), id("spell2Id")),
         })
     }
@@ -269,11 +330,11 @@ pub mod tests {
     }
 
     /// A League client with rune pages, item sets and spells.
-    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, pub log: Vec<String> }
+    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, /** The two Swiftplay champions. */ pub two: Value, pub phase: &'static str, pub flow: Value, pub settings: Value, pub log: Vec<String> }
 
     impl Client {
         pub fn start(pages: Vec<Value>, slots: usize) -> (Lcu, Arc<Mutex<Client>>) {
-            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, log: vec![] }));
+            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, two: Value::Null, phase: "Lobby", flow: Value::Null, settings: Value::Null, log: vec![] }));
             let me = c.clone();
             let base = serve(move |what, body| { let (code, v) = me.lock().unwrap().answer(what, serde_json::from_str(body).unwrap_or_default()); (code, "", v.to_string()) });
             (Lcu::test(base), c)
@@ -297,13 +358,19 @@ pub mod tests {
                 ("PUT", p) if p.starts_with("perks/v1/pages/") => { let i = at.unwrap(); body["id"] = json!(id); self.pages[i] = body.clone(); (200, body) }
                 ("DELETE", _) => { self.pages.remove(at.unwrap()); (204, Value::Null) }
                 ("GET", "champion-mastery/v1/local-player/champion-mastery") => (200, self.mastery.clone()),
-                ("GET", "summoner/v1/current-summoner") => (200, json!({"summonerId": 42})),
+                ("GET", "summoner/v1/current-summoner") => (200, json!({"summonerId": 42, "puuid": "me"})),
+                ("GET", "gameflow/v1/gameflow-phase") => (200, self.phase.into()),
+                ("GET", "gameflow/v1/session") => (200, self.flow.clone()),
+                ("GET", "lobby/v1/lobby/members/localMember/player-slots") => (200, self.two.clone()),
+                ("PUT", "lobby/v1/lobby/members/localMember/player-slots") => { self.two = body; (201, Value::Null) }
                 ("GET", "item-sets/v1/item-sets/42/sets") => (200, self.sets.clone()),
                 ("PUT", "item-sets/v1/item-sets/42/sets") if self.no_items => (500, json!({"message": "Item sets down"})),
                 ("PUT", "item-sets/v1/item-sets/42/sets") => { self.sets = body; (201, Value::Null) }
                 ("GET", "champ-select/v1/pickable-champion-ids") => (200, self.pickable.clone()),
                 ("GET", "ranked/v1/current-ranked-stats") => (200, self.ranked.clone()),
                 ("GET", "end-of-game/v1/eog-stats-block") => (200, self.eog.clone()),
+                ("GET", "game-settings/v1/game-settings") => (200, self.settings.clone()),
+                ("PATCH", "game-settings/v1/game-settings") => { if !self.settings["HUD"].is_null() { self.settings["HUD"][TIMERS] = body["HUD"][TIMERS].clone() } (200, Value::Null) }
                 ("PATCH", _) => { self.spells = body; (204, Value::Null) }
                 _ => (404, Value::Null),
             }
@@ -356,9 +423,34 @@ pub mod tests {
     #[test]
     fn the_players_own_item_sets_survive() {
         let all = json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "hexlite Ashe"}, {"title": "Hexlite: Ahri Mid"}, {"title": "Hex"}, {}]});
-        let out = with_set(all, json!({"title": "hexlite Jinx"})).unwrap();
-        assert_eq!(out, json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "Hex"}, {}, {"title": "hexlite Jinx"}]}));
-        assert!(with_set(Value::Null, json!({})).is_none());
+        let out = with_sets(all, vec![json!({"title": "hexlite Jinx"}), json!({"title": "hexlite Ahri"})]).unwrap();
+        assert_eq!(out, json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "Hex"}, {}, {"title": "hexlite Jinx"}, {"title": "hexlite Ahri"}]}));
+        assert!(with_sets(Value::Null, vec![]).is_none());
+    }
+
+    pub fn slot(champion: i64, lane: &str, perks: &[i64], spells: (i64, i64)) -> Value {
+        json!({"championId": champion, "skinId": champion * 1000, "positionPreference": lane, "perks": json!({"perkIds": perks, "perkStyle": 8100, "perkSubStyle": 8300}).to_string(), "spell1": spells.0, "spell2": spells.1})
+    }
+
+    #[test]
+    fn swiftplay_champions_are_read_from_the_lobby_and_filled_apart() {
+        let two = json!([slot(103, "MIDDLE", &[1, 2], (4, 14)), slot(412, "UTILITY", &[3], (3, 4)), slot(0, "TOP", &[], (0, 0))]);
+        let lobby = |queue: i64, mode: &str| json!({"gameConfig": {"queueId": queue, "gameMode": mode}, "localMember": {"playerSlots": two}});
+        let all = Slot::all(&lobby(480, "SWIFTPLAY"));
+        assert_eq!(all, [Slot { champion: 103, lane: "mid".into(), perks: vec![1, 2], spells: (4, 14) }, Slot { champion: 412, lane: "support".into(), perks: vec![3], spells: (3, 4) }]);
+        assert!(Slot::all(&lobby(420, "CLASSIC")).is_empty() && Slot::all(&Value::Null).is_empty(), "a ranked lobby can still hold old ones");
+
+        let (lcu, c) = Client::start(vec![], 3);
+        c.lock().unwrap().two = two.clone();
+        let want = [Fill { champion: 103, lane: "mid".into(), runes: Some((8200, 8000, vec![7, 8])), spells: vec![12, 4] }, Fill { champion: 412, lane: "adc".into(), runes: None, spells: vec![7, 4] }];
+        let now = lcu.fill_slots(&want).unwrap();
+        assert_eq!((now[0].perks.as_slice(), now[0].spells), (&[7, 8][..], (4, 12)), "Flash stays on its key");
+        let there = c.lock().unwrap().two.clone();
+        assert_eq!((&there[1], &there[0]["skinId"]), (&two[1], &json!(103_000)), "the same champion in another lane isn't meant");
+        lcu.fill_slots(&want[..1]).unwrap();
+        assert_eq!(c.lock().unwrap().log.len(), 1, "nothing new, nothing written");
+        c.lock().unwrap().phase = "Matchmaking";
+        assert!(lcu.fill_slots(&want).is_err());
     }
 
     #[test]
@@ -405,6 +497,15 @@ pub mod tests {
         assert_eq!(lcu.rank(), None);
         c.lock().unwrap().ranked = json!({"queueMap": {}});
         assert_eq!(lcu.rank(), None);
+    }
+
+    #[test]
+    fn camp_timers_are_turned_on_only_where_league_says_they_are_off() {
+        let (lcu, c) = Client::start(vec![], 3);
+        assert_eq!((lcu.camp_timers(), lcu.show_camp_timers()), (None, false), "nothing said, and nothing pretended");
+        c.lock().unwrap().settings = json!({"HUD": {"MinimapScale": 1.5, "MinimapEnableAllTimers": false}});
+        assert_eq!((lcu.camp_timers(), lcu.show_camp_timers(), lcu.camp_timers()), (Some(false), true, Some(true)));
+        assert_eq!(c.lock().unwrap().settings["HUD"]["MinimapScale"], 1.5);
     }
 
     #[test]

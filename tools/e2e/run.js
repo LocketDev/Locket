@@ -2,15 +2,17 @@
 const fs=require('fs'),t=require('./kit.js')('data'),{step,sleep,until,untilPs,check,ps,stop,start}=t;
 // A debug build is much slower, so its CPU numbers say nothing; only release runs measure them.
 const fast=!/debug/.test(process.argv[2]);
-const spent=[],mark=n=>{if(!fast)return;const w=ps().find(x=>x.mode=='--open');if(w)spent.push([n,w.cpu])};
+let clock,now;const used=async()=>{const w=ps()[0];return{...w,cpu:await clock(w.id)}};
+// `ps` takes half a second, and the lane plays on meanwhile. So these ask by the id that's known.
+const spent=[],mark=async n=>{if(!fast)return 0;const c=await clock(now);spent.push([n,c]);return c};
 const mine=s=>s.pages.filter(p=>p.name.startsWith('Hexlite'));
 t.run(async()=>{
-  fs.writeFileSync('data/hexlite/settings.json','{"show":true}');start();
+  fs.writeFileSync('data/hexlite/settings.json','{"show":true}');if(fast)clock=await t.clock();start();
   let s=await until(s=>s.clients==1);check('tray watcher connects',s.clients==1,s);
   let p=ps();check('one process, tray mode',p.length==1&&p[0].mode=='--tray',p);
   {const has=()=>{try{return fs.readdirSync('data/hexlite/builds').some(f=>f.startsWith('ranked-86-'))}catch{return false}};for(let i=0;i<75&&!has();i++)await sleep(200);check('idle: the mastery champion is ready before any pick',has())}
-  await step('select');p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('champ select opens the window, watcher gone',p.length==1&&p[0].mode=='--open',p);mark('open');
-  await until(s=>s.clients==1);await step('hover?c=266');await sleep(2500);s=await step('state');check('hovering imports nothing',mine(s).length==0,s.pages);mark('hover');
+  await step('select');p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('champ select opens the window, watcher gone',p.length==1&&p[0].mode=='--open',p);now=(p[0]||{}).id;await mark('open');
+  await until(s=>s.clients==1);await step('hover?c=266');await sleep(2500);s=await step('state');check('hovering imports nothing',mine(s).length==0,s.pages);await mark('hover');
   await step('lock');s=await until(s=>mine(s).length&&s.sets.itemSets.length==2&&s.spells[1]==4);
   check('runes: 9 perks, current',mine(s).length==1&&mine(s)[0].selectedPerkIds.length==9&&mine(s)[0].current,s.pages);
   check('own page and set kept',s.pages.some(p=>p.id==1)&&s.sets.itemSets.some(x=>x.title=='My own set'),s);
@@ -18,22 +20,24 @@ t.run(async()=>{
   const before=set0&&set0.blocks[0]?set0.blocks[0].items.map(i=>i.id):[];
   check('item set for champion',set0&&set0.associatedChampions[0]==266&&set0.blocks.length==1&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/.test(set0.uid)&&new Set(before).size==before.length&&before.length>=6&&!before.includes('1055')&&!before.includes('2003'),s.sets);
   check('flash stays on D',s.spells[0]==4,s.spells);
-  mark('import');
+  await mark('import');
   await step('foe?c=122');s=await until(s=>{const x=s.sets.itemSets.find(x=>x.title=='Hexlite: Aatrox Top');return x&&x.blocks.length==1&&x.blocks[0].items.some(i=>!before.includes(i.id))},12000);
   check('the enemy laner adds items to the same row, runes untouched',s.sets.itemSets.some(x=>x.title=='Hexlite: Aatrox Top'&&x.blocks.length==1&&x.blocks[0].items.some(i=>!before.includes(i.id)))&&s.log.filter(x=>x=='POST /lol-perks/v1/pages').length==1,{sets:s.sets,log:s.log});
-  mark('enemy');
+  await mark('enemy');
   await step('clear');await step('spam');await sleep(800);s=await step('state');check('repeated events do nothing',s.log.length==0,s.log);
-  mark('repeated events');if(fast)console.log('window cpu s by step:',spent.map(([n,c],i)=>n+' '+(c-(i?spent[i-1][1]:0)).toFixed(2)).join(', '));
-  if(fast){const a=ps()[0];await sleep(13000);let b=ps()[0];const played=b.cpu-a.cpu;await sleep(5000);let c=ps()[0];
+  const opened=await mark('repeated events');if(fast)console.log('window cpu s by step:',spent.map(([n,c],i)=>n+' '+(c-(i?spent[i-1][1]:0)).toFixed(2)).join(', '));
+  if(fast){const a=await used(),got=t.fetched();await sleep(13000);let b=await used();const played=b.cpu-a.cpu;await sleep(5000);let c=await used();
   // A mouse moving over the window makes it draw, so somebody at the PC gets it two more tries.
-  for(let n=0;n<2&&c.cpu-b.cpu>=0.05;n++){b=c;await sleep(5000);c=ps()[0]}
-  console.log('window',c,'startup+import cpu s:',a.cpu,'lane scenes cpu s:',played.toFixed(3),'idle cpu s over 5 s:',(c.cpu-b.cpu).toFixed(3));check('the window rests once the lane scenes have played',c.cpu-b.cpu<0.05,c.cpu-b.cpu)}
+  for(let n=0;n<2&&c.cpu-b.cpu>=0.05;n++){b=c;await sleep(5000);c=await used()}
+  console.log('window',c,'startup+import cpu s:',opened.toFixed(3),'pictures downloaded:',got,'lane scenes cpu s:',played.toFixed(3),'idle cpu s over 5 s:',(c.cpu-b.cpu).toFixed(3));
+  // The first pick of a champion downloads its pictures, which costs more.
+  if(got<5)check('opening and importing takes under 0.7 s of processor time',opened<0.7,opened);check('the window rests once the lane scenes have played',c.cpu-b.cpu<0.05,c.cpu-b.cpu)}
   await step('game');p=await untilPs(p=>p.length==1&&p[0].mode=='--tray');check('game start: back to tray only',p.length==1&&p[0].mode=='--tray',p);
   {let l=[];try{l=JSON.parse(fs.readFileSync('data/hexlite/picks.json'))}catch{}check('the game is remembered',l.length==1&&l[0][0]==266&&l[0][1]=='top',l)}
   {let p={};try{p=JSON.parse(fs.readFileSync('data/hexlite/plan.json'))}catch{}check('the plan for the panel is saved',p.champion==266&&p.enemy==122&&p.items&&p.items.length>=3&&p.max.length==3,p)}
   s=await until(s=>['ranked-stats/p-me','ranked-stats/p-foe0','lol/p-foe0/matches','lol/current-summoner/matches'].every(x=>s.log.some(l=>l.endsWith(x))),8000);check('ranks for the loading screen are looked up',s.log.some(l=>l.endsWith('ranked-stats/p-foe0')),s.log);
   {const seen=fs.readdirSync('data/hexlite',{recursive:true}).filter(f=>/json|txt/.test(f)).some(f=>{try{return /p-foe|Someone/.test(fs.readFileSync('data/hexlite/'+f,'utf8'))}catch{return false}});check('nobody else is written down',!seen)}
-  await until(s=>s.clients==1);if(fast){const a=ps()[0];await sleep(15000);const b=ps()[0];console.log('in game (tray)',b,'cpu seconds used over 15 s:',(b.cpu-a.cpu).toFixed(3));}
+  await until(s=>s.clients==1);if(fast){const a=await used();await sleep(15000);const b=await used();console.log('in game (tray)',b,'cpu seconds used over 15 s:',(b.cpu-a.cpu).toFixed(3));}
   start([]);p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('opened during a game, the window stays',p.length==1&&p[0].mode=='--open',p);
   await step('over');{const has=()=>{try{return JSON.parse(fs.readFileSync('data/hexlite/history.json'))}catch{return[]}};for(let i=0;i<40&&!has().length;i++)await sleep(200);const h=has(),t=JSON.stringify(h);
    check('the result is kept: champion, lane, enemy, won, early killer, items, length; no names',h.length==1&&String(h[0].items)=='6692,3047'&&h[0].minutes==30&&h[0].champion==266&&h[0].lane=='top'&&h[0].enemy==122&&h[0].won===true&&String(h[0].early)=='122'&&!/Someone|Me/.test(t),h)}
@@ -74,6 +78,14 @@ t.run(async()=>{
   await step('runes');
   {const old=s.pages.find(p=>p.id==idB);
    check('D: failed new page keeps old page, item set still set',old&&old.name=='Hexlite: Aatrox Top'&&old.selectedPerkIds&&old.selectedPerkIds[1]==9999&&s.log.includes('POST /lol-perks/v1/pages')&&s.log.includes('PUT /lol-item-sets/v1/item-sets/42/sets')&&!s.log.some(x=>x.startsWith('DELETE '))&&s.sets.itemSets.some(x=>x.title=='Hexlite: Ashe Top'),{old,log:s.log,sets:s.sets})}
+  // E: Swiftplay is prepared in the lobby, both champions, and the game deals one of them.
+  await step('lobby');await step('clear');await step('swift');
+  {const runes=x=>JSON.parse(x.perks).perkIds,title=x=>x.title,both=['Hexlite: Aatrox Top',"Hexlite: Kai'Sa Bot"];
+   s=await until(s=>s.two&&s.two.every(x=>runes(x).length==9),12000);await sleep(500);s=await step('state');
+   check('E: Swiftplay: both champions have their runes and items, no rune page touched',s.two.every(x=>runes(x).length==9)&&s.two[0].skinId==266000&&both.every(t=>s.sets.itemSets.some(x=>x.title==t))&&s.sets.itemSets.some(x=>x.title=='My own set')&&!s.log.some(x=>/perks\/v1/.test(x)&&!x.startsWith('GET')),{two:s.two,sets:s.sets.itemSets.map(title),log:s.log});
+   const plan=()=>{try{return JSON.parse(fs.readFileSync('data/hexlite/plan.json'))}catch{return{}}};
+   await step('deal?c=412,222');await sleep(300);await step('game');for(let i=0;i<40&&plan().enemy!=222;i++)await sleep(200);const p=plan();
+   check('E: the plan is for the champion that was dealt, against both of the bot lane',p.champion==145&&p.lane=='adc'&&p.enemy==222&&p.partner==412&&!p.or,p)}
   stop()
   // The same champion again with OP.GG out of reach: the saved build has to do.
   for(const f of fs.readdirSync('data/hexlite/builds'))fs.writeFileSync('data/hexlite/builds/'+f,fs.readFileSync('data/hexlite/builds/'+f,'utf8').replace(/^\d+/,t=>t-3*86400));

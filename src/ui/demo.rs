@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::counter::{self, Good, Reason};
-use crate::engine::{Advice, Rank, You};
+use crate::engine::{Advice, Rank, Timers, You};
 use crate::history::{Beat, Game};
 use crate::matchup::{Matchup, Versus};
 use crate::opgg::Build;
@@ -57,6 +57,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tip-lane", tip_lane),
     ("tip-game", tip_game),
     ("duel", duel),
+    ("jungle", jungle),
+    ("jungle-maybe", jungle_maybe),
+    ("bot", bot),
+    ("bot-partner", bot_partner),
+    ("support", support),
+    ("autofill", autofill),
+    ("autofill-bans", autofill_bans),
+    ("swiftplay", swiftplay),
 ];
 
 const AHRI: i64 = 103;
@@ -108,7 +116,7 @@ fn ahri_pages() -> Vec<Page> {
 fn ahri_advice(enemies: Vec<i64>, foe: i64) -> Advice {
     Advice {
         versus: Some(Versus {
-            enemy: foe, partner: None,
+            enemy: foe,
             matchup: Some(Matchup::new(4119, 2104, Some(0.513), Some(0.490))),
             tip: Some("Made-up tip: stand away from your wave so he can't dash (E) through it to you. Trade with [Q] when his wall is down, and keep [E] for when he comes in.".into()),
         }),
@@ -283,6 +291,48 @@ fn duel(s: &mut State) {
     (s.answer, s.loop_at) = (answer as usize, want.next().and_then(|w| w.parse().ok()));
 }
 
+fn in_lane(lane: &str, champion: i64, build: Build, advice: Advice) -> View {
+    View { position: lane.into(), build: Some(Arc::new(Build { position: lane.into(), ..build })), ..mid(p(champion, true, lane), advice) }
+}
+
+fn vi_build() -> Build { Build { primary_style: 8000, sub_style: 8300, primary: vec![8010, 9111, 9104, 8299], secondary: vec![8304, 8347], spells: vec![4, 11], starter: vec![1102, 2003], boots: vec![3047, 3111], core: vec![6692, 3071, 6333], late: [vec![3053], vec![3026], vec![3065]], skills: "QWEQQRQEQEREEWW".chars().map(String::from).collect(), ..ahri_build() } }
+fn jinx_build() -> Build { Build { primary_style: 8000, sub_style: 8200, primary: vec![8008, 9111, 9104, 8014], secondary: vec![8233, 8236], spells: vec![4, 7], starter: vec![1055, 2003], boots: vec![3006], core: vec![6672, 3085, 3031], late: [vec![3036], vec![3072], vec![3026]], skills: "QWEQQRQWQWRWWEE".chars().map(String::from).collect(), ..ahri_build() } }
+fn thresh_build() -> Build { Build { primary_style: 8400, sub_style: 8300, primary: vec![8439, 8463, 8473, 8242], secondary: vec![8306, 8347], spells: vec![4, 14], starter: vec![2003, 2003], boots: vec![3158, 3009], core: vec![3190, 3109, 3050], late: [vec![3110], vec![3075], vec![3065]], skills: "EQWQQRQEQEREEWW".chars().map(String::from).collect(), ..ahri_build() } }
+
+/// `foe` in your lane, with the rest of their team and the partner in a bot lane.
+fn into(foe: i64, partner: Option<i64>, enemies: Vec<i64>) -> Advice {
+    Advice { versus: Some(Versus { enemy: foe, matchup: Some(Matchup::new(3120, 1511, Some(0.504), Some(0.512))), tip: None }), partner, team: counter::team(&enemies), enemies, ..Advice::default() }
+}
+
+/// Vi into Lee Sin, without League's own camp timers.
+fn jungle(s: &mut State) { show(s, View { timers: Some(Timers::Off), ..in_lane("jungle", 254, vi_build(), into(64, None, vec![DARIUS, 64, ZED, 51, 267])) }) }
+fn jungle_maybe(s: &mut State) {
+    let mut advice = Advice { enemies: vec![64, ZED, 5], chances: vec![(64, 0.55), (5, 0.4)], ..Advice::default() };
+    advice.team = counter::team(&advice.enemies);
+    show(s, in_lane("jungle", 254, vi_build(), advice));
+}
+/// Jinx into Caitlyn and Leona, and before Caitlyn is there.
+fn bot(s: &mut State) { show(s, in_lane("adc", 222, jinx_build(), into(51, Some(89), vec![DARIUS, 64, ZED, 51, 89]))) }
+fn bot_partner(s: &mut State) { show(s, in_lane("adc", 222, jinx_build(), Advice { versus: None, ..into(0, Some(89), vec![DARIUS, 89]) })) }
+fn support(s: &mut State) { show(s, in_lane("support", 412, thresh_build(), into(89, Some(51), vec![DARIUS, 64, ZED, 51, 89]))) }
+
+/// Yours are all for mid, and League made you support.
+fn fill_in() -> Advice {
+    let choice = |champion, chance, fears| (Choice { champion, matchup: None, blind: blind(chance, 1.2, fears) }, Record::default());
+    Advice { choices: vec![choice(99, 0.05, vec![53, 555]), choice(XERATH, 0.08, vec![53, 111]), choice(16, 0.1, vec![53, 63]), choice(117, 0.12, vec![111, 555]), choice(89, 0.14, vec![25, 117])], filled: true, played: [(99, 12), (XERATH, 60), (16, 0), (117, 0), (89, 0)].into(), mates: vec![266, 64, AHRI, 222], ..Advice::default() }
+}
+fn autofill(s: &mut State) { show(s, View { position: "support".into(), ..mid(p(0, false, "support"), fill_in()) }) }
+fn autofill_bans(s: &mut State) {
+    let bans = vec![Ban { champion: 53, why: Why::Strong { rate: 0.523 } }, Ban { champion: 555, why: Why::Strong { rate: 0.519 } }, Ban { champion: 111, why: Why::Strong { rate: 0.514 } }];
+    show(s, View { position: "support".into(), ..mid(p(0, false, "support"), Advice { banning: true, bans, ..fill_in() }) });
+}
+
+/// Two champions ready in the lobby.
+fn swiftplay(s: &mut State) {
+    let v = in_lane("jungle", 254, vi_build(), Advice { pages: ahri_pages(), ..Advice::default() });
+    show(s, View { phase: Phase::Idle, look: Look::Lobby, pick: p(254, false, "jungle"), two: vec![(254, "jungle".into()), (AHRI, "mid".into())], timers: Some(Timers::Off), note: Some((true, "Runes and spells imported".into())), ..v });
+}
+
 fn tip_lane(s: &mut State) { build(s); s.tip = Some(tip::Tip { at: "how to play it".into(), note: s.view.advice.versus.as_ref().unwrap().tip.clone().unwrap(), ..Default::default() }) }
 fn tip_game(s: &mut State) { ready(s); s.tip = Some(tip::Tip { at: "game-3".into(), game: Some(3), ..Default::default() }) }
 
@@ -300,7 +350,7 @@ fn build_late(s: &mut State) {
 fn design(champion: i64, choices: Vec<(Choice, Record)>) -> View {
     let enemies = vec![DARIUS, 254, AHRI, 145, SORAKA];
     let advice = Advice {
-        versus: Some(Versus { enemy: DARIUS, partner: None, matchup: Some(Matchup::new(2480, 1221, None, None)), tip: None }),
+        versus: Some(Versus { enemy: DARIUS, matchup: Some(Matchup::new(2480, 1221, None, None)), tip: None }),
         team: counter::team(&enemies), enemies, choices, played: [(164, 24), (266, 142), (82, 61)].into(), tough: vec![82],
         pages: vec![
             Page { primary_style: 8000, sub_style: 8400, primary: vec![8010, 9111, 9105, 8299], secondary: vec![8453, 8473], shards: vec![5008, 5008, 5001], games: 2391, wins: 1183 },
@@ -409,7 +459,7 @@ fn long_names(s: &mut State) {
     };
     let advice = Advice {
         versus: Some(Versus {
-            enemy: SORAKA, partner: None,
+            enemy: SORAKA,
             matchup: Some(Matchup::new(312, 140, None, None)),
             tip: Some("Stand apart from your wave.".into()),
         }),

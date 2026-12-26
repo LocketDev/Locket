@@ -30,7 +30,7 @@ pub struct Blind { /** Chance of a Hard lane, 0 to 1. */ pub chance: f64, /** Ho
 pub struct Choice { pub champion: i64, pub matchup: Option<Matchup>, pub blind: Option<Blind> }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Why { /** Your lane opponent, killing you this often per game before 14 minutes, against your usual. */ KillsYou { deaths: f64, usual: f64 }, /** The same from outside your lane. */ GanksYou { deaths: f64, usual: f64 }, /** They beat you in `lost` of `games`. */ BeatYou { lost: u32, games: u32 }, /** Hard for this champion of yours, and common. */ HardFor(i64) }
+pub enum Why { /** Your lane opponent, killing you this often per game before 14 minutes, against your usual. */ KillsYou { deaths: f64, usual: f64 }, /** The same from outside your lane. */ GanksYou { deaths: f64, usual: f64 }, /** They beat you in `lost` of `games`. */ BeatYou { lost: u32, games: u32 }, /** Hard for this champion of yours, and common. */ HardFor(i64), /** Wins more than its share in this lane, and common: where none of your champions tells what's hard. */ Strong { rate: f64 } }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ban { pub champion: i64, pub why: Why }
@@ -182,6 +182,37 @@ pub fn late_pick(choice: &Choice, all: &[Choice]) -> Option<i64> {
         .filter_map(|c| c.blind.as_ref().map(|b| (c.champion, b.chance)))
         .min_by(|a, b| a.1.total_cmp(&b.1))?;
     (blind.chance - safest.1 >= SAFER - 1e-12).then_some(safest.0)
+}
+
+/// What to pick in a lane you have no champion for: those you know that others really play there, the most played first,
+/// then the ones that win most among the common ones.
+pub fn fill(lane: usize, games: &HashMap<i64, i64>, lanes: &Lanes, can: &dyn Fn(i64) -> bool, n: usize) -> Vec<i64> {
+    let here = |c: i64| lanes.0.get(&c).map_or(0.0, |l| l[lane].0 as f64 / l.iter().map(|x| x.0).sum::<i64>().max(1) as f64);
+    let mut all: Vec<i64> = games.iter().filter(|&(&c, &g)| g >= KNOWN && here(c) >= 0.1 && can(c)).map(|g| *g.0).collect();
+    all.sort_by_key(|c| (std::cmp::Reverse(games[c]), *c));
+    for (c, _) in strong(lane, lanes) { if can(c) && !all.contains(&c) { all.push(c) } }
+    all.truncate(n);
+    all
+}
+
+/// About this many games and you know a champion.
+const KNOWN: i64 = 5;
+
+/// The common champions of a lane that win more than half, the best first.
+fn strong(lane: usize, lanes: &Lanes) -> Vec<(i64, f64)> {
+    let total = lane_total(lanes, lane);
+    let mut all: Vec<(i64, f64)> = lanes.0.keys().filter(|&&c| share_of(c, lane, lanes, total) >= COMMON).filter_map(|&c| Some((c, lanes.win_rate(c, lane)?))).filter(|c| c.1 > 0.5).collect();
+    all.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    all
+}
+
+/// Bans for a lane you have no champion for. Your own losses there still come first.
+pub fn fill_bans(mut bans: Vec<Ban>, lane: usize, lanes: &Lanes, skip: &[i64]) -> Vec<Ban> {
+    for (champion, rate) in strong(lane, lanes) {
+        if bans.len() >= MAX_BANS { break }
+        if !skip.contains(&champion) && !bans.iter().any(|b| b.champion == champion) { bans.push(Ban { champion, why: Why::Strong { rate } }) }
+    }
+    bans
 }
 
 /// What to ban, from your own losses first, then matchups (F9).
@@ -523,6 +554,20 @@ mod tests {
         assert!((a.spread - 1.2).abs() < 0.5, "{a:?}");
         assert!((y.spread - 2.6).abs() < 0.5, "{y:?}");
         assert!(y.chance > a.chance, "{y:?} {a:?}");
+    }
+
+    #[test]
+    fn autofilled_you_get_what_you_know_there_and_then_whats_strong() {
+        // 5 is played here only now and then, and 6 is strong but rare.
+        let mut lanes = lanes_mid(&[(1, 30_000, 15_600), (2, 30_000, 14_000), (3, 20_000, 10_600), (4, 10_000, 5_100), (5, 9_000, 5_000), (6, 1_000, 700)]);
+        lanes.0.get_mut(&5).unwrap()[0] = (200_000, 100_000);
+        let games: HashMap<i64, i64> = [(2, 40), (4, 90), (5, 300), (1, 2)].into();
+        assert_eq!(fill(MID, &games, &lanes, &|_| true, 5), [4, 2, 5, 3, 1], "known ones first; 5 shows only as a strong one");
+        assert_eq!(fill(MID, &games, &lanes, &|c| c != 4, 2), [2, 5]);
+        let mine = vec![Ban { champion: 3, why: Why::BeatYou { lost: 2, games: 2 } }];
+        let bans = fill_bans(mine, MID, &lanes, &[5]);
+        assert_eq!(bans.iter().map(|b| b.champion).collect::<Vec<_>>(), [3, 1, 4], "your own loss first, and nothing twice");
+        assert_eq!(bans[1].why, Why::Strong { rate: 0.52 });
     }
 
     #[test]

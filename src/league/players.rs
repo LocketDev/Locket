@@ -27,6 +27,17 @@ fn who(flow: &Value) -> [Vec<(i64, String)>; 2] {
     })
 }
 
+/// The champion and lane `me` was dealt in the game that's starting, and the enemies with theirs. Empty lanes aren't said.
+/// `None` while the client doesn't know yet.
+pub type Dealt = ((i64, String), Vec<(i64, String)>);
+pub fn dealt(flow: &Value, me: &str) -> Option<Dealt> {
+    let lane = |id: &str| ["teamOne", "teamTwo"].iter().flat_map(|t| flow["gameData"][*t].as_array().into_iter().flatten()).find(|p| !id.is_empty() && p["puuid"] == id).map_or("", |p| crate::lcu::position(&p["selectedPosition"])).to_string();
+    let teams = who(flow);
+    let ours = teams.iter().position(|t| t.iter().any(|p| !me.is_empty() && p.1 == me))?;
+    let mine = teams[ours].iter().find(|p| p.1 == me).filter(|p| p.0 > 0)?;
+    Some(((mine.0, lane(me)), teams[1 - ours].iter().filter(|p| p.0 > 0).map(|p| (p.0, lane(&p.1))).collect()))
+}
+
 /// One finished game on the Rift: champion, won, minions a minute, minutes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Past { champion: i64, won: bool, cs: f64, minutes: f64 }
@@ -109,6 +120,8 @@ mod tests {
         let flow = json!({"gameData": {"teamOne": [p(103, "a", "MIDDLE"), p(266, "b", "TOP")], "teamTwo": [p(0, "c", ""), p(122, "", "")], "playerChampionSelections": [{"championId": 238, "puuid": "c"}]}});
         assert_eq!(who(&flow), [vec![(266, "b".into()), (103, "a".into())], vec![(238, "c".into()), (122, String::new())]], "without lanes the client's order stays, and a bot has no account");
         assert_eq!(who(&Value::Null), [vec![], vec![]]);
+        assert_eq!(dealt(&flow, "c"), Some(((238, String::new()), vec![(266, "top".into()), (103, "mid".into())])));
+        assert_eq!((dealt(&flow, "x"), dealt(&flow, ""), dealt(&Value::Null, "a")), (None, None, None));
     }
 
     #[test]
