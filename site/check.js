@@ -9,7 +9,7 @@ const fail = (why) => {
   process.exit(1);
 };
 
-const files = ["404.html", "barlow-400.woff", "barlow-500.woff", "barlow-600.woff", "barlow-license.txt", "favicon.svg", "index.html", "lazy.js", "logo-white.svg", "riot.txt", "style.css"]
+const files = ["404.html", "barlow-400.woff", "barlow-500.woff", "barlow-600.woff", "barlow-license.txt", "favicon.svg", "index.html", "lazy.js", "logo-white.svg", "privacy.html", "riot.txt", "style.css"]
   .map((name) => `hexlite/${name}`).concat("riot.txt", "_headers", "_redirects");
 let bytes = 0;
 const size = (name) => {
@@ -35,9 +35,11 @@ if (bytes > 1536 * 1024) fail(`public is ${bytes} bytes, limit is ${1536 * 1024}
 const required = {
   "index.html": [
     'hexlite was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.',
+    "hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.",
     'href="https://op.gg"',
-    "Download for Windows",
+    'href="/hexlite/privacy"',
   ],
+  "privacy.html": ['href="/hexlite/"', "%LOCALAPPDATA%\\hexlite", "OP.GG", "IP address"],
   "404.html": ['href="/hexlite/"'],
 };
 for (const [name, texts] of Object.entries(required)) {
@@ -47,6 +49,11 @@ for (const [name, texts] of Object.entries(required)) {
   if (/<style\b|\sstyle=/i.test(html)) fail(`${name} should keep its styles in style.css`);
   if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, ""))) fail(`${name} should only link out to OP.GG`);
 }
+// The download is only there in a deploy after a release (tools/release.js), and then all of it is.
+const home = fs.readFileSync(path.join(dir, "hexlite/index.html"), "utf8");
+const release = ["hexlite.exe", "hexlite.exe.sha256", "hexlite.exe.sha256.sig", "version.json"].filter((name) => fs.existsSync(path.join(dir, "hexlite", name)));
+if (home.includes('href="/hexlite/hexlite.exe"') ? release.length < 4 : release.length || !home.includes("Not out yet")) fail(`the download button and the files don't belong together: ${release.join(", ") || "no files"}`);
+
 if (/url\(\s*["']?(?:https?:)?\/\//i.test(fs.readFileSync(path.join(dir, "hexlite/style.css"), "utf8"))) fail("style.css must not load remote files");
 
 const headers = fs.readFileSync(path.join(dir, "_headers"), "utf8");
