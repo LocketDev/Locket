@@ -118,9 +118,11 @@ Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on fre
 
 | Problem | Do |
 |---|---|
-| Build refused (75) | Read the reason and do work that needs no build |
+| Build refused (75) | Read the reason and do work that needs no build. If only a running game blocks work the user asked for, leave a background watcher that runs it when the game ends; don't ask them to say go |
+| Tests fail to compile in another thread's file | Leave that file alone; don't sleep or retry waiting for it. Make your edit and report the file and error |
 | Memory ran out (76) | Stop, tell the user, suggest closing apps |
 | Build folder over 5 GB | Someone used other flags. Find out who, then ask before `cargo clean` |
-| Two agents need one file | The board decides. The second one waits or takes another task |
-| A helper's model is overloaded | Move the task to the fallback, `opencode-go/deepseek-v4.1-flash`, at the first failure. Don't start it again on the same model |
+| Two agents need one file | The board decides. Never edit a claimed file or its row, even if the user asks for that change; do the rest or tell the user which thread has it |
+| A helper's model is overloaded | Move the task to the fallback, `opencode-go/deepseek-v4.1-flash`, at the first failure. Don't start it again on the same model or ask the user |
+| A look tweak becomes a redesign | Keep it to CSS or a few lines; keep the page's words and add no sections, tabs or files |
 | Code changed under you | Read it again and build on it. Never put your old version back |
