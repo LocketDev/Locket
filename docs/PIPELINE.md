@@ -92,6 +92,10 @@ Set up 23 December 2026 on the user's own GitHub and Cloudflare accounts, on fre
   and keeps `riot.txt` (Riot checks it there) and `/v1/` (older copies of the app)
   (also reachable at `hexlite-site.giorgspiliop.workers.dev`). Static asset requests are free and
   do not use the 100,000 daily Worker requests.
+- **The daily site check asks the way a browser does.** Cloudflare puts its "Just a moment..." challenge in front of
+  plain `curl` from GitHub's addresses (`403`, `cf-mitigated: challenge`), so every run of `smoke.yml` failed at its
+  first request from 24 to 26 December, however healthy the site was. The workflow sends a browser's user agent and
+  headers, and when it is challenged anyway it fails with that said outright, not as "the site answered 403".
 - **GitHub:** deployments use the `production` environment, restricted to `master`. Its
   `CLOUDFLARE_API_TOKEN` secret holds a token scoped to this account's Workers Scripts and Account
   Settings and to `gspil.dev`'s Workers Routes, DNS and Zone Read. `CLOUDFLARE_ACCOUNT_ID` is an
