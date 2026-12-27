@@ -83,7 +83,6 @@ unsafe extern "system" {
     fn GdipSetSmoothingMode(g: P, m: i32) -> i32;
     fn GdipSetInterpolationMode(g: P, m: i32) -> i32;
     fn GdipSetPixelOffsetMode(g: P, m: i32) -> i32;
-    fn GdipSetTextRenderingHint(g: P, m: i32) -> i32;
     fn GdipScaleWorldTransform(g: P, x: f32, y: f32, order: i32) -> i32;
     fn GdipLoadImageFromStream(s: P, i: *mut P) -> i32;
     fn GdipDrawImageRect(g: P, i: P, x: f32, y: f32, w: f32, h: f32) -> i32;
@@ -106,13 +105,11 @@ unsafe extern "system" {
     fn GdipNewPrivateFontCollection(c: *mut P) -> i32;
     fn GdipPrivateAddMemoryFont(c: P, p: *const u8, n: i32) -> i32;
     fn GdipCreateFontFamilyFromName(n: *const u16, c: P, f: *mut P) -> i32;
-    fn GdipCreateFont(f: P, size: f32, style: i32, unit: i32, out: *mut P) -> i32;
-    fn GdipDeleteFont(f: P) -> i32;
     fn GdipStringFormatGetGenericTypographic(f: *mut P) -> i32;
     fn GdipCloneStringFormat(f: P, out: *mut P) -> i32;
     fn GdipSetStringFormatAlign(f: P, a: i32) -> i32;
     fn GdipSetStringFormatLineAlign(f: P, a: i32) -> i32;
-    fn GdipDrawString(g: P, s: *const u16, n: i32, f: P, r: *const Box4, form: P, b: P) -> i32;
+    fn GdipAddPathString(p: P, s: *const u16, n: i32, f: P, style: i32, size: f32, r: *const Box4, form: P) -> i32;
 }
 
 /// Another one each time.
@@ -213,10 +210,12 @@ unsafe fn card(g: P, b: Box4, r: f32, c: u32) { unsafe { let p = round(b, r); fi
 unsafe fn draw(g: P, s: &State) { unsafe {
     let w = words(s);
     let text = |t: &str, family: usize, size: f32, b: Box4, c: u32, middle: bool| {
-        let (mut font, t) = (null_mut(), wide(t));
-        GdipCreateFont(s.families[family] as P, size, 0, 2, &mut font);
-        fill(g, c, |brush| { GdipDrawString(g, t.as_ptr(), -1, font, &b, (if middle { s.middle } else { s.near }) as P, brush); });
-        GdipDeleteFont(font);
+        // As shapes: GDI+'s own text is ragged on a screen at 100%.
+        let (mut p, t) = (null_mut(), wide(t));
+        GdipCreatePath(1, &mut p);
+        GdipAddPathString(p, t.as_ptr(), -1, s.families[family] as P, 0, size, &b, (if middle { s.middle } else { s.near }) as P);
+        fill(g, c, |brush| { GdipFillPath(g, brush, p); });
+        GdipDeletePath(p);
     };
     fill(g, PAGE, |b| { GdipFillRectangle(g, b, -1., -1., W as f32 + 2., T as f32 + 2.); });
     GdipDrawImageRect(g, s.art as P, 0., 0., W as f32, 270.);
@@ -237,7 +236,7 @@ unsafe fn draw(g: P, s: &State) { unsafe {
     // From the bottom up, as in the design.
     let mut y = GO.y - 12.;
     if w.switch.is_some() { y = SWITCH.y - 16. }
-    if !w.sub.is_empty() { text(&w.sub, 0, 14., Box4 { x: 20., y: y - 18., w: 300., h: 18. }, if matches!(s.step, Step::Failed(_)) { BAD } else { DIM }, false); y -= 22. }
+    if !w.sub.is_empty() { text(&w.sub, 1, 14., Box4 { x: 20., y: y - 18., w: 300., h: 18. }, if matches!(s.step, Step::Failed(_)) { BAD } else { DIM }, false); y -= 22. }
     let (cx, cy) = (34., y - 16.);
     for (r, c) in [(13.7, 0xffe2b85c), (8.7, 0xff121826), (4.2, 0xffe2b85c)] {
         let hex = [(0., -1.), (0.866, -0.5), (0.866, 0.5), (0., 1.), (-0.866, 0.5), (-0.866, -0.5)].map(|(x, y)| [cx + r * x, cy + r * y]);
@@ -248,7 +247,7 @@ unsafe fn draw(g: P, s: &State) { unsafe {
     if let Some((name, what)) = w.switch {
         card(g, SWITCH, 10., if s.hover == Hit::Switch { 0xff272a2f } else { CARD });
         text(name, 1, 15., Box4 { x: 32., y: SWITCH.y + 10., w: 230., h: 20. }, INK, false);
-        text(what, 0, 13., Box4 { x: 32., y: SWITCH.y + 30., w: 240., h: 17. }, DIM, false);
+        text(what, 1, 13., Box4 { x: 32., y: SWITCH.y + 30., w: 240., h: 17. }, DIM, false);
         let at = Box4 { x: 280., y: SWITCH.y + 21., w: 28., h: 16. };
         card(g, at, 8., if s.on { LIGHT } else { HI });
         card(g, Box4 { x: at.x + if s.on { 14. } else { 2. }, y: at.y + 2., w: 12., h: 12. }, 6., if s.on { PAGE } else { DIM });
@@ -286,7 +285,7 @@ unsafe fn paint(hwnd: H, to: H, x: i32, y: i32, w: i32, h: i32) { unsafe {
     let before = SelectObject(mem, bitmap);
     let mut g = null_mut();
     GdipCreateFromHDC(mem, &mut g);
-    GdipSetSmoothingMode(g, 4); GdipSetInterpolationMode(g, 6); /* bicubic, 7, puts white dots in dark pictures */ GdipSetPixelOffsetMode(g, 4); GdipSetTextRenderingHint(g, 4);
+    GdipSetSmoothingMode(g, 5); GdipSetInterpolationMode(g, 6); /* bicubic, 7, puts white dots in dark pictures */ GdipSetPixelOffsetMode(g, 4);
     GdipScaleWorldTransform(g, r.r as f32 / W as f32, r.b as f32 / T as f32, 0);
     with(|s| draw(g, s));
     GdipDeleteGraphics(g);
