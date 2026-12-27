@@ -16,15 +16,21 @@ use crate::picks::{Ban, Blind, Choice, Why};
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("ready", ready),
     ("closed", closed),
+    ("no-games", no_games),
+    ("locking", |s| locking(s, 0.05)),
+    ("locking-runes", |s| locking(s, 0.5)),
+    ("arriving", |s| arriving(s, 0.12)),
+    ("arrived", |s| arriving(s, 0.42)),
     ("find", find),
     ("typed", typed),
     ("pick-no-lane", pick_no_lane),
     ("waiting", waiting),
     ("settings", settings),
-    ("settings-importing", |s| part(s, Part::Importing)),
-    ("settings-opening", |s| part(s, Part::Opening)),
+    ("settings-new", |s| { first_run(s); s.settings_open = true }),
+    ("settings-select", |s| part(s, Part::Select)),
     ("settings-game", |s| part(s, Part::Game)),
-    ("settings-about", |s| part(s, Part::About)),
+    ("settings-game-pick", |s| { jungle(s); (s.settings_open, s.part) = (true, Part::Game) }),
+    ("settings-about",|s| part(s, Part::About)),
     ("bans", bans),
     ("bans-none", bans_none),
     ("pick-unknown", pick_unknown),
@@ -56,6 +62,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("update", |s| update(s, Update::No)),
     ("update-getting", |s| update(s, Update::Getting(45))),
     ("update-failed", |s| update(s, Update::Failed)),
+    ("champion", champion),
+    ("champion-new", champion_new),
     ("browse", browse),
     ("no-lane", no_lane),
     ("first-run", first_run),
@@ -95,7 +103,7 @@ fn show(s: &mut State, v: View) { s.settings = defaults(); s.show(v) }
 /// A ranked draft in mid, without your own games.
 fn select(pick: Pick, build: Build, advice: Advice) -> View { View { build: Some(Arc::new(build)), you: Default::default(), lanes: None, ..mid(pick, advice) } }
 fn statics() -> Arc<Statics> { let st = Statics::load(&statics::web()).unwrap(); st.load_items(&statics::web()); Arc::new(st) }
-fn p(champion: i64, locked: bool, position: &str) -> Pick { Pick { champion, locked, position: position.into(), spells: (4, 14) } }
+fn p(champion: i64, locked: bool, position: &str) -> Pick { Pick { champion, locked, position: position.into(), spells: (4, 14), skin: 0 } }
 fn skills() -> Vec<String> { "QEWQQRQEQERWWEE".chars().map(String::from).collect() }
 
 fn ahri_build() -> Build {
@@ -166,10 +174,16 @@ fn lanes() -> Option<Arc<Lanes>> {
     Some(Arc::new(saved.unwrap_or_else(|| Lanes([(AHRI, 900, 461), (ZED, 800, 392), (YASUO, 900, 447), (KATARINA, 700, 356), (LISSANDRA, 300, 152), (VEX, 300, 157), (XERATH, 300, 153), (VEIGAR, 400, 200), (SYNDRA, 500, 244), (4, 650, 331), (893, 400, 203), (99, 600, 304)].into_iter().map(|(c, n, w)| (c, [(0, 0), (n * 100, w * 100), (0, 0), (0, 0), (0, 0)])).collect()))))
 }
 
+/// A made-up player.
+fn me() -> crate::me::Me {
+    crate::me::Me { name: "Moonpetal".into(), level: 214, icon: 4568, rank: Some(crate::lcu::Rank { tier: "gold", division: "II".into(), points: 64 }), mastery: [(AHRI, 10), (LISSANDRA, 7), (VEX, 6), (VEIGAR, 5)].into(),
+        skins: [(AHRI, 103_027), (LISSANDRA, 127_001), (VEX, 711_001), (XERATH, 101_005), (VEIGAR, 45_004)].into() }
+}
+
 fn you() -> Arc<You> {
     let r = |wins, losses| Record { wins, losses };
     let beat = |enemy, lost, games| Beat { enemy, lane: "mid".into(), lost, games, with: AHRI };
-    Arc::new(You { rank: Some(crate::lcu::Rank { tier: "gold", division: "II".into(), points: 64 }), records: [(AHRI, r(5, 2)), (LISSANDRA, r(3, 2)), (VEX, r(2, 2)), (VEIGAR, r(1, 0)), (XERATH, r(1, 1))].into(), beats: vec![beat(KATARINA, 3, 4), beat(YASUO, 2, 3)], first: [("mid".into(), 630)].into() })
+    Arc::new(You { me: me(), form: vec![true, false, true, true, true, false, true], hard: vec![], records: [(AHRI, r(5, 2)), (LISSANDRA, r(3, 2)), (VEX, r(2, 2)), (VEIGAR, r(1, 0)), (XERATH, r(1, 1))].into(), beats: vec![beat(KATARINA, 3, 4), beat(YASUO, 2, 3)], first: [("mid".into(), 630)].into() })
 }
 
 /// Your champions while the enemy is hidden, and what the rest of the team plays.
@@ -217,16 +231,29 @@ fn find(s: &mut State) { ready(s); s.find = Some(String::new()) }
 fn typed(s: &mut State) { ready(s); s.find = Some("ka".into()) }
 
 /// League is closed, with everything known from before.
-fn closed(s: &mut State) { ready(s); s.view.phase = Phase::NoClient; s.view.you = Arc::new(You { rank: None, ..(*you()).clone() }) }
+fn closed(s: &mut State) { ready(s); s.view.phase = Phase::NoClient }
+
+/// The first days with hexlite: League knows you, and there's nothing kept yet.
+fn no_games(s: &mut State) {
+    ready(s);
+    let mut pool = (*s.view.ready).clone();
+    pool.extend([(89, "support".into(), None), (111, "support".into(), None)]);
+    let hard = vec![(893, 2100, 1000), (KATARINA, 3300, 1594), (4, 2900, 1412), (99, 2600, 1271)];
+    let v = View { ready: Arc::new(pool), recent: Default::default(), you: Arc::new(You { me: crate::me::Me { rank: None, ..me() }, hard, ..You::default() }), ..s.view.clone() };
+    show(s, v);
+}
+
+/// So many seconds into locking in, and into the enemy showing up.
+fn locking(s: &mut State, at: f32) { build_first(s); s.beat = Some((Moment::Lock, at)) }
+fn arriving(s: &mut State, at: f32) { build(s); (s.loop_at, s.beat) = (Some(0.0), Some((Moment::Foe, at))) }
 
 fn waiting(s: &mut State) {
     show(s, View { phase: Phase::NoClient, ..View::default() });
 }
 
 fn settings(s: &mut State) {
-    s.settings_open = true;
-    s.delete = Delete::Idle;
-    show(s, View { phase: Phase::Idle, ..View::default() });
+    ready(s);
+    (s.settings_open, s.delete) = (true, Delete::Idle);
 }
 
 fn part(s: &mut State, p: Part) { settings(s); s.part = p }
@@ -521,6 +548,19 @@ fn settings_full_screen(s: &mut State) {
 
 fn settings_delete(s: &mut State) { part(s, Part::About); s.delete = super::Delete::Confirm }
 
+/// A champion looked up by itself: one of yours, and one you've never played.
+fn champion(s: &mut State) {
+    ready(s);
+    let advice = Advice { pages: ahri_pages(), slots: slots(), shoes: vec![(3020, 4000), (3158, 700), (3111, 500)], tables: tables(), ..Advice::default() };
+    let v = View { look: Look::Browse, mode: "ranked".into(), position: "mid".into(), pick: p(AHRI, false, "mid"), build: Some(Arc::new(ahri_build())), advice: Arc::new(advice), ..s.view.clone() };
+    show(s, v);
+}
+fn champion_new(s: &mut State) {
+    champion(s);
+    let v = View { pick: p(254, false, "jungle"), position: "jungle".into(), build: Some(Arc::new(vi_build())), advice: Default::default(), ..s.view.clone() };
+    show(s, v);
+}
+
 fn browse(s: &mut State) {
     build(s);
     let v = View { phase: Phase::Idle, look: Look::Browse, note: None, ready: Arc::new(vec![(AHRI, "mid".into(), None)]), pick: p(AHRI, false, "mid"), advice: Arc::new(ahri_advice(vec![YASUO, 112, ZED, 777], YASUO)), ..s.view.clone() };
@@ -535,5 +575,5 @@ fn no_lane(s: &mut State) {
 }
 
 fn first_run(s: &mut State) {
-    show(s, View { phase: Phase::Idle, statics: Some(statics()), ..View::default() });
+    show(s, View { phase: Phase::Idle, statics: Some(statics()), lanes: lanes(), ..View::default() });
 }

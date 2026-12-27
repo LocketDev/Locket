@@ -7,6 +7,8 @@ let clock,now;const used=async()=>{const w=ps()[0];return{...w,cpu:await clock(w
 const spent=[],mark=async n=>{if(!fast)return 0;const c=await clock(now);spent.push([n,c]);return c};
 const mine=s=>s.pages.filter(p=>p.name.startsWith('Hexlite'));
 t.run(async()=>{
+  // SIZE=640,720 opens the window that large.
+  if(process.env.SIZE)fs.writeFileSync('data/hexlite/window.json',`[${process.env.SIZE}]`);
   fs.writeFileSync('data/hexlite/settings.json','{"show":true}');if(fast)clock=await t.clock();start();
   let s=await until(s=>s.clients==1);check('tray watcher connects',s.clients==1,s);
   let p=ps();check('one process, tray mode',p.length==1&&p[0].mode=='--tray',p);

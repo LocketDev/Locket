@@ -65,6 +65,16 @@ unsafe extern "system" {
     fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
     fn IsWindowVisible(hwnd: isize) -> i32;
     fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
+    fn SystemParametersInfoW(what: u32, n: u32, out: *mut [i32; 4], save: u32) -> i32;
+    fn GetDpiForSystem() -> u32;
+}
+
+/// What the main screen has room for beside the taskbar, in points.
+pub fn screen() -> Option<(f32, f32)> {
+    let mut r = [0; 4];
+    // SAFETY: 0x30 asks for the work area, which is these four numbers. Both answers count in the same pixels.
+    let k = unsafe { if SystemParametersInfoW(0x30, 0, &mut r, 0) == 0 { return None } GetDpiForSystem() } as f32 / 96.0;
+    (k > 0.0 && r[2] > r[0] && r[3] > r[1]).then(|| ((r[2] - r[0]) as f32 / k, (r[3] - r[1]) as f32 / k))
 }
 
 /// Put our window over the others once it's there, without taking the keyboard from League:
@@ -173,5 +183,6 @@ mod tests {
         assert!(start(key, name, None) && start(key, name, None), "off twice is fine");
         assert_eq!(started(key, name), None);
         assert!(version().starts_with("10.0."), "{}", version());
+        assert!(screen().is_none_or(|(w, h)| w > 300.0 && h > 300.0), "{:?}", screen());
     }
 }

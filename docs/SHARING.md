@@ -51,10 +51,11 @@ Every call the app makes to League. Keep this list true when `src/` changes.
 | `/lol-champ-select/v1/session`, `/pickable-champion-ids` | Read the draft, and what the player can pick |
 | `PATCH /lol-champ-select/v1/session/my-selection` | Set summoner spells |
 | `/lol-perks/v1/pages`, `/currentpage`, `/inventory` | Make, replace and select hexlite's own rune page |
-| `/lol-item-sets/v1/item-sets/{id}/sets`, `/lol-summoner/v1/current-summoner` | Import hexlite's own item set |
+| `/lol-item-sets/v1/item-sets/{id}/sets`, `/lol-summoner/v1/current-summoner` | Import hexlite's own item set; the player's own name, level and icon on the first screen, kept on this PC only |
 | `/lol-lobby/v2/lobby`, `/lol-lobby/v1/lobby/members/localMember/player-slots` | Swiftplay: the two champions, and their runes and spells |
-| `/lol-champion-mastery/v1/local-player/champion-mastery` | The champions the player plays |
-| `/lol-ranked/v1/current-ranked-stats` | The player's own rank, for "My rank" |
+| `/lol-champion-mastery/v1/local-player/champion-mastery` | The champions the player plays, and their mastery levels |
+| `/lol-ranked/v1/current-ranked-stats` | The player's own rank, for "My rank" and the first screen |
+| `/lol-game-data/assets/v1/champions/{id}.json` | Which skin a chroma belongs to, for the art |
 | `/lol-ranked/v1/ranked-stats/{puuid}`, `/lol-match-history/v1/products/lol/{puuid}/matches` | Rank and form on the loading screen, never saved; the player's own usual minions |
 | `/lol-end-of-game/v1/eog-stats-block` | The player's own results |
 | `/lol-game-settings/v1/game-settings` | Whether League's own camp timers are on, and turning them on when the player presses the button |

@@ -1,10 +1,11 @@
 //! What every screen is made of: colours, text, icons and buttons.
 
 use super::State;
+pub use super::lane::{Light, spill};
 use crate::draft;
 pub use crate::hud::thousands;
 use rune::tok::{self, TextStyle, Theme};
-use rune::{Color, Cursor, El, Shape, SurfaceFit, LineCap, Path, Tx, col, el, row, text};
+use rune::{Color, Cursor, El, Shape, LineCap, Path, Tx, col, el, row, text};
 
 pub const LANES: [(&str, &str); 5] = [("top", "Top"), ("jungle", "Jungle"), ("mid", "Mid"), ("adc", "Bot"), ("support", "Support")];
 pub fn lane_name(lane: &str) -> &'static str { LANES.iter().find(|l| l.0 == lane).map_or("", |l| l.1) }
@@ -26,26 +27,31 @@ impl Room {
     }
 }
 
-/// The page, a card, what's on, the light colour of what's chosen, and quiet words. None is green or red: those mean good and bad.
-pub const THEMES: [(&str, [u32; 5]); 6] = [
-    ("Graphite", [0x101214, 0x1b1d21, 0x4c4f53, 0xdfe2e5, 0xa0a5ab]), ("Black", [0x000000, 0x111214, 0x3a3d42, 0xf3f4f5, 0x9a9fa5]), ("Gold", [0x0d1220, 0x171e30, 0x3a4766, 0xdfb45a, 0xa3abbd]),
-    ("Ice", [0x0c141b, 0x16212b, 0x365062, 0x8fd0f2, 0x9fb0bd]), ("Violet", [0x130f1c, 0x1f192c, 0x483c63, 0xc3a6ff, 0xaca4bd]), ("Pink", [0x170f17, 0x241924, 0x543c54, 0xf0a6dc, 0xb8a6b6]),
+/// The page, a card, what's pointed at, one step lighter still, the light colour of the marks over the game, and quiet words. None is green or red: those mean good and bad.
+pub const THEMES: [(&str, [u32; 6]); 6] = [
+    ("Graphite", [0x101214, 0x1b1d21, 0x272a2f, 0x34383f, 0xdfe2e5, 0xa0a5ab]), ("Black", [0x000000, 0x111214, 0x1d1f22, 0x2a2d31, 0xf3f4f5, 0x9a9fa5]), ("Navy", [0x0d1220, 0x171e30, 0x232c42, 0x303b55, 0xdfb45a, 0xa3abbd]),
+    ("Ice", [0x0c141b, 0x16212b, 0x21303d, 0x2e404f, 0x8fd0f2, 0x9fb0bd]), ("Violet", [0x130f1c, 0x1f192c, 0x2d253f, 0x3b3152, 0xc3a6ff, 0xaca4bd]), ("Pink", [0x170f17, 0x241924, 0x342534, 0x443144, 0xf0a6dc, 0xb8a6b6]),
 ];
-thread_local! { static WORN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
-/// The theme everything is drawn in from now on.
-pub fn wear(n: usize) { WORN.set(n.min(THEMES.len() - 1)) }
+thread_local! { static WORN: std::cell::Cell<(usize, Option<Color>)> = const { std::cell::Cell::new((0, None)) }; }
+/// The theme everything is drawn in from now on, and the colour of the champion this screen is about.
+pub fn wear(n: usize, accent: Option<Color>) { WORN.set((n.min(THEMES.len() - 1), accent)) }
 
+/// `control_off` is what's pointed at, `indicator` one step lighter.
 pub fn theme() -> Theme {
-    let t = tok::theme(true);
-    let n = WORN.get();
-    if n == 0 { return t }
-    let [bg, card, indicator, _, text_secondary] = THEMES[n].1.map(Color::srgb);
-    Theme { bg, card, indicator, text_secondary, ..t }
+    let [bg, card, control_off, indicator, _, text_secondary] = THEMES[WORN.get().0].1.map(Color::srgb);
+    Theme { bg, card, control_off, indicator, text_secondary, ..tok::theme(true) }
+}
+/// The colour of whatever is chosen: that of the champion at the top.
+pub fn accent() -> Color { WORN.get().1.unwrap_or_else(light) }
+/// `t` of the way from one colour to another as they look, not as light.
+pub fn blend(a: Color, b: Color, t: f32) -> Color {
+    let (a, b) = (super::lane::bytes(a), super::lane::bytes(b));
+    let [r, g, b] = std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8);
+    Color::srgb_u8(r, g, b)
 }
 pub fn ink() -> Color { theme().text }
 pub fn dim() -> Color { theme().text_secondary }
 pub fn card() -> Color { theme().card }
-pub fn track() -> Color { theme().control_track }
 pub fn good() -> Color { rune::oklch(0.78, 0.13, 152.0) }
 pub fn bad() -> Color { rune::oklch(0.74, 0.15, 32.0) }
 pub fn colour(m: crate::farm::Mark) -> Color { use crate::farm::Mark::*; match m { Good => good(), Fair => ink(), Bad => bad() } }
@@ -53,8 +59,50 @@ pub fn colour(m: crate::farm::Mark) -> Color { use crate::farm::Mark::*; match m
 pub fn clock(secs: i64) -> String { format!("{}:{:02}", secs / 60, secs % 60) }
 /// What a price is written in, as in the game.
 pub fn gold() -> Color { tree(8000) }
-/// The light fill of whatever is chosen.
-pub fn light() -> Color { match WORN.get() { 0 => rune::oklch(0.90, 0.005, 265.0), n => Color::srgb(THEMES[n].1[3]) } }
+/// The theme's light colour, for keys and small signs.
+pub fn light() -> Color { Color::srgb(THEMES[WORN.get().0].1[4]) }
+
+/// How round cards are, and what's pressed on them.
+pub const ROUND: f32 = 14.0;
+pub const PRESS: f32 = 12.0;
+/// The same for a small picture this large.
+pub fn round(size: f32) -> f32 { (size / 4.2).min(9.0) }
+
+/// The light a picture at the left of a card throws on it; more of it on what's chosen.
+pub fn from_left(h: f32, colour: Color, on: bool) -> Light { Light { at: [26.0, h / 2.0], reach: [300.0, 170.0], colour, seep: if on { 0.24 } else { 0.09 } } }
+
+/// A card with that light on it. What's chosen has a thin edge too.
+pub fn lit(s: &State, w: f32, h: f32, colour: Option<Color>, on: bool) -> El {
+    let Some(c) = colour.or(on.then(accent)) else { return row().w(w).h(h).radius(ROUND).fill(card()) };
+    spill(s, row(), [w, h], ROUND, &[from_left(h, c, on)], on.then_some(c))
+}
+
+/// What brightens a card you point at, under its words. The light on it is a picture, which can't change its own fill.
+pub fn sheen(w: f32, h: f32) -> El { el().absolute(0.0, 0.0).size(w, h).radius(ROUND).fill(Color::TRANSPARENT).group_fill(Color::WHITE.alpha(0.055)) }
+
+/// One line of news, or of what went wrong: its light comes from what it starts with.
+pub fn note(w: f32, colour: Color, lead: El, words: El) -> El {
+    row().w(w).min_h(46.0).pl(15.0).pr(8.0).py(6.0).gap(11.0).radius(ROUND).items_center().fill(card())
+        .radial_gradient([18.0 / w.max(1.0), 0.5], [260.0, 90.0], [(0.0, colour.alpha(0.2)), (1.0, colour.alpha(0.0))]).child(lead).child(words)
+}
+
+/// Imported: a line closes into the logo and its core lights up, `t` seconds in. It takes `CLOSES`.
+pub fn hexagon(t: f32) -> Shape {
+    const RIM: [[f32; 2]; 6] = [[7.5, 1.5], [13.1, 4.7], [13.1, 11.2], [7.5, 14.4], [1.9, 11.2], [1.9, 4.7]];
+    const CORE: [[f32; 2]; 6] = [[7.5, 5.2], [9.9, 6.6], [9.9, 9.3], [7.5, 10.7], [5.1, 9.3], [5.1, 6.6]];
+    let round = |all: [[f32; 2]; 6]| all.into_iter().enumerate().fold(Path::new(), |p, (i, at)| if i == 0 { p.move_to(at) } else { p.line_to(at) }).close();
+    let far = { let x = (t / 0.65).clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) * 6.0 };
+    let shape = if far >= 6.0 { Shape::new().stroke_path(&round(RIM), 1.8, LineCap::Round, good()) } else {
+        let to = |i: usize, part: f32| { let (a, b) = (RIM[i % 6], RIM[(i + 1) % 6]); [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part] };
+        let line = (0..far as usize).fold(Path::new().move_to(RIM[0]), |p, i| p.line_to(to(i, 1.0)));
+        Shape::new().stroke_path(&line.line_to(to(far as usize, far.fract().max(0.01))), 1.8, LineCap::Round, good())
+    };
+    let x = ((t - 0.58) / 0.3).clamp(0.0, 1.0);
+    if x == 0.0 { return shape }
+    let size = if x < 0.6 { 0.2 + 1.15 * x / 0.6 } else { 1.35 - 0.35 * (x - 0.6) / 0.4 };
+    shape.fill_path(&round(CORE.map(|[x, y]| [7.5 + (x - 7.5) * size, 8.0 + (y - 8.0) * size])), good())
+}
+pub const CLOSES: f32 = 0.88;
 
 /// A rune tree's own colour, as in the League client. Nothing else in the window uses these.
 pub fn tree(style: i64) -> Color {
@@ -75,12 +123,17 @@ pub fn fill_line(s: impl Into<String>, size: f32, weight: f32, color: Color) -> 
 pub fn section(name: impl Into<String>, body: El) -> El { col().gap(6.0).child(title(name)).child(body) }
 
 pub fn pic(s: &State, path: Option<String>, size: f32, radius: f32) -> El {
-    let e = el().size(size, size).radius(radius);
-    match path.and_then(|p| s.image(p)) {
-        Some(i) => e.pixels_fit(i.pixels(), SurfaceFit::Fill),
+    // In whole pixels, and a picture of just that many: then it's copied each time the window is drawn, not worked out again.
+    let px = pixels(s, size);
+    let e = el().size(px as f32 / s.px.get(), px as f32 / s.px.get()).radius(radius);
+    match path.and_then(|p| s.sized(p, px)) {
+        Some(p) => e.pixels(&p),
         None => e.fill(Color::WHITE.alpha(0.06)),
     }
 }
+pub fn pixels(s: &State, size: f32) -> u32 { (size * s.px.get()).round().max(1.0) as u32 }
+/// Whether an icon is there to be drawn this large.
+pub fn there(s: &State, path: String, size: f32) -> bool { s.sized(path, pixels(s, size)).is_some() }
 
 pub fn icon(s: &State, path: Option<String>, name: &str, size: f32, radius: f32) -> El {
     pic(s, path, size, radius).role("img").label(name.to_string()).help(name.to_string())
@@ -101,9 +154,10 @@ pub fn face(s: &State, champion: i64, size: f32) -> El { usual(s, champion).into
 pub fn bare(s: &State, champion: i64, size: f32) -> El {
     let Some(st) = &s.view.statics else { return el().size(size, size) };
     let (path, name) = (st.champion_icon(champion), st.champion(champion));
-    let e = icon(s, path.clone(), name, size, size / 5.5);
+    // What you can press comes forward when you point at it.
+    let e = icon(s, path.clone(), name, size, round(size)).group_scale(1.06);
     // Until the picture is there its first letter stands in for it.
-    if path.and_then(|p| s.image(p)).is_some() { return e }
+    if path.is_some_and(|p| there(s, p, size)) { return e }
     e.child(row().absolute(0.0, 0.0).size(size, size).center().child(label(name.chars().take(1).collect::<String>(), size * 0.45, 600.0, dim())))
 }
 
@@ -125,13 +179,18 @@ pub fn rows_high(n: usize) -> f32 { HEAD + n as f32 * (ROW + GAP) - GAP }
 /// A group's name, and something at the end of that line.
 pub fn heading(name: impl Into<String>, end: Option<El>) -> El { row().w_full().h(HEAD).items_center().gap(8.0).child(title(name).max_lines(1).grow(1.0).min_w(0.0)).children(end) }
 
-/// The row for a champion: its face, its name with one line under it, and what's said at the end. The chosen one has a pale edge.
-pub fn person(s: &State, room: Room, champion: i64, under: El, end: Vec<El>, on: bool) -> El {
+/// The row for a champion, `w` wide: its face with its light, its name with one line under it, and what's said at the end.
+pub fn person(s: &State, room: Room, w: f32, champion: i64, under: El, end: Vec<El>, on: bool) -> El { person_on(s, room, w, champion, None, under, end, on) }
+
+/// The same with a picture behind the words.
+#[allow(clippy::too_many_arguments)]
+pub fn person_on(s: &State, room: Room, w: f32, champion: i64, behind: Option<El>, under: El, end: Vec<El>, on: bool) -> El {
     let small = room == Room::Small;
     let name = s.view.statics.as_ref().map_or("", |st| st.champion(champion));
     let words = col().grow(1.0).min_w(0.0).gap(0.0).child(label(name, if small { 15.0 } else { 16.0 }, 600.0, ink()).max_lines(1)).child(under);
-    let e = row().w_full().h(ROW).pl(if small { 8.0 } else { 10.0 }).pr(12.0).gap(if small { 9.0 } else { 12.0 }).radius(10.0).fill(card()).items_center().child(face(s, champion, if small { 40.0 } else { 46.0 })).child(words).children(end);
-    if on { e.border(1.5, light()) } else { e }
+    let z = if small { 40.0 } else { 46.0 };
+    // The chosen one is at the top too, so it has the colour from there.
+    lit(s, w, ROW, if on { Some(accent()) } else { s.hue(champion * 1000, z) }, on).pl(if small { 8.0 } else { 10.0 }).pr(12.0).gap(if small { 9.0 } else { 12.0 }).items_center().children(behind).child(sheen(w, ROW)).child(face(s, champion, z)).child(words).children(end)
 }
 
 pub fn under(words: impl Into<String>) -> El { label(words, 13.5, 400.0, dim()).max_lines(1) }
@@ -149,49 +208,41 @@ pub fn columns(all: Vec<El>, across: usize, gap: f32) -> El {
 
 /// Something to press: the hand, the focus ring and its name for screen readers.
 pub fn button(e: El, key: impl Into<String>, name: impl Into<String>) -> El {
-    e.key(key.into()).role("button").label(name.into()).focusable(true).focus_ring(2.0, 2.0, light()).cursor(Cursor::Pointer)
+    e.key(key.into()).role("button").label(name.into()).focusable(true).focus_ring(2.0, 2.0, light()).cursor(Cursor::Pointer).hover_group()
 }
 
-/// A few choices side by side, one of them on.
-pub fn tabs(key: &'static str, items: &[(&'static str, &'static str)], on: &str, press: fn(&mut State, &'static str)) -> El {
-    let t = theme();
-    row().key(key).w_full().px(3.0).py(3.0).radius(8.0).fill(t.control_track).children(items.iter().map(|&(id, name)| {
-        let e = button(row(), id, name).a11y_selected(on == id).grow(1.0).flex_basis(0.0).h(28.0).radius(6.0).center().on_press(move |s: &mut State| press(s, id));
-        let e = if on == id { e.fill(t.indicator) } else { e.hover_fill(t.control_off) };
-        e.child(label(name, 14.0, 500.0, if on == id { t.text } else { t.text_secondary }))
-    }).collect::<Vec<_>>())
-}
+/// The fill of the tab that's open.
+pub fn tab_on() -> Color { blend(theme().control_off, accent(), 0.16) }
 
 /// The lanes to choose from, with League's own icon for each.
 pub fn lane_tabs(s: &State, on: &str, press: fn(&mut State, &'static str)) -> El {
     let t = theme();
-    row().key("lanes").w_full().px(3.0).py(3.0).radius(8.0).fill(card()).children(LANES.iter().map(|&(id, name)| {
-        let e = button(row(), id, name).a11y_selected(on == id).grow(1.0).flex_basis(0.0).h(30.0).gap(7.0).radius(6.0).center().on_press(move |s: &mut State| press(s, id));
-        let e = if on == id { e.fill(t.indicator) } else { e.hover_fill(t.control_off) };
+    row().key("lanes").w_full().px(3.0).py(3.0).radius(PRESS).fill(card()).children(LANES.iter().map(|&(id, name)| {
+        let e = button(row(), id, name).a11y_selected(on == id).grow(1.0).flex_basis(0.0).h(30.0).gap(7.0).radius(10.0).center().on_press(move |s: &mut State| press(s, id));
+        let e = if on == id { e.fill(tab_on()) } else { e.hover_fill(t.control_off) };
         e.child(mark(s, &format!("lane-{id}"), 17.0).opacity(if on == id { 1.0 } else { 0.45 })).child(label(name, 14.0, 500.0, if on == id { t.text } else { t.text_secondary }))
     }).collect::<Vec<_>>())
 }
 
 /// Where a champion's name is typed. The window's keys go into it, so it needs no text field of its own.
-pub fn search(typed: Option<&str>, closed: bool) -> El {
+pub fn search(typed: Option<&str>) -> El {
     let c = dim();
     let glass = Shape::new().stroke_path(&circle(8.0, 8.0, 5.6), 1.9, LineCap::Round, c).line([12.2, 12.2], [16.5, 16.5], 2.0, LineCap::Round, c);
     let words = match typed { Some(t) if !t.is_empty() => label(t, 15.0, 400.0, ink()).max_lines(1), _ => label("Find any champion", 15.0, 400.0, dim()).max_lines(1) };
     let caret = || el().size(1.5, 19.0).fill(light());
     let line = match typed { Some("") => row().items_center().gap(3.0).child(caret()).child(words), Some(_) => row().items_center().gap(2.0).child(words).child(caret()), None => row().child(words) };
-    let e = row().w_full().h(34.0).px(12.0).gap(9.0).radius(8.0).fill(card()).items_center().child(el().size(18.0, 18.0).shape(glass)).child(line.grow(1.0).min_w(0.0));
-    let e = if closed { e.child(label("League is closed", 13.5, 400.0, dim())) } else { e };
-    if typed.is_some() { e.border(1.5, light()).role("searchbox").label("Find any champion") } else { e }
+    let e = row().w_full().h(34.0).px(12.0).gap(9.0).radius(PRESS).fill(card()).items_center().child(el().size(18.0, 18.0).shape(glass)).child(line.grow(1.0).min_w(0.0));
+    if typed.is_some() { e.border(1.5, accent()).role("searchbox").label("Find any champion") } else { e }
 }
 
 pub fn text_button(key: &'static str, name: &'static str, press: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = theme();
-    button(row(), key, name).h(30.0).px(12.0).radius(7.0).items_center().fill(t.control_off).hover_fill(t.indicator).on_press(move |s: &mut State, tx: &mut Tx| press(s, tx)).child(label(name, 13.5, 600.0, t.text))
+    button(row(), key, name).h(30.0).px(12.0).radius(PRESS).items_center().fill(t.control_off).hover_fill(t.indicator).on_press(move |s: &mut State, tx: &mut Tx| press(s, tx)).child(label(name, 13.5, 600.0, t.text))
 }
 
 /// A button that deletes or ends something is red, and full red when the next press does it.
 pub fn red_button(key: &'static str, name: &'static str, sure: bool, press: impl Fn(&mut State, &mut Tx) + 'static) -> El {
-    let e = button(row(), key, name).h(30.0).px(12.0).radius(7.0).items_center().on_press(move |s: &mut State, tx: &mut Tx| press(s, tx));
+    let e = button(row(), key, name).h(30.0).px(12.0).radius(PRESS).items_center().on_press(move |s: &mut State, tx: &mut Tx| press(s, tx));
     let e = if sure { e.fill(bad()).hover_brightness(1.1) } else { e.fill(bad().alpha(0.13)).hover_fill(bad().alpha(0.24)) };
     e.child(label(name, 13.5, 600.0, if sure { Color::srgb(0x1a0d0b) } else { bad() }))
 }
@@ -217,7 +268,7 @@ pub fn gear() -> El {
 pub fn back_button(press: impl Fn(&mut State) + 'static) -> El {
     let c = ink();
     let arrow = Shape::new().line([12.0, 4.0], [6.0, 10.0], 2.2, LineCap::Round, c).line([6.0, 10.0], [12.0, 16.0], 2.2, LineCap::Round, c);
-    button(row(), "back", "Back").help("Back").size(34.0, 34.0).radius(8.0).center().fill(card().alpha(0.85)).hover_fill(theme().control_off).on_press(move |s: &mut State| press(s)).child(el().size(20.0, 20.0).shape(arrow))
+    button(row(), "back", "Back").help("Back").size(34.0, 34.0).radius(PRESS).center().fill(card().alpha(0.85)).hover_fill(theme().control_off).on_press(move |s: &mut State| press(s)).child(el().size(20.0, 20.0).shape(arrow))
 }
 
 /// Filled for a champion of yours; a press adds it or takes it off.
@@ -225,7 +276,7 @@ pub fn star(on: bool, press: impl Fn(&mut State) + 'static) -> El {
     let p = Path::from_svg("M10 2.2 12.4 7.300 18 8 13.900 11.900 14.900 17.500 10 14.800 5.100 17.500 6.100 11.900 2 8 7.600 7.300Z");
     let shape = if on { Shape::new().fill_path(&p, ink()) } else { Shape::new().stroke_path(&p, 1.8, LineCap::Round, ink()) };
     let name = if on { "Remove from your champions" } else { "Add to your champions" };
-    button(row(), "star", name).a11y_selected(on).help(name).size(34.0, 34.0).radius(8.0).center().fill(card().alpha(0.85)).hover_fill(theme().control_off).on_press(move |s: &mut State| press(s)).child(el().size(20.0, 20.0).shape(shape))
+    button(row(), "star", name).a11y_selected(on).help(name).size(34.0, 34.0).radius(PRESS).center().fill(card().alpha(0.85)).hover_fill(theme().control_off).on_press(move |s: &mut State| press(s)).child(el().size(20.0, 20.0).shape(shape))
 }
 
 pub fn shield(size: f32) -> El {
@@ -246,6 +297,13 @@ mod tests {
         assert_eq!((usual(&s, 1), usual(&s, 2)), (None, None), "too few games, and nothing known");
         s.view.mode = "aram".into();
         assert_eq!(usual(&s, 103), None);
+    }
+
+    #[test]
+    fn the_hexagon_closes_and_then_its_core_lights_up() {
+        assert!(hexagon(0.3) != hexagon(0.5) && hexagon(0.7) != hexagon(0.8), "the line, and then the core");
+        assert_eq!(hexagon(CLOSES), hexagon(5.0));
+        for i in 0..=100 { hexagon(i as f32 / 100.0); }
     }
 
     #[test]

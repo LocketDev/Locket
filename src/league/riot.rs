@@ -1,4 +1,4 @@
-//! Riot's own small icons that Data Dragon doesn't have: ranks, lanes and stats, and hexlite's logo. They come inside the exe.
+//! Riot's own small icons that Data Dragon doesn't have: ranks, mastery, lanes, stats and monsters, and hexlite's logo. They come inside the exe.
 
 macro_rules! icons { ($($name:literal)*) => { &[$(($name, include_bytes!(concat!("../../assets/riot/", $name, ".png")))),*] } }
 
@@ -7,6 +7,8 @@ const ICONS: &[(&str, &[u8])] = icons!(
     "rank-unranked" "rank-iron" "rank-bronze" "rank-silver" "rank-gold" "rank-platinum" "rank-emerald" "rank-diamond" "rank-master" "rank-grandmaster" "rank-challenger"
     "stat-power" "stat-attack" "stat-pen" "stat-magicpen" "stat-resist" "stat-armour" "stat-speed" "stat-crit" "stat-critdamage" "stat-health" "stat-regen"
     "stat-mana" "stat-manaregen" "stat-haste" "stat-move" "stat-steal" "stat-omnivamp" "stat-heal" "stat-tenacity" "stat-gold"
+    "mastery-5" "mastery-6" "mastery-7" "mastery-8" "mastery-9" "mastery-10"
+    "camp-dragon" "camp-baron"
 );
 
 /// The picture for a name such as `rank-gold`.

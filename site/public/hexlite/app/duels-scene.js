@@ -5,7 +5,7 @@ const scene=(()=>{
  const {art,spell,get}=lane,cl=x=>Math.max(0,Math.min(1,x)),UP='#6fd08c',DOWN='#ff7b6b';
  const cache=new Map,sheet=(w,h)=>{const c=document.createElement('canvas');c.width=Math.ceil(w);c.height=Math.ceil(h);return c},ok=i=>i.complete&&i.naturalWidth;
  // Riot's splash, running out into the page towards the middle and the bottom.
- function portrait(c,aw,h,left,grey){const w=aw*(1+OVER),off=aw*OVER;const im=get(art(c)),id=[c.name,w|0,h|0,left,grey].join();if(!ok(im))return null;if(cache.has(id))return cache.get(id);
+ function portrait(c,aw,h,left,grey){const w=aw*(1+OVER),off=aw*OVER;const im=get(art(c)),id=[c.name,c.skin,w|0,h|0,left,grey].join();if(!ok(im))return null;if(cache.has(id))return cache.get(id);
   const cv=sheet(w,h),g=cv.getContext('2d'),k=Math.max(w/im.naturalWidth,h/im.naturalHeight),iw=im.naturalWidth*k,ih=im.naturalHeight*k;g.imageSmoothingQuality='high';if(grey)g.filter='grayscale(1) brightness(.75)';const mid=(left?off:0)+aw*.5,x=Math.min(0,Math.max(w-iw,mid-iw/2));g.drawImage(im,x,(h-ih)*.3,iw,ih);g.filter='none';g.globalCompositeOperation='destination-in';
   const fade=(x0,y0,x1,y1,...st)=>{const l=g.createLinearGradient(x0,y0,x1,y1);st.forEach(([o,a])=>l.addColorStop(o,'rgba(0,0,0,'+a+')'));g.fillStyle=l;g.fillRect(0,0,w,h)};
   left?fade(off,0,w,0,[0,1],[.42,1],[.72,.5],[1,0]):fade(aw,0,0,0,[0,1],[.42,1],[.72,.5],[1,0]);fade(0,0,0,h,[0,1],[.45,1],[.80,.28],[1,.06]);cache.set(id,cv);return cv}
@@ -13,25 +13,29 @@ const scene=(()=>{
  function light(a,z,grey){const im=get(spell(a)),id=[a.icon,z|0,grey].join();if(!ok(im))return null;if(cache.has(id))return cache.get(id);
   const cv=sheet(z,z),g=cv.getContext('2d'),c=im.naturalWidth*.05;g.imageSmoothingQuality='high';if(grey)g.filter='grayscale(1)';g.drawImage(im,c,c,im.naturalWidth-2*c,im.naturalWidth-2*c,0,0,z,z);g.filter='none';g.globalCompositeOperation='destination-in';const r=g.createRadialGradient(z/2,z/2,z*.33,z/2,z/2,z*.51);r.addColorStop(0,'#000');r.addColorStop(1,'#0000');g.fillStyle=r;g.fillRect(0,0,z,z);cache.set(id,cv);return cv}
  const all=new Set;
- function scene(me,foe,{w=640,h=296,zoom=1,at,curve,place='You',say=['Play safe until level 9','Even lane','51.1% of 4,119 games']}={}){
-  const root=document.createElement('div'),list=answers(me,foe),dpr=zoom*(window.devicePixelRatio||1),roomy=w>=760;let on=0,start=performance.now();
+ function scene(me,foe,{w=640,h=296,zoom=1,at,intro,curve,place='You',theirs='In your lane',mate,say=['Play safe until level 9','Even lane','51.1% of 4,119 games']}={}){
+  const root=document.createElement('div'),list=answers(me,foe),dpr=zoom*(window.devicePixelRatio||1),roomy=w>=760;let on=0,start=performance.now()+(intro?1000:0),born=performance.now(),into=9; // `into`: seconds since somebody arrived.
   root.className='scene'+(roomy?' roomy':'');root.style.cssText=`--w:${w};--h:${h};zoom:${zoom}`;
   const aw=w*(w>1000?.34:.37),cw=w-2*aw*.86,ch=h-(roomy?216:209),chart=typeof curve=='function'?curve(cw,ch):'',withCurve=!!chart,band=withCurve?h*.625:h*.42;
-  root.innerHTML=`<canvas></canvas>${withCurve?`<div style="position:absolute;left:${aw*.86}px;top:${roomy?61:56}px">${chart}</div><div class="top"><b>${say[0]}</b><span><i>${say[1]}</i>${say[2]}</span></div>`:''}<canvas></canvas><div class="who me"><b>${me.name}</b><small>${place}</small></div><div class="who foe"><b>${foe.name}</b><small>In your lane</small></div><div class="do"></div>`;
+  root.innerHTML=`<canvas></canvas>${withCurve?`<div style="position:absolute;left:${aw*.86}px;top:${roomy?61:56}px">${chart}</div><div class="top"><b>${say[0]}</b><span><i>${say[1]}</i>${say[2]}</span></div>`:''}<canvas></canvas><div class="who me"><b>${me.name}</b><small>${place}</small></div><div class="who foe"><b>${foe.name}</b><small>${theirs}</small></div><div class="do"></div>`;
   const glow=sheet(1,1),[back,front]=root.querySelectorAll('canvas'),words=root.querySelector('.do');for(const c of[back,front]){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
   const tone=a=>a.tone=='in'||a.tone=='out'?a.tone:'';
   const show=()=>{const a=list[on];words.innerHTML=`<button class="now" aria-label="${a.head}. ${a.say}. Play again"><b class="${tone(a)}">${a.head}</b><span>${a.say}</span></button><div class="also"></div>`;words.firstChild.onclick=()=>start=performance.now();
-   list.forEach((x,i)=>{if(i==on)return;const b=document.createElement('button');b.title=x.say;b.innerHTML=`<img alt="" src="${get(spell(x.t)).src}"><span class="${tone(x)}">${x.head}</span>`;b.onclick=()=>{on=i;start=performance.now();show()};words.lastChild.append(b)})};
+   // In a bot lane the last one is for the other enemy, so there's room for one more of this one's: the next each time.
+   list.forEach((x,i)=>{if(i==on||mate&&i!=(on+1)%list.length)return;const b=document.createElement('button');b.title=x.say;b.innerHTML=`<img alt="" src="${get(spell(x.t)).src}"><span class="${tone(x)}">${x.head}</span>`;b.onclick=()=>{on=i;start=performance.now();show()};words.lastChild.append(b)});
+   const x=mate&&answers(me,mate[0])[0];if(x)words.lastChild.insertAdjacentHTML('beforeend',`<span class="mate" title="${mate[0].name}: ${x.say}">${mate[1]}<span class="${tone(x)}">${x.head}</span></span>`)};
   // Units of the play are `k` pixels; the players stand where the portraits are strongest.
   const k=(roomy?1.62:1.42),edge=aw*.44/k,W=w/k,Y=63,X=x=>x*k,yy=y=>band+(y-Y)*k*(y>Y?.22:.72);
   function draw(p){const m=PLAY.play(list[on],p,W,edge),g=back.getContext('2d'),f=front.getContext('2d');for(const c of[g,f]){c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,back.width,back.height);c.setTransform(dpr,0,0,dpr,0,0);c.globalAlpha=1}
    const person=(q,extra=1)=>{const mine=q.who=='me',home=mine?edge:W-edge,im=portrait(mine?me:foe,aw*dpr,h*dpr,mine,!!q.grey);if(!im)return;let dx=(q.x-home)*k;dx=Math.sign(dx)*Math.min(Math.abs(dx)*.36,aw*(OVER-.03));const s=(q.s??1)*(1+Math.min(.05,Math.abs(dx)/aw*.10)),dy=(q.y-Y)*k*.30;
-     g.save();g.globalAlpha=cl((q.a??1)*(q.dim?.55:1)*extra);g.translate((mine?aw*.4:w-aw*.4)+dx,h*.42+dy);if(q.rot)g.rotate(q.rot*.35*(mine?-1:1));g.scale(s,s);if(q.flash)g.filter=`brightness(${1+.9*q.flash})`;g.drawImage(im,mine?-aw*(.4+OVER):-aw*.6,-h*.42,aw*(1+OVER),h);g.restore()};
+     // The enemy comes in from the side and lands; you lock in with a flash and lean in.
+     let hit=0,grow=1;if(intro=='foe'){const t=cl(into/.26),after=into<.26?0:cl(1-(into-.26)/.32);if(mine)dx-=9*after;else{dx+=(1-t)*(1-t)*aw*.95;extra*=t;hit=after;grow=1+.05*after}}else if(intro=='lock'&&mine){hit=cl(1-into/.45);grow=1+.06*hit}
+     const flash=Math.max(q.flash??0,hit*hit*1.1);g.save();g.globalAlpha=cl((q.a??1)*(q.dim?.55:1)*extra);g.translate((mine?aw*.4:w-aw*.4)+dx,h*.42+dy);if(q.rot)g.rotate(q.rot*.35*(mine?-1:1));g.scale(s*grow,s*grow);if(flash)g.filter=`brightness(${1+.9*flash})`;g.drawImage(im,mine?-aw*(.4+OVER):-aw*.6,-h*.42,aw*(1+OVER),h);g.restore()};
    const bloom=(c,x,y,r,a,col='255,255,255')=>{if(a<=0)return;const l=c.createRadialGradient(x,y,0,x,y,r);l.addColorStop(0,`rgba(${col},${a})`);l.addColorStop(.35,`rgba(${col},${a*.35})`);l.addColorStop(1,`rgba(${col},0)`);c.globalAlpha=1;c.fillStyle=l;c.fillRect(x-r,y-r,2*r,2*r)};
    const ability=(q,x,y,z,a)=>{const im=light(q,Math.round(z*dpr),q.grey);if(!im||z<3)return;f.save();f.globalAlpha=cl(a);f.translate(x,y);if(q.rot)f.rotate(q.rot);if(q.half){f.beginPath();f.rect(q.half>0?0:-z,-z,z,2*z);f.clip()}f.drawImage(im,-z/2,-z/2,z,z);f.globalCompositeOperation='lighter';f.globalAlpha=cl(a)*.35;f.drawImage(im,-z/2,-z/2,z,z);f.restore()};
    const badge=(key,x,y,b)=>{if(key=='P')return;f.globalAlpha=1;f.fillStyle='#e6e8ea';f.beginPath();f.roundRect(x-b/2,y-b/2,b,b,b*.24);f.fill();f.fillStyle='#141517';f.font=`600 ${b*.76}px App,Barlow,sans-serif`;f.textAlign='center';f.textBaseline='middle';f.fillText(key,x,y+b*.05)};
    // Their reach is red light from their side of the page; yours is white.
-   const cards=m.filter(q=>q.k=='card');for(const q of cards)person(q,q.bare?.8:1);
+   const cards=m.filter(q=>q.k=='card');for(const q of cards)person(q,q.bare?.8:1);if(intro=='foe'&&into>.24&&into<.7){const t=(into-.24)/.46;bloom(g,w-aw*.62,h*.4,aw*(.5+.9*t),.5*(1-t)*(1-t))}
    if(m.some(q=>q.k=='spot'))person({who:'me',x:edge,y:Y,a:m.find(q=>q.k=='spot').a*.6});
    for(const q of m)if(q.k=='zone'){const red=q.c==DOWN,out=q.x1>=W-1||q.x0>1&&red,x0=X(q.x0),x1=X(q.x1),col=red?'255,96,80':'236,238,240',c=(glow.width!=back.width&&(glow.width=back.width,glow.height=back.height),glow.getContext('2d')),A=red?.42:.26,ramp=14/(x1-x0),l=c.createLinearGradient(x0,0,x1,0);
      c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='source-over';c.clearRect(0,0,glow.width,glow.height);c.setTransform(dpr,0,0,dpr,0,0);const st=q.x0<=1?[[0,.1],[.6,.35],[1-ramp,1],[1,0]]:q.x1>=W-1?[[0,0],[ramp,1],[.4,.35],[1,.1]]:[[0,0],[ramp,1],[.5,.45],[1-ramp,1],[1,0]];for(const[o,v]of st)l.addColorStop(o,`rgba(${col},${A*v})`);c.fillStyle=l;c.fillRect(x0,0,x1-x0,h);
@@ -50,6 +54,6 @@ const scene=(()=>{
     else if(q.k=='cast'){const bw=roomy?56:44,x=plate('foe')-bw,y=base-(roomy?91:85);f.globalAlpha=1;f.fillStyle='#fff';f.beginPath();f.roundRect(x+bw*(1-q.full),y,bw*q.full,3,1.5);f.fill()}}
   }
   show();root.draw=draw;root.pick=i=>{on=i;start=performance.now();show()};const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  root.step=now=>draw(at=='still'||calm?PLAY.still(list[on]):at??((now-start)/1000*(scene.speed??1)/PLAY.SECONDS)%1);all.add(root);return root}
+  root.step=now=>{into=calm?9:root.into??(now-born)/1000;draw(at=='still'||calm?PLAY.still(list[on]):at??(Math.max(0,now-start)/1000*(scene.speed??1)/PLAY.SECONDS)%1)};all.add(root);return root}
  let last=0;(function tick(t){requestAnimationFrame(tick);if(t-last<30)return;last=t;for(const r of all)r.isConnected?r.step(t):all.delete(r)})(performance.now());
  return scene})();

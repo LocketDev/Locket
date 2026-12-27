@@ -52,7 +52,7 @@ They work in PowerShell and Git Bash.
 ## Limits
 
 - **Any number of agents may work at once.** Builds queue in `x.cmd`, and file claims keep edits apart.
-- **No subagents unless the user asks.** When they do, run helpers on `opencode-go/iceman-contributor-free` through `delegate_task`. If it is overloaded or fails, switch that task to Mistral's DeepSeek at once (`acpRegistry_mistral_vibe`, model `deepseek-v4-1-flash-1017`), never the `opencode-go` one; don't retry the overloaded model and don't ask the user. Check their output.
+- **No subagents unless the user asks.** When they do, run helpers on Mistral 5 Flash (`acpRegistry_mistral_vibe`, model `mistral-5-0-flash`) through `delegate_task`. If it is overloaded or fails, switch that task to Mistral's DeepSeek at once (same provider, model `deepseek-v4-1-flash-1017`), never the `opencode-go` one; don't retry the overloaded model and don't ask the user. Check their output.
 - **No git worktrees.** Each one needs its own build folder.
 - **Slow internet:** ask before downloading over 5 MB, and before adding or updating a dependency. Builds are always offline.
 - **Don't change** build flags, `[profile.*]`, Cargo features or the Rune revision without the user's OK. Each change rebuilds everything.

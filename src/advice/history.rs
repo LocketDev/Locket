@@ -100,6 +100,13 @@ pub fn records(games: &[Game]) -> HashMap<i64, Record> {
     all
 }
 
+/// How the last few games with a champion went, the newest last.
+pub fn form(games: &[Game], champion: i64) -> Vec<bool> {
+    let mut all: Vec<&Game> = games.iter().filter(|g| g.champion == champion).collect();
+    all.sort_by_key(|g| g.at);
+    all[all.len().saturating_sub(7)..].iter().map(|g| g.won).collect()
+}
+
 /// When you usually have your first big item, in seconds, for each lane with at least three games to go by.
 pub fn usual_first(games: &[Game]) -> HashMap<String, i64> {
     let mut all: HashMap<String, Vec<i64>> = HashMap::new();
@@ -163,7 +170,7 @@ pub fn killers(games: &[Game], lane: &str) -> Vec<Killer> {
 /// "Delete my history": every saved personal file, missing ones are fine.
 pub fn forget(home: &Path) -> std::io::Result<()> {
     let mut first = None;
-    for name in [HISTORY, BAD, "picks.json", "plan.json", crate::styles::FILE, crate::pool::OWN] {
+    for name in [HISTORY, BAD, "picks.json", "plan.json", crate::styles::FILE, crate::pool::OWN, crate::me::FILE] {
         if let Err(e) = std::fs::remove_file(file(home, name)) {
             if e.kind() != ErrorKind::NotFound && first.is_none() { first = Some(e) }
         }
@@ -312,6 +319,15 @@ mod tests {
         assert!(usual_first(&all).is_empty());
         all.push(had(5, "mid", 690));
         assert_eq!(usual_first(&all), [("mid".to_string(), 650)].into());
+    }
+
+    #[test]
+    fn form_is_the_last_seven_games_in_order() {
+        let mut all: Vec<Game> = (1..=9).map(|n| game(n, 103, 238, "mid", n == 9 || n == 2)).collect();
+        all.push(game(10, 45, 238, "mid", true));
+        all.reverse();
+        assert_eq!(form(&all, 103), [false, false, false, false, false, false, true]);
+        assert!(form(&all, 1).is_empty());
     }
 
     #[test]
