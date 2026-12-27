@@ -171,6 +171,12 @@ impl Statics {
     pub fn ability(&self, champion: i64, key: char) -> Option<String> { crate::cards::icon(&self.version, champion, key) }
     pub fn gold(&self, item: i64) -> Option<i64> { self.item_gold.get()?.get(&item).copied() }
     pub fn parts(&self, item: i64) -> &[i64] { self.item_parts.get().and_then(|m| m.get(&item)).map_or(&[], |v| v) }
+    /// Everything the shop sells outside Arena, whose items have ids of their own.
+    pub fn shop(&self) -> Vec<i64> {
+        let mut all: Vec<i64> = self.item_gold.get().into_iter().flatten().filter(|g| *g.0 < 10_000 && *g.1 > 0).map(|g| *g.0).collect();
+        all.sort_unstable();
+        all
+    }
     /// The order the client wants runes in: by row.
     pub fn by_row(&self, ids: &[i64]) -> Vec<i64> {
         let mut v = ids.to_vec();
@@ -294,11 +300,12 @@ mod tests {
         put("16.24.1/champion.json", r#"{"data": {"Aatrox": {"key": "266", "name": "Aatrox", "image": {"full": "Aatrox.png"}}}}"#);
         put("16.24.1/summoner.json", r#"{"data": {}}"#);
         put("16.24.1/runesReforged.json", r#"[{"id": 8000, "name": "Precision", "icon": "p.png", "slots": []}]"#);
-        put("16.24.1/item.json", r#"{"data": {"1055": {"name": "Doran's Blade", "gold": {"total": 450}}, "3071": {"name": "Black Cleaver", "gold": {"total": 3000}, "from": ["3133", "3044"]}}}"#);
+        put("16.24.1/item.json", r#"{"data": {"1055": {"name": "Doran's Blade", "gold": {"total": 450}}, "3071": {"name": "Black Cleaver", "gold": {"total": 3000}, "from": ["3133", "3044"]}, "3599": {"name": "Not sold", "gold": {"total": 0}}, "223071": {"name": "Arena's", "gold": {"total": 3000}}}}"#);
         put("patch.txt", "16.24.1");
         let s = Statics::saved(&d).unwrap();
         assert_eq!((s.champion(266), s.item(1055), s.version.as_str()), ("Aatrox", "Doran's Blade", "16.24.1"));
         assert_eq!((s.gold(1055), s.gold(1), s.parts(3071), s.parts(1055)), (Some(450), None, &[3133, 3044][..], &[][..]));
+        assert_eq!(s.shop(), [1055, 3071]);
         // The second time it's read from the short file, with everything still in it.
         let again = Statics::saved(&d).unwrap();
         assert_eq!((again.pack().len(), again.champion(266), again.item(3071), &again.runes, &again.spells, &again.rune_place, &again.tanks), (s.pack().len(), "Aatrox", "Black Cleaver", &s.runes, &s.spells, &s.rune_place, &s.tanks));

@@ -336,7 +336,7 @@ In `%LOCALAPPDATA%\hexlite`:
 | Matchup tables and guides | 24 hours, or a new patch | |
 | Lane list | 24 hours | |
 | Names and item types, reduced to needed fields, and the few read at each start (`names.json`) | Until the next patch | Two patches |
-| Icons, one file each whatever the patch. After a patch each is compared by size with Riot's, and only those that changed are fetched | Forever | None: about 10 MB |
+| Icons, one file each whatever the patch. After a patch each is compared by size with Riot's, and only those that changed are fetched | Forever | None: about 12 MB |
 | Icons as the last windows drew them (`icons/ready.bin`), written when the window closes | Until one of them changes | 3 MB |
 | Picks (`picks.json`: champion, lane, time) | Forever | Last 300 |
 | Results (`history.json`, F10), chosen styles, champions added or taken off (`own.json`), your name, rank, mastery and skins (`me.json`, deleted with the results), settings, the window's size (`window.json`) | Forever | – |
@@ -362,7 +362,7 @@ In `%LOCALAPPDATA%\hexlite`:
 | Marks: CPU in game | 0.06–0.08 s over the first 15 s | 0.5% of one core |
 | Marks: memory, frame rate | Not measured in a real game | 25 MB more, 2% lower |
 
-A feature that breaks the tray or in-game limits doesn't ship. `FRESH=1 ./x.cmd e2e` measures a first pick.
+A feature that breaks the tray or in-game limits doesn't ship. `FRESH=new ./x.cmd e2e` measures a first pick, `FRESH=1` one right after installing.
 
 1. **Disk first, always.** Version checks never hold up the window.
 2. **One build request at a time.** Keep only the newest waiting request; merge duplicates. The first is asked for at once; only going from champion to champion waits 0.25 s before each. A matchup is asked for beside it, so a slow one never holds up a new pick's build.
@@ -370,7 +370,8 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=1 ./x.cmd 
     Our cache gets 2 s of it for a build and 4.3 s for a matchup: one nobody asked for lately takes OP.GG 2.5 s, whoever asks. Only when the cache itself is in trouble is it left alone for 5 minutes.
 4. **Retry only temporary failures,** with growing random delays. Respect `Retry-After`. Never retry during a game. A matchup that didn't come is asked for once more after a second, as the enemy may be the last to pick.
 5. **Icons never block text.** Eight are fetched at a time, as Riot takes about half a second for each, and decoded outside the window. What stayed away is asked for again after a minute.
-    While nothing is going on the pictures are fetched ahead, one at a time: those of your champions' builds, the art of whom the first three meet most, then every rune and every champion's face (once, about 5 MB).
+    While nothing is going on the pictures are fetched ahead, one at a time: those of your champions' builds, the art of whom the first three meet most, then every rune, every champion's face and every item (once, about 7 MB).
+    On a champion for 0.7 s in a draft, its art, abilities and items are fetched too, so they're there as you lock in.
 6. **Trim game data.** `item.json` is two thirds of the start-up download; only needed fields are saved.
 7. **Read only the fields we need** from champ select messages, which arrive about once a second.
 8. **No internet in game.** The marks read only this PC; pictures they lack are fetched while the game loads.
