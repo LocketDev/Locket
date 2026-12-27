@@ -443,7 +443,9 @@ Two processes, one exe: the window, and a tray without a window or the GPU. JSON
 
 | File | Job |
 |---|---|
-| `engine.rs` | Watches League, asks OP.GG with one worker, imports, and tells the window what to show |
+| `engine.rs` | Watches League and tells the window what to show. What the rest of the engine shares is here |
+| `engine/builds.rs`, `advise.rs`, `import.rs` | Asks OP.GG for the build with one worker; who you face and the advice for it; runes, items and spells into League |
+| `engine/ready.rs`, `swiftplay.rs`, `browse.rs`, `demo.rs`, `view.rs` | Your champions, fetched ahead; Swiftplay's two; looking a champion up; made-up drafts; what the window gets, and the settings. `engine/tests/` has a file for each |
 | `league/lcu.rs`, `opgg.rs`, `statics.rs`, `me.rs` | League's client, OP.GG and our cache, Riot's names and icons, who you are |
 | `league/cache.rs`, `words.rs`, `players.rs`, `riot.rs` | Saving; what an item, rune or ability does; everyone's rank for the loading screen; Riot's small icons |
 | `advice/pool.rs`, `draft.rs` | The champions you play; both teams, bans and lanes |
