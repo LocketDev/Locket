@@ -265,10 +265,10 @@ pub fn gear() -> El {
     button(row(), "settings", "Settings").help("Settings").size(28.0, 28.0).radius(6.0).center().hover_fill(theme().control_off).on_press(|s: &mut State| s.open_settings()).child(el().size(20.0, 20.0).shape(sliders))
 }
 
-pub fn back_button(press: impl Fn(&mut State) + 'static) -> El {
+pub fn back_button() -> El {
     let c = ink();
     let arrow = Shape::new().line([12.0, 4.0], [6.0, 10.0], 2.2, LineCap::Round, c).line([6.0, 10.0], [12.0, 16.0], 2.2, LineCap::Round, c);
-    button(row(), "back", "Back").help("Back").size(34.0, 34.0).radius(PRESS).center().fill(card().alpha(0.85)).hover_fill(theme().control_off).on_press(move |s: &mut State| press(s)).child(el().size(20.0, 20.0).shape(arrow))
+    button(row(), "back", "Back").help("Back").size(34.0, 34.0).radius(PRESS).center().fill(card().alpha(0.85)).hover_fill(theme().control_off).on_press(|s: &mut State, tx: &mut Tx| s.back(tx)).child(el().size(20.0, 20.0).shape(arrow))
 }
 
 /// Filled for a champion of yours; a press adds it or takes it off.

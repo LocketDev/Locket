@@ -12,17 +12,22 @@ use rune::{Color, Cx, El, Span, col, el, row, text};
 use rune::tok::TextStyle;
 
 #[derive(Clone, Default)]
-pub struct Tip { /** Without one it's only words. */ pub what: Option<What>, /** The key of what the mouse is on. */ pub at: String, /** Why it's in this build, if there's something to say. */ pub note: String, /** One of your last games instead, by League's number for it. */ pub game: Option<i64> }
+pub struct Tip { /** Without one it's only words. */ pub what: Option<What>, /** The key of what the mouse is on. */ pub at: String, /** Why it's in this build, if there's something to say. */ pub note: String, /** One of your last games instead, by League's number for it. */ pub game: Option<i64>, /** A quieter line after the words. */ pub more: String, /** One of a few to choose from, and whether its card goes under it, so the others beside it stay in sight. */ pub choice: Option<bool> }
 
 const WIDE: f32 = 290.0;
+/// A choice's card has only a few words.
+const CHOICE: f32 = 230.0;
 
 /// Tells what this is while the mouse is on it. `place` keeps the same item in two places apart.
 pub fn about(e: El, what: What, place: &str, note: impl Into<String>) -> El {
-    hover(e, Tip { what: Some(what), at: format!("{place} {what:?}"), note: note.into(), game: None }, None)
+    hover(e, Tip { what: Some(what), at: format!("{place} {what:?}"), note: note.into(), ..Tip::default() }, None)
 }
 
 /// The same card with only words in it.
 pub fn saying(e: El, place: &str, words: impl Into<String>) -> El { hover(e, Tip { at: place.into(), note: words.into(), ..Tip::default() }, None) }
+
+/// One of a few to choose from: what it's for, and more quietly what it is.
+pub fn choice(e: El, key: &str, words: impl Into<String>, more: impl Into<String>, below: bool) -> El { hover(e, Tip { at: key.into(), note: words.into(), more: more.into(), choice: Some(below), ..Tip::default() }, None) }
 
 /// What a finished game's numbers are measured against. The things in its row have cards of their own.
 pub fn game(e: El, id: i64) -> El { hover(e, of_game(id), None) }
@@ -115,10 +120,12 @@ pub fn card(s: &State, cx: &mut Cx<State>, w: f32, h: f32) -> Option<El> {
     let tall = cx.layout_size("tip").map_or(160.0, |s| s[1]);
     // Beside it, on the side with room, and never over the edge. A game's row is as wide as the page, so its card goes
     // under the numbers, or over them where the window ends.
-    let left = if tip.game.is_some() { x + wide - WIDE } else if x + wide + 10.0 + WIDE <= w - 8.0 { x + wide + 10.0 } else { x - 10.0 - WIDE }.clamp(8.0, (w - WIDE - 8.0).max(8.0));
-    let top = if tip.game.is_none() { y - 8.0 } else if y + high + 6.0 + tall <= h - 8.0 { y + high + 6.0 } else { y - 6.0 - tall }.min(h - tall - 8.0).max(8.0);
-    let look = |all: El| all.key("tip").absolute(left, top).w(WIDE).px(14.0).py(12.0).gap(5.0).radius(8.0).fill(theme().card).border(1.0, Color::WHITE.alpha(0.10)).shadow(10.0, 30.0, Color::BLACK.alpha(0.55));
+    let (below, own) = (tip.choice == Some(true), if tip.choice.is_some() { CHOICE } else { WIDE });
+    let left = if below { x } else if tip.game.is_some() { x + wide - own } else if x + wide + 10.0 + own <= w - 8.0 { x + wide + 10.0 } else { x - 10.0 - own }.clamp(8.0, (w - own - 8.0).max(8.0));
+    let top = if tip.game.is_none() && !below { y - 8.0 } else if y + high + 6.0 + tall <= h - 8.0 { y + high + 6.0 } else { y - 6.0 - tall }.min(h - tall - 8.0).max(8.0);
+    let look = |all: El| all.key("tip").absolute(left, top).w(own).px(14.0).py(12.0).gap(5.0).radius(8.0).fill(theme().card).border(1.0, Color::WHITE.alpha(0.10)).shadow(10.0, 30.0, Color::BLACK.alpha(0.55));
     if let Some(id) = tip.game { return Some(look(col()).children(played(s, st, s.view.recent.iter().find(|g| g.id == id)?))) }
+    if tip.choice.is_some() { return Some(look(col()).px(12.0).py(8.0).gap(0.0).child(label(tip.note.clone(), 14.0, 600.0, ink()).wrap().w_full()).children((!tip.more.is_empty()).then(|| label(tip.more.clone(), 13.0, 400.0, dim()).wrap().w_full()))) }
     let Some(what) = tip.what else { return Some(look(col()).child(label(tip.note.clone(), 14.0, 500.0, ink()).wrap().w_full())) };
     let told = s.told(what);
     let name = match (&told, what) {

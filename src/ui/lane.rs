@@ -475,9 +475,11 @@ pub fn hero(s: &State, room: Room, width: f32, high: f32, skin: i64, say: &str, 
     stage(s, width, h, skin).child(col().absolute(pad, 0.0).size(width - 2.0 * pad, h - 12.0).justify_end().gap(3.0).child(label(say, if small { 26.0 } else { 32.0 }, 600.0, ink()).max_lines(1)).child(under))
 }
 
-/// The enemy laner's name, and who comes with them.
+/// The enemy laner's name, which opens them, and who comes with them.
 pub fn foe_name(s: &State, st: &Statics, enemy: i64, room: Room) -> El {
-    col().items_end().gap(0.0).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1)).child(partner(s, st, "With").unwrap_or_else(|| el().h(17.0)))
+    let lane = draft::here(&s.view).to_string();
+    let name = button(row(), "foe", st.champion(enemy)).on_press(move |s: &mut State| s.browse(enemy, &lane, 0)).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1).group_color(accent()));
+    col().items_end().gap(0.0).child(name).child(partner(s, st, "With").unwrap_or_else(|| el().h(17.0)))
 }
 
 /// The other one you face in a bot lane, once that's clear.
@@ -518,7 +520,13 @@ pub fn counted(t: Option<f32>, n: usize, was: usize) -> (usize, f32) {
     }
 }
 
-/// Champions `z` large in a row. While a pick comes in, those who `were` there move to their new places and whoever is new lands in theirs.
+/// Somebody who hasn't picked: it's five against five from the start.
+pub fn empty(s: &State, z: f32) -> El {
+    let z = pixels(s, z) as f32 / s.px.get();
+    row().size(z, z).radius(round(z)).center().fill(ink().alpha(0.07)).help("Not picked yet").child(label("?", z / 2.0, 600.0, dim().alpha(0.75)))
+}
+
+/// Champions `z` large in a row, with 0 for an empty place. While a pick comes in, those who `were` there move to their new places and whoever is new lands in theirs, on the question mark that was there.
 pub fn seats(s: &State, z: f32, gap: f32, all: Vec<(i64, El)>, were: &[i64]) -> El {
     let Some(t) = s.beat(Moment::Pick) else { return row().items_center().gap(gap).children(all.into_iter().map(|a| a.1).collect::<Vec<_>>()) };
     let (step, far) = (pixels(s, z) as f32 / s.px.get() + gap, ease(t / 0.22));
@@ -527,6 +535,8 @@ pub fn seats(s: &State, z: f32, gap: f32, all: Vec<(i64, El)>, were: &[i64]) -> 
     let wide = between(if were.is_empty() { all.len() } else { were.len() } as f32, all.len() as f32) * step - gap;
     let (mut under, mut over) = (vec![], vec![]);
     for (i, (c, e)) in all.into_iter().enumerate() {
+        if c == 0 { under.insert(0, e.absolute(i as f32 * step, 0.0)); continue }
+        if were.get(i) == Some(&0) && t < 0.2 { under.insert(0, empty(s, z).absolute(i as f32 * step, 0.0).opacity(1.0 - t / 0.2)) }
         let from = were.iter().position(|w| *w == c);
         let e = e.absolute(from.map_or(i as f32, |f| between(f as f32, i as f32)) * step, 0.0);
         if !s.was.fresh.contains(&c) { under.push(e); continue }
@@ -537,23 +547,33 @@ pub fn seats(s: &State, z: f32, gap: f32, all: Vec<(i64, El)>, were: &[i64]) -> 
 }
 
 /// The enemies, to say which one is in your lane. While that isn't clear the likeliest has the outline, and the hover
-/// tells each one's chance. After that it tells which ability of theirs to respect. `gap` is what's between two of them.
-pub fn foes(s: &State, size: f32, gap: f32) -> Option<El> {
+/// tells each one's chance. After that it tells which ability of theirs to respect. `gap` is what's between two of them,
+/// and with `five` those who haven't picked have their places too.
+pub fn foes(s: &State, size: f32, gap: f32, five: bool) -> Option<El> {
     let (a, browsing) = (&s.view.advice, s.view.look == Look::Browse);
-    let st = s.view.statics.as_deref().filter(|_| !a.enemies.is_empty() && s.view.mode == "ranked")?;
+    let st = s.view.statics.as_deref().filter(|_| (five || !a.enemies.is_empty()) && s.view.mode == "ranked")?;
     let sure = a.versus.is_some();
     let jungle = draft::here(&s.view) == "jungle";
     let ask = browsing.then_some("Against");
     let role = if jungle { "their jungler" } else { "in your lane" };
     let mine = ringed(s);
-    let faces = a.enemies.iter().take(5).map(|&c| {
+    let there = |all: &[i64]| all.iter().copied().filter(|c| five || *c != 0).take(5).collect::<Vec<_>>();
+    let faces = there(&if five { theirs(s).to_vec() } else { a.enemies.clone() }).into_iter().map(|c| {
+        if c == 0 { return (c, empty(s, size)) }
         let chance = a.chances.iter().find(|x| x.0 == c && !sure).map(|x| format!("{:.0}% {role}", x.1 * 100.0));
         let pic = match chance { Some(say) => bare(s, c, size).help_row(say), None => face(s, c, size) };
         let e = button(row(), format!("foe-{c}"), if sure { st.champion(c).into() } else { format!("{} is {role}", st.champion(c)) }).h(size).radius(round(size)).items_center().hover_brightness(1.2).on_press(move |s: &mut State| s.choose_enemy(c)).child(pic);
         let e = if c == mine { ring(s, e, s.was.ring != c) } else if a.partner == Some(c) { e.outline(1.0, 1.5, dim()).help("In your lane too") } else { e };
         (c, match cards::respect(c).filter(|_| sure && !browsing) { Some(k) => about(e, What::Ability(c, k), "team", "Watch for this in fights"), None => e })
     }).collect::<Vec<_>>();
-    Some(row().items_center().gap(gap).children(ask.map(|a| label(a, 13.5, 400.0, dim()).max_lines(1).mr(2.0))).child(seats(s, size, gap, faces, &s.was.theirs)))
+    Some(row().items_center().gap(gap).children(ask.map(|a| label(a, 13.5, 400.0, dim()).max_lines(1).mr(2.0))).child(seats(s, size, gap, faces, &there(&s.was.theirs))))
+}
+
+/// The enemies by their places, from top to support; 0 hasn't picked. Before it's known who plays where they stand as they came.
+pub fn theirs(s: &State) -> [i64; 5] {
+    let all = &s.view.advice.enemies;
+    let Some(lanes) = s.view.lanes.as_deref() else { return std::array::from_fn(|i| all.get(i).copied().unwrap_or(0)) };
+    crate::draft::seats(all, crate::draft::lane(draft::here(&s.view)).filter(|_| s.enemy() > 0).map(|l| (s.enemy(), l)), lanes)
 }
 
 /// Whom this champion doesn't want to see in its lane.

@@ -22,7 +22,7 @@ const GUTTER: f32 = 20.0;
 pub fn view(s: &State, width: f32, inner: f32, high: f32) -> (El, El) {
     let (wide, skin) = (inner.min(860.0), s.yours());
     let band = if skin > 0 { 156.0 } else { 104.0 };
-    let top = lane::stage(s, width, band, skin).child(row().absolute(10.0, 7.0).child(back_button(State::back)))
+    let top = lane::stage(s, width, band, skin).child(row().absolute(10.0, 7.0).child(back_button()))
         .child(row().absolute((width - wide) / 2.0, band - 40.0).child(label("Settings", 28.0, 600.0, ink())));
     let nav = col().w(NAV).gap(3.0).min_h(high - band - 28.0).children(PARTS.map(|(p, name)| {
         let on = s.part == p;

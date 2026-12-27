@@ -39,7 +39,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pick-full", pick_full),
     ("picking", picking),
     ("pick-drawer", |s| { pick(s); s.drawer = Some(true) }),
-    ("pick-other", |s| { pick(s); (s.sel, s.drawer) = (4, Some(false)) }),
+    ("pick-drawer-early", |s| { pick_maybe(s); s.drawer = Some(true) }),
+    ("pick-start", pick_start),
+    ("pick-typed", |s| { pick(s); s.find = Some("mf".into()) }),
+    ("pick-look", pick_look),
     ("build", build),
     ("build-maybe", build_maybe),
     ("build-first", build_first),
@@ -47,6 +50,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("design-pick", design_pick),
     ("design-build", design_build),
     ("build-styles", build_styles),
+    ("build-items", |s| build_items(s, false)),
+    ("build-items-ap", |s| build_items(s, true)),
     ("build-runes", build_runes),
     ("build-other-runes", build_other_runes),
     ("build-few-games", build_few_games),
@@ -57,6 +62,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("build-kept", build_kept),
     ("build-kept-failed", build_kept_failed),
     ("build-aram", build_aram),
+    ("aram-look", aram_look),
     ("long-names", long_names),
     ("game", game),
     ("no-plan", no_plan),
@@ -74,6 +80,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tip-item", tip_item),
     ("tip-atlas", tip_atlas),
     ("tip-rune", tip_rune),
+    ("tip-page", |s| tip_page(s, true)),
+    ("tip-page-wide", |s| tip_page(s, false)),
     ("tip-ability", tip_ability),
     ("tip-lane", tip_lane),
     ("tip-game", tip_game),
@@ -86,6 +94,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("autofill", autofill),
     ("autofill-bans", autofill_bans),
     ("swiftplay", swiftplay),
+    ("swiftplay-home", |s| { ready(s); s.view.two = vec![(254, "jungle".into()), (AHRI, "mid".into())] }),
 ];
 
 const AHRI: i64 = 103;
@@ -211,7 +220,7 @@ fn you() -> Arc<You> {
 /// Your champions while the enemy is hidden, and what the rest of the team plays.
 fn five() -> Advice {
     let choice = |champion, chance| (Choice { champion, matchup: None, blind: blind(chance, 1.2, vec![ZED, KATARINA]) }, Record::default());
-    Advice { choices: vec![choice(AHRI, 0.05), choice(LISSANDRA, 0.08), choice(VEX, 0.12), choice(VEIGAR, 0.2), choice(XERATH, 0.22)], mates: vec![266, 64, 222, 412], seat: 2, tables: tables(), builds: [(AHRI, Arc::new(ahri_build()))].into(), ..Advice::default() }
+    Advice { choices: vec![choice(AHRI, 0.05), choice(LISSANDRA, 0.08), choice(VEX, 0.12), choice(VEIGAR, 0.2), choice(XERATH, 0.22)], mates: vec![266, 64, 222, 412], beside: [266, 64, 0, 222, 412], tables: tables(), builds: [(AHRI, Arc::new(ahri_build()))].into(), ..Advice::default() }
 }
 
 /// A draft in mid with this advice.
@@ -302,6 +311,30 @@ fn pick_unknown(s: &mut State) {
     show(s, mid(p(0, false, "mid"), ranked(five(), 0)));
 }
 
+/// The first seconds: two of your team show what they want, and nobody has picked.
+fn pick_start(s: &mut State) {
+    show(s, mid(p(0, false, "mid"), ranked(Advice { mates: vec![266, 222], beside: [266, 0, 0, 222, 0], ..five() }, 0)));
+}
+
+/// Somebody looked up on top of what's going on.
+fn look(s: &mut State, v: View) { s.under = Some(s.view.clone()); s.put(View { phase: Phase::Idle, look: Look::Browse, note: None, ..v }) }
+
+/// From the drawer: Katarina into the Zed of this draft.
+fn pick_look(s: &mut State) {
+    pick(s);
+    let matchup = s.view.advice.odds.iter().find(|o| o.champion == KATARINA).and_then(|o| o.matchup);
+    let v = View { pick: p(KATARINA, false, "mid"), advice: Arc::new(Advice { record: Record::default(), versus: Some(Versus { enemy: ZED, matchup, tip: None }), ..against_zed() }), ..s.view.clone() };
+    look(s, v);
+}
+
+/// Soraka on the bench, while you have Syndra.
+fn aram_look(s: &mut State) {
+    build_aram(s);
+    let build = s.view.build.as_deref().map(|b| Arc::new(Build { overall: Some((48210, 0.50)), ..b.clone() }));
+    let v = View { pick: p(SORAKA, false, ""), advice: Default::default(), build, ..s.view.clone() };
+    look(s, v);
+}
+
 /// The lane isn't known either, and nothing is saved for the champion on top.
 fn pick_no_lane(s: &mut State) {
     show(s, View { position: String::new(), ..mid(p(0, false, ""), Advice { builds: Default::default(), ..five() }) });
@@ -311,7 +344,7 @@ fn pick(s: &mut State) {
     let row = |champion, games, wins, r| (Choice { champion, matchup: Some(Matchup::new(games, wins, None, None)), blind: None }, r);
     let none = Record::default();
     let choices = vec![row(XERATH, 1335, 713, none), row(AHRI, 4119, 2104, Record { wins: 3, losses: 1 }), row(VEX, 920, 470, none), row(LISSANDRA, 2947, 1494, none), row(VEIGAR, 61, 31, none)];
-    show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), ranked(Advice { choices, mates: vec![266, 64, 222, 412], seat: 2, ..against_zed() }, ZED)) });
+    show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), ranked(Advice { choices, mates: vec![266, 64, 222, 412], beside: [266, 64, 0, 222, 412], ..against_zed() }, ZED)) });
 }
 
 /// Nobody can say yet which of these is in your lane.
@@ -332,7 +365,7 @@ fn pick_maybe(s: &mut State) {
 fn picking(s: &mut State) {
     pick(s);
     let at = std::env::var("HEXLITE_BEAT").ok().and_then(|t| t.parse().ok()).unwrap_or(0.15);
-    s.was = Rows { theirs: vec![DARIUS, 254, 51, 267], ours: vec![266, 64, AHRI, 222, 412], ring: 0, fresh: vec![ZED] };
+    s.was = Rows { theirs: [DARIUS, 254, 0, 51, 267], ours: [266, 64, AHRI, 222, 412], ring: 0, fresh: vec![ZED] };
     s.beat = Some((Moment::Pick, at));
 }
 
@@ -397,7 +430,7 @@ fn support(s: &mut State) { show(s, in_lane("support", 412, thresh_build(), into
 /// Yours are all for mid, and League made you support.
 fn fill_in() -> Advice {
     let choice = |champion, chance, fears| (Choice { champion, matchup: None, blind: blind(chance, 1.2, fears) }, Record::default());
-    Advice { choices: vec![choice(99, 0.05, vec![53, 555]), choice(XERATH, 0.08, vec![53, 111]), choice(16, 0.1, vec![53, 63]), choice(117, 0.12, vec![111, 555]), choice(89, 0.14, vec![25, 117])], filled: true, played: [(99, 12), (XERATH, 60), (16, 0), (117, 0), (89, 0)].into(), mates: vec![266, 64, AHRI, 222], seat: 4, ..Advice::default() }
+    Advice { choices: vec![choice(99, 0.05, vec![53, 555]), choice(XERATH, 0.08, vec![53, 111]), choice(16, 0.1, vec![53, 63]), choice(117, 0.12, vec![111, 555]), choice(89, 0.14, vec![25, 117])], filled: true, played: [(99, 12), (XERATH, 60), (16, 0), (117, 0), (89, 0)].into(), mates: vec![266, 64, AHRI, 222], beside: [266, 64, AHRI, 222, 0],..Advice::default() }
 }
 fn autofill(s: &mut State) { show(s, View { position: "support".into(), ..mid(p(0, false, "support"), fill_in()) }) }
 fn autofill_bans(s: &mut State) {
@@ -412,6 +445,7 @@ fn swiftplay(s: &mut State) {
 }
 
 fn tip_lane(s: &mut State) { build(s); s.tip = Some(tip::Tip { at: "how to play it".into(), note: s.view.advice.versus.as_ref().unwrap().tip.clone().unwrap(), ..Default::default() }) }
+fn tip_page(s: &mut State, below: bool) { build(s); s.tip = Some(tip::Tip { at: "page-1".into(), note: "Poke".into(), more: "Arcane Comet and Domination".into(), choice: Some(below), ..Default::default() }) }
 fn tip_game(s: &mut State) { ready(s); s.tip = Some(tip::Tip { at: "game-3".into(), game: Some(3), ..Default::default() }) }
 
 fn tip(s: &mut State, what: What, place: &str) { build(s); s.tip = Some(tip::Tip { what: Some(what), at: format!("{place} {what:?}"), ..Default::default() }) }
@@ -457,12 +491,24 @@ fn design_build(s: &mut State) {
 /// Red Kayn chosen over the popular Blue.
 fn build_styles(s: &mut State) {
     let page = |primary_style, sub_style, primary: [i64; 4], secondary: [i64; 2]| Some(Page { primary_style, sub_style, primary: primary.into(), secondary: secondary.into(), shards: vec![5008, 5008, 5001], games: 900, wins: 450 });
-    let blue = Style { name: "Blue", page: page(8100, 8300, [8128, 8143, 8140, 8105], [8304, 8347]), core: vec![6699, 6696, 3814], boots: vec![3158], late: [vec![6694, 6695], vec![3026], vec![3142]] };
-    let red = Style { name: "Red", page: page(8000, 8200, [8010, 9111, 9105, 8299], [8234, 8236]), core: vec![6692, 3071, 6333], boots: vec![3047], late: [vec![3065, 2517], vec![3026], vec![3161]] };
+    let blue = Style { name: "Blue", page: page(8100, 8300, [8128, 8143, 8140, 8105], [8304, 8347]), core: vec![6699, 6696, 3814], boots: vec![3158], late: [vec![6694, 6695], vec![3026], vec![3142]], played: Some((3094, 1554)), items: &[] };
+    let red = Style { name: "Red", page: page(8000, 8200, [8010, 9111, 9105, 8299], [8234, 8236]), core: vec![6692, 3071, 6333], boots: vec![3047], late: [vec![3065, 2517], vec![3026], vec![3161]], played: Some((2772, 1389)), items: &[] };
     let build = Build { position: "jungle".into(), primary_style: 8100, sub_style: 8300, primary: vec![8128, 8143, 8140, 8105], core: vec![6699, 3071, 6696], boots: vec![3158], spells: vec![4, 11], starter: vec![1102], ..ahri_build() };
     show(s, View {
         phase: Phase::Select, mode: "ranked".into(), position: "jungle".into(), pick: p(141, true, "jungle"),
         build: Some(Arc::new(build)), style: Some(red.clone()), advice: Arc::new(Advice { styles: vec![blue, red], ..Advice::default() }), statics: Some(statics()), ..View::default()
+    });
+}
+
+/// Jax with OP.GG's numbers of 27 December 2026: the same runes, and other items.
+fn build_items(s: &mut State, ap: bool) {
+    let page = Page { primary_style: 8000, sub_style: 8400, primary: vec![8008, 9111, 9104, 8299], secondary: vec![8444, 8242], shards: vec![5005, 5008, 5001], games: 1204, wins: 611 };
+    let bruiser = Style { name: "Bruiser", page: Some(page.clone()), core: vec![3078, 6610, 6333], boots: vec![3047], late: [vec![3053, 6333], vec![3026], vec![3065]], played: Some((1477, 756)), items: &[] };
+    let magic = Style { name: "AP", page: Some(page.clone()), core: vec![2510, 4633, 3157], boots: vec![], late: [vec![3146], vec![8020], vec![]], played: Some((624, 307)), items: &[] };
+    let build = Build { position: "top".into(), primary_style: 8000, sub_style: 8400, primary: page.primary, secondary: page.secondary, shards: page.shards, core: vec![3078, 6610, 6333], boots: vec![3047, 3111], late: [vec![3053], vec![3026], vec![]], starter: vec![1055, 2003], ..ahri_build() };
+    show(s, View {
+        phase: Phase::Select, mode: "ranked".into(), position: "top".into(), pick: p(24, true, "top"),
+        build: Some(Arc::new(build)), style: ap.then(|| magic.clone()), advice: Arc::new(Advice { styles: vec![bruiser, magic], ..Advice::default() }), statics: Some(statics()), ..View::default()
     });
 }
 
@@ -484,8 +530,11 @@ fn katarina(s: &mut State, chosen: Option<usize>) {
         boots: vec![3020, 3111], core: vec![3100, 4645, 3157], late: [vec![3089, 3135], vec![3135, 3089], vec![3102]], skills: "QEWQQRQEQEREEWW".chars().map(String::from).collect(), ..ahri_build()
     };
     let shoes = vec![(3020, 4720), (3111, 1014), (3008, 523), (3047, 164)];
-    let advice = Advice { good: vec![], pages: pages.clone(), slots, shoes, ..ahri_advice(vec![DARIUS, 254, AHRI, 51, 267], AHRI) };
-    show(s, View { page: chosen.map(|n| pages[n].clone()), ..select(p(KATARINA, true, "mid"), build, advice) });
+    let firsts = vec![vec![(3100, 4549, 2334), (6672, 1401, 682), (3146, 970, 498), (3115, 202, 103), (3153, 46, 22)]];
+    let buys: Vec<_> = shoes.iter().map(|&(item, games)| counter::Buy { item, games, share: 0.5 }).collect();
+    let styles = styles::of(KATARINA, "mid", &slots, &firsts, &buys, &pages);
+    let advice = Advice { good: vec![], pages, slots, shoes, styles, ..ahri_advice(vec![DARIUS, 254, AHRI, 51, 267], AHRI) };
+    show(s, View { style: chosen.map(|n| advice.styles[n].clone()), ..select(p(KATARINA, true, "mid"), build, advice) });
 }
 
 fn build_runes(s: &mut State) { katarina(s, None) }
@@ -548,7 +597,7 @@ fn long_names(s: &mut State) {
         }),
         team: counter::team(&[SORAKA]),
         enemies: vec![SORAKA],
-        pages: vec![Page { primary_style: 8300, sub_style: 8400, primary: vec![8351, 8304, 8352, 8347], secondary: vec![8429, 8242], shards: vec![5008, 5008, 5001], games: 820, wins: 410 }],
+        pages: [(8400, vec![8437, 8401, 8429, 8451]), (8200, vec![8230, 8226, 8210, 8237])].map(|(primary_style, primary)| Page { primary_style, sub_style: 8300, primary, secondary: vec![8304, 8347], shards: vec![5008, 5008, 5001], games: 12820, wins: 6410 }).into(),
         good: vec![
             Good { item: 3157, games: 5045, reason: Some(Reason::Armour) },
             Good { item: 3111, games: 890, reason: Some(Reason::MagicResist) },
