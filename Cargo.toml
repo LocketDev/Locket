@@ -37,9 +37,3 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
-# Smaller libraries, so linking after every edit reads less into memory.
-opt-level = 1
-
-# Rune's biggest crate, in smaller pieces so fewer of them are in memory at once.
-[profile.dev.package.rune-runtime]
-codegen-units = 128

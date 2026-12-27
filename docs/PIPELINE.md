@@ -16,7 +16,7 @@ How work moves from idea to release on a PC that is also used for gaming. Rules 
 After an edit a test takes about 5 s and up to 0.8 GB of memory, and needs 1.4 GB free to start. A release build takes 7–15 s and 1.8 GB.
 From nothing, a debug build takes 13 minutes and 2 GB with one job. With 6 GB free `x.cmd` gives it six jobs, which is faster and takes more. Release takes 124 s and 4.1 GB.
 
-- **What keeps debug builds small:** Rust's own linker (`x.ps1`), no `.pdb` (`build.rs`) and libraries at `opt-level = 1` (`Cargo.toml`). Linking was the peak, at 1.3 GB. Fewer jobs change nothing after an edit.
+- **What keeps debug builds small:** Rust's own linker (`x.ps1`), no `.pdb` (`build.rs`) and libraries at `opt-level = 1` (`tools/light.toml`, which GitHub doesn't use: there it cost 14 minutes). Linking was the peak, at 1.3 GB. Fewer jobs change nothing after an edit.
   Without a `.pdb`, panics still say the file and line, but backtraces have no line numbers.
 - **Builds have low memory priority,** so when memory gets tight Windows takes it from them before the user's apps.
 - **`x.cmd` always uses the same flags.** With different ones, or plain `cargo`, all of Rune is built again: 13 minutes.
