@@ -13,9 +13,13 @@ How work moves from idea to release on a PC that is also used for gaming. Rules 
 | Graphics | Radeon 860M, shares system memory | Games and builds compete for the same memory |
 | Internet | Slow at times | Builds are offline; downloads need a yes |
 
-A build from nothing takes 75 s and 3.4 GB of memory (release 124 s and 4.1 GB). After an edit a test takes 3 s and a release build 7–15 s.
+After an edit a test takes about 5 s and up to 0.8 GB of memory, and needs 1.4 GB free to start. A release build takes 7–15 s and 1.8 GB.
+From nothing, a debug build takes 13 minutes and 2 GB with one job. With 6 GB free `x.cmd` gives it six jobs, which is faster and takes more. Release takes 124 s and 4.1 GB.
 
-- **`x.cmd` always uses the same flags.** With different ones cargo keeps another full copy of Rune: the folder was once 11.3 GB instead of 1.5.
+- **What keeps debug builds small:** Rust's own linker (`x.ps1`), no `.pdb` (`build.rs`) and libraries at `opt-level = 1` (`Cargo.toml`). Linking was the peak, at 1.3 GB. Fewer jobs change nothing after an edit.
+  Without a `.pdb`, panics still say the file and line, but backtraces have no line numbers.
+- **Builds have low memory priority,** so when memory gets tight Windows takes it from them before the user's apps.
+- **`x.cmd` always uses the same flags.** With different ones, or plain `cargo`, all of Rune is built again: 13 minutes.
 - **Link-time optimization is off here** and on in `release.yml`, because it goes through all of Rune after every edit. To measure that exe here, set
   `CARGO_PROFILE_RELEASE_LTO=thin` and `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4` before `./x.cmd release`.
 

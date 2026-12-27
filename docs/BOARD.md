@@ -14,10 +14,10 @@ Every thread reads this file, so it holds only what's going on and what's left. 
 
 | Task | Files |
 |---|---|
-| `release.yml` fails on GitHub: the installer's test wants `tools/e2e/key.pem`, which isn't in git. The fix is in the main folder's unsaved `tools/installer-test.js`; run it by hand once that's pushed | `tools/installer-test.js` |
 | The design page's in-game screen only follows a mid player and a jungler | `design/ui.js` |
 | A maximised window (1920x1040) with its icons saved took 82 MB instead of 72 in 2 of 7 runs, over the 80 MB limit. Why isn't known | `src/ui/` |
 | Icons on disk are never deleted (spec section 6), nor is `hud/` with League's fonts (0.5 MB), which nothing uses since the marks have their own look | `src/league/statics.rs` |
+| With hexlite closed, measure `./x.cmd release` and lower its limit if it uses less than 1.8 GB. Its linker is still Microsoft's | `tools/x.ps1` |
 
 ## Only a real game can tell
 
