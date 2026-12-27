@@ -5,4 +5,4 @@
 /tools/e2e/data*
 /tools/e2e/League
 /tools/e2e/*.pem
-/tools/e2e/port.txt
+/tools/e2e/*port.txt

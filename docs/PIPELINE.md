@@ -38,6 +38,7 @@ Move right only when the step before is settled. The left side costs nothing, so
 | Parsing, matchups, saved data | `test` |
 | Importing, tray and window switching | `test`, then `e2e` |
 | The marks over the game | `test` (pictures in `target/x/panel/`), then `game`, and look at `target/x/game-*.png` |
+| A new patch | `live` for OP.GG and Riot's data, and `node tools/e2e/patch-check.js` for champions, items and runes our code names that are gone. With the League client open, `node tools/e2e/drift.js` says which fields our fake League has that the real one doesn't. With `watch` it follows along until the client closes, in the background while the user plays anyway |
 | Speed or memory | `release` and `e2e`, which prints both |
 | Website | `node site/check.js`, and `node site/download-test.mjs` for `download.js` |
 | Installer | `design/installer.html`, then `release` and `tools/installer-test.js` |
@@ -59,7 +60,7 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
 
 | Stage | Workflow | Does |
 |---|---|---|
-| Push to `master` or a PR that touches what `cargo test` sees | `ci.yml` | `cargo test --locked` on Windows, the installer's test, and a site check |
+| Push to `master` or a PR that touches what `cargo test` sees | `ci.yml` | `cargo test --locked` on Windows, the installer's test, `e2e`, and a site check |
 | By hand | `ci.yml` | The same, and `cargo clippy` |
 | Push of a `v*` tag | `release.yml` | Tests, clean release build, the installer and its test, signed checksums, draft release. By hand on a branch: only a build |
 | Publishing a release | `release.yml`, then `deploy-site.yml` | The website gets the download, and `version.json`, which the app asks for new versions |
@@ -73,6 +74,8 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
   When the check is challenged anyway it fails with that said outright.
 - **Deployments** use the `production` environment, only from `master`. Its `CLOUDFLARE_API_TOKEN` covers this account's Workers and `gspil.dev`'s routes and DNS, and has no expiry; rotate it if it leaks.
 - **CI stays small,** as private repos have a monthly allowance. A new folder the build reads has to be added to `ci.yml`. Checks never call OP.GG; they use saved answers.
+- **`e2e` and `game` get OP.GG's answers from `tests/opgg/e2e.json`,** here and on GitHub. When hexlite asks something new, they fail and say so: run `RECORD=1 ./x.cmd e2e` once (PowerShell: `$env:RECORD=1`, and take it away after),
+  which asks the real OP.GG and saves what it says. A champion that isn't saved is answered as if OP.GG is down. On GitHub `e2e` runs a debug build, without the speed numbers. `game` stays on this PC.
 - **Clippy** warns in dozens of places, so there's no `-D warnings`. There's no `cargo fmt --check` either: it would rewrite the compact style.
 - **Shared cache:** `node --test api/test.mjs` tests it without internet; `node api/local.mjs` runs it against the real OP.GG. Any status but 200 means the app asks OP.GG itself.
 - **Releases stay drafts until Riot has answered** (`SHARING.md`). After that, set the repository variable `RELEASE_LIVE` to `yes`: a tag then publishes and reaches the website by itself.

@@ -1,0 +1,13 @@
+{
+  "about": "A champion OP.GG does not know: a JSON-RPC error, not a build",
+  "ask": {
+    "champion": "NotAChampion",
+    "mode": "ranked",
+    "position": "top",
+    "tier": "emerald_plus"
+  },
+  "code": 200,
+  "is_error": false,
+  "error": "Unknown champion provided.",
+  "text": null
+}

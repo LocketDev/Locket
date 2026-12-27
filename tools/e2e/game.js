@@ -11,6 +11,8 @@ t.run(async()=>{
   const stage=await t.stage(),marks=l=>l.filter(w=>w.what=='hexlite-panel'&&w.lit>20);
   const see=async(name,bg,f,ms=8000)=>{const file=path.join(out,`game-${name}.png`),from=Date.now();let l;do{await sleep(300);l=marks(await stage('shot',file,...(bg?[bg]:[])))}while(!f(l)&&Date.now()-from<ms);console.log('picture:',file,l.length,'marks');return l};
   check('a stand-in game opens',await stage('open',1920,1080)=='ok');
+  // The very first run: once your champions are ready, the first screen is laid out as it is from then on.
+  if(!fs.existsSync(t.home+'/builds/pool.txt')){start();const asked=async()=>(await t.opgg()).asked.length;for(let i=0,n=0,quiet=0;i<80&&quiet<8;i++){await sleep(500);const now=await asked();quiet=now&&now==n?quiet+1:0;n=now}t.stop();await until(s=>!s.clients)}
   // The first screen offers to take League out of full screen.
   start([]);await until(s=>s.clients==1);await sleep(2500);/* the profile and art push the button down once they're there */await stage('shot',path.join(out,'game-full-screen.png'));await stage('click',886,292);for(let i=0;i<40&&mode()!='2';i++)await sleep(50);
   check('Use Borderless changes League\'s setting',mode()=='2',mode());await stage('shot',path.join(out,'game-switched.png'));t.stop();cfg(0);

@@ -407,4 +407,79 @@ pub mod tests {
             assert_eq!(champion_key(n), k);
         }
     }
+
+    /// A recorded OP.GG answer from tests/opgg/: (text, is_error, error message).
+    fn fixture(name: &str) -> (Option<String>, bool, Option<String>) {
+        let raw = match name {
+            "aatrox-top-ranked" => include_str!("../../tests/opgg/aatrox-top-ranked.json"),
+            "ahri-aram" => include_str!("../../tests/opgg/ahri-aram.json"),
+            "kaisa-mid-ranked" => include_str!("../../tests/opgg/kaisa-mid-ranked.json"),
+            "error-unknown-champion" => include_str!("../../tests/opgg/error-unknown-champion.json"),
+            "edge-truncated" => include_str!("../../tests/opgg/edge-truncated.json"),
+            _ => panic!("no fixture {name}"),
+        };
+        let v: Value = serde_json::from_str(raw).unwrap();
+        (v["text"].as_str().map(Into::into), v["is_error"].as_bool().unwrap_or(false), v["error"].as_str().map(Into::into))
+    }
+
+    /// The shape every build must have, whatever the patch: 4 primary runes, 2 secondary, 3 shards,
+    /// and items, spells and skills to show. Specific ids change every patch; the shape must not.
+    fn shape(b: &Build) {
+        assert_eq!(b.primary.len(), 4, "primary tree has 4 runes");
+        assert_eq!(b.secondary.len(), 2, "secondary tree has 2 runes");
+        assert_eq!(b.shards.len(), 3, "3 stat shards");
+        assert!(b.primary_style > 0 && b.sub_style > 0, "both rune trees named");
+        assert!(!b.core.is_empty(), "core items");
+        assert!(!b.boots.is_empty(), "boots");
+        assert!(!b.starter.is_empty(), "starter items");
+        assert_eq!(b.spells.len(), 2, "two summoner spells");
+        assert!(!b.skills.is_empty(), "skill order");
+        assert!(b.rune_games > 0, "rune games counted");
+    }
+
+    #[test]
+    fn recorded_ranked_build_still_parses() {
+        let (text, is_error, _) = fixture("aatrox-top-ranked");
+        assert!(!is_error);
+        let b = Build::read(&text.unwrap()).unwrap();
+        assert_eq!(b.position, "top");
+        shape(&b);
+        assert_eq!(b.overall, None, "ranked has no overall stats");
+        assert!(!b.max_order().is_empty(), "skill max order derivable");
+    }
+
+    #[test]
+    fn recorded_aram_build_has_overall_stats() {
+        let (text, _, _) = fixture("ahri-aram");
+        let b = Build::read(&text.unwrap()).unwrap();
+        shape(&b);
+        let (games, rate) = b.overall.expect("ARAM has overall stats");
+        assert!(games > 0, "overall games counted");
+        assert!((0.0..=1.0).contains(&rate), "win rate is a fraction");
+    }
+
+    #[test]
+    fn recorded_kaisa_build_parses() {
+        // Kai'Sa needs champion_key: apostrophes and spaces become KAISA.
+        let (text, _, _) = fixture("kaisa-mid-ranked");
+        let b = Build::read(&text.unwrap()).unwrap();
+        assert_eq!(b.position, "mid");
+        shape(&b);
+    }
+
+    #[test]
+    fn recorded_errors_are_not_builds() {
+        // OP.GG does not know the champion: a JSON-RPC error, no text to parse.
+        let (text, _, error) = fixture("error-unknown-champion");
+        assert!(text.is_none(), "no build text in an error answer");
+        assert!(error.is_some(), "the error says what went wrong");
+    }
+
+    #[test]
+    fn a_truncated_answer_is_an_error_not_a_panic() {
+        let (text, _, _) = fixture("edge-truncated");
+        let text = text.unwrap();
+        assert!(parse(&text).is_err());
+        assert!(Build::read(&text).is_none());
+    }
 }
