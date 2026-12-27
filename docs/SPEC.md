@@ -352,10 +352,11 @@ In `%LOCALAPPDATA%\hexlite`:
 |---|---|---|
 | Tray CPU, idle | 0.000 s over 15 s | Same |
 | Tray memory | about 7 MB | 10 MB |
-| Window memory | 64–65 MB, 77 MB maximised | 80 MB |
+| Window memory | 64–67 MB, up to 76 MB with pictures to download; maximised 71–72 MB, but 82 MB in 2 of 7 runs | 80 MB |
 | Window CPU, idle | 0.004 s over 5 s | 0.05 s |
-| Open and import, at the first size (980x860) | 0.57–0.61 s CPU on a quiet PC, 0.82 s maximised | 0.7 s at the first size; `e2e` fails above it |
-| The same, first time you pick a champion | 0.82–0.92 s, with 66–69 pictures to download | **Over** |
+| Open and import, at the first size (980x860) | 0.49–0.53 s CPU on a quiet PC; maximised 0.66–0.70 s, and 0.75–0.76 s the first time at that size | 0.7 s at the first size; `e2e` fails above it |
+| The same, first time you pick a champion | 0.56–0.63 s, with 9 pictures to download | 0.7 s |
+| The same, right after installing | 0.76–0.82 s, with 72 pictures to download | **Over** |
 | The lane playing, first 13 s after an enemy shows | 5–6% of one core, 4–8% maximised | 10% |
 | Saved build on screen | Under 100 ms (a test) | 100 ms |
 | New build, no saved copy | Answer or clear error within 5 s | 5 s |

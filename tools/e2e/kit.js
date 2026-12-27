@@ -10,8 +10,11 @@ module.exports=(data,keep)=>{
   // passes keeps them for the next. FRESH=1 leaves the icons out: a pick right after installing. FRESH=new leaves only the
   // runes, faces, items and spells, which are fetched while nothing is going on: a champion that isn't one of yours.
   if(!keep&&fs.existsSync('seed'))fs.cpSync('seed',data,{recursive:true,filter:f=>{const i=f.split(/[\\/]icons[\\/]?/)[1];return !process.env.FRESH||i===undefined||process.env.FRESH=='new'&&(!i||/perk-images|img_champion_[^c]|img_item_|Summoner|^patch/.test(i))}});
+  // Icons are kept as large as the last windows drew them, so another SIZE has its own: its first run makes them, as after resizing the window.
+  const drawn=data+'/hexlite/icons/ready.bin',sized='seed/ready-'+process.env.SIZE+'.bin',other=process.env.SIZE&&!process.env.FRESH&&!keep;
+  if(other&&fs.existsSync(sized))fs.copyFileSync(sized,drawn);
   const saved=dir=>{try{return fs.readdirSync(dir+'/hexlite/icons')}catch{return[]}},had=saved(data).length;
-  const save=()=>{try{const v=fs.readFileSync(data+'/hexlite/patch.txt','utf8');fs.mkdirSync('seed/hexlite',{recursive:true});for(const x of ['icons',v,'patch.txt'])fs.cpSync(data+'/hexlite/'+x,'seed/hexlite/'+x,{recursive:true})}catch(e){console.log('names and icons not kept:',e.message)}};
+  const save=()=>{try{const v=fs.readFileSync(data+'/hexlite/patch.txt','utf8');fs.mkdirSync('seed/hexlite',{recursive:true});for(const x of ['icons',v,'patch.txt'])fs.cpSync(data+'/hexlite/'+x,'seed/hexlite/'+x,{recursive:true,filter:f=>!process.env.SIZE||!f.endsWith('ready.bin')})}catch(e){console.log('names and icons not kept:',e.message)}};
   const exe=home+'/hexlite-test.exe';fs.copyFileSync(from,exe);
   // A throwaway certificate for 127.0.0.1, made on first use.
   if(!fs.existsSync('key.pem'))execSync('openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=127.0.0.1" -keyout key.pem -out cert.pem',{stdio:'ignore',env:{...process.env,MSYS_NO_PATHCONV:'1',PATH:process.env.PATH+';C:\\Program Files\\Git\\usr\\bin;C:\\Program Files\\Git\\mingw64\\bin'}});
@@ -25,7 +28,7 @@ module.exports=(data,keep)=>{
     async until(f,ms=15000){const from=Date.now();let s;while(Date.now()-from<ms){s=await step('state');if(f(s))return s;await sleep(200)}return s},
     start:(args=['--tray'],more={})=>spawn(exe,args,{env:{...env,...more},detached:true,stdio:'ignore'}).unref(),
     async run(f){try{await sleep(800);env.HEXLITE_GAME_URL='https://127.0.0.1:'+fs.readFileSync('port.txt','utf8').trim();await f()}catch(e){console.error('FAIL',e);t.bad++}
-      stop();fake.kill();if(!t.bad&&!keep)save();console.log(t.bad?t.bad+' FAILED':'ALL PASS');process.exit(t.bad?1:0)},
+      stop();fake.kill();if(other&&fs.existsSync(drawn))fs.copyFileSync(drawn,sized);if(!t.bad&&!keep)save();console.log(t.bad?t.bad+' FAILED':'ALL PASS');process.exit(t.bad?1:0)},
     /// How many pictures the app had to download so far.
     fetched:()=>saved(data).length-had,
     /// A PowerShell script that answers a line with a line.
