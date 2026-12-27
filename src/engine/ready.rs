@@ -1,0 +1,192 @@
+//! The player's champions, and what is fetched for them while nothing is going on.
+
+use super::*;
+
+impl Engine {
+    /// The player's champions for this champ select, from the last look at them or else from the client.
+    pub(super) fn know_pool(self: &Arc<Self>, lcu: &Lcu) {
+        let mut pool = self.saved_pool();
+        let mastery = mastery(lcu);
+        if pool.is_empty() { pool = pool::likely(&pool::load(&self.home), &mastery, cache::now(), READY) }
+        let played = mastery.as_array().into_iter().flatten().filter_map(|m| Some((m["championId"].as_i64()?, pool::games(m["championPoints"].as_i64()?)))).collect();
+        let pool = self.yours(pool).into_iter().filter(|p| !p.1.is_empty()).collect();
+        let pickable = lcu.pickable();
+        { let mut i = self.lock(); (i.pool, i.pickable, i.played) = (pool, pickable, played) }
+        self.face(true);
+    }
+
+    fn saved_pool(&self) -> Vec<(i64, String)> { cache::load(&self.home, "pool").and_then(|s| serde_json::from_str(&s.text).ok()).unwrap_or_default() }
+
+    /// Each with its lane, where that's known.
+    fn laned(&self, pool: Vec<(i64, String)>) -> Vec<(i64, String)> {
+        pool.into_iter().map(|(c, lane)| (c, if lane.is_empty() { self.usual_lane(c).or_else(|| self.saved_lane(c)).unwrap_or_default() } else { lane })).collect()
+    }
+
+    /// These champions, with the ones the player added and without those taken off.
+    fn yours(&self, pool: Vec<(i64, String)>) -> Vec<(i64, String)> { pool::yours(&self.laned(pool), &pool::own(&self.home), READY) }
+
+    /// The player adds the champion being looked up to their own, in this lane, or takes it off.
+    pub fn keep(&self, on: bool) {
+        let (champion, lane) = { let i = self.lock(); (i.view.pick.champion, i.view.position.clone()) };
+        if champion <= 0 || lane.is_empty() { return }
+        pool::keep(&self.home, &self.laned(self.saved_pool()), champion, &lane, on, READY);
+        self.list_ready();
+    }
+
+    /// The other engine added a champion to yours or took one off: this draft offers them from now on.
+    pub fn yours_changed(self: &Arc<Self>) {
+        self.list_ready();
+        let pool = self.saved_pool();
+        { let mut i = self.lock(); if i.demo || i.pool.is_empty() || pool.is_empty() { return } i.pool.clear() }
+        let pool = self.yours(pool).into_iter().filter(|p| !p.1.is_empty()).collect();
+        self.lock().pool = pool;
+        self.face(true);
+    }
+
+    /// The champions for the Ready screen, each judged as an early pick in its own lane.
+    pub(super) fn list_ready(&self) {
+        let lanes = self.known_lanes();
+        let added = pool::own(&self.home).iter().filter(|o| o.2).count();
+        let list: Vec<(i64, String, Option<Blind>)> = self.yours(self.saved_pool()).into_iter().map(|(c, lane)| {
+            let blind = draft::lane(&lane).zip(lanes.as_ref()).and_then(|(l, lanes)| picks::blind(c, l, &self.table(c, l)?, &lanes.0));
+            (c, lane, blind)
+        }).collect();
+        let mut recent = history::load(&self.home);
+        let (records, beats, first) = (history::records(&recent), history::beats(&recent), history::usual_first(&recent));
+        let main = list.first();
+        let form = main.map_or(vec![], |m| history::form(&recent, m.0));
+        let hard = main.filter(|_| recent.is_empty()).and_then(|m| { let l = draft::lane(&m.1)?; Some(picks::hardest(m.0, l, &self.table(m.0, l)?, &lanes.as_ref()?.0, 4)) }).unwrap_or_default();
+        let me = Me::load(&self.home);
+        recent.sort_by_key(|g| std::cmp::Reverse(g.at));
+        recent.truncate(6);
+        self.change(|i| {
+            (i.view.ready, i.view.added, i.view.recent) = (Arc::new(list), added, Arc::new(recent));
+            i.view.you = Arc::new(You { me, records, beats, first, form, hard });
+            i.view.lanes = i.lanes.as_ref().map(|l| l.0.clone());
+        });
+    }
+
+    /// While nothing is going on, fetch the builds this player is likely to need that are a day old, from
+    /// an older patch or not there yet. One at a time, and it stops for champ select, a game or an error.
+    pub(super) fn get_ready(self: &Arc<Self>, pause: Duration) {
+        {
+            let mut i = self.lock();
+            if i.view.phase != Phase::Idle || i.next_ready.is_none_or(|t| Instant::now() < t) { return }
+            i.next_ready = None;
+        }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let idle = || me.lock().view.phase == Phase::Idle;
+            let go = || -> Result<(), String> {
+                std::thread::sleep(pause); // The client is busy just after it starts and after a game.
+                if !idle() { return Ok(()) }
+                me.statics()?; // Decides which patch counts as current.
+                let lcu = me.lock().lcu.clone();
+                let list = lcu.as_ref().map(mastery).unwrap_or_default();
+                if let Some(l) = &lcu { let rank = l.rank(); me.know(|m| { m.meet(l, rank); m.master(&list) }) }
+                // Some more, to take the place of those the player took off.
+                let pool = pool::likely(&pool::load(&me.home), &list, cache::now(), READY + pool::own(&me.home).len());
+                let patch = me.patch();
+                cache::save(&me.home, "pool", &patch, &json!(pool).to_string());
+                let pool = me.yours(pool);
+                for (champion, lane) in &pool {
+                    if me.saved(*champion, "ranked", lane).is_some_and(|s| s.old.is_none()) { continue }
+                    if !idle() { return Ok(()) }
+                    me.refresh(*champion, "ranked", lane, &idle)?;
+                    std::thread::sleep(pause / 5);
+                }
+                if me.matchups { me.study_pool(&pool, &patch, pause / 5, &idle)? }
+                me.list_ready();
+                if me.matchups { me.get_pictures(&pool, pause / 50, &idle) }
+                Ok(())
+            };
+            // Mostly there's nothing to fetch, so looking again is cheap. After an error, leave OP.GG alone for longer.
+            let wait = if go().is_ok() { 600 } else { 1800 };
+            me.lock().next_ready = Some(Instant::now() + Duration::from_secs(wait));
+        });
+    }
+
+    /// You stay on a champion: get the pictures its own screen has, so that they're there as you lock in. From then on the window gets them.
+    pub(super) fn look_ahead(self: &Arc<Self>, asked: u64) {
+        // The test client's champions have no pictures.
+        if self.home != statics::dir() { return }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(STAY);
+            let wanted = || { let i = me.lock(); (i.asked == asked && i.view.phase == Phase::Select && i.view.mode == "ranked" && !i.view.pick.locked).then(|| i.view.clone()) };
+            let Some((v, st, b)) = wanted().and_then(|v| Some((v.clone(), v.statics.clone()?, v.build.clone()?))) else { return };
+            let left = Mutex::new(drawn_with(&st, v.pick.champion, v.pick.skin, &b).into_iter().filter(|p| !statics::has_icon(p)).collect::<Vec<_>>());
+            let next = || left.lock().unwrap_or_else(|p| p.into_inner()).pop();
+            // Half of what the window may take: the matchup is being asked for too.
+            std::thread::scope(|t| for _ in 0..statics::AT_ONCE / 2 { t.spawn(|| while wanted().is_some() && let Some(p) = next() { if statics::get_icon(&me.web, &p).is_err() { return } }); });
+        });
+    }
+
+    /// The pictures those builds are drawn with, so that a pick has them at once, also on a slow line: about 0.3 MB for a
+    /// champion the first time. And the art of whom the first few meet most. After a patch, the icons again.
+    fn get_pictures(&self, pool: &[(i64, String)], pause: Duration, idle: &dyn Fn() -> bool) {
+        let Ok(st) = self.statics() else { return };
+        // The test client's champions have no pictures.
+        if self.home != statics::dir() { return }
+        statics::renew_icons(&self.web, &st.version, idle);
+        let skins = self.lock().view.you.me.skins.clone();
+        let get = |all: &mut dyn Iterator<Item = String>| {
+            for path in all.filter(|p| !statics::has_icon(p)) {
+                if !idle() || statics::get_icon(&self.web, &path).is_err() { return false }
+                std::thread::sleep(pause);
+            }
+            true
+        };
+        for (n,(champion, lane)) in pool.iter().enumerate() {
+            let b = self.saved(*champion, "ranked", lane).map(|s| s.build).unwrap_or_default();
+            let foes = self.common(*champion, lane, if n < 3 { 4 } else { 0 });
+            let all = drawn_with(&st, *champion, skins.get(champion).copied().unwrap_or(0), &b);
+            if !get(&mut all.into_iter().chain(foes.into_iter().flat_map(|f| [st.art(f * 1000), st.champion_icon(f)]).flatten())) { return }
+        }
+        // Then what every page and every draft has: the board shows all runes of a tree, and everyone's champion has a face.
+        // And every item, as those are most of what a champion you never picked is drawn with. Once, 7 MB.
+        let mut faces: Vec<_> = st.champions.keys().copied().collect();
+        faces.sort_unstable();
+        get(&mut st.runes.keys().filter_map(|&r| st.rune_icon(r)).chain(faces.into_iter().filter_map(|c| st.champion_icon(c))).chain(st.shop().into_iter().map(|i| st.item_icon(i))).chain(st.spells.keys().filter_map(|&s| st.spell_icon(s))));
+    }
+
+    /// Matchups for the player's champions: a day old at most, and enough enemies of the first few to
+    /// tell what's special about one. The same rules as for builds, which come first.
+    pub(super) fn study_pool(&self, pool: &[(i64, String)], patch: &str, pause: Duration, idle: &dyn Fn() -> bool) -> Result<(), String> {
+        let statics = self.statics()?;
+        if self.known_lanes().is_none_or(|l| !l.1) {
+            if !idle() { return Ok(()) }
+            self.ask_lanes(&statics, Instant::now() + self.opgg.limit).map_err(Fail::said)?;
+        }
+        for (n, (champion, lane)) in pool.iter().enumerate() {
+            let lane = if lane.is_empty() { self.saved_lane(*champion).unwrap_or_default() } else { lane.clone() };
+            let Some(lane) = draft::lane(&lane) else { continue };
+            let common = self.common(*champion, draft::LANES[lane], usize::MAX).into_iter().filter(|&c| !statics.champion(c).is_empty());
+            for (m, enemy) in common.take(if n < 3 { 4 } else { 1 }).enumerate() {
+                let have = cache::load(&self.home, &guide_key(*champion, enemy, lane)).is_some_and(|s| s.patch == patch);
+                let table = m > 0 || cache::load(&self.home, &counters_key(*champion, lane)).is_some_and(|s| s.patch == patch && s.age < FRESH_LANES);
+                if have && table { continue }
+                if !idle() { return Ok(()) }
+                match self.ask_guide(&statics, *champion, enemy, lane, Instant::now() + self.opgg.limit) { Err(Fail::Later(e, _)) => return Err(e), Err(Fail::Never(_)) => break, Ok(()) => {} }
+                std::thread::sleep(pause);
+            }
+        }
+        Ok(())
+    }
+
+    /// The lane for a champion when League didn't assign one: where this player plays it, else (`None`) where most do.
+    pub(super) fn usual_lane(&self, champion: i64) -> Option<String> { pool::usual_lane(&pool::load(&self.home), champion, cache::now()) }
+
+    /// Where most people play it, if that was asked before.
+    pub(super) fn saved_lane(&self, champion: i64) -> Option<String> { cache::load(&self.home, &format!("lane-{champion}")).map(|s| s.text) }
+}
+
+/// Every picture a champion's own screen has, in this skin or with 0 as it comes.
+pub(super) fn drawn_with(st: &Statics, champion: i64, skin: i64, b: &Build) -> Vec<String> {
+    let items = [&b.starter, &b.boots, &b.core].into_iter().chain(&b.late).flatten().map(|&i| Some(st.item_icon(i)));
+    let runes = [&b.primary, &b.secondary].into_iter().flatten().chain([&b.primary_style, &b.sub_style]).map(|&r| st.rune_icon(r));
+    let art = st.art(if skin / 1000 == champion { skin } else { champion * 1000 });
+    [art, st.champion_icon(champion)].into_iter().chain("PQWER".chars().map(|k| st.ability(champion, k))).chain(items).chain(runes).chain(b.spells.iter().map(|&s| st.spell_icon(s))).flatten().collect()
+}
+
+fn mastery(lcu: &Lcu) -> Value { lcu.get("/lol-champion-mastery/v1/local-player/champion-mastery").unwrap_or_default() }

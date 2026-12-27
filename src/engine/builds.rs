@@ -1,0 +1,162 @@
+//! The build for a pick: the saved one at once, then OP.GG with one worker.
+
+use super::*;
+
+pub(super) struct Saved { pub(super) lane: String, pub(super) build: Build, pub(super) fresh: bool, pub(super) old: Option<String> }
+
+#[cfg(test)]
+/// The rank is in the name so that a choice of rank won't mix them up.
+pub(super) fn key(champion: i64, mode: &str, lane: &str) -> String { key_for(champion, mode, lane, TIER) }
+fn key_for(champion: i64, mode: &str, lane: &str, tier: &str) -> String { format!("{mode}-{champion}-{lane}-{tier}") }
+
+/// Fewer games than this and a wider rank group is used.
+const ENOUGH: i64 = 100;
+
+fn rank_name(tier: &str) -> String { match tier { TIER => "Emerald+".into(), "all" => "All ranks".into(), t => capital(t) } }
+
+impl Engine {
+    /// The rank group to ask OP.GG for.
+    pub(super) fn tier(&self, mode: &str) -> &'static str {
+        let i = self.lock();
+        match i.settings.rank { _ if mode != "ranked" => TIER, Rank::Emerald => TIER, Rank::All => "all", Rank::Mine => i.tier.unwrap_or("all") }
+    }
+
+    pub(super) fn patch(&self) -> String { self.lock().view.statics.as_ref().map_or(String::new(), |s| s.version.clone()) }
+
+    /// Show the saved build at once, then ask OP.GG if it is missing or old.
+    pub(super) fn fetch(self: &Arc<Self>) {
+        let (asked, champion, mode, lane, ask) = {
+            let mut i = self.lock();
+            i.asked += 1;
+            i.old = None;
+            let ask = i.view.pick.champion > 0 && !i.view.mode.is_empty() && i.view.open();
+            let lane = i.lane();
+            i.view = View { build: None, page: None, style: None, swaps: vec![], note: None, loading: ask, position: lane.clone(), ..i.view.clone() };
+            (i.asked, i.view.pick.champion, i.view.mode.clone(), lane, ask)
+        };
+        let saved = if ask { self.saved(champion, &mode, &lane) } else { None };
+        if saved.is_some() { self.look_ahead(asked) }
+        let mut import = false;
+        self.change(|i| if i.asked == asked && let Some(s) = saved {
+            i.view.loading = !s.fresh;
+            i.view.position = s.lane;
+            i.view.build = Some(Arc::new(s.build));
+            i.old = s.old;
+            import = i.view.pick.locked;
+        });
+        if import { self.import_later(Import::Auto) }
+        self.work();
+    }
+
+    /// One worker asks for one build at a time, always the newest one wanted, and one looks into the matchup once the build is there.
+    /// They're apart so that a new pick's build never waits for a slow matchup. Each ends when there is nothing left to ask.
+    pub(super) fn work(self: &Arc<Self>) {
+        let (build, study) = {
+            let mut i = self.lock();
+            // The build comes first; it's what gets imported.
+            let (build, study) = (i.view.loading && !i.working, !i.view.loading && !i.studying && std::mem::take(&mut i.curious));
+            i.working |= build;
+            i.studying |= study;
+            (build, study)
+        };
+        if study { let me = self.clone(); std::thread::spawn(move || { me.study(); me.lock().studying = false; me.work() }); }
+        if !build { return }
+        let me = self.clone();
+        std::thread::spawn(move || loop {
+            let (asked, hovering) = { let i = me.lock(); (i.asked, i.view.loading && !i.view.pick.locked && i.last_ask.is_some_and(|t| t.elapsed() < SOON)) };
+            // Hovering over champions shouldn't ask for each one. The first is asked for at once, and so is your pick.
+            if hovering { std::thread::sleep(Duration::from_millis(250)) }
+            let (champion, mode, lane) = {
+                let mut i = me.lock();
+                if i.asked != asked { continue }
+                if !i.view.loading { i.working = false; drop(i); return me.work() }
+                i.last_ask = Some(Instant::now());
+                (i.view.pick.champion, i.view.mode.clone(), i.lane())
+            };
+            let got = me.refresh(champion, &mode, &lane, &|| me.lock().asked == asked);
+            let mut import = false;
+            me.change(|i| {
+                if i.asked != asked { return }
+                i.view.loading = false;
+                match got {
+                    Ok((lane, b)) => {
+                        // The saved build is up to date after all, so the import's note needn't say it's old.
+                        if let (Some(old), Some((true, n))) = (i.old.take(), &mut i.view.note) { *n = n.replace(&format!(". {old}"), "") }
+                        if i.view.build.as_deref() == Some(&b) && i.view.position == lane { return }
+                        (i.view.position, i.view.build, i.view.note) = (lane, Some(Arc::new(b)), None);
+                        import = i.view.pick.locked;
+                    }
+                    Err(e) if i.view.build.is_none() => i.view.note = Some((false, e)),
+                    Err(e) => if let (Some(old), None) = (&i.old, &i.view.note) { i.view.note = Some((false, format!("{e}. {old}"))) },
+                }
+            });
+            if import { me.import_later(Import::Auto) }
+            me.look_ahead(asked);
+            me.face(true); // The main lane may only be known now.
+        });
+    }
+
+    pub(super) fn saved(&self, champion: i64, mode: &str, lane: &str) -> Option<Saved> {
+        let lane = match (mode, lane) { ("ranked", "") => self.usual_lane(champion).or_else(|| self.saved_lane(champion))?, (_, "") => "mid".into(), _ => lane.into() };
+        let tier = self.tier(mode);
+        let read = |tier: &str| { let s = cache::load(&self.home, &key_for(champion, mode, &lane, tier))?; let b = Build::read(&s.text)?; Some((s, b)) };
+        let (mut s, mut build) = read(tier)?;
+        build.rank = rank_name(tier);
+        if tier != TIER && build.rune_games < ENOUGH {
+            (s, build) = read(TIER)?;
+            build.rank = wider(tier);
+        }
+        if mode != "ranked" { build.rank.clear() }
+        let same = self.lock().view.statics.as_ref().is_none_or(|st| st.version == s.patch);
+        let old = (!same || s.age >= 24 * 3600).then(|| format!("Build saved {}, patch {}", cache::ago(s.age), s.patch.splitn(3, '.').take(2).collect::<Vec<_>>().join(".")));
+        Some(Saved { lane, build, fresh: same && s.age < FRESH, old })
+    }
+
+    /// Ask OP.GG, once more if it may help, and save the answer. Everything has to fit in `opgg.limit`.
+    pub(super) fn refresh(&self, champion: i64, mode: &str, lane: &str, wanted: &dyn Fn() -> bool) -> Result<(String, Build), String> {
+        let mut statics = self.statics()?;
+        if statics.champion(champion).is_empty() { statics = self.newer_statics()?.unwrap_or(statics) }
+        let name = statics.champion(champion);
+        if name.is_empty() { return Err("This champion is newer than Riot's published game data".into()) }
+        let until = Instant::now() + self.opgg.limit;
+        let ask = || {
+            let lane = match (mode, lane) {
+                ("ranked", "") => match self.usual_lane(champion) { Some(l) => l, None => self.main_lane(champion, name, &statics.version, until)? },
+                (_, "") => "mid".into(), // Other modes have no lanes, but OP.GG still wants one named.
+                _ => lane.to_string(),
+            };
+            let tier = self.tier(mode);
+            let get = |tier: &str| { let (b, text) = self.opgg.build(name, mode, &lane, tier, until)?; cache::save(&self.home, &key_for(champion, mode, &lane, tier), &statics.version, &text); Ok(b) };
+            let mut b = get(tier)?;
+            b.rank = if mode == "ranked" { rank_name(tier) } else { String::new() };
+            if tier != TIER && b.rune_games < ENOUGH { b = get(TIER)?; b.rank = wider(tier) }
+            Ok((lane, b))
+        };
+        match ask() {
+            Err(Fail::Later(e, wait)) => {
+                // Not everyone who got an error should come back at the same moment.
+                let odd = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_micros() as u64 % 400);
+                let wait = wait.map_or(Duration::from_millis(300), Duration::from_secs) + Duration::from_millis(odd);
+                if until.saturating_duration_since(Instant::now()) < wait.saturating_add(Duration::from_millis(500)) { return Err(e) }
+                std::thread::sleep(wait);
+                if !wanted() { return Err(e) }
+                ask()
+            }
+            r => r,
+        }.map_err(Fail::said)
+    }
+
+    /// Main lanes hardly move, so a saved one is good for a week, and longer when OP.GG can't be reached.
+    fn main_lane(&self, champion: i64, name: &str, patch: &str, until: Instant) -> Result<String, Fail> {
+        let key = format!("lane-{champion}");
+        let saved = cache::load(&self.home, &key);
+        if let Some(s) = &saved && s.age < 7 * 24 * 3600 { return Ok(s.text.clone()) }
+        match (self.opgg.main_position(name, until), saved) {
+            (Ok(lane), _) => { cache::save(&self.home, &key, patch, &lane); Ok(lane) }
+            (Err(_), Some(s)) => Ok(s.text),
+            (Err(e), None) => Err(e),
+        }
+    }
+}
+
+fn wider(tier: &str) -> String { format!("{}, not enough {} games", rank_name(TIER), rank_name(tier)) }

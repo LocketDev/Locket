@@ -1,0 +1,220 @@
+//! What the engine tells the window, and the settings.
+
+use super::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Phase { #[default] NoClient, Idle, Select, Game }
+
+/// Why the window shows a build outside champ select.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Look { #[default] No, /** You opened a champion yourself. */ Browse, /** One of the two you bring to Swiftplay, while you're in its lobby. */ Lobby, /** The game you're in. */ Game }
+
+impl Look {
+    /// Whether it's about a champion with nobody to play against.
+    pub(super) fn alone(self, enemy: Option<i64>) -> bool { self == Look::Lobby || self == Look::Browse && enemy.is_none() }
+}
+
+/// League's own camp timers on the minimap: turned off in its settings, just turned on, or it wouldn't.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Timers { Off, On, Stuck }
+
+/// Whose games builds come from.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Rank { #[default] Emerald, Mine, All }
+
+/// What to import, whether champ select opens the window (`popup`), and whose builds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings { pub runes: bool, pub items: bool, pub spells: bool, pub popup: bool, pub rank: Rank, /** The marks over the game. */ pub show: bool, /** How large League's HUD is; 0 goes by League's settings. */ pub hud: f32, /** Which of the marks show, by `MARKS`. */ pub marks: [bool; 7], /** A place in `THEMES`. */ pub theme: usize }
+
+pub const MARKS: [&str; 7] = ["loading", "fight", "skill", "item", "minions", "leads", "objectives"];
+pub const THEMES: [&str; 6] = ["graphite", "black", "navy", "ice", "violet", "pink"];
+
+impl Default for Settings { fn default() -> Settings { Settings { runes: true, items: true, spells: true, popup: true, rank: Rank::Emerald, show: true, hud: 0.0, marks: [true; 7], theme: 0 } } }
+
+/// Settings with the modification time of the file they came from, so an unchanged file isn't read and parsed again.
+pub(super) type Loaded = Mutex<Option<(SystemTime, Settings)>>;
+static LOADED: Loaded = Mutex::new(None);
+
+impl Settings {
+    pub fn load() -> Settings { Settings::load_from(&statics::dir().join("settings.json"), &LOADED) }
+
+    pub(super) fn load_from(path: &Path, loaded: &Loaded) -> Settings {
+        let mut loaded = loaded.lock().unwrap_or_else(|p| p.into_inner());
+        let at = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        if let Some((t, s)) = *loaded && Some(t) == at { return s }
+        // One that can't be read just now is tried again next time: the defaults it gives must not stay.
+        let text = std::fs::read_to_string(path);
+        let s = Settings::read(text.as_deref().unwrap_or_default());
+        *loaded = at.filter(|_| text.is_ok()).map(|t| (t, s));
+        s
+    }
+
+    /// Marks a file from an older hexlite doesn't name start on, so a newer one only ever adds.
+    pub(super) fn read(text: &str) -> Settings {
+        let v: Value = serde_json::from_str(text).unwrap_or_default();
+        let on = |k: &str| v[k].as_bool().unwrap_or(true);
+        Settings { runes: on("runes"), items: on("items"), spells: on("spells"), popup: on("popup"), show: on("show"), hud: v["hud"].as_f64().unwrap_or(0.0) as f32, marks: MARKS.map(|m| v["marks"][m].as_bool().unwrap_or(true)), theme: THEMES.iter().position(|t| v["theme"] == *t).unwrap_or(if v["theme"] == "gold" { 2 } else { 0 }), rank: match v["rank"].as_str() { Some("mine") => Rank::Mine, Some("all") => Rank::All, _ => Rank::Emerald } }
+    }
+    pub fn save(&self) {
+        let _ = cache::write(&statics::dir().join("settings.json"), &json!({"runes": self.runes, "items": self.items, "spells": self.spells, "popup": self.popup, "show": self.show, "hud": self.hud, "marks": MARKS.iter().zip(self.marks).collect::<HashMap<_, _>>(), "theme": THEMES[self.theme], "rank": match self.rank { Rank::Emerald => "emerald", Rank::Mine => "mine", Rank::All => "all" }}).to_string());
+        // A load after this reads the file again, so the save takes effect at once.
+        *LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+}
+
+/// What's known about this draft beyond the build.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Advice {
+    pub versus: Option<Versus>,
+    /// In a bot lane, the other one you'll face. It can be known before your own opponent is.
+    pub partner: Option<i64>,
+    /// The enemies locked in so far, from top to support as far as that can be told, and their damage.
+    pub enemies: Vec<i64>,
+    /// While it isn't clear who's in your lane: how likely each enemy is to be, the likeliest first. Empty when nobody is.
+    pub chances: Vec<(i64, f64)>,
+    pub team: Team,
+    /// Rune pages played into this enemy, the most played first.
+    pub pages: Vec<Page>,
+    /// Items for this enemy. When not `compared`, they're only popular, not special to it.
+    pub good: Vec<Good>,
+    pub compared: bool,
+    /// The ways to play this champion, or empty where there's only one.
+    pub styles: Vec<Style>,
+    /// Your own games with this champion into this enemy.
+    pub record: Record,
+    /// Your champions for this lane, best first, each with your record into the enemy laner.
+    pub choices: Vec<(Choice, Record)>,
+    /// Every champion of the role, best first, with the chance to win and what speaks for it. Champ select only.
+    pub odds: Vec<Odds>,
+    /// None of your champions is played in this lane, so these are others that are.
+    pub filled: bool,
+    /// About how many games you have on each champion.
+    pub played: HashMap<i64, i64>,
+    /// Your champions that can take hits, while nobody on your team can.
+    pub tough: Vec<i64>,
+    /// A safer champion of yours, while this one is better picked late.
+    pub late: Option<i64>,
+    /// You still have a ban to make.
+    pub banning: bool,
+    pub bans: Vec<Ban>,
+    /// ARAM: your champion and the bench with games and share won, the best first.
+    pub bench: Vec<(i64, i64, f64)>,
+    /// What your teammates picked or want to play, from top to support. Those in `sure` are locked in.
+    pub mates: Vec<i64>,
+    pub sure: Vec<i64>,
+    /// The same by their places in the team; 0 is yours, or hasn't shown anything.
+    pub beside: [i64; 5],
+    /// How your champions do into everyone in this lane.
+    pub tables: Tables,
+    /// The saved builds of your champions, to compare them before you pick.
+    pub builds: HashMap<i64, Arc<Build>>,
+    /// What's bought first, second and so on into this enemy, with how many games.
+    pub slots: styles::Slots,
+    /// Boots bought into this enemy, with how many games.
+    pub shoes: Vec<(i64, i64)>,
+}
+
+/// What's known about you, from this PC and the client.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct You { pub me: Me, pub records: HashMap<i64, Record>, pub beats: Vec<history::Beat>, /** Your usual first big item in each lane, in seconds. */ pub first: HashMap<String, i64>, /** How your last games with the champion you play most went, the newest last. */ pub form: Vec<bool>, /** Before there are games to go by: whom that champion does worst against, with games and wins. */ pub hard: Vec<(i64, i64, i64)> }
+
+/// Everything the window shows.
+#[derive(Clone, Default)]
+pub struct View {
+    pub phase: Phase,
+    pub pick: Pick,
+    /// The lane the build is for.
+    pub position: String,
+    /// `ranked`, `aram`, … as OP.GG names them; empty where it has no builds.
+    pub mode: String,
+    pub build: Option<Arc<Build>>,
+    pub loading: bool,
+    /// What the last import did, or what went wrong: (fine, message).
+    pub note: Option<(bool, String)>,
+    pub statics: Option<Arc<Statics>>,
+    pub advice: Arc<Advice>,
+    /// The rune page chosen instead of the build's own.
+    pub page: Option<Page>,
+    /// The way to play chosen instead, for the few champions that have two.
+    pub style: Option<Style>,
+    /// Your champions with their lane, and how each does as an early pick, where that's known.
+    pub ready: Arc<Vec<(i64, String, Option<Blind>)>>,
+    /// How many of those you added yourself.
+    pub added: usize,
+    /// Your last games, the newest first.
+    pub recent: Arc<Vec<history::Game>>,
+    pub you: Arc<You>,
+    /// Where every champion is played, and how it does there.
+    pub lanes: Option<Arc<Lanes>>,
+    /// Items you put in the place of others: (this one, by that).
+    pub swaps: Vec<(i64, i64)>,
+    pub look: Look,
+    /// Your two champions for Swiftplay with their lanes; empty in every other queue.
+    pub two: Vec<(i64, String)>,
+    /// For a jungler. `None` when there's nothing to say about them.
+    pub timers: Option<Timers>,
+}
+
+impl View {
+    /// There's a champion's build to work on: in champ select, or opened outside it.
+    pub(super) fn open(&self) -> bool { self.phase == Phase::Select || self.look != Look::No }
+    /// What stays when a draft begins or ends.
+    pub(super) fn afresh(&self) -> View { View { phase: self.phase, statics: self.statics.clone(), ready: self.ready.clone(), added: self.added, recent: self.recent.clone(), you: self.you.clone(), lanes: self.lanes.clone(), two: self.two.clone(), timers: self.timers, ..View::default() } }
+
+    /// What a support's World Atlas should become.
+    pub fn quest(&self) -> Option<i64> {
+        let me = self.pick.champion;
+        (me > 0 && self.mode == "ranked" && self.position == "support").then(|| counter::quest(me, self.statics.as_ref().is_some_and(|s| s.tanks.contains(&me))))
+    }
+
+    /// How much more or less items are bought with this page than usual.
+    pub(super) fn times(&self, page: Option<(i64, i64)>) -> styles::Times {
+        match page { Some(p) if self.style.is_none() && self.mode == "ranked" => styles::times(self.pick.champion, &self.position, &self.advice.pages, p), _ => Default::default() }
+    }
+    pub(super) fn chosen(&self) -> Option<(i64, i64)> { self.page.as_ref().map(|p| (p.primary.first().copied().unwrap_or(0), p.sub_style)) }
+
+    /// What's bought first, second and so on with these runes. A style has its own items only.
+    pub fn slots(&self) -> styles::Slots {
+        let own = self.build.as_deref().map(|b| (b.primary.first().copied().unwrap_or(0), b.sub_style));
+        let styles = &self.advice.styles;
+        if let (Some(b), false) = (self.build.as_deref(), styles.is_empty()) {
+            let now = self.style.as_ref().or_else(|| styles::popular(styles, own.map_or(0, |o| o.0), &b.core).map(|n| &styles[n]));
+            let other = |i: &i64| !now.is_some_and(|s| s.items.contains(i)) && (self.style.is_some() || styles.iter().any(|s| s.items.contains(i)));
+            return self.advice.slots.iter().map(|s| s.iter().filter(|x| !other(&x.0)).copied().collect()).collect();
+        }
+        let times = self.times(self.chosen().or(own));
+        let mut all = styles::weigh(&self.advice.slots, &times);
+        // Where the pages buy different things, only what belongs to this one can take an item's place.
+        let pages: Vec<_> = [None].into_iter().chain(self.advice.pages.iter().cloned().map(Some)).collect();
+        if times != Default::default() && self.signs(&pages).is_some() { for s in &mut all { s.retain(|x| times.suits(x.0)) } }
+        all
+    }
+
+    /// One item for each page (`None` is the build's own) that tells them apart, or nothing where they all buy the same.
+    pub fn signs(&self, pages: &[Option<Page>]) -> Option<Vec<i64>> {
+        let cores: Vec<Vec<i64>> = pages.iter().map(|p| Some(View { page: p.clone(), style: None, swaps: vec![], ..self.clone() }.shown()?.core)).collect::<Option<_>>()?;
+        let n = (0..cores.iter().map(Vec::len).min()?).find(|&n| cores.iter().any(|c| c[n] != cores[0][n]))?;
+        Some(cores.iter().map(|c| c[n]).collect())
+    }
+
+    /// The build as it will be imported: with the style or rune page the player chose, and the items that go with it.
+    pub fn shown(&self) -> Option<Build> {
+        let mut b = self.build.as_deref()?.clone();
+        if let Some(s) = self.style.clone() {
+            // Other runes than the build's own mean another start as well.
+            if let Some(p) = s.page.as_ref().filter(|p| p.primary.first() != b.primary.first()) { styles::times(self.pick.champion, &self.position, &self.advice.pages, (p.primary.first().copied().unwrap_or(0), p.sub_style)).begin(&mut b.starter) }
+            (b.core, b.late) = (s.core, s.late);
+            if !s.boots.is_empty() { b.boots = s.boots }
+        } else if self.page.is_some() {
+            styles::suit(&mut b, &self.advice.slots, &self.advice.shoes, &self.times(self.chosen()));
+        }
+        for &(from, to) in &self.swaps { b.swap(from, to) }
+        // OP.GG leaves out what every support starts with.
+        if self.quest().is_some() && !b.starter.contains(&counter::ATLAS) { b.starter.insert(0, counter::ATLAS) }
+        if !self.two.is_empty() && self.look != Look::Browse { for i in &mut b.starter { *i = counter::swift(*i) } }
+        Some(match self.style.as_ref().map_or(&self.page, |s| &s.page).clone() {
+            Some(p) => Build { primary_style: p.primary_style, sub_style: p.sub_style, primary: p.primary, secondary: p.secondary, shards: p.shards, rune_games: p.games, rune_wins: p.wins, ..b },
+            None => b,
+        })
+    }
+}
