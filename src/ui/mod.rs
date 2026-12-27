@@ -58,11 +58,15 @@ enum Loaded { Icon(String, Option<Image>), Art(i64, Option<Pixels>), Thumb((i64,
 
 enum Missing { Icon(String), Art(i64), Thumb((i64, bool)), Told(What) }
 
-/// What's worth a moment of the window: you lock in, or whoever you're up against shows up.
+/// What's worth a moment of the window: you lock in, whoever you're up against shows up, or someone else picks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Moment { Lock, Foe }
+pub enum Moment { Lock, Foe, Pick }
 
-impl Moment { /** How many seconds it takes. */ fn takes(self) -> f64 { if self == Moment::Lock { runes::lit_from(9) } else { 0.85 } } }
+impl Moment { /** How many seconds it takes. */ fn takes(self) -> f64 { match self { Moment::Lock => runes::lit_from(9), Moment::Foe => 0.85, Moment::Pick => 0.4 } } }
+
+/// How both teams stood before the last pick, who had the outline, and who has just locked in.
+#[derive(Default)]
+struct Rows { theirs: Vec<i64>, ours: Vec<i64>, ring: i64, fresh: Vec<i64> }
 
 /// Where locking in is after `t` seconds, and when it next looks different: only then is it drawn. First the light on you, then rune by rune.
 fn locking(t: f64) -> (f64, f64) {
@@ -187,6 +191,8 @@ pub struct State {
     /// The champion and the ban pressed here, over the one that's hovered in League.
     sel: i64,
     ban: i64,
+    /// The drawer with everyone else for your lane: open, shut again, or never opened in this draft.
+    drawer: Option<bool>,
     /// What to do in the last lane looked at, and which of them is acted out.
     duel: RefCell<((i64, i64), Arc<[Answer]>)>,
     answer: usize,
@@ -198,6 +204,7 @@ pub struct State {
     /// The moment that's going on, and how many seconds into it this drawing is.
     moment: Option<Happening>,
     beat: Option<(Moment, f32)>,
+    was: Rows,
     /// There's news that isn't drawn yet, as its art is being read.
     held: bool,
     looks: RefCell<looks::Looks>,
@@ -221,8 +228,8 @@ impl State {
         let (tx, rx) = mpsc::channel();
         State {
             view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, studied: false, find: None, find_lane: "mid", sel: 0, ban: 0,
-            duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, studied: false, find: None, find_lane: "mid", sel: 0, ban: 0, drawer: None,
+            duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
     }
 
@@ -318,10 +325,15 @@ impl State {
         let picking = |s: &State| s.view.phase == Phase::Select && s.view.mode == "ranked";
         let was = picking(self);
         if v.pick.champion != old_pick.champion || v.pick.locked != old_pick.locked || v.phase != self.view.phase { (self.sel, self.ban, self.ask_lane) = (0, 0, false) }
+        if v.pick.locked != old_pick.locked || v.phase != self.view.phase { self.drawer = None }
         if v.phase != self.view.phase { (self.covered, self.uncovered) = (self.is_covered(), None) }
         // A draft has begun, so what you were looking for can wait.
         if v.phase == Phase::Select { self.find = None }
         let had = build::went_in(self).is_some();
+        let (old, new) = (&self.view.advice, &v.advice);
+        let fresh: Vec<i64> = new.enemies.iter().filter(|c| !old.enemies.contains(c)).chain(new.sure.iter().filter(|c| !old.sure.contains(c))).copied().collect();
+        let picks = was && (!fresh.is_empty() || !new.enemies.is_empty() && new.enemies != old.enemies);
+        if picks { self.was = Rows { theirs: old.enemies.clone(), ours: draft::ours(self), ring: lane::ringed(self), fresh } }
         self.view = v;
         if !had && build::went_in(self).is_some() { self.close_hex() }
         // League says something about once a second; a card being read stays unless it's about something else now.
@@ -329,7 +341,9 @@ impl State {
         if self.lane() != lane { self.answer = 0 }
         if was && picking(self) {
             let locked = !old_pick.locked && self.view.pick.locked;
-            let what = if locked { Some(Moment::Lock) } else if before.0 == Screen::Build && lane.is_none() && self.lane().is_some() { Some(Moment::Foe) } else { None };
+            let what = if locked { Some(Moment::Lock) } else if before.0 == Screen::Build && lane.is_none() && self.lane().is_some() { Some(Moment::Foe) }
+                // The larger ones aren't cut short by it.
+                else if picks && self.moment.as_ref().is_none_or(|m| m.what == Moment::Pick) { Some(Moment::Pick) } else { None };
             if let Some(what) = what { self.moment = Some(Happening { what, asked: None, began: None }) }
         } else { self.moment = None }
         // Only the first screen, ARAM and a champion you look up have small pictures.
@@ -472,6 +486,7 @@ impl State {
     /// Back to where this screen was opened from.
     fn back(&mut self) {
         if self.settings_open { self.settings_open = false }
+        else if self.screen() == Screen::Draft && self.drawer == Some(true) { (self.drawer, self.news) = (Some(false), self.news + 1) }
         else if self.view.look == Look::Browse && self.studied { self.look_into(0) }
         else if self.view.look == Look::Browse { if let Some(e) = &self.engine { e.leave() } }
         else if self.find.is_some() { self.type_in(None) }
@@ -611,8 +626,8 @@ impl State {
 
     /// A part of the screen that stands still while the lane moves, so that costs only itself.
     fn still(&self, name: &'static str, size: (f32, f32), build: impl FnOnce() -> El) -> El {
-        // What to buy has no part in a moment, the runes only in locking in, and of that the rest has only the light.
-        let beat = self.beat.and_then(|(m, t)| match (name, m) { ("path", _) | ("runes" | "rest", Moment::Foe) => None, ("runes" | "rest", _) | (_, Moment::Foe) => Some(t.to_bits()), _ => Some(lit_up(t) as u32).filter(|l| *l > 0) });
+        // What to buy has no part in a moment, the runes only in locking in, and of that the rest has only the light. A pick is only where the enemies are.
+        let beat = self.beat.and_then(|(m, t)| match (name, m) { ("head" | "rest", Moment::Pick) => Some(t.to_bits()), (_, Moment::Pick) | ("path", _) | ("runes" | "rest", Moment::Foe) => None, ("runes" | "rest", _) | (_, Moment::Foe) => Some(t.to_bits()), _ => Some(lit_up(t) as u32).filter(|l| *l > 0) });
         rune::memo(name, (self.news, self.ask_lane, beat, size.0.to_bits(), size.1.to_bits()), build)
     }
 
@@ -739,8 +754,9 @@ fn play(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.beat = moment(s, clock, tx);
     let now = s.lane().map(|l| (l, s.answer));
     let same = now == s.playing.0;
-    // The lane waits until the runes are lit, and until they stand there.
-    if now.is_some() && (now != s.playing.0 || s.beat.is_some()) { s.playing = (now, clock + if s.beat.is_some() { 0.15 } else { 0.0 }) }
+    // The lane waits until the runes are lit, and until they stand there. Somebody else's pick is nothing to it.
+    let large = s.beat.is_some_and(|b| b.0 != Moment::Pick);
+    if now.is_some() && (now != s.playing.0 || large) { s.playing = (now, clock + if large { 0.15 } else { 0.0 }) }
     let since = clock - s.playing.1;
     let end = now.and_then(|((me, foe), i)| s.answers(me, foe).get(i).map(|a| (PLAY_LOOPS - 1.0 + play::still(a)) * play::SECONDS)).unwrap_or(0.0);
     let moving = !s.calm.get() && tx.window_visible() && since < end as f64;
@@ -763,6 +779,8 @@ fn moment(s: &mut State, clock: f64, tx: &mut Tx) -> Option<(Moment, f32)> {
     let m = s.moment.as_mut().filter(|_| !s.calm.get() && tx.window_visible())?;
     let asked = *m.asked.get_or_insert(clock);
     if m.what == Moment::Foe && m.began.is_none() && !here && clock < asked + 1.0 { tx.wake_at_key(BEAT_WAKE, asked + 1.0); return Some((m.what, 0.0)) }
+    // It's short and small, so it gets a few more steps.
+    let each = if m.what == Moment::Pick { each * 1.25 } else { each };
     let since = clock - *m.began.get_or_insert(clock);
     if since >= m.what.takes() { s.moment = None; return None }
     let (at, next) = if m.what == Moment::Lock { locking(since) } else { let step = (since * each).floor(); (step / each, (step + 1.0) / each) };
@@ -875,15 +893,18 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let demo = if s.demo.is_some() { BAR } else { 0.0 };
     let warn = notice(s, inner);
     let high = h / k - demo - if warn.is_some() { 60.0 } else { 0.0 };
+    let mut drawer = None;
     let (top, body) = match (screen, st) {
         (Screen::Settings, _) => settings::view(s, width, inner, high),
         (Screen::Find, Some(st)) => (el(), find::view(s, st, room, inner)),
-        (Screen::Draft, Some(st)) => draft::view(s, st, room, width, inner, high),
+        (Screen::Draft, Some(st)) => { let (top, body, d) = draft::view(s, st, room, width, inner, high); drawer = d; (top, body) }
         (Screen::Build, Some(st)) => build::view(s, st, room, width, inner, lane::tall(room, high)),
         _ => home::view(s, room, width, inner, if room == Room::Small { 232.0 } else if room == Room::Half { 236.0 } else { 250.0 }),
     };
     let body = col().w(inner).pt(if screen == Screen::Find && st.is_some() { 7.0 } else if room == Room::Small { 10.0 } else { 14.0 }).pb(14.0).children(warn).child(body);
-    let mut page = col().w_full().h_full().fill(theme().bg);
+    // The page ends where the drawer's bar starts.
+    let foot = if drawer.is_some() { draft::SHUT } else { 0.0 };
+    let mut page = col().w_full().h_full().pb(foot).fill(theme().bg);
     if s.demo.is_some() { page = page.child(demo_bar(s)) }
     let card = tip::card(s, cx, width, h / k);
     // Contained: else Rune moves the page as one sheet, and then draws every picture on it pixel by pixel instead of copying it.
@@ -892,9 +913,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Once the page moves under the window's buttons, their line is solid.
     let page = if s.moved && s.demo.is_none() { page.child(el().absolute(0.0, 0.0).size(width, BAR).fill(theme().bg).window_drag()) } else { page };
     // While there's more below, the page fades out there instead of ending in half a row.
-    let page = if s.more { page.child(el().absolute(0.0, h / k - FADE).size(width, FADE).gradient(theme().bg.alpha(0.0), theme().bg)) } else { page };
+    let page = if s.more { page.child(el().absolute(0.0, h / k - FADE - foot).size(width, FADE).gradient(theme().bg.alpha(0.0), theme().bg)) } else { page };
+    // It hangs under a gap that shrinks, which Rune does by itself: the page isn't built again for it.
+    let page = page.children(drawer.map(|(e, out)| col().absolute(0.0, 0.0).size(width, 2.0 * h / k).child(el().w_full().animated_height(h / k - out, rune::Curve::tween(SLIDE, rune::Easing::EASE_OUT))).child(e)));
     match card { Some(c) => page.child(c), None => page }
 }
+
+/// How many seconds the drawer takes.
+const SLIDE: f32 = 0.22;
 
 /// How high the fade at the bottom is.
 const FADE: f32 = 36.0;
@@ -1114,6 +1140,39 @@ mod tests {
     }
 
     #[test]
+    fn everyone_else_is_in_a_drawer_that_slides_up_and_goes_back_down() {
+        let mut s = finding();
+        let odds = |champion, wins| crate::picks::Odds { champion, chance: 0.5, matchup: Some(crate::matchup::Matchup::new(1000, wins, None, None)), with: None };
+        let mut v = drafting(&s, false, 238);
+        Arc::get_mut(&mut v.advice).unwrap().odds = vec![odds(1, 540), odds(103, 510)];
+        s.show(v);
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.on_key = Some(key);
+        rt.frame(0.0);
+        let shut = rt.find("drawer").expect("its bar").1;
+        assert!(rt.find("else-1").is_none(), "nothing in it to press yet");
+        rt.click("drawer");
+        let way: Vec<f32> = (1..=40).map(|n| { rt.frame(n as f64 / 100.0); rt.find("drawer").unwrap().1 }).collect();
+        assert!(way.windows(2).all(|w| w[1] <= w[0]) && way.iter().any(|y| *y < shut - 20.0 && *y > way[39] + 20.0), "from {shut}: {way:?}");
+        assert_eq!(way[24], way[39], "it's there in under a quarter of a second");
+        rt.click("else-1");
+        rt.frame(1.0);
+        assert_eq!((rt.state.sel, rt.state.drawer), (1, Some(false)));
+        assert!(rt.find("mine-1").is_some(), "the one you chose is in your list now");
+        for n in 0..40 { rt.frame(1.0 + n as f64 / 100.0); }
+        assert!(rt.find("drawer").is_none(), "and nobody is left for the drawer");
+        rt.state.sel = 0;
+        rt.state.drawer = Some(true);
+        rt.key(KeyEvent { key: Key::Escape, mods: Default::default() });
+        rt.frame(2.0);
+        assert_eq!(rt.state.drawer, Some(false), "Esc shuts it");
+        // In the next draft it starts empty again.
+        let v = View { phase: Phase::Idle, ..rt.state.view.clone() };
+        rt.state.show(v);
+        assert_eq!(rt.state.drawer, None);
+    }
+
+    #[test]
     fn locking_in_and_the_enemy_showing_up_are_moments_and_nothing_else_is() {
         let mut s = finding();
         let mut see = |locked, foe| { s.moment = None; let v = drafting(&s, locked, foe); s.show(v); s.moment.as_ref().map(|m| m.what) };
@@ -1122,6 +1181,45 @@ mod tests {
         let v = View { phase: Phase::Game, look: Look::Game, ..s.view.clone() };
         s.show(v);
         assert!(s.moment.is_none(), "a game starts");
+    }
+
+    #[test]
+    fn a_pick_lands_in_its_lane_and_pushes_the_others_aside() {
+        let mut s = finding();
+        let draft = |s: &State, enemies: &[i64], sure: &[i64]| { let mut v = drafting(s, false, 0); let a = Arc::get_mut(&mut v.advice).unwrap(); (a.enemies, a.sure, a.mates, a.seat) = (enemies.to_vec(), sure.to_vec(), vec![266, 412], 1); v };
+        let v = draft(&s, &[122, 51], &[]);
+        s.show(v);
+        assert!(s.moment.is_none(), "opened in the middle of it");
+        let v = draft(&s, &[122, 238, 51], &[]);
+        s.show(v);
+        assert_eq!((s.moment.as_ref().map(|m| m.what), &s.was.theirs[..], &s.was.fresh[..]), (Some(Moment::Pick), &[122, 51][..], &[238][..]));
+        s.moment = None;
+        let v = draft(&s, &[122, 238, 51], &[]);
+        s.show(v);
+        assert!(s.moment.is_none(), "nothing new");
+        let v = draft(&s, &[122, 238, 51], &[412]);
+        s.show(v);
+        assert_eq!((s.moment.take().map(|m| m.what), &s.was.fresh[..]), (Some(Moment::Pick), &[412][..]), "a teammate locks in what they hovered");
+        // As it's drawn: Caitlyn moves from the second place to the third, and Zed is where he belongs from the start.
+        let v = draft(&s, &[122, 51], &[412]);
+        s.show(v);
+        let v = draft(&s, &[122, 238, 51], &[412]);
+        s.show(v);
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        let mut at = |t: Option<f32>| { rt.update(|s, tx| { (s.beat, s.news) = (t.map(|t| (Moment::Pick, t)), s.news + 1); tx.instant() }); rt.frame(0.0); ["foe-122", "foe-238", "foe-51"].map(|k| rt.find(k).unwrap().0) };
+        let (first, half, end, still) = (at(Some(0.0)), at(Some(0.08)), at(Some(0.39)), at(None));
+        assert!(first[0] == still[0] && half[2] > first[2] + 2.0 && half[2] < still[2] - 2.0, "{first:?} {half:?} {still:?}");
+        assert!(end.iter().zip(still).all(|(a, b)| (a - b).abs() < 0.6), "{end:?} {still:?}");
+    }
+
+    #[test]
+    fn the_damage_count_changes_when_the_face_lands() {
+        use lane::counted;
+        assert_eq!([counted(Some(0.0), 4, 3), counted(Some(0.18), 4, 3)], [(3, 1.0); 2], "not before they're there");
+        let (n, size) = counted(Some(0.2), 4, 3);
+        assert!(n == 4 && size > 1.3 && counted(Some(0.3), 4, 3).1 < size, "{n} {size}");
+        assert!(counted(Some(0.4), 4, 3).1 < 1.001);
+        assert_eq!([counted(None, 4, 3), counted(Some(0.2), 1, 1), counted(Some(0.2), 1, 2)], [(4, 1.0), (1, 1.0), (1, 1.0)], "only the one that went up");
     }
 
     #[test]

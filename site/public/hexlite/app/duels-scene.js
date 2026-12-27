@@ -13,7 +13,7 @@ const scene=(()=>{
  function light(a,z,grey){const im=get(spell(a)),id=[a.icon,z|0,grey].join();if(!ok(im))return null;if(cache.has(id))return cache.get(id);
   const cv=sheet(z,z),g=cv.getContext('2d'),c=im.naturalWidth*.05;g.imageSmoothingQuality='high';if(grey)g.filter='grayscale(1)';g.drawImage(im,c,c,im.naturalWidth-2*c,im.naturalWidth-2*c,0,0,z,z);g.filter='none';g.globalCompositeOperation='destination-in';const r=g.createRadialGradient(z/2,z/2,z*.33,z/2,z/2,z*.51);r.addColorStop(0,'#000');r.addColorStop(1,'#0000');g.fillStyle=r;g.fillRect(0,0,z,z);cache.set(id,cv);return cv}
  const all=new Set;
- function scene(me,foe,{w=640,h=296,zoom=1,at,intro,curve,place='You',theirs='In your lane',mate,say=['Play safe until level 9','Even lane','51.1% of 4,119 games']}={}){
+ function scene(me,foe,{w=640,h=296,zoom=1,at,intro,curve,place='You',theirs='In your lane',mate,say=['Play safe until level 9','Even matchup','51.1% of 4,119 games']}={}){
   const root=document.createElement('div'),list=answers(me,foe),dpr=zoom*(window.devicePixelRatio||1),roomy=w>=760;let on=0,start=performance.now()+(intro?1000:0),born=performance.now(),into=9; // `into`: seconds since somebody arrived.
   root.className='scene'+(roomy?' roomy':'');root.style.cssText=`--w:${w};--h:${h};zoom:${zoom}`;
   const aw=w*(w>1000?.34:.37),cw=w-2*aw*.86,ch=h-(roomy?216:209),chart=typeof curve=='function'?curve(cw,ch):'',withCurve=!!chart,band=withCurve?h*.625:h*.42;

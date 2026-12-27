@@ -97,7 +97,7 @@ pub fn enemies(session: &Value) -> Vec<i64> {
 
 /// What champ select says about both teams, besides your own pick.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Board { pub banning: bool, pub banned: Vec<i64>, pub taken: Vec<i64>, pub wanted: Vec<i64>, /** Your teammates' picks, locked in. */ pub allies: Vec<i64>, /** ARAM: what you could swap to. */ pub bench: Vec<i64> }
+pub struct Board { pub banning: bool, pub banned: Vec<i64>, pub taken: Vec<i64>, pub wanted: Vec<i64>, /** Your teammates' picks, locked in. */ pub allies: Vec<i64>, /** Locked teammates with the lane League assigned them; none where it names none. Never you. */ pub roles: Vec<(i64, usize)>, /** The same for whatever a teammate picked, hovers or wants. */ pub spots: Vec<(i64, usize)>, /** ARAM: what you could swap to. */ pub bench: Vec<i64> }
 
 /// Read the session without trusting any field: missing or odd values are simply ignored.
 pub fn board(session: &Value) -> Board {
@@ -126,8 +126,16 @@ pub fn board(session: &Value) -> Board {
         let cell = p["cellId"].as_i64();
         let done: Vec<&&Value> = cell.map_or_else(Vec::new, |c| picks.iter()
             .filter(|a| a["completed"] == true && a["actorCellId"].as_i64() == Some(c)).collect());
+        let role = lane(crate::lcu::position(&p["assignedPosition"]));
+        let own = picks.iter().filter(|a| cell.is_some() && a["actorCellId"].as_i64() == cell).map(|a| a["championId"].as_i64());
+        for id in [p["championId"].as_i64(), p["championPickIntent"].as_i64()].into_iter().chain(own).flatten().filter(|id| *id > 0) {
+            if let Some(l) = role { if !b.spots.iter().any(|r| r.0 == id) { b.spots.push((id, l)) } }
+        }
         if picks.is_empty() || !done.is_empty() {
-            for id in [p["championId"].as_i64()].into_iter().chain(done.iter().map(|a| a["championId"].as_i64())).flatten() { add(&mut b.taken, id); add(&mut b.allies, id) }
+            for id in [p["championId"].as_i64()].into_iter().chain(done.iter().map(|a| a["championId"].as_i64())).flatten() {
+                add(&mut b.taken, id); add(&mut b.allies, id);
+                if let Some(l) = role { if id > 0 && !b.roles.iter().any(|r| r.0 == id) { b.roles.push((id, l)) } }
+            }
         }
         for id in [p["championPickIntent"].as_i64(), p["championId"].as_i64()].into_iter().flatten() {
             if !b.taken.contains(&id) { add(&mut b.wanted, id) }
@@ -169,6 +177,28 @@ pub fn chances(enemies: &[i64], lane: usize, lanes: &Lanes) -> Vec<f64> {
 /// The enemy in `lane`, once it's clear who that is.
 pub fn laner(enemies: &[i64], lane: usize, lanes: &Lanes) -> Option<i64> {
     enemies.iter().copied().zip(chances(enemies, lane, lanes)).find(|c| c.1 >= CLEAR).map(|c| c.0)
+}
+
+/// Where a lane stands in a team, from top to support.
+pub fn place(lane: usize) -> usize { [0, 2, 1, 3, 4].get(lane).copied().unwrap_or(4) }
+
+/// The enemies from top to support, each where they fit best beside the others. `known` is one whose lane is clear.
+pub fn seated(enemies: &[i64], known: Option<(i64, usize)>, lanes: &Lanes) -> Vec<i64> {
+    fn best(at: usize, used: u8, weight: f64, shares: &[[f64; 5]], now: &mut Vec<usize>, top: &mut (f64, Vec<usize>)) {
+        if at == shares.len() { if weight > top.0 { *top = (weight, now.clone()) } return }
+        for l in (0..5).filter(|l| used & 1 << l == 0) {
+            now.push(l);
+            best(at + 1, used | 1 << l, weight * shares[at][l], shares, now, top);
+            now.pop();
+        }
+    }
+    if enemies.len() > 5 { return enemies.to_vec() }
+    let shares: Vec<_> = enemies.iter().map(|&c| match known { Some((k, lane)) if k == c => std::array::from_fn(|l| if l == lane { 1.0 } else { 0.0 }), _ => lanes.shares(c) }).collect();
+    let mut top = (0.0, vec![]);
+    best(0, 0, 1.0, &shares, &mut vec![], &mut top);
+    let mut all: Vec<_> = enemies.iter().copied().zip(top.1).collect();
+    all.sort_by_key(|c| place(c.1));
+    all.into_iter().map(|c| c.0).collect()
 }
 
 /// The other half of a bot lane.
@@ -424,6 +454,59 @@ pub mod tests {
         assert!(!b.allies.contains(&238), "an enemy is no teammate");
         assert!(b.allies.iter().all(|c| b.taken.contains(c)) && !b.allies.is_empty());
         assert!(b.wanted.is_empty());
+    }
+
+    #[test]
+    fn locked_teammates_bring_their_lane_and_never_yours() {
+        let s = json!({
+            "localPlayerCellId": 0,
+            "timer": {"phase": "BAN_PICK"},
+            "myTeam": [
+                {"cellId": 0, "championId": 266, "assignedPosition": "TOP"},
+                {"cellId": 1, "championId": 103, "assignedPosition": "MIDDLE"},
+                {"cellId": 2, "championId": 64, "assignedPosition": "JUNGLE"},
+                {"cellId": 3, "championId": 222, "assignedPosition": ""},
+                {"cellId": 4, "championId": 0, "assignedPosition": "BOTTOM"},
+            ],
+            "theirTeam": [],
+            "actions": [
+                [{"actorCellId": 1, "type": "pick", "completed": true, "championId": 103}],
+                [{"actorCellId": 2, "type": "pick", "completed": true, "championId": 64}],
+                [{"actorCellId": 4, "type": "pick", "completed": false, "championId": 412}],
+            ],
+            "bans": {"myTeamBans": [], "theirTeamBans": []},
+        });
+        let b = board(&s);
+        assert_eq!(b.roles, [(103, 1), (64, 2)], "locked teammates with a named lane; never you, none where League names none, none while only hovering");
+        assert_eq!(b.allies, [103, 64]);
+        assert_eq!(b.spots, [(103, 1), (64, 2), (412, 3)], "one who only hovers has a place in the team too");
+    }
+
+    #[test]
+    fn the_enemies_stand_from_top_to_support_however_they_picked() {
+        let sit = |all: &[i64], known| seated(all, known, &real());
+        assert_eq!(sit(&[AATROX, JINX, LEE], None), [AATROX, LEE, JINX], "the third to pick is the jungler");
+        assert_eq!(sit(&[JINX, THRESH, LEE, AATROX, ZED], None), [AATROX, LEE, ZED, JINX, THRESH]);
+        // Sion could be the jungler, until Lee Sin shows up: then he's top.
+        assert_eq!((sit(&[AHRI, SION], None), sit(&[AHRI, SION, LEE], None)), (vec![SION, AHRI], vec![SION, LEE, AHRI]));
+        // The one you say is in your lane is.
+        assert_eq!(sit(&[YASUO, ZED], Some((ZED, 0))), [ZED, YASUO]);
+        assert!(sit(&[], None).is_empty());
+    }
+
+    /// Every seat of the 90 teams, and how often the one with the outline sits in your lane.
+    #[test]
+    fn most_enemies_sit_where_they_really_played() {
+        let v: Value = serde_json::from_str(include_str!("../../tests/drafts.json")).unwrap();
+        let lanes = Lanes::load(&v["lanes"].to_string()).unwrap();
+        let teams: Vec<[i64; 5]> = serde_json::from_value(v["teams"].clone()).unwrap();
+        let (mut right, mut agree) = (0, 0);
+        for t in &teams {
+            let row = seated(t, None, &lanes);
+            right += (0..5).filter(|&l| row[place(l)] == t[l]).count();
+            for l in 0..5 { let odds = chances(t, l, &lanes); agree += (row[place(l)] == t[(0..5).max_by(|&a, &b| odds[a].total_cmp(&odds[b])).unwrap()]) as i32 }
+        }
+        assert!(right >= 404 && agree >= 440, "{right} {agree}");
     }
 
     #[test]

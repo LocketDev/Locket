@@ -177,6 +177,13 @@ impl OpGg {
         Ok((g, t))
     }
 
+    /// A champion's commonest partners in the lane `mine`, the champion itself playing `lane`:
+    /// (partner, games, wins), the wins being the pair's. Not in our shared cache: asked straight from OP.GG.
+    pub fn pairs(&self, champion: &str, lane: &str, mine: &str, until: Instant) -> Result<Vec<(i64, i64, i64)>, Fail> {
+        let t = self.call("lol_get_champion_synergies", json!({"champion": champion_key(champion), "my_position": lane, "synergy_position": mine, "desired_output_fields": ["data.synergies[].{synergy_champion_id,play,win}"]}), until)?;
+        synergy_rows(&t).ok_or_else(|| Fail::Never(format!("OP.GG has no {mine} partners for {champion}")))
+    }
+
     /// The lane a champion is played in most, for queues that don't assign one.
     pub fn main_position(&self, champion: &str, until: Instant) -> Result<String, Fail> {
         if let Some(lane) = self.saved(&format!("lane/{}", champion_key(champion)), SHARED_LIMIT, until).and_then(|t| main_lane(&parse(&t).ok()?)) { return Ok(lane) }
@@ -209,6 +216,13 @@ impl OpGg {
 fn main_lane(v: &Value) -> Option<String> {
     let list = v["data"]["summary"]["positions"].as_array()?;
     list.iter().max_by(|a, b| rate(a).total_cmp(&rate(b)))?["name"].as_str().map(str::to_lowercase)
+}
+
+/// The pair rows of a synergies answer: (partner, games, wins), the wins the pair's.
+fn synergy_rows(text: &str) -> Option<Vec<(i64, i64, i64)>> {
+    let v = parse(text).ok()?;
+    let rows: Vec<_> = v["data"]["synergies"].as_array()?.iter().filter_map(|r| Some((r["synergy_champion_id"].as_i64()?, r["play"].as_i64()?, r["win"].as_i64()?))).collect();
+    (!rows.is_empty()).then_some(rows)
 }
 
 fn rate(p: &Value) -> f64 { p["stats"]["role_rate"].as_f64().unwrap_or(0.0) }
@@ -375,6 +389,16 @@ pub mod tests {
         assert!(guide(5000).is_ok() && asked.load(SeqCst) == 0);
         assert!(guide(300).is_err(), "too slow even so");
         assert!(o.build("Aatrox", "ranked", "top", TIER, Instant::now() + o.limit).is_ok(), "and builds still come from the cache");
+    }
+
+    #[test]
+    fn a_synergies_answer_becomes_pair_rows() {
+        // A short real answer, as OP.GG sends it with only the needed fields asked for.
+        let t = "class LolGetChampionSynergies: data\nclass Data: synergies\nclass Synergie: synergy_champion_id,play,win\n\nLolGetChampionSynergies(Data([Synergie(4,11339,5978),Synergie(112,11076,5517),Synergie(517,10177,4811)]))";
+        assert_eq!(synergy_rows(t), Some(vec![(4, 11339, 5978), (112, 11076, 5517), (517, 10177, 4811)]));
+        assert_eq!(synergy_rows("{}"), None);
+        assert_eq!(synergy_rows("Ahri("), None);
+        assert_eq!(synergy_rows("class A: b\n\nA()"), None, "no rows");
     }
 
     #[test]

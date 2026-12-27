@@ -54,12 +54,14 @@ into games. A pick counts for half after a month, and one recent game outweighs 
 
 ### Banning and picking
 
-Your champion stands alone at the top: this screen is about whom you pick.
+Your champion stands alone at the top, with how likely you win with it: this screen is about whom you pick. Below are both teams (F12), your champions and the build.
 
 - **Ban:** two or three with a reason (F9), and what your team wants to play.
 - **No enemy laner yet:** your pool by how safe each is as a blind pick, and whom it fears (F6). If a safer one of yours exists, it says so. The moment: someone offers to swap pick order.
-- **Not clear yet:** every enemy shows with their chance, and one press says who it is (F5).
-- Picked and banned champions disappear from the list.
+- **Not clear yet:** the likeliest enemy has the outline, each one's chance is on hover, and one press says who it is (F5).
+- **One number for each champion:** how often it wins into the enemy laner, over the number of games. While the laner is unclear, how likely you win with it.
+- **Everyone else for your role** is in a drawer at the foot of the window, which shows the best three while it's shut. Press it and it slides up; press again or Esc and it goes back. Pressing a champion there shows it like one of yours. The moment: yours are banned or all lose to this enemy.
+- Picked and banned champions disappear from both lists.
 
 ### Locked in
 
@@ -111,8 +113,8 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 
 | Games on OP.GG | Shown as |
 |---|---|
-| Under 30 | "Too few games", no percentage |
-| 30–99 | Percentage, "Few games", no verdict |
+| Under 30 | "Too few games", no percentage; "New" in a list of picks |
+| 30–99 | Percentage, "Few games", no verdict; a grey percentage in a list of picks |
 | 100 or more | Percentage and verdict. Under 250 the matchup hardly moves it (F4) |
 
 Your own games have their own rules: a record shows from the first game in a matchup (F10), a ban when they beat you at least twice and more often than not (F9).
@@ -130,7 +132,7 @@ adjusted = (wins + 750 × expected) / (games + 750)
 ```
 
 - **Good:** adjusted is 52% or more. **Even:** 48% up to 52%. **Hard:** under 48%. 48 and 52 are starting points.
-- The screen shows the word, the real win rate and the game count.
+- The top of the screen shows the word, the real win rate and the game count. A list of picks shows the rate and the count, the rate green for Good and red for Hard.
 - 750 is measured. Once luck is removed, matchups differ from expected by about 1.7 points in mid and 2.0 in top (25 most-played champions each, patch 16.24), and the best pull is
   0.25 / spread². In a simulation it got 21–25% of verdicts wrong, against 26–29% with 200. So a verdict is a lean, not a fact.
 - The median matchup has 600–800 games, where luck alone moves the result by 3.5–4 points either way. Never call one a counter from its raw win rate, and never narrow matchups to a high rank.
@@ -141,7 +143,7 @@ adjusted = (wins + 750 × expected) / (games + 750)
 - **Only locked picks count.** An enemy who hovers may still change.
 - Every way to assign the enemies to the five lanes is tried, each for as much as those champions are played there. That gives every enemy a chance to be in your lane, and what's left is the chance that yours hasn't picked.
 - **OP.GG's lane list leaves out the lanes a champion is rarely played in.** Those come from `assets/lanes.json`: 6,611 ranked games, Diamond and up, counted by `tools/lanes.js`. Count again after a season that moves champions around.
-- **Named from 80%, or when the player presses one.** Below that no item, rune or verdict changes for a guess. From 10% an enemy's chance shows beside their face.
+- **Named from 80%, or when the player presses one.** Below that no item, rune or verdict changes for a guess. From 10% the likeliest one is outlined; the chances are only on hover.
 - A manual choice stays until champ select ends.
 - **Bot lane:** both enemies show, with the best answer to the other one beside your own opponent's. Verdict, items and runes go by your own opponent, as OP.GG has no numbers for the pair.
 - Right for 406 of 450 laners in 90 real ranked teams (`tests/drafts.json`); 370 are named, 98% of those rightly. On 4,021 other games filling the rare lanes took it from 87.4% to 89.9%.
@@ -149,9 +151,17 @@ adjusted = (wins + 750 × expected) / (games + 750)
 
 ### F6. Counterpicks from your pool
 
-- With a known enemy laner: by adjusted win rate, then by games.
-- While it's unclear: by the win rate to expect, which is the adjusted win rate into each enemy times their chance, and the champion's average in this lane for the chance that nobody has picked. Betting on the likeliest one alone loses more games.
-- **Only champions you play.** People new to a champion win 8–13 points less, and a typical matchup is only worth about 2.
+- With a known or likely enemy laner: by the **chance to win the draft** (`picks::odds`). Its parts are added up as log-odds, so a matchup never counts twice:
+
+```
+chance = my lane win rate + each teammate's − each enemy's       (all pulled towards 50% by 750 games)
+       + matchup beyond what the two win rates say (F4)          (times the chance that this enemy is your laner)
+       + how much better than expected I do with each teammate   (pulled by 2,100 games)
+```
+
+  So the order can differ a little from the lane win rates shown. Betting on the likeliest laner alone loses more games.
+- **Yours stay on top.** People new to a champion win 8–13 points less, and a typical matchup is only worth about 2. The other champions with 0.5% of the lane's games are in the drawer, by the same chance.
+- A champion whose own table isn't saved is read from the enemy laner's, turned round. One request then covers the whole role.
 - Before any enemy laner: by the **chance of a Hard lane**, lowest first. Don't count Hard matchups: luck creates false ones.
 
 ```
@@ -164,7 +174,7 @@ chance = normal curve below 48%, centred on my lane win rate, as wide as spread
 - Spread (patch 16.24): in mid Ahri 1.2, typical 1.7, Yasuo 2.6. In top Aatrox 1.3, typical 2.0, Malphite 2.9. Low is for picking early, high for picking late; go by the champion, never by the role. With a known enemy it no longer matters.
 - **Whom it fears:** one or two, only if common and Hard after adjusting.
 - Only champions the client says you can pick.
-- **Autofilled** into a lane none of yours is for: champions you've played that also fit it come first, then what's strong and common there, with "New to you". None of them is suggested as a ban. The one exception to "only champions you play".
+- **Autofilled** into a lane none of yours is for: champions you've played that also fit it come first, then what's strong and common there, with "New to you". None of them is suggested as a ban.
 
 ### F7. Items for this enemy, with reasons
 
@@ -218,7 +228,8 @@ Your own champion is at the top. Four parts: **Look** (theme, each shown on a ve
 
 ### F12. Whole-team view
 
-The pick screen shows both teams at the top, one row under the other: the faces, you among yours, and how many of them deal physical and magic damage. A champion of yours that can take hits is marked when nobody else on your team can.
+The pick screen shows both teams on one line over the two lists, yours left and theirs right: the faces from top to support, you among yours, and how many of them deal physical and magic damage. Yours go by the lane League gave each; the enemies by where they fit best together (F5), so the order can change as more pick. Before any enemy is there, the right side shows whom your champion is hard into. A champion of yours that can take hits is marked when nobody else on your team can.
+When someone locks in, their face lands in its place, the others move aside, and the outline closes around your opponent. The damage count changes as the face lands, with a small bump on the number that went up. It takes 0.4 s and never happens when Windows asks for less motion. A teammate who only hovers just appears.
 Damage mix makes little difference between 20% and 80% physical, so it never changes the order.
 
 ### F13. Choice of rank
@@ -276,7 +287,7 @@ drawing from inside League is what cheats do.
 **Moment:** picking ("do I want a late champion here?"), locked in, and in game ("do I fight now or wait?").
 
 - Each champion has a strength from 1 to 5 for early, mid and late, the levels or items it jumps at, and a plan of a few words, in `src/advice/power.txt`.
-- Against a known enemy it's one curve over levels 1 to 18 between the two champions: green and high where you're stronger, red and low where they are, grey where it's even, with a dotted line for even. The only marks are the levels where it turns: a dotted line down to "Level 6", and about the minute it comes in your lane (`power::minute`: worked out from League's waves and experience, not measured; level 6 is 5 minutes in mid and 7 in bot). The lane's win rate moves the early part.
+- Against a known enemy it's one curve over levels 1 to 18 between the two champions: green and high where you're stronger, red and low where they are, grey where it's even, with a dotted line for even. The only marks are where it turns: a dotted line down to about the minute that level comes in your lane, and to "Level 6" too where the title doesn't say it (`power::minute`: worked out from League's waves and experience, not measured; level 6 is 5 minutes in mid and 7 in bot). The lane's win rate moves the early part.
 - One line says what to do: "Play safe until level 9". For a jungler: "Avoid them until level 9".
 - While picking, each of your champions has a small curve of its own against this enemy.
 - **It's judgement, not a statistic,** so the curve has no scale for strength and the screen never shows a number for it.
@@ -317,6 +328,9 @@ drawing from inside League is what cheats do.
 | `lol_get_champion_analysis` | One build | about 0.5 KB | 0.5–0.9 s |
 | `lol_get_lane_matchup_guide` | About 50 matchups, several rune pages, items for this enemy, tip | 3–7 KB | 0.7 s |
 | `lol_list_lane_meta_champions` | Win, pick and lane rates for every champion and lane | 8 KB | about 0.6 s |
+| `lol_get_champion_synergies` | How a champion does with its commonest partners in one lane | not measured | not measured |
+
+- For the whole role (F6) the enemy laner's guide and one synergies call for each locked teammate are asked for, one at a time, after your own champion's, and only until you lock in. The synergies aren't in our shared cache.
 
 - The matchup guide answers in plain JSON. The others use the `class …` format that `opgg.rs` parses.
 - The matchup table in a guide is the same whichever opponent you ask about; the items and runes change.
@@ -333,7 +347,7 @@ In `%LOCALAPPDATA%\hexlite`:
 | Data | Fresh for | Limit |
 |---|---|---|
 | Builds, by champion, lane, mode and rank | 12 hours | 800 files with the next three, about 2 MB |
-| Matchup tables and guides | 24 hours, or a new patch | |
+| Matchup tables, guides and teammates' partners | 24 hours, or a new patch | |
 | Lane list | 24 hours | |
 | Names and item types, reduced to needed fields, and the few read at each start (`names.json`) | Until the next patch | Two patches |
 | Icons, one file each whatever the patch. After a patch each is compared by size with Riot's, and only those that changed are fetched | Forever | None: about 12 MB |
@@ -380,7 +394,7 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=new ./x.cm
 10. **The window draws on the processor** (`CpuFirst::Only`). The graphics driver alone took 60 MB, and the CPU use is the same.
     Art is made once for its place and size, solid and pixel for pixel: Rune copies that about a hundred times faster than something see-through or scaled.
     Rune also has a copy of every picture for as long as we keep it, so old ones go soon: portraits share 3.6 MB, and the lane keeps those of its last drawing.
-11. **Moving things go in fixed steps, and state changes are instant.** Rune otherwise animates every change for 0.7 s at full speed.
+11. **Moving things go in fixed steps, and state changes are instant.** Rune otherwise animates every change for 0.7 s at full speed. The one thing it may animate is the drawer of the pick screen, for 0.22 s.
 12. **One drawing for each burst.** A whole window costs 20–40 ms to draw. News from League waits until it's been quiet for 30 ms, 100 ms at most. Pictures asked for together come up together; if that takes over
     150 ms, what's there is shown every half second. Both wait outside the window: waking it already draws.
     News that needs a champion's art from disk is drawn when that's read, 15 ms later, and not once before and once after. Art that has to be downloaded isn't waited for.
@@ -393,7 +407,7 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=new ./x.cm
 - **Every group has its own shape** (curve, board, list, tiles), so you can find it mid-game without reading. More information means more to see, not more sentences.
 - **Items are one thing, like Blitz:** one list in buying order.
 - **No screen is ever just empty.** While something loads or is missing, it shows what is known and says what's coming.
-- **Colour is never the only signal.** Verdicts always have a word.
+- **Colour is never the only signal.** Verdicts always have a word, or in a list of picks the win rate itself.
 - **Hover** any item, rune, spell or ability, everywhere, for its name, price or cooldown, stats and what it does, in Riot's words for the patch, with what each word changes coloured as in the game.
 - **Hover a champion's face** for how often it usually wins, in this lane or else its main one, and in how many games. Not in ARAM.
 - **Keyboard:** Tab reaches everything, Enter activates, and 1–3 switches builds.

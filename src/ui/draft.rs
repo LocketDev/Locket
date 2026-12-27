@@ -2,29 +2,35 @@
 
 use super::kit::*;
 use super::lane::{self, TOO_FEW, Top, curve_of, odds, percent, spark, verdict};
+use crate::matchup::Matchup;
 use super::tip::about;
-use super::{State, build, home};
-use crate::counter::Team;
-use crate::engine::{Look, View};
+use super::{Moment, State, build, home};
+use crate::counter::{self, Team};
+use crate::engine::{Advice, Look, View};
 use crate::history::Record;
 use crate::opgg::Build;
-use crate::picks::{self, Ban, Choice, Why};
+use crate::picks::{self, Ban, Choice, Odds, Why};
 use crate::power;
 use crate::statics::Statics;
 use crate::words::What;
-use rune::{El, col, el, row};
+use rune::{Color, El, LineCap, Shape, col, el, row};
 use std::sync::Arc;
 
-/// `high` is the window's height: whatever the lists don't need goes to the art.
-pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f32) -> (El, El) {
+/// The drawer's bar at the foot of the window, while it's shut.
+pub const SHUT: f32 = 52.0;
+/// The teams' line.
+const TEAMS: f32 = 34.0;
+
+/// `high` is the window's height: whatever the lists don't need goes to the art. Last comes the drawer, with how far it stands out of the window's foot.
+pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f32) -> (El, El, Option<(El, f32)>) {
     let v = &s.view;
     let a = &v.advice;
     let known = known(s);
     let small = room == Room::Small;
-    let mut page = col().w_full().gap(if small { 10.0 } else { 14.0 });
+    let gap = if small { 10.0 } else { 14.0 };
+    let mut page = col().w_full().gap(gap);
     let mut taken = 28.0;
     if v.mode == "ranked" && (s.ask_lane || v.pick.position.is_empty()) { page = page.child(lane_tabs(s, here(v), State::set_lane)); taken += 50.0 }
-    let grow = |need: f32, least: f32| (high - taken - need).clamp(least, 460.0);
     let apart = if small { 14.0 } else { 28.0 };
     let half = (width - apart) / 2.0;
     let two = |a: El, b: El| row().w_full().items_start().gap(apart).child(col().w(half).child(a)).child(col().w(half).child(b));
@@ -33,7 +39,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
         let on = bans.iter().find(|b| b.champion == s.ban).or(bans.first());
         let mates = if a.mates.is_empty() { 0.0 } else { HEAD + 58.0 };
         let need = (rows_high(bans.len()) + mates).max(rows_high(known.len().min(5)));
-        let tall = grow(need, if small { 190.0 } else { 230.0 });
+        let tall = (high - taken - need).clamp(if small { 190.0 } else { 230.0 }, 460.0);
         let (who, say, why) = match on {
             Some(b) => (b.champion * 1000, format!("Ban {}", st.champion(b.champion)), reason(&b.why, &|c| st.champion(c).to_string()).0),
             None => (known.first().map_or(0, |c| s.worn(c.0.champion)), "Your ban".into(), if here(v).is_empty() { "Which lane are you?".into() } else { lane_name(here(v)).into() }),
@@ -44,27 +50,32 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
         let mut left = col().w_full();
         if !bans.is_empty() { left = left.child(heading(if a.filled { "Strongest now" } else { "Worst for you" }, (v.mode == "ranked" && !v.pick.position.is_empty()).then(|| place(s, "")))).child(col().w_full().gap(GAP).children(bans.iter().map(|b| ban(s, st, room, half, b,b.champion * 1000 == who)).collect::<Vec<_>>())) }
         if !a.mates.is_empty() { left = left.child(heading("Your team wants to play", None).mt(12.0)).child(faces(s, &a.mates, 40.0)) }
-        return (head, page.child(two(left, mine(s, st, room, half, &known, 0))))
+        return (head, page.child(two(left, mine(s, st, room, half, &known, 0))), None)
     }
     let Some(now) = current(s, &known) else {
         let sub = if v.mode != "ranked" { "Hover a champion to see its build" } else if here(v).is_empty() { "Which lane are you?" } else { lane_name(here(v)) };
         let sub = if v.mode == "ranked" && !here(v).is_empty() { row().child(place(s, "")) } else { under(sub) };
-        return (lane::hero(s, room, full, 230.0, 0, "Your pick", sub), page.child(mine(s, st, room, width, &known, 0)))
+        return (lane::hero(s, room, full, 230.0, 0, "Your pick", sub), page.child(mine(s, st, room, width, &known, 0)), None)
     };
     let me = now.0.champion;
     let b = build_of(s, me);
     let list = b.as_deref().map(|b| build::order(s, me, b));
     let need = rows_high(known.len().min(5)).max(HEAD + ROW + GAP + b.as_deref().zip(list.as_ref()).map_or(0.0, |(b, l)| build::list_high(st, b, l, true, 6)));
-    let head = face(s, st, room, full, grow(need, if small { 210.0 } else { 230.0 }), &now, &known);
+    if let Some(line) = teams(s, room, half, me) { page = page.child(line); taken += TEAMS + gap }
+    let rest = everyone(a, &known);
+    let tall = (high - taken - need - if rest.is_empty() { 0.0 } else { SHUT }).clamp(if small { 200.0 } else { 196.0 }, 460.0);
+    let head = face(s, st, room, full, tall, &now, &known);
+    // Open, it comes up to the teams.
+    let drawer = (!rest.is_empty()).then(|| drawer(s, st, room, full, (high - tall - taken + 14.0 + gap - 8.0).max(high * 0.5), &rest));
     // Whose build it is, and how often its runes win.
     let won = b.as_deref().filter(|b| b.rune_games >= lane::FEW).map(|b| row().items_center().gap(5.0).child(label(percent(b.rune_games, b.rune_wins), 14.0, 600.0, ink())).child(label(format!("of {}", thousands(b.rune_games)), 14.0, 400.0, dim())).help("Games won with these runes"));
-    let name = heading(format!("{}'s build", st.champion(me)), won);
+    let name = heading("Build", won);
     let play = match (&b, list) {
         (Some(b), Some(list)) => col().w_full().child(name).child(keystone(s, st, room, half, b)).child(build::list(s, st, b, &list, me, room, true, 6).mt(GAP)),
         _ if v.loading => col().w_full().child(name).child(el().w_full().h(200.0).radius(18.0).fill(card())),
         _ => col().w_full().child(name).child(label(format!("Hover {} in League to see it", st.champion(me)), 14.0, 400.0, dim()).wrap().w_full()),
     };
-    (head, page.child(two(mine(s, st, room, half, &known, me), play)))
+    (head, page.child(two(mine(s, st, room, half, &known, me), play)), drawer)
 }
 
 /// The skin at the top here: whom you'd ban, or the champion this screen is about.
@@ -85,7 +96,7 @@ pub fn unseen(v: &View) -> String {
     format!("Enemy {lane} {}", if v.advice.chances.is_empty() { "hasn't picked" } else if v.advice.enemies.len() < 5 { "may not have picked" } else { "isn't clear" })
 }
 
-/// Your champion alone: how it does into the enemy laner, or while that's not clear, when it's strong. Below that the enemies, or whom it fears.
+/// Your champion alone: how it does into the enemy laner, or while that's not clear, when it's strong. And how likely you win with it.
 fn face(s: &State, st: &Statics, room: Room, width: f32, tall: f32, now: &(Choice, Record), known: &[(Choice, Record)]) -> El {
     let v = &s.view;
     let me = now.0.champion;
@@ -100,30 +111,80 @@ fn face(s: &State, st: &Statics, room: Room, width: f32, tall: f32, now: &(Choic
     } else {
         let hidden = unseen(v);
         let tip = if hidden.is_empty() { "Which lane are you?".into() }
-            else if known.len() < 2 { hidden }
-            else if me == first { format!("{hidden}. {} {}", if v.advice.filled { "The" } else { "Your" }, if maybe { "best pick so far" } else { "safest pick" }) }
+            // One that isn't yours has nothing to be measured with.
+            else if me == first || !v.advice.choices.iter().any(|c| c.0.champion == me) { hidden }
             else { format!("{hidden}. {} {}", st.champion(v.advice.late.unwrap_or(first)), if maybe { "looks better" } else { "is safer" }) };
         (curve.as_ref().map_or_else(|| "Your pick".into(), |c| lane::advice(s, c)), tip)
     };
-    let left = col().gap(0.0).child(label(st.champion(me), lane::name_size(room), 600.0, ink()).max_lines(1)).child(place(s, ""));
+    let wins = chance(s, me).map(|c| label(format!("{c} to win"), 13.0, 500.0, ink()).max_lines(1).help("Counts both teams"));
+    let left = col().gap(0.0).child(label(st.champion(me), lane::name_size(room), 600.0, ink()).max_lines(1)).child(row().items_center().gap(10.0).child(place(s, "")).children(wins));
+    lane::alone(s, st, room, width, tall, (me, foe), Top { say, under: label(under, 14.0, 400.0, dim()).max_lines(1), left, right: el(), curve, foot: None })
+}
+
+/// Both teams over the two lists: who's there, and how many of them deal which damage. Before any enemy it's whom you'd rather not meet. `half` is how wide a list is.
+fn teams(s: &State, room: Room, half: f32, me: i64) -> Option<El> {
+    let v = &s.view;
     let small = room == Room::Small;
-    // Both teams, one under the other: who's there, and how many of them deal which damage.
-    let (z, words) = (if small { 28.0 } else { 30.0 }, if foe > 0 || !maybe { 64.0 } else if small { 112.0 } else { 118.0 });
-    let wide = (width * 0.622 - if small { 16.0 } else { 28.0 }).min(if foe > 0 || !maybe { 340.0 } else { 440.0 });
-    let side = |faces: El, deal: Option<El>| row().w(wide).items_center().child(faces).child(el().grow(1.0)).children(deal);
-    // Four faces and their chances leave no room for it in a small window.
-    let theirs = deals(s, &v.advice.team, "their").filter(|_| foe > 0 || !small || v.advice.enemies.len() < 4);
-    let foot = if foe > 0 || maybe { lane::foes(s, z, words).map(|f| side(f, theirs)) } else { lane::partner(s, st, "Facing").or_else(|| lane::hardest(s, me, room)) };
-    let mut ours = v.advice.mates.clone();
-    ours.retain(|c| *c != me);
-    // In a low window the curve matters more.
-    let over = (!ours.is_empty() && foot.is_some() && tall >= 250.0).then(|| {
-        let place = ["top", "jungle", "mid", "adc", "support"].iter().position(|l| *l == here(v)).unwrap_or(4);
-        ours.insert(place.min(ours.len()), me);
-        let faces = ours.iter().map(|&c| { let e = super::kit::face(s, c, z); if c == me { e.radius(round(z)).outline(1.5, 1.5, accent().alpha(0.8)) } else { e } }).collect::<Vec<_>>();
-        side(row().items_center().gap(7.0).child(label("Your team", 13.5, 400.0, dim()).max_lines(1).min_w(words).mr(2.0)).children(faces), deals(s, &crate::counter::team(&ours), "your"))
+    let (z, gap) = if small { (26.0, 5.0) } else { (30.0, 7.0) };
+    let side = |faces: El, deal: Option<El>| row().h(TEAMS).items_center().gap(if small { 12.0 } else { 16.0 }).child(faces).children(deal);
+    let theirs = lane::foes(s, z, gap).map(|f| side(f, deals(s, &v.advice.team, &s.was.theirs, "their"))).or_else(|| Some(side(lane::hardest(s, me, z, half)?, None)));
+    let ours = with_you(&v.advice, me);
+    let ours = (!ours.is_empty()).then(|| {
+        let faces = ours.iter().map(|&c| { let e = super::kit::face(s, c, z); (c, if c == me { lane::ring(s, e.radius(round(z)), false) } else { e }) }).collect::<Vec<_>>();
+        side(lane::seats(s, z, gap, faces, &s.was.ours), deals(s, &counter::team(&ours), &s.was.ours, "your"))
     });
-    lane::alone(s, st, room, width, tall, (me, foe), Top { say, under: label(under, 14.0, 400.0, dim()).max_lines(1), left, right: el(), curve, foot, over })
+    if ours.is_none() && theirs.is_none() { return None }
+    Some(row().w_full().gap(if small { 14.0 } else { 28.0 }).children(ours.map(|e| e.w(half))).children(theirs.map(|e| e.w(half))))
+}
+
+/// Your team from top to support with you on `me`, or empty while nobody else shows anything.
+fn with_you(a: &Advice, me: i64) -> Vec<i64> {
+    let seat = a.seat - a.mates.iter().take(a.seat).filter(|c| **c == me).count();
+    let mut all: Vec<i64> = a.mates.iter().copied().filter(|c| *c != me).collect();
+    if !all.is_empty() { all.insert(seat.min(all.len()), me) }
+    all
+}
+
+/// The same as it stands on this screen now.
+pub fn ours(s: &State) -> Vec<i64> { if s.screen() != super::Screen::Draft { return vec![] } current(s, &known(s)).map_or(vec![], |c| with_you(&s.view.advice, c.0.champion)) }
+
+/// How likely you win with this champion, both teams counted.
+fn chance(s: &State, champion: i64) -> Option<String> { s.view.advice.odds.iter().find(|o| o.champion == champion).map(|o| format!("{:.0}%", 100.0 * o.chance)) }
+
+/// The one number of a champion and its colour: how often it wins into the enemy laner, or while that's unclear how likely you win with it.
+fn rate(s: &State, champion: i64, m: Option<Matchup>) -> Option<(String, Color)> {
+    if s.enemy() == 0 { return Some((chance(s, champion)?, ink())) }
+    Some(match m { Some(m) if m.games >= TOO_FEW => (percent(m.games, m.wins), verdict(Some(m)).1), _ => ("New".into(), dim()) })
+}
+
+/// From how many games that is.
+fn out_of(m: Option<Matchup>) -> String { m.filter(|m| m.games >= TOO_FEW).map_or_else(|| "Too few games".into(), |m| format!("{} games", thousands(m.games))) }
+
+/// Everyone for your lane who isn't in your list, the best first.
+fn everyone<'a>(a: &'a Advice, known: &[(Choice, Record)]) -> Vec<&'a Odds> { a.odds.iter().filter(|o| !known.iter().take(5).any(|k| k.0.champion == o.champion)).collect() }
+
+/// They're in a drawer at the window's foot that slides up to `high`. Shut, its bar shows the best three.
+fn drawer(s: &State, st: &Statics, room: Room, width: f32, high: f32, all: &[&Odds]) -> (El, f32) {
+    let (small, open, c) = (room == Room::Small, s.drawer == Some(true), dim());
+    let pad = if small { 16.0 } else { 28.0 };
+    let (tip, end) = if open { (13.0, 8.0) } else { (7.0, 12.0) };
+    let arrow = Shape::new().line([5.0, end], [10.0, tip], 1.9, LineCap::Round, c).line([10.0, tip], [15.0, end], 1.9, LineCap::Round, c);
+    let number = |o: &Odds| rate(s, o.champion, o.matchup).map(|(n, colour)| label(n, 15.0, 600.0, colour).max_lines(1));
+    let best = (!open).then(|| row().gap(if small { 12.0 } else { 16.0 }).children(all.iter().take(3).map(|o| row().items_center().gap(7.0).child(bare(s, o.champion, 30.0)).children(number(o))).collect::<Vec<_>>()));
+    let bar = button(row(), "drawer", "Everyone else").expanded(open).w_full().h(SHUT).px(pad).gap(if small { 12.0 } else { 16.0 }).items_center().corners([18.0, 18.0, 0.0, 0.0]).hover_fill(theme().control_off)
+        .on_press(move |s: &mut State| (s.drawer, s.news) = (Some(!open), s.news + 1))
+        .child(label("Everyone else", 15.0, 500.0, ink())).child(el().grow(1.0)).children(best).child(el().size(20.0, 20.0).shape(arrow));
+    let one = |o: &&Odds| {
+        let c = o.champion;
+        let e = row().w_full().h(46.0).pl(8.0).pr(10.0).gap(11.0).radius(PRESS).items_center().child(super::kit::face(s, c, 34.0)).child(fill_line(st.champion(c), 15.0, 500.0, ink())).children(number(o));
+        // Below the window's edge there's nothing to press.
+        if !open { return e }
+        let e = button(e, format!("else-{c}"), st.champion(c)).hover_fill(theme().control_off).on_press(move |s: &mut State| (s.sel, s.drawer, s.news) = (c, Some(false), s.news + 1));
+        if s.enemy() > 0 { e.help(out_of(o.matchup)) } else { e }
+    };
+    // Filled the first time it's opened: most drafts never need those faces.
+    let rest = s.drawer.is_some().then(|| col().key("else").w_full().grow(1.0).min_h(0.0).scroll(Default::default()).child(col().w_full().px(pad - 8.0).pt(2.0).pb(14.0).child(columns(all.iter().map(one).collect(), match room { Room::Small => 2, Room::Half => 3, Room::Full => 5 }, 4.0))));
+    (col().w(width).h(high).corners([18.0, 18.0, 0.0, 0.0]).fill(card()).shadow(-6.0, 26.0, Color::BLACK.alpha(0.45)).child(bar).children(rest), if open { high } else { SHUT })
 }
 
 /// Your lane under your name; a press changes it, for a swap.
@@ -169,11 +230,13 @@ fn known(s: &State) -> Vec<(Choice, Record)> {
         // Yours from other lanes are no pick for this one.
         all = some(!here(v).is_empty());
     }
-    // One you hover that isn't among them, or too far down, still belongs in the list.
+    if v.advice.banning { return all }
+    // One you hover or press in the drawer that isn't among them, or too far down, still belongs in the list.
     let hovered = v.pick.champion;
-    if hovered > 0 && !v.advice.banning && !all.iter().take(5).any(|c| c.0.champion == hovered) {
-        let c = all.iter().position(|c| c.0.champion == hovered).map(|i| all.remove(i)).unwrap_or_else(|| (Choice { champion: hovered, matchup: v.advice.versus.as_ref().and_then(|e| e.matchup), blind: None }, v.advice.record));
-        all.insert(all.len().min(4), c);
+    for c in [hovered, s.sel] {
+        if c == 0 || all.iter().take(5).any(|k| k.0.champion == c) { continue }
+        let new = || if c == hovered { Some((Choice { champion: c, matchup: v.advice.versus.as_ref().and_then(|e| e.matchup), blind: None }, v.advice.record)) } else { v.advice.odds.iter().find(|o| o.champion == c).map(|o| (Choice { champion: c, matchup: o.matchup, blind: None }, Record::default())) };
+        if let Some(k) = all.iter().position(|k| k.0.champion == c).map(|i| all.remove(i)).or_else(new) { all.insert(all.len().min(4), k) }
     }
     all
 }
@@ -192,29 +255,30 @@ pub fn build_of(s: &State, champion: i64) -> Option<Arc<Build>> {
 }
 
 /// How many on a team deal physical and magic damage. Too much of one kind and the other side buys against it.
-fn deals(s: &State, t: &Team, who: &str) -> Option<El> {
-    let count = |icon: &str, n: usize, what: &str| row().items_center().gap(4.0).help(format!("{n} on {who} team deal {what} damage")).child(mark(s, icon, 17.0)).child(label(n.to_string(), 14.0, 500.0, ink()).min_w(9.0));
-    (t.physical + t.magic > 0).then(|| row().items_center().gap(10.0).child(count("stat-attack", t.physical, "physical")).child(count("stat-power", t.magic, "magic")))
+/// While a pick comes in it counts who `were` there until the face lands.
+fn deals(s: &State, t: &Team, were: &[i64], who: &str) -> Option<El> {
+    let (beat, old) = (s.beat(Moment::Pick), counter::team(were));
+    let count = |icon: &str, n: usize, was: usize, what: &str| {
+        let (seen, size) = lane::counted(beat, n, was);
+        row().items_center().gap(4.0).help(format!("{n} on {who} team deal {what} damage")).child(mark(s, icon, 17.0)).child(label(seen.to_string(), 14.0, 500.0, ink()).min_w(9.0)).scale(size)
+    };
+    (t.physical + t.magic > 0).then(|| row().items_center().gap(10.0).child(count("stat-attack", t.physical, old.physical, "physical")).child(count("stat-power", t.magic, old.magic, "magic")))
 }
 
 fn mine(s: &State, st: &Statics, room: Room, w: f32, known: &[(Choice, Record)], on: i64) -> El {
     if known.is_empty() { return label("Hover a champion in League to see its build here", 14.0, 400.0, dim()).wrap().w_full() }
-    let foe = s.enemy();
-    let name = if foe > 0 { format!("Best into {} first", st.champion(foe)) } else if !s.view.advice.chances.is_empty() { "Best so far".into() } else { "Safest first".into() };
-    let name = if s.view.advice.filled && foe == 0 { format!("Good {} picks", lane_name(here(&s.view)).to_lowercase()) } else if room == Room::Small && on == 0 { "Your champions".into() } else { name };
+    let name = if s.enemy() > 0 || !s.view.advice.chances.is_empty() || s.view.advice.filled { "Best picks" } else { "Safest picks" };
     col().w_full().child(heading(name, None)).child(col().w_full().gap(GAP).children(known.iter().take(5).map(|c| choice(s, st, room, w, &c.0, on)).collect::<Vec<_>>()))
 }
 
 fn choice(s: &State, st: &Statics, room: Room, w: f32, c: &Choice, on: i64) -> El {
     let (a, small, me) = (&s.view.advice, room == Room::Small, c.champion);
-    let line = if s.enemy() > 0 { odds(c.matchup) } else { home::record(s, me).unwrap_or_else(|| if a.played.get(&me) == Some(&0) { "New to you".into() } else { power::power(me).map_or("", |p| p.plan).to_string() }) };
+    let line = if s.enemy() > 0 { out_of(c.matchup) } else { home::record(s, me).unwrap_or_else(|| if a.played.get(&me) == Some(&0) { "New to you".into() } else { power::power(me).map_or("", |p| p.plan).to_string() }) };
     let tough = a.tough.contains(&me).then(|| shield(18.0).help("Your team has nobody who can take hits"));
     let mut end: Vec<El> = tough.into_iter().collect();
     if let Some(v) = curve_of(me, s.enemy(), c.matchup) { end.push(spark(s, &v, if small { 58.0 } else { 104.0 }, 36.0)) }
-    if s.enemy() > 0 {
-        let (word, colour) = verdict(c.matchup);
-        let short = match word { "Few games" => "Few", "New matchup" => "New", w => w };
-        end.push(row().w(if small { 38.0 } else { 44.0 }).justify_end().child(label(short, if small { 14.5 } else { 16.0 }, 600.0, colour)));
+    if s.enemy() > 0 || !a.chances.is_empty() {
+        end.push(row().w(if small { 44.0 } else { 50.0 }).justify_end().children(rate(s, me, c.matchup).map(|(n, colour)| label(n, if small { 15.5 } else { 17.0 }, 600.0, colour).max_lines(1))));
     } else {
         let hard = lane::fears(s, me, 2);
         let e = col().items_end().gap(3.0).w(if small { 44.0 } else { 54.0 });
