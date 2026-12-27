@@ -7,8 +7,9 @@ module.exports=(data,keep)=>{
   if(!keep)fs.rmSync(data,{recursive:true,force:true});fs.mkdirSync(data+'/hexlite',{recursive:true});
   fs.rmSync('League',{recursive:true,force:true});fs.mkdirSync('League/Config',{recursive:true});
   // Saved names and icons, so the test needs no downloads. Not in git; without it the app fetches them, and a run that
-  // passes keeps them for the next. FRESH=1 leaves the icons out: a champion's very first pick.
-  if(!keep&&fs.existsSync('seed'))fs.cpSync('seed',data,{recursive:true,filter:f=>!process.env.FRESH||!/[\\/]icons/.test(f)});
+  // passes keeps them for the next. FRESH=1 leaves the icons out: a pick right after installing. FRESH=new leaves only the
+  // runes, faces, items and spells, which are fetched while nothing is going on: a champion that isn't one of yours.
+  if(!keep&&fs.existsSync('seed'))fs.cpSync('seed',data,{recursive:true,filter:f=>{const i=f.split(/[\\/]icons[\\/]?/)[1];return !process.env.FRESH||i===undefined||process.env.FRESH=='new'&&(!i||/perk-images|img_champion_[^c]|img_item_|Summoner|^patch/.test(i))}});
   const saved=dir=>{try{return fs.readdirSync(dir+'/hexlite/icons')}catch{return[]}},had=saved(data).length;
   const save=()=>{try{const v=fs.readFileSync(data+'/hexlite/patch.txt','utf8');fs.mkdirSync('seed/hexlite',{recursive:true});for(const x of ['icons',v,'patch.txt'])fs.cpSync(data+'/hexlite/'+x,'seed/hexlite/'+x,{recursive:true})}catch(e){console.log('names and icons not kept:',e.message)}};
   const exe=home+'/hexlite-test.exe';fs.copyFileSync(from,exe);
