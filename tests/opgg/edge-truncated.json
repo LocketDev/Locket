@@ -1,0 +1,8 @@
+{
+  "about": "OP.GG changed its answer format: the constructor notation no longer parses. The text is truncated mid-expression, so parse() must return an error, not a wrong build or a panic.",
+  "ask": { "champion": "Aatrox", "mode": "ranked", "position": "top", "tier": "emerald_plus" },
+  "code": 200,
+  "is_error": false,
+  "error": null,
+  "text": "class LolGetChampionAnalysis: champion,position,data\nclass Data: core_items,boots,starter_items\n\nLolGetChampionAnalysis(\"AATROX\",\"TOP\",Data(CoreItems([6692,6610"
+}

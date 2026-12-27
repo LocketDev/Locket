@@ -1,0 +1,13 @@
+{
+  "about": "Kai'Sa mid, ranked: champion_key turns Kai'Sa into KAISA",
+  "ask": {
+    "champion": "Kai'Sa",
+    "mode": "ranked",
+    "position": "mid",
+    "tier": "emerald_plus"
+  },
+  "code": 200,
+  "is_error": false,
+  "error": null,
+  "text": "class LolGetChampionAnalysis: champion,position,data\nclass Data: core_items,boots,starter_items,fourth_items,fifth_items,sixth_items,summoner_spells,runes,skills\nclass CoreItems: ids,play\nclass Runes: primary_page_id,primary_rune_ids,secondary_page_id,secondary_rune_ids,stat_mod_ids,play,win\nclass Skills: order,play\n\nLolGetChampionAnalysis(\"KAISA\",\"MID\",Data(CoreItems([3042,6655,4645],372),CoreItems([3020],1154),CoreItems([1086,2003,2003],22),[CoreItems([3089],592),CoreItems([3157],328),CoreItems([4645],218)],[CoreItems([3089],215),CoreItems([3135],124),CoreItems([3157],115)],[CoreItems([3137],16),CoreItems([3135],4),CoreItems([3089],3)],CoreItems([4,12],19),Runes(8000,[8008,8009,9103,8014],8300,[8304,8345],[5005,5008,5001],353,163),Skills([\"Q\",\"W\",\"E\",\"Q\",\"Q\",\"R\",\"Q\",\"W\",\"Q\",\"W\",\"R\",\"W\",\"W\",\"E\",\"E\"],11)))"
+}

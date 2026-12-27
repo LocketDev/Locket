@@ -3,23 +3,25 @@ const https=require('https'),crypto=require('crypto'),fs=require('fs');
 const PASS='secret',AUTH='Basic '+Buffer.from('riot:'+PASS).toString('base64');
 let phase='None',socks=[],log=[],nextId=100;
 let pages=[{id:1,name:'My own page',isDeletable:true}],sets={accountId:7,timestamp:0,itemSets:[{title:'My own set',uid:'x'}]};
-let champ=0,done=false,pos='top',spells=[4,14],mode='CLASSIC',owned=3,norunes=false,foes=[],banning=false,gameId=500;
+let champ=0,done=false,pos='top',spells=[4,14],mode='CLASSIC',owned=3,norunes=false,foes=[],mates=[],banning=false,gameId=500;
 // A Swiftplay lobby: two champions, their runes as text inside the text.
 let two=null;const slot=(championId,positionPreference)=>({championId,skinId:championId*1000,positionPreference,perks:JSON.stringify({perkIds:[8112],perkStyle:8100,perkSubStyle:8300}),spell1:4,spell2:14});
 const lobby=()=>two?{gameConfig:{queueId:480,gameMode:'SWIFTPLAY'},localMember:{playerSlots:two}}:{gameConfig:{queueId:420,gameMode:'CLASSIC'},localMember:{playerSlots:[]}};
 // A whole game of ten for game.js: it loads until `start`.
 let ten=false,began=0,jungle=false;const TEN=[['Camille',164,[1055,3078]],['Vi',254,[3134,1001]],['Lissandra',127,[1056,3802,1001,2003]],['Jinx',222,[1055,1037,1001]],['Thresh',412,[3067,1001]],['Ornn',516,[1054,3068,1001]],['LeeSin',64,[3044,1001,1036]],['Yasuo',157,[1055,3134,2003]],['Caitlyn',51,[1055,1037,1001,1036]],['Nami',267,[1001,1028]]],LANES=['TOP','JUNGLE','MIDDLE','BOTTOM','UTILITY'];
 const everyone=()=>TEN.map(([c,,items],i)=>({riotId:c+'#1',riotIdGameName:c,summonerName:c+'#1',rawChampionName:'game_character_displayname_'+c,team:i<5?'ORDER':'CHAOS',position:LANES[jungle&&(i==1||i==2)?3-i:i%5],isDead:false,items:items.map((x,n)=>({itemID:x,count:1,slot:n})),scores:{creepScore:Date.now()-began>2500?60:50}}));
-const session=()=>({localPlayerCellId:1,timer:{phase:'BAN_PICK'},bans:{myTeamBans:[],theirTeamBans:[]},theirTeam:foes.map((c,i)=>({cellId:5+i,championId:c,summonerName:'Someone '+i})),myTeam:[{cellId:1,championId:champ,assignedPosition:pos,spell1Id:spells[0],spell2Id:spells[1],selectedSkinId:champ*1000}],
-  actions:mode=='ARAM'?[]:[[{actorCellId:1,type:'ban',completed:!banning,championId:0}],[{actorCellId:1,type:'pick',completed:done,championId:champ}]]});
+const session=()=>({localPlayerCellId:1,timer:{phase:'BAN_PICK'},bans:{myTeamBans:[],theirTeamBans:[]},theirTeam:foes.map((c,i)=>({cellId:5+i,championId:c,summonerName:'Someone '+i})),myTeam:[{cellId:1,championId:champ,assignedPosition:pos,spell1Id:spells[0],spell2Id:spells[1],selectedSkinId:champ*1000},...mates.map((c,i)=>({cellId:2+i,championId:c,assignedPosition:['jungle','bottom'][i],spell1Id:4,spell2Id:14,selectedSkinId:c*1000}))],
+  actions:mode=='ARAM'?[]:[[{actorCellId:1,type:'ban',completed:!banning,championId:0}],[{actorCellId:1,type:'pick',completed:done,championId:champ},...mates.map((c,i)=>({actorCellId:2+i,type:'pick',completed:true,championId:c}))]]});
 function frame(s){const b=Buffer.from(s);let h;if(b.length<126)h=Buffer.from([0x81,b.length]);else{h=Buffer.alloc(4);h[0]=0x81;h[1]=126;h.writeUInt16BE(b.length,2)}return Buffer.concat([h,b])}
 const emit=(uri,data)=>socks.forEach(s=>s.write(frame(JSON.stringify([8,'x',{uri,eventType:'Update',data}]))));
 const steps={
   ten(){ten=true;began=0}, /* you and your jungler can have swapped */ start(q){jungle=q.get('lane')=='jungle';began=Date.now()},
-  select(q){mode=q.get('mode')||'CLASSIC';pos=q.has('pos')?q.get('pos'):'top';champ=0;foes=[];banning=q.has('ban');done=false;phase='ChampSelect';emit('/lol-gameflow/v1/gameflow-phase',phase);emit('/lol-champ-select/v1/session',session())},
+  select(q){mode=q.get('mode')||'CLASSIC';pos=q.has('pos')?q.get('pos'):'top';champ=0;foes=[];mates=[];banning=q.has('ban');done=false;phase='ChampSelect';emit('/lol-gameflow/v1/gameflow-phase',phase);emit('/lol-champ-select/v1/session',session())},
   hover(q){champ=+q.get('c');emit('/lol-champ-select/v1/session',session())},
   lock(){done=true;emit('/lol-champ-select/v1/session',session())},
   foe(q){foes=q.get('c').split(',').map(Number);emit('/lol-champ-select/v1/session',session())},
+  // Your jungler and bot laner have locked in.
+  mates(q){mates=q.get('c').split(',').map(Number);emit('/lol-champ-select/v1/session',session())},
   over(){phase='EndOfGame';emit('/lol-gameflow/v1/gameflow-phase',phase)},
   spam(){for(let i=0;i<50;i++)emit('/lol-champ-select/v1/session',session())},
   game(){phase='InProgress';emit('/lol-gameflow/v1/gameflow-phase',phase)},

@@ -43,6 +43,8 @@ t.run(async()=>{
   start([]);p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('opened during a game, the window stays',p.length==1&&p[0].mode=='--open',p);
   await step('over');{const has=()=>{try{return JSON.parse(fs.readFileSync('data/hexlite/history.json'))}catch{return[]}};for(let i=0;i<40&&!has().length;i++)await sleep(200);const h=has(),t=JSON.stringify(h);
    check('the result is kept: champion, lane, enemy, won, early killer, items, length; no names',h.length==1&&String(h[0].items)=='6692,3047'&&h[0].minutes==30&&h[0].champion==266&&h[0].lane=='top'&&h[0].enemy==122&&h[0].won===true&&String(h[0].early)=='122'&&!/Someone|Me/.test(t),h)}
+  await step('lobby');await step('select');await step('mates?c=64,222');await step('hover?c=266');
+  {const pairs=async()=>(await t.opgg()).asked.filter(a=>a.startsWith('lol_get_champion_synergies'));for(let i=0;i<40&&(await pairs()).length<2;i++)await sleep(200);const p=await pairs();check('who goes well with each teammate is asked for',p.length==2&&/LEE_SIN/.test(p)&&/JINX/.test(p),p)}
   await step('lobby');await step('select?mode=ARAM&pos=');await until(s=>s.clients==1);await step('hover?c=22');
   s=await until(s=>mine(s).some(p=>p.name=='Hexlite: Ashe ARAM'));check('ARAM imports without a lock; old page replaced',mine(s).length==1&&mine(s)[0].name=='Hexlite: Ashe ARAM',s.pages);
   await step('lobby');await step('full');await step('select');await sleep(800);await step('hover?c=145');await step('lock');

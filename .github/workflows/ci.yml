@@ -1,6 +1,6 @@
 name: CI
 
-# Only what `cargo test` can see. Anything else, such as tools/ and the other workflows, would test the same code again.
+# Only what the jobs here test. Anything else, such as the rest of tools/ and the other workflows, would test the same code again.
 on:
   push:
     branches: [master]
@@ -14,6 +14,10 @@ on:
       - "rust-toolchain*"
       - "tools/pack.ps1"
       - "tools/installer-test.js"
+      - "tools/e2e/run.js"
+      - "tools/e2e/kit.js"
+      - "tools/e2e/fake.js"
+      - "tools/e2e/opgg.js"
       - ".github/workflows/ci.yml"
   pull_request:
     paths: *code
@@ -36,9 +40,13 @@ jobs:
           toolchain: 1.99.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo test --locked
+      # The installer and hexlite itself, from the libraries the tests just built.
+      - run: cargo build --locked
       # Installs, updates and removes a stand-in for hexlite.
-      - run: cargo build --locked --bin installer
       - run: node tools/installer-test.js target/debug/installer.exe
+      # The real exe against a fake League, with OP.GG's saved answers. Only Riot's names and pictures are downloaded.
+      - run: node tools/e2e/run.js target/debug/hexlite.exe
+        timeout-minutes: 10
 
   site:
     runs-on: ubuntu-latest

@@ -28,7 +28,7 @@ They work in PowerShell and Git Bash.
 | `./x.cmd demo` | The real window with a random usual matchup and buttons for every moment. Imports nothing | about 10 s |
 | `./x.cmd game` | A whole fake game, champ select to Quit, with pictures of the marks over it. After changes to them, the tray or the window | about 40 s |
 | `./x.cmd release` | Only when the user wants to try the app, or to measure speed with `e2e` | about 15 s, 2 min from nothing |
-| `./x.cmd e2e` | Real exe against a fake League client. After import or process changes | about 1.5 min |
+| `./x.cmd e2e` | Real exe against a fake League client. After import or process changes | about 45 s |
 | `./x.cmd live` | Real OP.GG and Riot calls. Only when their format is in question | uses internet |
 
 - `x.cmd` queues builds, limits CPU use and stops when memory runs low. Output is trimmed; full logs are in `target/x/`.
