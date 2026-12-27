@@ -1,9 +1,9 @@
 //! The rune page the way the client shows it: every rune in its own place, the chosen ones lit and joined.
 
 use super::kit::*;
-use super::lane::{TOO_FEW, percent};
+use super::lane::{self, TOO_FEW, percent};
 use super::tip::about;
-use super::{State, alt_pages, ways};
+use super::{Moment, State, alt_pages, ways};
 use crate::engine::View;
 use crate::opgg::Build;
 use crate::statics::Statics;
@@ -41,29 +41,55 @@ fn tree_row(st: &Statics, style: i64, row: usize, chosen: &[i64]) -> (Vec<i64>, 
     (ids, at)
 }
 
-struct Line { /** The rune, unless it's a shard, with its icon and name. */ icons: Vec<(Option<i64>, Option<String>, String)>, at: Option<usize>, y: f32, on: f32, off: f32 }
+struct Line { /** How many chosen runes come before it, in the order they light up. */ nth: usize, /** The rune, unless it's a shard, with its icon and name. */ icons: Vec<(Option<i64>, Option<String>, String)>, at: Option<usize>, y: f32, on: f32, off: f32 }
 
-/// A column of the board. The chosen ones are joined by a line in the tree's colour.
-fn column(s: &State, lines: &[Line], from: Option<[f32; 2]>, w: f32, h: f32, colour: Option<Color>) -> El {
+/// How many of the chosen runes are lit.
+fn shining(s: &State) -> usize { s.beat(Moment::Lock).map_or(usize::MAX, lit_at) }
+
+/// The same so many seconds after locking in, and when there's one more than `n`.
+pub fn lit_at(t: f32) -> usize { ((t - 0.22) / 0.06 + 1.001).floor().max(0.0) as usize }
+pub fn lit_from(n: usize) -> f64 { 0.22 + 0.06 * n as f64 }
+
+/// A column of the board. The chosen ones are joined by a line in the tree's colour, which starts at `from`: a place and how large what's there is.
+fn column(s: &State, lines: &[Line], from: Option<([f32; 2], f32)>, w: f32, h: f32, colour: Option<Color>) -> El {
     let x = |i: usize, n: usize| (i as f32 + 0.5) * w / n as f32;
     let mut out = el().size(w, h);
+    // Locking in lights them one after another; the rest of the time they all are.
+    let lit = shining(s);
     if let Some(c) = colour {
-        let points: Vec<[f32; 2]> = from.into_iter().chain(lines.iter().filter_map(|l| Some([x(l.at?, l.icons.len()), l.y]))).collect();
-        if points.len() > 1 { out = out.child(el().absolute(0.0, 0.0).size(w, h).shape(Shape::new().stroke(points, 3.0, c))) }
+        let points: Vec<_> = from.into_iter().chain(lines.iter().filter(|l| l.nth < lit).filter_map(|l| Some(([x(l.at?, l.icons.len()), l.y], l.on + 4.0)))).collect();
+        // From edge to edge: the runes have no ground of their own that would hide it.
+        let joined = points.windows(2).filter_map(|p| between(p[0], p[1])).fold(Shape::new(), |s, [a, b]| s.stroke(vec![a, b], 3.0, c));
+        if points.len() > 1 { out = out.child(el().absolute(0.0, 0.0).size(w, h).shape(joined)) }
     }
     for l in lines {
         for (i, (id, path, name)) in l.icons.iter().enumerate() {
             let on = l.at == Some(i);
-            let z = if on { l.on } else { l.off };
+            let (z, now) = (if on { l.on } else { l.off }, on && l.nth < lit);
+            let z = if on && !now { z * 0.8 } else { z };
+            let key = now && l.nth == 0 && colour.is_some();
+            // The newest one is a little larger for as long as it's the newest. With `scale` Rune would draw the window at full speed until it rests.
+            let (usual, k) = (z, if now && l.nth + 1 == lit { 1.18 } else { 1.0 });
+            let z = z * k;
             // A rune has a card with what it does; a shard is only its name.
             let e = if id.is_some() { pic(s, path.clone(), z, z / 2.0).role("img").label(name.clone()) } else { icon(s, path.clone(), name, z, z / 2.0) };
-            // Its own ground, so that the line ends at the edge of the rune.
-            let e = if on { let ground = el().size(z, z).radius(z / 2.0).fill(card()).child(e); if colour.is_some() && z < 40.0 { ground.outline(2.0, 0.0, colour.unwrap_or(ink())) } else { ground } } else { e.opacity(0.3) };
+            let e = if key { e } else if now { match colour { Some(c) => e.outline(2.0 * k, 0.0, c), None => e } } else { e.opacity(0.3) };
             let e = match id { Some(id) => about(e, What::Rune(*id), "rune", ""), None => e };
-            out = out.child(e.absolute(x(i, l.icons.len()) - z / 2.0, l.y - z / 2.0));
+            let (x, whole) = (x(i, l.icons.len()), |v: f32| (v * s.px.get()).round() / s.px.get());
+            // The keystone decides the page, so it shines.
+            if key && let Some(h) = lane::halo(s, usual, colour.unwrap_or(ink())) { out = out.child(h.absolute(whole(x - usual / 2.0 - lane::RIM), whole(l.y - usual / 2.0 - lane::RIM))) }
+            out = out.child(e.absolute(x - z / 2.0, l.y - z / 2.0));
         }
     }
     out
+}
+
+/// What's left of the line between two circles, each a middle and a width.
+fn between((a, wa): ([f32; 2], f32), (b, wb): ([f32; 2], f32)) -> Option<[[f32; 2]; 2]> {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let far = d[0].hypot(d[1]);
+    let to = |at: f32| [a[0] + d[0] * at / far, a[1] + d[1] * at / far];
+    (far > (wa + wb) / 2.0 + 1.0).then(|| [to(wa / 2.0), to(far - wb / 2.0)])
 }
 
 /// `u` is how big: 1 in a small window.
@@ -73,39 +99,46 @@ pub fn board(s: &State, st: &Statics, b: &Build, width: f32, u: f32) -> El {
     let (key, step, pad) = (50.0 * u, 36.0 * u, if u < 1.0 { 8.0 } else { 14.0 });
     let y = |r: usize| if r == 0 { key / 2.0 } else { key + step * (r as f32 - 0.5) };
     let h = key + 3.0 * step;
-    let line = |style: i64, r: usize, chosen: &[i64]| { let (ids, at) = tree_row(st, style, r, chosen); Line { icons: ids.into_iter().map(rune).collect(), at, y: y(r), on: if r == 0 { key } else { 31.0 * u }, off: if r == 0 { 29.0 * u } else { 23.0 * u } } };
+    let line = |style: i64, r: usize, chosen: &[i64], nth: usize| { let (ids, at) = tree_row(st, style, r, chosen); Line { nth, icons: ids.into_iter().map(rune).collect(), at, y: y(r), on: if r == 0 { key } else { 31.0 * u }, off: if r == 0 { 29.0 * u } else { 23.0 * u } } };
     let inner = width - 2.0 * pad;
     let (w1, w2, w3) = (inner * 0.43, inner * 0.31, inner * 0.21);
-    let first: Vec<Line> = (0..4).map(|r| line(b.primary_style, r, &b.primary)).collect();
-    let second: Vec<Line> = (1..4).map(|r| line(b.sub_style, r, &b.secondary)).collect();
+    let first: Vec<Line> = (0..4).map(|r| line(b.primary_style, r, &b.primary, r)).collect();
+    let mut n = 3;
+    let second: Vec<Line> = (1..4).map(|r| { let mut l = line(b.sub_style, r, &b.secondary, 0); if l.at.is_some() { n += 1 } l.nth = n; l }).collect();
     let shards: Vec<Line> = (0..3).map(|r| {
         let mut ids = SHARDS[r].to_vec();
         let hit = b.shards.get(r).copied();
         if let Some(id) = hit && !ids.contains(&id) { ids.push(id) }
-        Line { at: hit.and_then(|id| ids.iter().position(|&x| x == id)), icons: ids.into_iter().map(|id| { let (p, n) = shard(id); (None, Some(p.into()), n.into()) }).collect(), y: y(r + 1), on: 23.0 * u, off: 17.0 * u }
+        Line { nth: 6 + r, at: hit.and_then(|id| ids.iter().position(|&x| x == id)), icons: ids.into_iter().map(|id| { let (p, n) = shard(id); (None, Some(p.into()), n.into()) }).collect(), y: y(r + 1), on: 23.0 * u, off: 17.0 * u }
     }).collect();
     let emblem = 27.0 * u;
-    let right = column(s, &second, Some([w2 / 2.0, y(0)]), w2, h, Some(tree(b.sub_style)))
-        .child(el().absolute((w2 - emblem) / 2.0, y(0) - emblem / 2.0).size(emblem, emblem).radius(emblem / 2.0).fill(card()).child(icon(s, st.rune_icon(b.sub_style), name(b.sub_style), emblem, 0.0)));
+    let right = column(s, &second, Some(([w2 / 2.0, y(0)], emblem + 4.0)), w2, h, Some(tree(b.sub_style)))
+        .child(icon(s, st.rune_icon(b.sub_style), name(b.sub_style), emblem, 0.0).absolute((w2 - emblem) / 2.0, y(0) - emblem / 2.0));
     let head = |w: f32, id: i64, style: i64, size: f32| row().w(w).h(22.0).items_center().justify_center().child(label(name(id), size, 600.0, tree(style)).max_lines(1));
     let names = row().w_full().justify_between().items_center().child(head(w1, b.primary.first().copied().unwrap_or(0), b.primary_style, if u < 1.0 { 14.5 } else { 16.0 })).child(head(w2, b.sub_style, b.sub_style, if u < 1.0 { 13.0 } else { 14.0 })).child(row().w(w3));
     let maps = row().w_full().justify_between().child(column(s, &first, None, w1, h, Some(tree(b.primary_style)))).child(right).child(column(s, &shards, None, w3, h, None));
-    col().w(width).px(pad).pt(10.0).pb(8.0).gap(4.0).radius(12.0).fill(card()).child(names).child(maps)
+    // Each tree's light on its side of the board.
+    let high = h + 44.0;
+    let lamp = |x: f32, far: f32, style: i64, seep: f32| Light { at: [width * x, high * 0.12], reach: [width * far, high * 0.95], colour: tree(style), seep };
+    spill(s, col(), [width, high], 18.0, &[lamp(0.15, 0.6, b.primary_style, 0.13), lamp(0.64, 0.52, b.sub_style, 0.10)], None).px(pad).pt(10.0).pb(8.0).gap(4.0).child(names).child(maps)
 }
 
 /// How many builds there are to choose from.
 pub fn count(v: &View) -> usize { let ways = ways(v).len(); if ways > 0 { ways } else { 1 + alt_pages(v).len() } }
 
 /// The builds to choose from, the most used first: the champion's two ways to play, or the pages played into this enemy.
-/// A press picks one, and puts it into League if you're locked in.
-pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool) -> El {
+/// A press picks one, and puts it into League if you're locked in. All of them take `width`, beside each other or `down` a column.
+pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool, width: f32) -> El {
     let v = &s.view;
     let name = |id: i64| st.runes.get(&id).map_or("", |r| r.0.as_str());
-    let z = if small { 28.0 } else { 34.0 };
+    let (z, h) = if small { (28.0, 44.0) } else { (34.0, 50.0) };
+    let across = if down { 1 } else { count(v) };
+    let w = (width - 8.0 * (across as f32 - 1.0)) / across as f32;
+    // Each in the colour of its tree, and Kayn's in that of the form.
     let one = |key: String, say: String, rune: i64, second: Option<El>, words: El, on: bool| {
-        let e = button(row(), key, say).a11y_selected(on).w_full().h(if small { 44.0 } else { 50.0 }).px(if small { 8.0 } else { 12.0 }).gap(8.0).radius(10.0).items_center().fill(card()).hover_fill(theme().control_off)
-            .child(pic(s, st.rune_icon(rune), z, z / 2.0)).children(second).child(el().grow(1.0)).child(words);
-        if on { e.border(1.5, light()) } else { e }
+        let colour = match say.as_str() { "Blue" => Color::srgb(0x5b9df0), "Red" => Color::srgb(0xf0636b), _ => tree(st.runes.get(&rune).and_then(|r| style_of(&r.1, rune)).unwrap_or(8000)) };
+        button(super::kit::lit(s, w, h, Some(colour), on), key, say).a11y_selected(on).px(if small { 8.0 } else { 12.0 }).gap(8.0).items_center().child(sheen(w, h))
+            .child(pic(s, st.rune_icon(rune), z, z / 2.0)).children(second).child(el().grow(1.0)).child(words)
     };
     let won = |games: i64, wins: i64| {
         if games < TOO_FEW { return label("Few games", 13.5, 400.0, dim()) }
@@ -134,13 +167,18 @@ pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool) -> El 
             one(format!("page-{i}"), format!("{} and {}", name(key), name(sub)), key, Some(second), won(games, wins), on).help(format!("{} and {}", name(key), name(sub))).on_press(move |s: &mut State| s.apply_page(page.clone()))
         }).collect()
     };
-    let across = if down { 1 } else { all.len() };
     columns(all, across, 8.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_line_between_two_runes_stops_at_their_edges() {
+        assert_eq!(between(([0.0, 0.0], 10.0), ([0.0, 40.0], 20.0)), Some([[0.0, 5.0], [0.0, 30.0]]));
+        assert_eq!(between(([0.0, 0.0], 20.0), ([0.0, 20.0], 20.0)), None, "they touch");
+    }
 
     #[test]
     fn a_runes_tree_comes_from_its_icon_with_riots_misfiled_ones_put_right() {

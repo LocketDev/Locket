@@ -257,7 +257,7 @@ pub fn position(v: &Value) -> &'static str {
 
 /// One of the two champions you bring to Swiftplay, with the runes and spells it has.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Slot { pub champion: i64, pub lane: String, pub perks: Vec<i64>, pub spells: (i64, i64) }
+pub struct Slot { pub champion: i64, pub lane: String, pub perks: Vec<i64>, pub spells: (i64, i64), pub skin: i64 }
 
 /// What should go into one: tree, second tree and the nine runes, and the spells. What's empty stays as it is.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -268,7 +268,7 @@ impl Slot {
         let id = |k: &str| v[k].as_i64().unwrap_or(0);
         // The runes come as text inside the text.
         let page = v["perks"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or_else(|| v["perks"].clone());
-        Slot { champion: id("championId"), lane: position(&v["positionPreference"]).into(), perks: ids(&page["perkIds"]), spells: (id("spell1"), id("spell2")) }
+        Slot { champion: id("championId"), lane: position(&v["positionPreference"]).into(), perks: ids(&page["perkIds"]), spells: (id("spell1"), id("spell2")), skin: id("skinId") }
     }
 
     /// The champions chosen in a lobby. Other queues can keep some from an earlier Swiftplay lobby, and those mean nothing.
@@ -281,7 +281,7 @@ impl Slot {
 
 /// What champ select says about the local player.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Pick { pub champion: i64, pub locked: bool, pub position: String, pub spells: (i64, i64) }
+pub struct Pick { pub champion: i64, pub locked: bool, pub position: String, pub spells: (i64, i64), /** The champion times 1000, plus which of its skins; 0 when League doesn't say. */ pub skin: i64 }
 
 impl Pick {
     pub fn from_session(s: &Value) -> Option<Pick> {
@@ -298,6 +298,8 @@ impl Pick {
             locked: id("championId") > 0 && (picks.is_empty() || picks.iter().any(|a| a["completed"] == true)),
             position: position(&me["assignedPosition"]).into(),
             spells: (id("spell1Id"), id("spell2Id")),
+            // While you go through champions it can still be the last one's.
+            skin: Some(id("selectedSkinId")).filter(|s| s / 1000 == champion).unwrap_or(0),
         })
     }
 }
@@ -338,11 +340,11 @@ pub mod tests {
     }
 
     /// A League client with rune pages, item sets and spells.
-    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, /** The two Swiftplay champions. */ pub two: Value, pub phase: &'static str, pub flow: Value, pub settings: Value, pub log: Vec<String> }
+    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, /** The two Swiftplay champions. */ pub two: Value, pub phase: &'static str, pub flow: Value, pub settings: Value, /** What its game data says about a champion. */ pub skins: Value, pub log: Vec<String> }
 
     impl Client {
         pub fn start(pages: Vec<Value>, slots: usize) -> (Lcu, Arc<Mutex<Client>>) {
-            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, two: Value::Null, phase: "Lobby", flow: Value::Null, settings: Value::Null, log: vec![] }));
+            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, two: Value::Null, phase: "Lobby", flow: Value::Null, settings: Value::Null, skins: Value::Null, log: vec![] }));
             let me = c.clone();
             let base = serve(move |what, body| { let (code, v) = me.lock().unwrap().answer(what, serde_json::from_str(body).unwrap_or_default()); (code, "", v.to_string()) });
             (Lcu::test(base), c)
@@ -366,7 +368,8 @@ pub mod tests {
                 ("PUT", p) if p.starts_with("perks/v1/pages/") => { let i = at.unwrap(); body["id"] = json!(id); self.pages[i] = body.clone(); (200, body) }
                 ("DELETE", _) => { self.pages.remove(at.unwrap()); (204, Value::Null) }
                 ("GET", "champion-mastery/v1/local-player/champion-mastery") => (200, self.mastery.clone()),
-                ("GET", "summoner/v1/current-summoner") => (200, json!({"summonerId": 42, "puuid": "me"})),
+                ("GET", "summoner/v1/current-summoner") => (200, json!({"summonerId": 42, "puuid": "me", "gameName": "Me", "profileIconId": 4568, "summonerLevel": 214})),
+                ("GET", p) if p.starts_with("game-data/assets/v1/champions/") => (200, self.skins.clone()),
                 ("GET", "gameflow/v1/gameflow-phase") => (200, self.phase.into()),
                 ("GET", "gameflow/v1/session") => (200, self.flow.clone()),
                 ("GET", "lobby/v1/lobby/members/localMember/player-slots") => (200, self.two.clone()),
@@ -454,7 +457,7 @@ pub mod tests {
         let two = json!([slot(103, "MIDDLE", &[1, 2], (4, 14)), slot(412, "UTILITY", &[3], (3, 4)), slot(0, "TOP", &[], (0, 0))]);
         let lobby = |queue: i64, mode: &str| json!({"gameConfig": {"queueId": queue, "gameMode": mode}, "localMember": {"playerSlots": two}});
         let all = Slot::all(&lobby(480, "SWIFTPLAY"));
-        assert_eq!(all, [Slot { champion: 103, lane: "mid".into(), perks: vec![1, 2], spells: (4, 14) }, Slot { champion: 412, lane: "support".into(), perks: vec![3], spells: (3, 4) }]);
+        assert_eq!(all, [Slot { champion: 103, lane: "mid".into(), perks: vec![1, 2], spells: (4, 14), skin: 103_000 }, Slot { champion: 412, lane: "support".into(), perks: vec![3], spells: (3, 4), skin: 412_000 }]);
         assert!(Slot::all(&lobby(420, "CLASSIC")).is_empty() && Slot::all(&Value::Null).is_empty(), "a ranked lobby can still hold old ones");
 
         let (lcu, c) = Client::start(vec![], 3);
@@ -477,6 +480,11 @@ pub mod tests {
         let p = Pick::from_session(&s(false)).unwrap();
         assert_eq!((p.champion, p.locked, p.position.as_str()), (266, false, "support"));
         assert!(Pick::from_session(&s(true)).unwrap().locked);
+        for (chosen, skin) in [(266_002, 266_002), (103_027, 0), (0, 0)] {
+            let mut s = s(true);
+            s["myTeam"][0]["selectedSkinId"] = json!(chosen);
+            assert_eq!(Pick::from_session(&s).unwrap().skin, skin, "never another champion's");
+        }
     }
 
     #[test]

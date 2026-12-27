@@ -4,7 +4,7 @@ const img = path.join(__dirname, '../site/public/hexlite/img');
 const read = f => fs.readFileSync(path.join(from, f), 'utf8').replace(/\r\n/g, '\n');
 const page = read('ui.html'), scripts = [...page.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).filter(f => f != 'overlay.js'); // The marks over the game aren't on the website.
 // Where the copy differs from the app, or leads to a screen the website doesn't have.
-const fix = { 'duels-scene.js': [['Your lane', 'In your lane']], 'ui.js': [['data:`data-open="${k}"`,', ''], ["location.replace('#'+[s.screen,s.size,s.champ,s.seen].join(','))", '']] };
+const fix = { 'ui.js': [["skin:'yours'", "skin:'plain'"], ['mine().some(m=>m[0]==c)?art(c):', ''], ['data:`data-open="${k}"`,', ''], ["location.replace('#'+[s.screen,s.size,s.champ,s.seen,s.at].join(','))", '']] };
 fs.rmSync(to, { recursive: true, force: true });
 fs.mkdirSync(to, { recursive: true });
 for (const f of scripts) {
@@ -12,6 +12,8 @@ for (const f of scripts) {
   for (const [a, b] of fix[f] || []) { if (!s.includes(a)) throw Error(`${f} no longer has: ${a}`); s = s.split(a).join(b) }
   // Riot's pictures come from the website, small: tools/site-images.js fetches them.
   s = s.split('https://ddragon.leagueoflegends.com/cdn/').join('../img/').replace(/\.(png|jpg)(?=['"`])/g, '.webp');
+  // The website only shows mid.
+  if (f == 'ui-data.js') s = s.replace(/^const FLOW=(.*);\n$/s, (_, d) => { const F = JSON.parse(d); for (const c in F.guides) if (F.guides[c].lane != 'mid') delete F.guides[c]; return 'const FLOW=' + JSON.stringify(F) + ';\n' });
   // The stat icons are a file of their own.
   if (f == 'ui-icons.js') s = s.replace(/"sheet":"data:image\/png;base64,([^"]+)"/, (_, data) => { fs.mkdirSync(img, { recursive: true }); fs.writeFileSync(path.join(img, 'stats.png'), Buffer.from(data, 'base64')); return '"sheet":""' });
   fs.writeFileSync(path.join(to, f), s);

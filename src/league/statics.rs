@@ -63,9 +63,35 @@ impl Statics {
     /// The last patch saved in full, without touching the network.
     pub fn saved(home: &Path) -> Option<Statics> {
         let version = std::fs::read_to_string(home.join("patch.txt")).ok().filter(|v| is_patch(v))?;
+        let short = home.join(&version).join("names.json");
+        if let Some(s) = std::fs::read_to_string(&short).ok().and_then(|t| Statics::unpack(&version, &t)) { return Some(s) }
         let s = Statics::read(&version, |name| saved(home, &version, name).ok_or_else(String::new)).ok()?;
-        if let Some(v) = saved(home, &version, "item.json") { s.set_items(&v) }
+        if let Some(v) = saved(home, &version, "item.json") { s.set_items(&v); let _ = cache::write(&short, s.pack()); }
         Some(s)
+    }
+
+    /// Only what's in here, for the next start: Riot's files are nearly a megabyte, and most of that is hover text.
+    fn pack(&self) -> String {
+        let champions: Vec<_> = self.champions.iter().map(|(id, c)| (id, &c.0, &c.1, self.tanks.contains(id))).collect();
+        let spells: Vec<_> = self.spells.iter().map(|(id, s)| (id, &s.0, &s.1)).collect();
+        let runes: Vec<_> = self.runes.iter().map(|(id, r)| (id, &r.0, &r.1, r.2, self.rune_place.get(id))).collect();
+        json!([champions, spells, runes, self.items.get(), self.item_tags.get(), self.item_gold.get(), self.item_parts.get()]).to_string()
+    }
+
+    fn unpack(version: &str, text: &str) -> Option<Statics> {
+        type Champion = (i64, String, String, bool);
+        type Rune = (i64, String, String, usize, Option<usize>);
+        type All = (Vec<Champion>, Vec<(i64, String, String)>, Vec<Rune>, HashMap<i64, String>, HashMap<i64, Vec<String>>, HashMap<i64, i64>, HashMap<i64, Vec<i64>>);
+        let (champions, spells, runes, items, tags, gold, parts): All = serde_json::from_str(text).ok()?;
+        Some(Statics {
+            version: version.into(),
+            tanks: champions.iter().filter(|c| c.3).map(|c| c.0).collect(),
+            champions: champions.into_iter().map(|c| (c.0, (c.1, c.2))).collect(),
+            spells: spells.into_iter().map(|s| (s.0, (s.1, s.2))).collect(),
+            rune_place: runes.iter().filter_map(|r| Some((r.0, r.4?))).collect(),
+            runes: runes.into_iter().map(|r| (r.0, (r.1, r.2, r.3))).collect(),
+            items: items.into(), item_tags: tags.into(), item_gold: gold.into(), item_parts: parts.into(),
+        })
     }
 
     /// The saved patch, or on the first run the newest one.
@@ -135,8 +161,9 @@ impl Statics {
     /// By Riot's own key for it, such as `MonkeyKing`.
     pub fn champion_key(&self, key: &str) -> Option<i64> { self.champions.iter().find(|c| c.1.1.strip_suffix(".png").is_some_and(|k| k.eq_ignore_ascii_case(key))).map(|c| *c.0) }
     pub fn champion_icon(&self, id: i64) -> Option<String> { self.champions.get(&id).map(|c| format!("cdn/{}/img/champion/{}", self.version, c.1)) }
-    /// The art behind its name, about 110 KB.
-    pub fn champion_art(&self, id: i64) -> Option<String> { self.champions.get(&id).and_then(|c| c.1.strip_suffix(".png")).map(|key| format!("cdn/img/champion/centered/{key}_0.jpg")) }
+    /// The art of a skin, about 110 KB. A skin is its champion times 1000, plus which one it is; 0 is the champion as it comes.
+    pub fn art(&self, skin: i64) -> Option<String> { self.champions.get(&(skin / 1000)).and_then(|c| c.1.strip_suffix(".png")).map(|key| format!("cdn/img/champion/centered/{key}_{}.jpg", skin % 1000)) }
+    pub fn profile_icon(&self, id: i64) -> String { format!("cdn/{}/img/profileicon/{id}.png", self.version) }
     pub fn item_icon(&self, id: i64) -> String { format!("cdn/{}/img/item/{id}.png", self.version) }
     pub fn spell_icon(&self, id: i64) -> Option<String> { self.spells.get(&id).map(|s| format!("cdn/{}/img/spell/{}", self.version, s.1)) }
     pub fn rune_icon(&self, id: i64) -> Option<String> { self.runes.get(&id).map(|r| format!("cdn/img/{}", r.1)) }
@@ -152,32 +179,84 @@ impl Statics {
     }
 }
 
-fn icon_file(path: &str) -> PathBuf { dir().join("icons").join(path.replace(['/', '\\', ':'], "_")) }
+fn flat(path: &str) -> String { path.replace(['/', '\\', ':'], "_") }
 
-/// An icon that's already on disk.
-pub fn saved_icon(path: &str) -> Option<Vec<u8>> { std::fs::read(icon_file(path)).ok() }
-
-/// An icon's bytes, from disk or else Riot's CDN.
-pub fn icon(agent: &ureq::Agent, path: &str) -> Option<Vec<u8>> {
-    if let Some(b) = saved_icon(path) { return Some(b) }
-    let file = icon_file(path);
-    let b = agent.get(format!("{CDN}/{path}")).call().ok()?.body_mut().with_config().limit(4 << 20).read_to_vec().ok()?;
-    let _ = cache::write(&file, &b);
-    Some(b)
+/// An icon's file has no patch in its name: nearly all of them stay the same, so on patch day the last one is there at once.
+pub fn icon_name(path: &str) -> String {
+    match path.strip_prefix("cdn/").and_then(|p| p.split_once('/')) { Some((v, rest)) if is_patch(v) => format!("cdn_{}", flat(rest)), _ => flat(path) }
 }
 
-/// League's own fonts and HUD art, for what's drawn over the game. They're Riot's, so they're fetched and never shipped.
-pub const HUD: [&str; 3] = ["beaufortforlol-bold.otf", "spiegel-regular.otf", "clarity_hudatlas.png"];
+/// The path that such a name is of in this patch. `None` for what has no patch, like art and runes.
+fn icon_path(name: &str, version: &str) -> Option<String> {
+    let rest = name.strip_prefix("cdn_img_").filter(|r| !r.starts_with("champion_centered_"))?;
+    let kind = ["item", "champion", "spell", "passive", "profileicon"].into_iter().find(|k| rest.strip_prefix(k).is_some_and(|r| r.starts_with('_')))?;
+    Some(format!("cdn/{version}/img/{kind}/{}", &rest[kind.len() + 1..]))
+}
 
-pub fn saved_hud(name: &str) -> Option<Vec<u8>> { std::fs::read(dir().join("hud").join(name)).ok() }
+fn icons() -> PathBuf { dir().join("icons") }
 
-/// One of those, from disk or else CommunityDragon, which publishes the game's files.
-pub fn hud(agent: &ureq::Agent, name: &str) -> Option<Vec<u8>> {
-    if let Some(b) = saved_hud(name) { return Some(b) }
-    let folder = if name.ends_with(".otf") { "fonts" } else { "lol" };
-    let b = agent.get(format!("https://raw.communitydragon.org/latest/game/assets/ux/{folder}/{name}")).call().ok()?.body_mut().with_config().limit(4 << 20).read_to_vec().ok()?;
-    cache::write(&dir().join("hud").join(name), &b).ok()?;
-    Some(b)
+/// An icon that's already on disk.
+pub fn saved_icon(path: &str) -> Option<Vec<u8>> {
+    let file = icons().join(icon_name(path));
+    // One from before they lost their patch gets its new name on the way.
+    std::fs::read(&file).ok().or_else(|| { let old = icons().join(flat(path)); if old != file { let _ = std::fs::rename(old, &file); } std::fs::read(&file).ok() })
+}
+
+pub fn has_icon(path: &str) -> bool { icons().join(icon_name(path)).is_file() || icons().join(flat(path)).is_file() }
+
+/// An icon's bytes, from disk or else Riot's CDN.
+pub fn icon(agent: &ureq::Agent, path: &str) -> Option<Vec<u8>> { saved_icon(path).or_else(|| new_icon(agent, path).ok().flatten()) }
+
+/// From Riot's CDN, and kept. `None` is one it doesn't have.
+fn new_icon(agent: &ureq::Agent, path: &str) -> Result<Option<Vec<u8>>, ()> {
+    let mut r = agent.get(format!("{CDN}/{path}")).config().http_status_as_error(false).build().call().map_err(|_| ())?;
+    if matches!(r.status().as_u16(), 403 | 404) { return Ok(None) }
+    if r.status() != 200 { return Err(()) }
+    let b = r.body_mut().with_config().limit(4 << 20).read_to_vec().map_err(|_| ())?;
+    let _ = cache::write(&icons().join(icon_name(path)), &b);
+    Ok(Some(b))
+}
+
+/// Gets an icon ahead of when it's drawn. An error means the line or Riot is down.
+pub fn get_icon(agent: &ureq::Agent, path: &str) -> Result<(), ()> { new_icon(agent, path).map(drop) }
+
+/// Whether Riot has an icon of another size than the one on disk. Only asks, which is a hundredth of getting it.
+pub fn is_other(agent: &ureq::Agent, path: &str, size: u64) -> Result<bool, ()> {
+    let r = agent.head(format!("{CDN}/{path}")).config().http_status_as_error(false).build().call().map_err(|_| ())?;
+    if r.status().as_u16() >= 500 { return Err(()) }
+    Ok(r.status() != 200 || r.headers().get("content-length").and_then(|l| l.to_str().ok()?.parse().ok()) != Some(size))
+}
+
+/// Whether the icons on disk are this patch's own, which without a mark they are.
+pub fn icons_are_of(version: &str) -> bool { std::fs::read_to_string(icons().join("patch.txt")).map_or(true, |v| v == version) }
+
+/// After a new patch, get the icons that did change, one at a time while nothing is going on: that's a few of hundreds.
+/// `patch.txt` beside them says which patch they're all of.
+pub fn renew_icons(agent: &ureq::Agent, version: &str, idle: &dyn Fn() -> bool) {
+    let mark = icons().join("patch.txt");
+    let (of, since) = (std::fs::read_to_string(&mark).ok(), std::fs::metadata(dir().join("patch.txt")).and_then(|m| m.modified()).ok());
+    if of.as_deref() == Some(version) { return }
+    // Without a mark they're from when each patch had its own.
+    if of.is_some() {
+        for f in std::fs::read_dir(icons()).into_iter().flatten().flatten() {
+            let Some(path) = f.file_name().to_str().and_then(|n| icon_path(n, version)) else { continue };
+            let Ok(now) = f.metadata() else { continue };
+            if now.modified().ok() > since { continue }
+            if !idle() { return }
+            match is_other(agent, &path, now.len()) {
+                Err(()) => return,
+                // Looked at: the next time starts after it.
+                Ok(false) => { let _ = std::fs::File::options().write(true).open(f.path()).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
+                Ok(true) => {
+                    // As it's drawn it's in there too.
+                    let _ = std::fs::remove_file(icons().join("ready.bin"));
+                    match new_icon(agent, &path) { Err(()) => return, Ok(None) => { let _ = std::fs::remove_file(f.path()); } Ok(Some(_)) => {} }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    let _ = cache::write(&mark, version);
 }
 
 /// The client for everything but League itself: Windows' own TLS and certificate store.
@@ -185,7 +264,7 @@ pub fn web() -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     ureq::Agent::config_builder()
         .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
-        .max_idle_age(std::time::Duration::from_secs(90)) // Champ select has pauses longer than the usual 15 s.
+        .max_idle_age(std::time::Duration::from_secs(180)) // All of champ select, with its pauses. Our cache keeps one open that long too.
         .max_idle_connections_per_host(4) // As many as fetch icons at a time. Making a new one costs more than an icon.
         .timeout_global(Some(std::time::Duration::from_secs(20))).user_agent("hexlite").build().new_agent()
 }
@@ -193,6 +272,16 @@ pub fn web() -> ureq::Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_icons_file_is_the_same_in_every_patch() {
+        for path in ["cdn/16.24.1/img/item/3071.png", "cdn/16.24.1/img/champion/Aatrox.png", "cdn/16.24.1/img/spell/Aatrox_Q_x.png", "cdn/16.24.1/img/passive/A.png", "cdn/16.24.1/img/profileicon/12.png"] {
+            assert_eq!(icon_name(path), icon_name(&path.replace("16.24.1", "17.1.1")));
+            assert_eq!(icon_path(&icon_name(path), "16.24.1").as_deref(), Some(path));
+        }
+        for path in ["cdn/img/champion/centered/Aatrox_0.jpg", "cdn/img/perk-images/Styles/7201_Precision.png"] { assert_eq!((icon_name(path), icon_path(&icon_name(path), "17.1.1")), (flat(path), None)) }
+        assert_eq!(icon_path("patch.txt", "17.1.1"), None);
+    }
 
     #[test]
     fn the_last_full_patch_is_read_from_disk() {
@@ -207,6 +296,13 @@ mod tests {
         let s = Statics::saved(&d).unwrap();
         assert_eq!((s.champion(266), s.item(1055), s.version.as_str()), ("Aatrox", "Doran's Blade", "16.24.1"));
         assert_eq!((s.gold(1055), s.gold(1), s.parts(3071), s.parts(1055)), (Some(450), None, &[3133, 3044][..], &[][..]));
+        // The second time it's read from the short file, with everything still in it.
+        let again = Statics::saved(&d).unwrap();
+        assert_eq!((again.pack().len(), again.champion(266), again.item(3071), &again.runes, &again.spells, &again.rune_place, &again.tanks), (s.pack().len(), "Aatrox", "Black Cleaver", &s.runes, &s.spells, &s.rune_place, &s.tanks));
+        assert_eq!((again.gold(1055), again.parts(3071), again.parts(1055)), (Some(450), &[3133, 3044][..], &[][..]));
+        put("16.24.1/names.json", "[[[266,");
+        assert_eq!(Statics::saved(&d).unwrap().champion(266), "Aatrox", "a damaged one is made again");
+        put("16.24.1/names.json", "[[[266,");
         put("16.24.1/champion.json", "{\"data\": ");
         assert!(Statics::saved(&d).is_none(), "damaged files are not used");
         put("patch.txt", "../elsewhere");

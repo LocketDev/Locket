@@ -1,8 +1,9 @@
 //! Pictures made ready for the top of the window: champions that run out into the page, and abilities without a frame.
 //! Rune copies a solid picture that's drawn pixel for pixel about a hundred times faster than any other, so a portrait
-//! is made for the size it's drawn at, on the colour of the page, and everything that happens to it is painted into it.
+//! is made for the size it's drawn at, on the page and the light on it, and everything that happens to it is painted into it.
 
 use rune::Pixels;
+use std::arch::x86_64::*;
 
 /// How much more art there is outside a portrait's place, for when somebody leans in.
 pub const OVER: f32 = 0.30;
@@ -17,13 +18,35 @@ pub const PLAIN: Mood = Mood { stunned: false, dim: false, hit: 0 };
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side { Left, Middle, Right }
 
+/// The page behind a picture, and the light the champions throw on it. All of it in pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ground { pub page: [u8; 3], /** How wide the window is, and how far down the light reaches. */ pub w: u32, pub h: u32, /** Where the picture starts in the window. */ pub x: i32, /** Whose light comes from the left and from the right; 0 is nobody's. */ pub lit: [i64; 2] }
+
+/// Part of a champion's art as a small picture on a card: over all of a tile, over a low one, at the end of a row, or at the top right of a very small page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut { Tile, Low, Strip, Mini }
+
+/// Colour on a card, strongest at a place and gone where it no longer reaches. In pixels, and how strong in thousandths.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lamp { pub at: (i32, i32), pub reach: (i32, i32), pub colour: [u8; 3], pub seep: u32 }
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Look {
-    /// `w` and `h` are in pixels, with the art outside its place. `page` is the colour behind it.
-    Portrait { champion: i64, left: bool, w: u32, h: u32, mood: Mood, page: [u8; 3] },
+    /// `w` and `h` are in pixels, with the art outside its place where there is any (`over`).
+    Portrait { skin: i64, left: bool, over: bool, w: u32, h: u32, mood: Mood, ground: Ground },
+    /// The page itself with the light on it.
+    Glow(Ground),
+    Poster { skin: i64, cut: Cut, w: u32, h: u32, card: [u8; 3], lamps: Vec<Lamp> },
+    /// The left `w` pixels of a card that's `all` wide, as far as the light on it reaches. What's chosen has an `edge`, `line` wide.
+    Card { w: u32, h: u32, all: u32, round: u32, line: u32, card: [u8; 3], lamps: Vec<Lamp>, edge: Option<[u8; 3]> },
+    /// The keystone's own ground, shining `rim` pixels around it.
+    Halo { size: u32, rim: u32, colour: [u8; 3] },
+    /// Light around a picture with round corners.
+    Around { size: u32, round: u32, rim: u32, colour: [u8; 3] },
     /// An ability with a soft rim. Its two halves are for when it's stopped.
     Soft(String, crate::play::Part),
-    Used(String),
+    /// That wide, in pixels.
+    Used(String, u32),
     /// White light, brightest in the middle.
     Bloom,
     /// A shot: a streak that ends in a point.
@@ -40,8 +63,8 @@ pub enum Look {
 #[derive(Default)]
 pub struct Looks(Vec<(Look, Pixels)>);
 
-/// In pixels: 10 MB, what one lane needs in a large window.
-const MOST: u32 = 2_500_000;
+/// In pixels: 3.6 MB, and Rune has a copy of each. More only saves making one again after a hit, and took 19 MB in a large window.
+const MOST: u32 = 900_000;
 
 impl Looks {
     pub fn get(&mut self, look: Look, make: impl FnOnce() -> Option<Picture>) -> Option<Pixels> {
@@ -52,13 +75,33 @@ impl Looks {
         }
         let p = make()?;
         let p = Pixels::from_rgba(p.w, p.h, p.rgba);
-        let size = |l: &Look| match l { Look::Portrait { w, h, .. } => w * h, _ => 0 };
+        let size = |l: &Look| match l { Look::Portrait { w, h, .. } | Look::Poster { w, h, .. } => w * h, _ => 0 };
+        // As large as the window, and there's one at a time.
+        if matches!(look, Look::Glow(_)) { self.0.retain(|l| !matches!(l.0, Look::Glow(_))) }
         while size(&look) > 0 && self.0.iter().map(|l| size(&l.0)).sum::<u32>() + size(&look) > MOST {
             let Some(i) = self.0.iter().position(|l| size(&l.0) > 0) else { break };
             self.0.remove(i);
         }
-        if self.0.len() >= 40 { self.0.remove(0); }
+        if self.0.len() >= 60 { self.0.remove(0); }
         self.0.push((look, p.clone()));
+        Some(p)
+    }
+}
+
+/// The pictures `sized` made for this drawing of the lane and the one before, by which it was, how large and how strong.
+/// Many stay the same from one to the next. The others go at once: Rune has a copy of each for as long as it's kept here.
+#[derive(Default)]
+pub struct Laid { now: Vec<(Made, Pixels)>, before: Vec<(Made, Pixels)> }
+type Made = (u64, u32, u32, u32);
+
+impl Laid {
+    /// A new drawing begins.
+    pub fn turn(&mut self) { self.before = std::mem::take(&mut self.now) }
+
+    pub fn get(&mut self, key: Made, make: impl FnOnce() -> Option<Picture>) -> Option<Pixels> {
+        if let Some(l) = self.now.iter().find(|l| l.0 == key) { return Some(l.1.clone()) }
+        let p = match self.before.iter().position(|l| l.0 == key) { Some(i) => self.before.swap_remove(i).1, None => { let p = make()?; Pixels::from_rgba(p.w, p.h, p.rgba) } };
+        self.now.push((key, p.clone()));
         Some(p)
     }
 }
@@ -94,13 +137,207 @@ fn sample((w, h, rgba): (u32, u32, &[u8]), x: f32, y: f32) -> [f32; 3] {
     })
 }
 
+/// The colours of an art from top to bottom, stronger than they are: what's left of it as light.
+pub type Tones = [[f32; 3]; 6];
+
+pub fn tones((w, h, rgba): (u32, u32, &[u8])) -> Tones {
+    std::array::from_fn(|band| {
+        let (from, to) = (h as usize * band / 6, (h as usize * (band + 1) / 6).max(h as usize * band / 6 + 1));
+        let (mut sum, mut n) = ([0.0; 3], 0.0);
+        for y in (from..to).step_by(8) { for x in (0..w as usize).step_by(8) { let p = &rgba[(y * w as usize + x) * 4..]; for c in 0..3 { sum[c] += p[c] as f32 } n += 1.0 } }
+        let c = sum.map(|v| v / n);
+        let g = grey(c, 1.0)[0];
+        c.map(|v| (g + (v - g) * 1.5).clamp(0.0, 255.0))
+    })
+}
+
+/// How strong the light is where it's strongest.
+const LIGHT: f32 = 0.42;
+
+/// Small differences are spread over a few pixels, or the light would come in stripes.
+const SPREAD: [[i32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+
+/// A `Ground` worked out for `w` by `h` pixels: what each side adds, by row, and how much of that each column gets. In 256ths.
+struct Field { page: [i32; 3], rows: Vec<[[i32; 3]; 2]>, columns: Vec<[i32; 2]> }
+
+impl Field {
+    fn new(g: &Ground, tones: [Option<Tones>; 2], w: u32, h: u32) -> Field {
+        let rows = (0..h).map(|y| {
+            let t = ((y as f32 + 0.5) / g.h.max(1) as f32).min(1.0);
+            let down = stops(t, &[(0.0, 1.0), (0.4, 1.0), (1.0, 0.0)]) * LIGHT * 256.0;
+            let (band, part) = ((t * 6.0 - 0.5).clamp(0.0, 5.0), (t * 6.0 - 0.5).clamp(0.0, 5.0).fract());
+            tones.map(|all| all.map_or([0; 3], |all| std::array::from_fn(|c| { let (a, b) = (all[band as usize][c], all[(band as usize + 1).min(5)][c]); ((a + (b - a) * part - g.page[c] as f32) * down) as i32 })))
+        }).collect();
+        let columns = (0..w).map(|x| {
+            let t = (g.x as f32 + x as f32 + 0.5) / g.w.max(1) as f32;
+            let far = [(0.0, 1.0), (0.15, 1.0), (0.88, 0.0)];
+            // With one on each side they meet in the middle, and under each of them it's even: they lean about on it.
+            let both = { let t = ((t - 0.38) / 0.24).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
+            let part = if tones.iter().all(Option::is_some) { [1.0 - both, both] } else { [stops(t, &far), stops(1.0 - t, &far)] };
+            part.map(|v| (v * 256.0) as i32)
+        }).collect();
+        Field { page: g.page.map(i32::from), rows, columns }
+    }
+    fn at(&self, x: usize, y: usize, c: usize) -> i32 {
+        let (row, part) = (&self.rows[y], self.columns[x]);
+        ((self.page[c] << 16) + row[0][c] * part[0] + row[1][c] * part[1] + (SPREAD[y & 3][x & 3] << 12) >> 16).clamp(0, 255)
+    }
+    /// The same for a row, its three colours together: this is made as large as the window.
+    fn row(&self, y: usize) -> impl Fn(usize) -> __m128i + '_ {
+        let r = &self.rows[y];
+        // What each side adds fits 16 bits: 255 times 0.42 times 256 at most.
+        // SAFETY: every 64-bit processor has SSE2, and none of these touch memory.
+        let adds = unsafe { _mm_set_epi16(0, 0, r[1][2] as i16, r[0][2] as i16, r[1][1] as i16, r[0][1] as i16, r[1][0] as i16, r[0][0] as i16) };
+        let page: [__m128i; 4] = std::array::from_fn(|x| { let s = SPREAD[y & 3][x] << 12; unsafe { _mm_set_epi32(0, (self.page[2] << 16) + s, (self.page[1] << 16) + s, (self.page[0] << 16) + s) } });
+        move |x| { let p = self.columns[x]; unsafe { _mm_srai_epi32::<16>(_mm_add_epi32(page[x & 3], _mm_madd_epi16(adds, _mm_set1_epi32(p[0] | p[1] << 16)))) } }
+    }
+}
+
+/// Four numbers as the colours of a pixel, none under 0 or over 255.
+// SAFETY: as in `Field::row`.
+fn four(v: __m128i) -> [u8; 4] { unsafe { let v = _mm_packs_epi32(v, v); _mm_cvtsi128_si32(_mm_packus_epi16(v, v)).to_le_bytes() } }
+
+pub fn glow(g: &Ground, tones: [Option<Tones>; 2]) -> Picture {
+    let field = Field::new(g, tones, g.w, g.h);
+    let mut rgba = vec![255; (g.w * g.h * 4) as usize];
+    for (y, line) in rgba.chunks_exact_mut((g.w * 4).max(4) as usize).enumerate() {
+        let row = field.row(y);
+        for (x, p) in line.chunks_exact_mut(4).enumerate() { p[..3].copy_from_slice(&four(row(x))[..3]) }
+    }
+    Picture { w: g.w, h: g.h, rgba }
+}
+
+/// The hue that's strongest in an art, with how much of it there is: `None` for one that's all grey.
+/// Skin counts for little, or half of them would be the same orange.
+pub fn accent((w, h, rgba): (u32, u32, &[u8])) -> Option<(f32, f32)> {
+    let mut bins = [[0.0f32; 4]; 12];
+    let (dx, dy) = ((w as usize / 80).max(1), (h as usize / 80).max(1));
+    for y in (0..h as usize).step_by(dy) { for x in (0..w as usize).step_by(dx) {
+        let p = &rgba[(y * w as usize + x) * 4..][..3];
+        let [r, g, b] = [p[0], p[1], p[2]].map(f32::from);
+        let hi = r.max(g).max(b);
+        let much = hi - r.min(g).min(b);
+        if much < 24.0 { continue }
+        let hue = if hi == r { ((g - b) / much).rem_euclid(6.0) } else if hi == g { (b - r) / much + 2.0 } else { (r - g) / much + 4.0 };
+        let weight = much * much * if hue > 0.15 && hue < 0.75 && much < hi * 0.68 { 0.15 } else { 1.0 };
+        let bin = &mut bins[(hue * 2.0) as usize % 12];
+        for (sum, v) in bin.iter_mut().zip([r, g, b, 1.0]) { *sum += v * weight }
+    } }
+    let most = bins.into_iter().max_by(|a, b| a[3].total_cmp(&b[3])).filter(|b| b[3] > 0.0)?;
+    let [r, g, b] = [0, 1, 2].map(|i| (most[i] / most[3]).round() as u8);
+    let [_, x, y, _] = rune::Color::srgb_u8(r, g, b).to_oklab();
+    Some((x.hypot(y).clamp(0.07, 0.125), steer(y.atan2(x).to_degrees().rem_euclid(360.0))))
+}
+
+/// Hues near the red and green that mean bad and good move to the nearest one that can't be taken for them.
+fn steer(hue: f32) -> f32 { [(2.0, 54.0), (126.0, 178.0)].into_iter().find(|r| hue > r.0 && hue < r.1).map_or(hue, |(a, b)| if hue - a < b - hue { a } else { b }) }
+
+/// A colour with the lamps on it.
+fn lit(mut c: [f32; 3], lamps: &[Lamp], x: f32, y: f32) -> [f32; 3] {
+    for l in lamps {
+        let far = ((x - l.at.0 as f32) / l.reach.0 as f32).powi(2) + ((y - l.at.1 as f32) / l.reach.1 as f32).powi(2);
+        if far >= 1.0 { continue }
+        let a = l.seep as f32 / 1000.0 * (1.0 - far.sqrt());
+        for (c, to) in c.iter_mut().zip(l.colour) { *c += (to as f32 - *c) * a }
+    }
+    c
+}
+
+/// Spread like the light on the page, so it doesn't come in stripes.
+fn spread(c: [f32; 3], x: usize, y: usize) -> [u8; 3] { c.map(|v| (v + (SPREAD[y & 3][x & 3] as f32 + 0.5) / 16.0) as u8) }
+
+/// Its corners are left square: they're cut when it's drawn.
+#[allow(clippy::too_many_arguments)]
+pub fn card(w: u32, h: u32, all: u32, round: u32, line: u32, card: [u8; 3], lamps: &[Lamp], edge: Option<[u8; 3]>) -> Picture {
+    let (ground, round, line, half) = (card.map(f32::from), round as f32, line as f32, (all as f32 / 2.0, h as f32 / 2.0));
+    let mut rgba = vec![255; (w * h * 4) as usize];
+    for (y, row) in rgba.chunks_exact_mut((w * 4).max(4) as usize).enumerate() {
+        for (x, p) in row.chunks_exact_mut(4).enumerate() {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let mut c = lit(ground, lamps, px, py);
+            if let Some(e) = edge {
+                let (dx, dy) = ((px - half.0).abs() - half.0 + round, (py - half.1).abs() - half.1 + round);
+                let deep = round - dx.max(0.0).hypot(dy.max(0.0)) - dx.max(dy).min(0.0);
+                let on = (line - deep + 0.5).clamp(0.0, 1.0);
+                if on > 0.0 {
+                    // Strongest at the top left, over the same thin line all around.
+                    let near = 0.72 * (1.0 - ((px - 33.0 * line) / (260.0 * line)).hypot(py / (130.0 * line))).max(0.0);
+                    let a = on * (1.0 - (1.0 - near) * (1.0 - EDGE));
+                    for (c, to) in c.iter_mut().zip(e) { *c += (to as f32 - *c) * a }
+                }
+            }
+            p[..3].copy_from_slice(&spread(c, x, y));
+        }
+    }
+    Picture { w, h, rgba }
+}
+/// How strong the edge is where the light doesn't reach.
+pub const EDGE: f32 = 0.17;
+
+pub fn around(size: u32, round: u32, rim: u32, colour: [u8; 3]) -> Picture {
+    let (all, half, round, rim) = (size + 2 * rim, size as f32 / 2.0, round as f32, rim as f32);
+    let [r, g, b] = colour.map(f32::from);
+    paint(all, all, |x, y| {
+        let far = |v: f32| (v - all as f32 / 2.0).abs() - half + round;
+        let d = far(x).max(0.0).hypot(far(y).max(0.0)) + far(x).max(far(y)).min(0.0) - round;
+        [r, g, b, if d < -2.0 { 0.0 } else { 255.0 * 0.2 * (1.0 - d.max(0.0) / rim).max(0.0).powi(2) }]
+    })
+}
+
+pub fn poster(art: (u32, u32, &[u8]), w: u32, h: u32, cut: Cut, card: [u8; 3], lamps: &[Lamp]) -> Picture {
+    let (wide, high) = (w as f32, h as f32);
+    // The tiles' art starts a little above them and ends below: 144 points of it from 6 above in a tile of 136, 130 in one of 104.
+    let (tall, top) = match cut { Cut::Tile => (high * 144.0 / 136.0, high * -6.0 / 136.0), Cut::Low => (high * 130.0 / 104.0, high * -6.0 / 104.0), Cut::Strip | Cut::Mini => (high, 0.0) };
+    let k = (wide / art.0 as f32).max(tall / art.1 as f32);
+    let y0 = top + if cut == Cut::Strip { (tall - art.1 as f32 * k) * 0.18 } else { 0.0 };
+    let across = |x: u32| (x as f32 + 0.5) / wide;
+    // On a page the champion stands to the right, as on the real one.
+    if cut == Cut::Mini {
+        let (side, down): (Vec<f32>, Vec<f32>) = ((0..w).map(|x| stops(across(x), &[(0.0, 0.0), (0.22, 0.0), (0.6, 1.0)])).collect(), (0..h).map(|y| stops((y as f32 + 0.5) / high, &[(0.0, 1.0), (0.45, 1.0), (1.0, 0.0)])).collect());
+        let k = (wide * 0.78 / art.0 as f32).max(high / art.1 as f32);
+        let field = Field::new(&Ground { page: card, w, h, x: 0, lit: [0; 2] }, [None; 2], w, h);
+        return upright(art, w, h, (wide * 0.61 - art.0 as f32 * k / 2.0, (high - art.1 as f32 * k) * 0.2, k), (&side, &down), 1.0, 1.0, &field)
+    }
+    let (side, down): (Vec<f32>, Vec<f32>) = if cut == Cut::Strip { ((0..w).map(|x| 0.55 * across(x)).collect(), vec![1.0; h as usize]) }
+        else { (vec![1.0; w as usize], (0..h).map(|y| stops((y as f32 + 0.5 - top) / tall, &[(0.0, 1.0), (0.38, 1.0), (1.0, 0.0)])).collect()) };
+    let field = Field::new(&Ground { page: card, w, h, x: 0, lit: [0; 2] }, [None; 2], w, h);
+    let mut p = upright(art, w, h, ((wide - art.0 as f32 * k) / 2.0, y0, k), (&side, &down), 1.0, 1.0, &field);
+    if lamps.is_empty() { return p }
+    // The card's own light, as far as it's seen behind the art.
+    let ground = card.map(f32::from);
+    for (y, row) in p.rgba.chunks_exact_mut((w * 4).max(4) as usize).enumerate() {
+        for (x, p) in row.chunks_exact_mut(4).enumerate() {
+            let seen = 1.0 - side[x] * down[y];
+            if seen <= 0.0 { continue }
+            if p[3] == 0 { p.copy_from_slice(&[card[0], card[1], card[2], 255]) }
+            let on = lit(ground, lamps, x as f32 + 0.5, y as f32 + 0.5);
+            let c = spread(std::array::from_fn(|i| (p[i] as f32 + (on[i] - ground[i]) * seen).clamp(0.0, 254.9)), x, y);
+            p[..3].copy_from_slice(&c);
+        }
+    }
+    p
+}
+
+pub fn halo(size: u32, rim: u32, colour: [u8; 3]) -> Picture {
+    let (all, r, rim) = (size + 2 * rim, size as f32 / 2.0, rim as f32);
+    let c = colour.map(f32::from);
+    paint(all, all, |x, y| {
+        let d = (x - all as f32 / 2.0).hypot(y - all as f32 / 2.0);
+        let inside = (r - d + 0.5).clamp(0.0, 1.0);
+        let shine = 0.38 * (1.0 - d / (0.72 * r)).clamp(0.0, 1.0);
+        let around = 0.55 * (1.0 - (d - r) / rim).clamp(0.0, 1.0).powi(2);
+        [c[0], c[1], c[2], 255.0 * (shine * inside + around * (1.0 - inside))]
+    })
+}
+
 /// Where a portrait shrinks and tilts about, as parts of its size. `left` is the side it stands on.
 pub fn anchor(left: bool) -> (f32, f32) { (if left { 0.4 + OVER } else { 0.6 } / (1.0 + OVER), 0.42) }
 
 /// Riot's splash, running out into the page towards the middle and the bottom.
-pub fn portrait(art: (u32, u32, &[u8]), w: u32, h: u32, left: bool, mood: Mood, page: [u8; 3]) -> Picture {
+#[allow(clippy::too_many_arguments)]
+pub fn portrait(art: (u32, u32, &[u8]), w: u32, h: u32, left: bool, over: bool, mood: Mood, ground: &Ground, tones: [Option<Tones>; 2]) -> Picture {
     let (wide, high) = (w as f32, h as f32);
-    let own = wide / (1.0 + OVER);
+    let own = wide / if over { 1.0 + OVER } else { 1.0 };
     let k = (wide / art.0 as f32).max(high / art.1 as f32);
     let (iw, ih) = (art.0 as f32 * k, art.1 as f32 * k);
     // The champion stands in the middle of the art, so that goes in the middle of what's seen at rest.
@@ -110,47 +347,109 @@ pub fn portrait(art: (u32, u32, &[u8]), w: u32, h: u32, left: bool, mood: Mood, 
         let x = x as f32 + 0.5;
         stops(if left { x - (wide - own) } else { own - x } / own, &[(0.0, 1.0), (0.42, 1.0), (0.72, 0.5), (1.0, 0.0)])
     }).collect();
-    let down: Vec<f32> = (0..h).map(|y| stops((y as f32 + 0.5) / high, &[(0.0, 1.0), (0.45, 1.0), (0.80, 0.28), (1.0, 0.06)])).collect();
+    let down: Vec<f32> = (0..h).map(|y| stops((y as f32 + 0.5) / high, &[(0.0, 1.0), (0.45, 1.0), (0.80, 0.28), (1.0, 0.0)])).collect();
     let light = [1.0, 1.4, 1.8][mood.hit.min(2) as usize];
     let seen = if mood.dim { 0.55 } else { 1.0 };
-    if !mood.stunned { return upright(art, w, h, (x0, y0, k), (&side, &down), light, seen, page) }
+    let field = Field::new(ground, tones, w, h);
+    if !mood.stunned { return upright(art, w, h, (x0, y0, k), (&side, &down), light, seen, &field) }
     let (sin, cos) = (TILT * if left { -1.0 } else { 1.0 }).sin_cos();
     let (ax, ay) = (anchor(left).0 * wide, anchor(left).1 * high);
-    let page = page.map(f32::from);
     paint(w, h, |x, y| {
         let a = side[x as usize] * down[y as usize];
         if a < 0.002 { return [0.0; 4] }
         let (dx, dy) = (x - ax, y - ay);
         let c = sample(art, (ax + dx * cos + dy * sin - x0) / k, (ay + dy * cos - dx * sin - y0) / k);
         let c = grey(c, 0.75);
-        let c: [f32; 3] = std::array::from_fn(|i| page[i] + ((c[i] * light).min(255.0) - page[i]) * a * seen);
+        let c: [f32; 3] = std::array::from_fn(|i| { let page = field.at(x as usize, y as usize, i) as f32; page + ((c[i] * light).min(255.0) - page) * a * seen });
         [c[0], c[1], c[2], 255.0]
     })
 }
 
+/// The two nearest pixels to a place, and how far it is to the second, out of 256.
+fn near(at: f32, most: u32) -> (usize, usize, u32) { let at = (at - 0.5).clamp(0.0, most as f32 - 1.0); (at as usize, (at as usize + 1).min(most as usize - 1), (at.fract() * 256.0) as u32) }
+
+/// Two weights that make 256 together, for each of the four pairs of a multiplication.
+// SAFETY: as in `Field::row`.
+fn pair(second: u32) -> __m128i { unsafe { _mm_set1_epi32((256 - second | second << 16) as i32) } }
+
+/// The colour between four pixels, two above and two below: all of its parts together.
+// SAFETY: as in `Field::row`.
+#[inline(always)]
+fn between(p: [[u8; 4]; 4], fx: __m128i, fy: __m128i) -> __m128i {
+    unsafe {
+        let mix = |l: [u8; 4], r: [u8; 4]| {
+            let both = _mm_unpacklo_epi8(_mm_cvtsi32_si128(i32::from_le_bytes(l)), _mm_cvtsi32_si128(i32::from_le_bytes(r)));
+            // Up to 65280, so half of the range comes off to fit 16 bits with a sign. It's added again below.
+            _mm_sub_epi32(_mm_madd_epi16(_mm_unpacklo_epi8(both, _mm_setzero_si128()), fx), _mm_set1_epi32(0x8000))
+        };
+        let both = _mm_or_si128(_mm_and_si128(mix(p[0], p[1]), _mm_set1_epi32(0xffff)), _mm_slli_epi32::<16>(mix(p[2], p[3])));
+        _mm_srli_epi32::<16>(_mm_add_epi32(_mm_madd_epi16(both, fy), _mm_set1_epi32(0x80_8000)))
+    }
+}
+
+/// A picture in another size and as strong as `seen`, out of 256, the way Rune would draw it. Rune only copies one that has the size it's drawn at.
+pub fn sized((w, h, rgba): (u32, u32, &[u8]), pw: u32, ph: u32, seen: u32) -> Picture {
+    let across: Vec<_> = (0..pw).map(|x| { let (l, r, f) = near((x as f32 + 0.5) * w as f32 / pw as f32, w); (l, r, f, pair(f)) }).collect();
+    let line = w as usize * 4;
+    let mut out = vec![0; (pw * ph * 4) as usize];
+    for (y, to) in out.chunks_exact_mut((pw * 4).max(4) as usize).enumerate() {
+        let (top, low, down) = near((y as f32 + 0.5) * h as f32 / ph as f32, h);
+        let (top, low, fy) = (rgba[top * line..][..line].as_chunks::<4>().0, rgba[low * line..][..line].as_chunks::<4>().0, pair(down));
+        for (p, &(l, r, across, fx)) in to.as_chunks_mut::<4>().0.iter_mut().zip(&across) {
+            let [a, b, c, d] = [u32::from_le_bytes(top[l]), u32::from_le_bytes(top[r]), u32::from_le_bytes(low[l]), u32::from_le_bytes(low[r])];
+            if (a | b | c | d) >> 24 == 0 { continue }
+            let differ = (a ^ b) | (a ^ c) | (a ^ d);
+            // Light has one colour everywhere, and four of the same have nothing between them.
+            let v = if differ == 0 { a } else if differ & 0xff_ffff == 0 {
+                let mix = |l: u32, r: u32| (l >> 24) * (256 - across) + (r >> 24) * across;
+                a & 0xff_ffff | (mix(a, b) * (256 - down) + mix(c, d) * down + 0x8000 >> 16) << 24
+            } else {
+                let mut v = four(between([top[l], top[r], low[l], low[r]], fx, fy));
+                // What can be seen through counts for less.
+                if differ >> 24 != 0 {
+                    let part = |across: u32, down: u32, p: u32| (across * down >> 4) * (p >> 24);
+                    let (pa, pb, pc, pd) = (part(256 - across, 256 - down, a), part(across, 256 - down, b), part(256 - across, down, c), part(across, down, d));
+                    let sum = (pa + pb + pc + pd).max(1);
+                    let of = |by: u32| ((pa * (a >> by & 255) + pb * (b >> by & 255) + pc * (c >> by & 255) + pd * (d >> by & 255) + sum / 2) / sum) as u8;
+                    (v[0], v[1], v[2]) = (of(0), of(8), of(16));
+                }
+                u32::from_le_bytes(v)
+            };
+            *p = (v & 0xff_ffff | ((v >> 24) * seen + 128 >> 8) << 24).to_le_bytes();
+        }
+    }
+    Picture { w: pw, h: ph, rgba: out }
+}
+
 /// The same for one that doesn't tilt, which is nearly every one: in whole numbers, as it's made while the lane plays.
 /// `place` is where the art starts and how much larger it's drawn; `ends` how much of it is seen across and down.
-fn upright(art: (u32, u32, &[u8]), w: u32, h: u32, place: (f32, f32, f32), ends: (&[f32], &[f32]), light: f32, seen: f32, page: [u8; 3]) -> Picture {
+#[allow(clippy::too_many_arguments)]
+fn upright(art: (u32, u32, &[u8]), w: u32, h: u32, place: (f32, f32, f32), ends: (&[f32], &[f32]), light: f32, seen: f32, field: &Field) -> Picture {
     let (x0, y0, k) = place;
-    // The two nearest pixels and how far it is to the second, out of 256.
-    let near = |at: f32, most: u32| { let at = (at - 0.5).clamp(0.0, most as f32 - 1.0); (at as usize, (at as usize + 1).min(most as usize - 1), (at.fract() * 256.0) as u32) };
-    let across: Vec<_> = (0..w).map(|x| { let (a, b, f) = near((x as f32 + 0.5 - x0) / k, art.0); (a * 4, b * 4, f) }).collect();
-    let (light, line) = ((light * 256.0) as u32, art.0 as usize * 4);
+    let across: Vec<_> = (0..w).map(|x| { let (a, b, f) = near((x as f32 + 0.5 - x0) / k, art.0); (a, b, pair(f)) }).collect();
+    let line = art.0 as usize * 4;
+    // SAFETY: as in `Field::row`, here and below.
+    let (light, zero) = unsafe { (_mm_set1_epi32((light * 256.0) as i32), _mm_setzero_si128()) };
     let mut rgba = vec![0; (w * h * 4) as usize];
     for (y, out) in rgba.chunks_exact_mut((w * 4).max(4) as usize).enumerate() {
         let (top, low, fy) = near((y as f32 + 0.5 - y0) / k, art.1);
-        let (top, low) = (&art.2[top * line..][..line], &art.2[low * line..][..line]);
-        for ((p, &(l, r, fx)), side) in out.chunks_exact_mut(4).zip(&across).zip(ends.0) {
+        let (top, low) = (art.2[top * line..][..line].as_chunks::<4>().0, art.2[low * line..][..line].as_chunks::<4>().0);
+        let (fy, page) = (pair(fy), field.row(y));
+        for (x, ((p, &(l, r, fx)), side)) in out.chunks_exact_mut(4).zip(&across).zip(ends.0).enumerate() {
             let a = side * ends.1[y];
             if a < 0.002 { continue }
             let a = (a * seen * 256.0) as i32;
-            for c in 0..3 {
-                let mix = |line: &[u8]| line[l + c] as u32 * (256 - fx) + line[r + c] as u32 * fx;
-                let v = (mix(top) * (256 - fy) + mix(low) * fy + 0x8000) >> 16;
-                let (v, page) = ((v * light >> 8).min(255) as i32, page[c] as i32);
-                p[c] = (page + ((v - page) * a + 128 >> 8)) as u8;
-            }
-            p[3] = 255;
+            let v = between([top[l], top[r], low[l], low[r]], fx, fy);
+            let mixed = unsafe {
+                let v = _mm_srli_epi32::<8>(_mm_madd_epi16(v, light));
+                let v = _mm_unpacklo_epi16(_mm_min_epi16(_mm_packs_epi32(v, v), _mm_set1_epi16(255)), zero);
+                if a == 256 { v } else {
+                    let page = _mm_min_epi16(_mm_max_epi16(page(x), zero), _mm_set1_epi32(255));
+                    _mm_add_epi32(page, _mm_srai_epi32::<8>(_mm_add_epi32(_mm_madd_epi16(_mm_sub_epi16(v, page), _mm_set1_epi32(a)), _mm_set1_epi32(128))))
+                }
+            };
+            let [r, g, b, _] = four(mixed);
+            p.copy_from_slice(&[r, g, b, 255]);
         }
     }
     Picture { w, h, rgba }
@@ -172,6 +471,9 @@ pub fn light(l: &crate::power::Light, w: u32, h: u32, line: f32, fade: bool, col
     let mid = high / 2.0;
     paint(w, h, |x, y| {
         let (at, slope, c, end) = across[x as usize];
+        // Most of it is empty: everything there is lies between the line and the middle, or on one of them.
+        let reach = ((half + 0.5) * slope).max(line * 0.27 + 0.5) + 0.5;
+        if y < at.min(mid) - reach || y > at.max(mid) + reach { return [c[0], c[1], c[2], 0.0] }
         let stroke = (half + 0.5 - (y - at).abs() / slope).clamp(0.0, 1.0);
         // Its edge at the middle and at the line is soft too.
         let inside = ((y - at.min(mid) + 0.5).clamp(0.0, 1.0) * (at.max(mid) - y + 0.5).clamp(0.0, 1.0)).min(1.0);
@@ -240,19 +542,21 @@ pub fn ground(side: Side, bad: bool) -> Picture {
 mod tests {
     use super::*;
 
+    fn on(page: u8, w: u32, h: u32) -> Ground { Ground { page: [page, 18, 20], w, h, x: 0, lit: [0; 2] } }
+
     fn alpha(p: &Picture, x: u32, y: u32) -> u8 { p.rgba[((y * p.w + x) * 4 + 3) as usize] }
 
     #[test]
     fn a_portrait_runs_out_towards_the_other_one_and_has_no_edge() {
         let art = vec![200u8; 64 * 36 * 4];
         for left in [true, false] {
-            let p = portrait((64, 36, &art), 130, 90, left, PLAIN, [16, 18, 20]);
+            let p = portrait((64, 36, &art), 130, 90, left, true, PLAIN, &on(16, 130, 90), [None; 2]);
             let (outer, inner) = if left { (0, 128) } else { (129, 1) };
             let red = |x: usize, y: usize| p.rgba[(y * 130 + x) * 4];
             assert_eq!((red(outer, 5), red(65, 5)), (200, 200));
             assert!(red(inner, 5) < 22 && red(outer, 89) < 32, "it ends in the page's own colour");
             assert!(p.rgba.chunks(4).all(|c| c[3] == 255 || c[3] == 0), "solid, or it's slow to draw");
-            let hit = portrait((64, 36, &art), 130, 90, left, Mood { stunned: true, dim: false, hit: 1 }, [16, 18, 20]);
+            let hit = portrait((64, 36, &art), 130, 90, left, true, Mood { stunned: true, dim: false, hit: 1 }, &on(16, 130, 90), [None; 2]);
             assert_eq!(hit.rgba[(5 * 130 + 65) * 4], 210);
         }
     }
@@ -263,7 +567,7 @@ mod tests {
         let art: Vec<u8> = (0..64 * 36).flat_map(|i| [(i % 64 * 4) as u8, (i / 64 * 7) as u8, (i % 7 * 30) as u8, 255]).collect();
         let (w, h, k, x0, y0) = (100, 80, 2.3, -11.0, -1.7);
         let (side, down) = (vec![0.7; w as usize], vec![0.9; h as usize]);
-        let p = upright((64, 36, &art), w, h, (x0, y0, k), (&side, &down), 1.4, 0.55, [16, 18, 20]);
+        let p = upright((64, 36, &art), w, h, (x0, y0, k), (&side, &down), 1.4, 0.55, &Field::new(&on(16, w, h), [None; 2], w, h));
         for (i, got) in p.rgba.chunks(4).enumerate() {
             let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
             let c = sample((64, 36, &art), (x - x0) / k, (y - y0) / k);
@@ -273,6 +577,41 @@ mod tests {
                 assert!((got[n] as f32 - want).abs() <= 2.5, "{x} {y}: {} for {want}", got[n]);
             }
         }
+    }
+
+    #[test]
+    fn a_picture_in_another_size_looks_like_it_would_drawn_that_large() {
+        // Half of it can't be seen, and what that has for a colour mustn't show at the edge.
+        let art: Vec<u8> = (0..20 * 14).flat_map(|i| if i % 20 < 10 { [(i % 20 * 20) as u8, (i / 20 * 15) as u8, 200, 255] } else { [255, 0, 0, (i % 3 * 60) as u8] }).collect();
+        for (w, h, a) in [(11, 9, 1.0), (47, 31, 0.5), (20, 14, 1.0)] {
+            let p = sized((20, 14, &art), w, h, (a * 256.0) as u32);
+            for (i, got) in p.rgba.chunks(4).enumerate() {
+                let (x, y) = (((i as u32 % w) as f32 + 0.5) * 20.0 / w as f32 - 0.5, ((i as u32 / w) as f32 + 0.5) * 14.0 / h as f32 - 0.5);
+                let (x, y) = (x.clamp(0.0, 19.0), y.clamp(0.0, 13.0));
+                let mut want = [0.0; 4];
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let part = if dx == 1 { x.fract() } else { 1.0 - x.fract() } * if dy == 1 { y.fract() } else { 1.0 - y.fract() };
+                    let from = &art[((y as usize + dy).min(13) * 20 + (x as usize + dx).min(19)) * 4..][..4];
+                    for c in 0..4 { want[c] += part * from[3] as f32 / 255.0 * if c < 3 { from[c] as f32 } else { 255.0 } }
+                }
+                // As it's seen: each colour as strong as its alpha.
+                for c in 0..3 { assert!((got[c] as f32 * got[3] as f32 / 255.0 - want[c] * a).abs() < 3.0, "{w} {i} {c}: {got:?} for {want:?}") }
+                assert!((got[3] as f32 - want[3] * a).abs() < 2.0, "{w} {i}: {got:?} for {want:?}");
+            }
+        }
+        assert_eq!(sized((20, 14, &art), 20, 14, 256).rgba.chunks(4).filter(|p| p[3] > 0).collect::<Vec<_>>(), art.chunks(4).filter(|p| p[3] > 0).collect::<Vec<_>>());
+        // Light keeps its colour, and only how strong it is lies in between.
+        let light = [[255, 96, 80, 0], [255, 96, 80, 200], [255, 96, 80, 100], [255, 96, 80, 100]].concat();
+        assert_eq!(sized((2, 2, &light), 1, 1, 128).rgba, [255, 96, 80, 50]);
+    }
+
+    #[test]
+    fn a_picture_that_stays_as_it_is_is_made_once() {
+        let (mut all, mut made) = (Laid::default(), 0);
+        let mut draw = |keys: &[u64]| { all.turn(); for &key in keys { all.get((key, 1, 1, 256), || { made += 1; Some(Picture { w: 1, h: 1, rgba: vec![0; 4] }) }); } (made, all.now.len()) };
+        assert_eq!(draw(&[1, 2, 1]), (2, 2));
+        assert_eq!(draw(&[2, 3]), (3, 2), "2 is still there");
+        assert_eq!(draw(&[1]), (4, 1), "1 went with the drawing it wasn't in");
     }
 
     #[test]
@@ -289,11 +628,98 @@ mod tests {
     #[test]
     fn portraits_stay_under_their_limit_and_the_longest_unused_goes_first() {
         let mut all = Looks::default();
-        let look = |champion| Look::Portrait { champion, left: true, w: MOST / 4000, h: 1000, mood: PLAIN, page: [0; 3] };
+        let look = |champion| Look::Portrait { skin: champion, left: true, over: true, w: MOST / 4000, h: 1000, mood: PLAIN, ground: on(0, 1, 1) };
         let mut made = 0;
         let mut get = |c| { all.get(look(c), || { made += 1; Some(Picture { w: 1, h: 1, rgba: vec![0; 4] }) }); };
         for c in [1, 2, 3, 4, 1, 5, 1, 2] { get(c) }
         assert_eq!(made, 6, "1 was still in use when 5 came, and 2 had gone");
+    }
+
+    #[test]
+    fn a_portrait_ends_in_the_light_it_throws() {
+        let art = vec![200u8; 64 * 36 * 4];
+        let red: Tones = [[220.0, 40.0, 40.0]; 6];
+        for tones in [[Some(red), None], [Some(red), Some([[40.0, 40.0, 220.0]; 6])]] {
+            let g = Ground { lit: tones.map(|t| t.is_some() as i64), ..on(16, 1000, 430) };
+            let page = glow(&g, tones);
+            let p = portrait((64, 36, &art), 370, 300, true, false, PLAIN, &g, tones);
+            let (at, under) = (|x: u32, y: u32, c: u32| (p.rgba[((y * 370 + x) * 4 + c) as usize] as i32, alpha(&p, x, y)), |x: u32, y: u32, c: u32| page.rgba[((y * 1000 + x) * 4 + c) as usize] as i32);
+            for y in [0, 150, 299] { for c in 0..3 { let (got, a) = at(366, y, c); assert!(a == 0 || (got - under(366, y, c)).abs() <= 3, "{y} {c}: {got} on {}", under(366, y, c)) } }
+            assert!(under(10, 10, 0) > 90 && under(10, 10, 0) < 110 && under(10, 429, 0) <= 18, "it starts strong and is gone at the bottom");
+            assert!(page.rgba.chunks(4).all(|c| c[3] == 255), "solid, or it's slow to draw");
+        }
+    }
+
+    #[test]
+    fn a_row_of_the_light_is_the_same_as_each_of_its_pixels() {
+        let tones = [Some([[255.0, 0.0, 90.0]; 6]), Some([[0.0, 255.0, 30.0], [9.0; 3], [255.0; 3], [0.0; 3], [80.0, 200.0, 10.0], [70.0; 3]])];
+        for page in [0, 16, 255] {
+            for tones in [tones, [tones[0], None]] {
+                let f = Field::new(&on(page, 97, 61), tones, 97, 61);
+                for y in 0..61 { let row = f.row(y); for x in 0..97 { assert_eq!(four(row(x))[..3], std::array::from_fn::<u8, 3, _>(|c| f.at(x, y, c) as u8), "{x} {y}") } }
+            }
+        }
+    }
+
+    #[test]
+    fn the_light_has_the_arts_colours() {
+        let art: Vec<u8> = (0..60 * 60).flat_map(|i| if i < 60 * 30 { [150, 90, 60, 255] } else { [30, 60, 120, 255] }).collect();
+        let t = tones((60, 60, &art));
+        assert!(t[0][0] > 150.0 && t[0][2] < 60.0, "stronger than it is: {:?}", t[0]);
+        assert!(t[5][2] > t[5][0] * 4.0);
+    }
+
+    #[test]
+    fn a_poster_runs_out_into_its_card() {
+        let art = vec![200u8; 64 * 36 * 4];
+        for cut in [Cut::Tile, Cut::Low, Cut::Strip] {
+            let p = poster((64, 36, &art), 200, 136, cut, [27, 29, 33], &[]);
+            let at = |x: u32, y: u32| (p.rgba[((y * 200 + x) * 4) as usize], alpha(&p, x, y));
+            if cut == Cut::Strip { assert!(at(1, 60).0 < 32 && at(198, 60).0 > 110) } else { assert!(at(100, 5) == (200, 255) && at(100, 134).0 < if cut == Cut::Low { 80 } else { 40 }) }
+        }
+    }
+
+    #[test]
+    fn a_posters_foot_has_its_own_light_and_the_art_doesnt() {
+        let red = Lamp { at: (100, 136), reach: (200, 95), colour: [255, 40, 40], seep: 200 };
+        let [plain, lit] = [&[][..], &[red]].map(|l| poster((64, 36, &vec![200u8; 64 * 36 * 4]), 200, 136, Cut::Tile, [27, 29, 33], l));
+        let red = |p: &Picture, y: usize| p.rgba[(y * 200 + 100) * 4] as i32;
+        assert!(red(&lit, 134) > red(&plain, 134) + 30 && red(&lit, 5) == red(&plain, 5));
+        assert!(lit.rgba.chunks(4).all(|c| c[3] == 255), "solid, or it's slow to draw");
+    }
+
+    #[test]
+    fn a_card_is_lit_from_the_left_and_only_what_is_chosen_has_an_edge() {
+        let lamp = Lamp { at: (26, 31), reach: (300, 170), colour: [60, 200, 220], seep: 240 };
+        let blue = |p: &Picture, x: u32, y: u32| p.rgba[((y * 326 + x) * 4 + 2) as usize];
+        let [plain, on] = [None, Some([60, 200, 220])].map(|e| card(326, 62, 430, 14, 1, [27, 29, 33], std::slice::from_ref(&lamp), e));
+        assert!(blue(&plain, 26, 31) > 70 && blue(&plain, 325, 31) <= 34, "it ends in the card's own colour");
+        assert!(blue(&on, 40, 0) > blue(&plain, 40, 0) + 60 && blue(&on, 40, 3) == blue(&plain, 40, 3));
+        assert!(blue(&on, 325, 0) > 55 && blue(&on, 325, 30) <= 34, "the card goes on to the right");
+        assert!(on.rgba.chunks(4).all(|c| c[3] == 255), "solid, or it's slow to draw");
+    }
+
+    #[test]
+    fn a_champions_colour_is_the_strongest_in_the_art_and_never_reads_as_good_or_bad() {
+        let of = |parts: &[([u8; 3], usize)]| accent((40, 40, &parts.iter().flat_map(|&(c, n)| [c[0], c[1], c[2], 255].repeat(n * 40)).collect::<Vec<_>>()));
+        assert_eq!(of(&[([90, 95, 92], 40)]), None, "all grey");
+        let (chroma, hue) = of(&[([60, 60, 64], 30), ([40, 90, 230], 10)]).unwrap();
+        assert!((250.0..280.0).contains(&hue) && chroma <= 0.125, "{hue}");
+        assert!((250.0..280.0).contains(&of(&[([220, 170, 140], 30), ([40, 90, 230], 10)]).unwrap().1), "skin counts for little");
+        assert_eq!((steer(10.0), steer(50.0), steer(150.0), steer(177.0), steer(300.0)), (2.0, 54.0, 126.0, 178.0, 300.0));
+    }
+
+    #[test]
+    fn a_very_small_page_has_its_champion_on_the_right() {
+        let p = poster((64, 36, &vec![200u8; 64 * 36 * 4]), 200, 72, Cut::Mini, [27, 29, 33], &[]);
+        assert_eq!((alpha(&p, 10, 5), p.rgba[(5 * 200 + 160) * 4], alpha(&p, 160, 71) < 255 || p.rgba[(71 * 200 + 160) * 4] < 32), (0, 200, true));
+    }
+
+    #[test]
+    fn there_is_one_light_at_a_time() {
+        let mut all = Looks::default();
+        for w in 1..5 { all.get(Look::Glow(on(0, w, 1)), || Some(Picture { w: 1, h: 1, rgba: vec![0; 4] })); }
+        assert_eq!(all.0.len(), 1);
     }
 
     #[test]

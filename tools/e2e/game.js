@@ -12,7 +12,7 @@ t.run(async()=>{
   const see=async(name,bg,f,ms=8000)=>{const file=path.join(out,`game-${name}.png`),from=Date.now();let l;do{await sleep(300);l=marks(await stage('shot',file,...(bg?[bg]:[])))}while(!f(l)&&Date.now()-from<ms);console.log('picture:',file,l.length,'marks');return l};
   check('a stand-in game opens',await stage('open',1920,1080)=='ok');
   // The first screen offers to take League out of full screen.
-  start([]);await until(s=>s.clients==1);await sleep(500);await stage('shot',path.join(out,'game-full-screen.png'));await stage('click',567,225);for(let i=0;i<40&&mode()!='2';i++)await sleep(50);
+  start([]);await until(s=>s.clients==1);await sleep(2500);/* the profile and art push the button down once they're there */await stage('shot',path.join(out,'game-full-screen.png'));await stage('click',886,292);for(let i=0;i<40&&mode()!='2';i++)await sleep(50);
   check('Use Borderless changes League\'s setting',mode()=='2',mode());await stage('shot',path.join(out,'game-switched.png'));t.stop();cfg(0);
   start();await until(s=>s.clients==1);
   await step('ten');await step('select?pos=middle');await until(s=>s.clients==1);let order=[];for(let i=0;i<40;i++){order=await stage('order');if(order[0]=='RuneWindow')break;await sleep(100)};
@@ -24,15 +24,16 @@ t.run(async()=>{
   cfg(2);l=await see('loading',back('loading'),l=>l.length>=5,12000);check('loading screen: marks once it is Borderless',l.length>=5,l);
   check('they are inside the game',l.every(w=>w.x>=0&&w.y>=0&&w.x+w.w<=1920&&w.y+w.h<=1080),l);
   // Told apart by place, not by number: the loading screen's ten can still be up for a moment. While playing nothing is in
-  // the middle, and with Tab only the tall column of gold leads is.
-  const middle=l=>l.filter(w=>w.y>100&&w.y<880),hud=l=>l.length>=2&&!middle(l).length,board=l=>middle(l).length==1&&middle(l)[0].h>300;
-  await step('start');l=await see('playing',null,hud);check('playing: marks, and the loading screen\'s are gone',hud(l),l);
+  // the middle, a jungler's objective timers are a short strip at the top, and with Tab the tall column of gold leads and your minions are in the middle.
+  const strip=l=>l.filter(w=>w.y<60&&w.w>=150&&w.h<40),middle=l=>l.filter(w=>w.y>100&&w.y<880),hud=l=>l.length>=3&&strip(l).length==1&&!middle(l).length,board=l=>middle(l).length==2&&middle(l).some(w=>w.h>300)&&middle(l).some(w=>w.h<40&&w.x<800)/* minions, once they've been counted twice */;
+  await step('start?lane=jungle');l=await see('playing',null,hud);check('playing: marks, and the loading screen\'s are gone',hud(l),l);
+  check('the objective timers sit under the score',strip(l).length==1&&strip(l)[0].y>=34&&strip(l)[0].x>1492&&strip(l)[0].x+strip(l)[0].w<=1767,strip(l));
   await stage('title','Tab');l=await see('tab',back('tab'),board);check('Tab brings the scoreboard marks',board(l),l);
   await stage('title','');l=await see('after-tab',null,hud);check('and they go with it',hud(l),l);
   start([]);let p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('opened during the game',p.length==1&&p[0].mode=='--open',p);
   l=await see('with-window',null,l=>l.length>=1);check('the marks stay while the window is open',l.length>=1,l);
   await step('over');l=await see('game-over',null,l=>!l.length,5000);check('the game is over: no marks left',!l.length,l);
   // The sliders at the top, then the red button at the bottom left of Settings.
-  await step('lobby');await sleep(1500);await stage('click',490,32);await sleep(1500);await stage('shot',path.join(out,'game-settings.png'));
-  p=ps();check('Settings is open, hexlite runs',p.length==1,p);await stage('click',98,698);p=await untilPs(p=>!p.length);check('Quit ends it, tray and all',!p.length,p);
+  await step('lobby');await sleep(1500);await stage('click',820,26);await sleep(1500);await stage('shot',path.join(out,'game-settings.png'));
+  p=ps();check('Settings is open, hexlite runs',p.length==1,p);await stage('click',110,821);p=await untilPs(p=>!p.length);check('Quit ends it, tray and all',!p.length,p);
 });

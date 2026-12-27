@@ -9,7 +9,7 @@
 /// What to do: pure rules and tables, no network and no window.
 mod advice { pub mod cards; pub mod counter; pub mod draft; pub mod duels; pub mod farm; pub mod history; pub mod matchup; pub mod picks; pub mod play; pub mod pool; pub mod power; pub mod styles; }
 /// The outside: the League client, OP.GG, Riot's game data, and what is saved of them.
-mod league { pub mod cache; pub mod lcu; pub mod opgg; pub mod players; pub mod riot; pub mod statics; pub mod words; }
+mod league { pub mod cache; pub mod lcu; pub mod me; pub mod opgg; pub mod players; pub mod riot; pub mod statics; pub mod words; }
 /// The marks over the game.
 mod game { pub mod hud; pub mod live; pub mod overlay; pub mod panel; }
 mod engine;
@@ -21,7 +21,7 @@ mod win;
 
 use advice::{cards, counter, draft, duels, farm, history, matchup, picks, play, pool, power, styles};
 use game::{hud, live, overlay, panel};
-use league::{cache, lcu, opgg, players, riot, statics, words};
+use league::{cache, lcu, me, opgg, players, riot, statics, words};
 
 use engine::{Engine, Phase, Settings};
 use rune::{Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
@@ -73,7 +73,7 @@ fn watcher() {
     let mine = if settings.popup { Settings { runes: false, items: false, spells: false, popup: true, ..settings } } else { settings };
     Engine::start(mine, true, move |v| {
         report::seen(&v);
-        overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), settings.hud, settings.marks);
+        overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), ui::over(&settings));
         if settings.popup && v.phase == Phase::Select { show.set() }
     });
     let wanted = show.wait();
@@ -100,7 +100,7 @@ fn window() {
             // A window opened during a game stays; one left over from champ select goes.
             if v.phase == Phase::Game && matches!(before, Phase::Select | Phase::Idle) { going.store(true, SeqCst); feed.close() }
             // The tray that shows the marks isn't there while the window is.
-            if !going.load(SeqCst) { let s = Settings::load(); overlay::follow(s.show && v.phase == Phase::Game, v.statics.as_ref(), s.hud, s.marks) }
+            if !going.load(SeqCst) { let s = Settings::load(); overlay::follow(s.show && v.phase == Phase::Game, v.statics.as_ref(), ui::over(&s)) }
             if v.phase == Phase::Select && before != Phase::Select && Settings::load().popup { win::raise() }
             show(v);
         });
@@ -113,7 +113,7 @@ fn window() {
             if let Some(v) = update::check(&web, &statics::dir()) { news.update(move |s, _| s.newer(v)); }
         }); }
     })
-    .on_close(|_, _| if !QUIT.load(SeqCst) { rune::release_instance(); start("--tray") })
+    .on_close(|s, _| { ui::leave(s); if !QUIT.load(SeqCst) { rune::release_instance(); start("--tray") } })
     .run();
 }
 

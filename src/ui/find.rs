@@ -8,7 +8,13 @@ use rune::{El, col, row};
 
 pub fn view(s: &State, st: &Statics, room: Room, width: f32) -> El {
     let typed = s.find.as_deref().unwrap_or("");
-    col().w_full().gap(14.0).child(row().w_full().pr(s.buttons.get()).gap(10.0).items_center().child(back_button(State::back)).child(row().grow(1.0).min_w(0.0).child(search(Some(typed), false)))).child(champions(s, st, room, width))
+    col().w_full().gap(14.0).child(row().w_full().pr(s.buttons.get()).gap(10.0).items_center().child(back_button(State::back)).child(row().grow(1.0).min_w(0.0).child(search(Some(typed))))).child(champions(s, st, room, width))
+}
+
+/// The common champion that wins most in the lane listed here, to stand at the top while nobody's known.
+pub fn strongest(s: &State) -> i64 {
+    let (Some(st), Some(lanes), Some(lane)) = (s.view.statics.as_deref(), s.view.lanes.as_deref(), draft::lane(s.find_lane)) else { return 0 };
+    list(st, Some(lanes), s.find_lane, "").into_iter().find(|&c| lanes.share(c, lane) > 0.025).unwrap_or(0)
 }
 
 /// A lane's champions, or those that fit what's typed.
@@ -21,7 +27,7 @@ pub fn champions(s: &State, st: &Statics, room: Room, width: f32) -> El {
     let cells = list.iter().map(|&c| {
         let won = win(c);
         let face = match won { Some((_, games)) => bare(s, c, 58.0).help_row(format!("{} games", thousands(games))), None => face(s, c, 58.0) };
-        let e = button(col(), format!("find-{c}"), st.champion(c)).w_full().py(4.0).gap(3.0).radius(8.0).items_center().hover_fill(card()).on_press(move |s: &mut State| s.open(c))
+        let e = button(col(), format!("find-{c}"), st.champion(c)).w_full().py(4.0).gap(3.0).radius(PRESS).items_center().hover_fill(card()).on_press(move |s: &mut State| s.open(c))
             .child(face).child(label(st.champion(c), 13.0, 400.0, ink()).max_lines(1));
         match won { Some((w, _)) => e.child(label(format!("{:.1}%", w * 100.0), 13.0, 400.0, dim())), None => e }
     }).collect::<Vec<_>>();
@@ -31,7 +37,7 @@ pub fn champions(s: &State, st: &Statics, room: Room, width: f32) -> El {
         if !s.view.ready.is_empty() {
             let mut yours: Vec<i64> = vec![];
             for r in s.view.ready.iter() { if !yours.contains(&r.0) { yours.push(r.0) } }
-            page = page.child(row().w_full().items_center().gap(8.0).child(title("You play").mr(4.0)).children(yours.into_iter().take(if room == Room::Small { 8 } else { 10 }).map(|c| button(row(), format!("mine-{c}"), st.champion(c)).radius(7.0).hover_brightness(1.2).on_press(move |s: &mut State| s.open(c)).child(face(s, c, 38.0))).collect::<Vec<_>>()));
+            page = page.child(row().w_full().items_center().gap(8.0).child(title("You play").mr(4.0)).children(yours.into_iter().take(if room == Room::Small { 8 } else { 10 }).map(|c| button(row(), format!("mine-{c}"), st.champion(c)).radius(9.0).hover_brightness(1.2).on_press(move |s: &mut State| s.open(c)).child(face(s, c, 38.0))).collect::<Vec<_>>()));
         }
     }
     if cells.is_empty() { return page.child(label("No champion by that name", 14.0, 400.0, dim())) }
@@ -72,5 +78,9 @@ mod tests {
         let mut lanes = Lanes::default();
         for (c, games, wins) in [(103, 1000, 510), (1, 900, 480), (266, 2, 2)] { lanes.0.insert(c, [(0, 0), (games, wins), (0, 0), (0, 0), (0, 0)]); }
         assert_eq!(list(&st, Some(&lanes), "mid", ""), [1, 103], "by games won, without the odd ones");
+        let mut s = State::new();
+        assert_eq!(strongest(&s), 0);
+        (s.view.statics, s.view.lanes) = (Some(std::sync::Arc::new(st)), Some(std::sync::Arc::new(lanes)));
+        assert_eq!(strongest(&s), 1);
     }
 }

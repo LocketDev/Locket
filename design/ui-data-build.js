@@ -1,4 +1,7 @@
-// node design/ui-data-build.js: makes ui-data.js from what hexlite saved on this PC (OP.GG and Riot, no player data).
+// node design/ui-data-build.js: makes ui-data.js from what hexlite saved on this PC (OP.GG and Riot, no player data), and asks OP.GG for the rest of LANES.
+(async () => {
+// The example players of the other lanes: five champions each, all into the same opponent. Lux is what a mid player falls back on as support.
+const LANES = { top: [[164, 887, 266, 516, 24], 58], jungle: [[876, 141, 254, 120, 59], 64], adc: [[222, 145, 18, 360, 498], 51], support: [[412, 111, 267, 117, 555, 99], 89] };
 const fs = require('fs'), path = require('path'), home = path.join(process.env.LOCALAPPDATA, 'hexlite'), patch = fs.readFileSync(path.join(home, 'patch.txt'), 'utf8').trim();
 const riot = n => JSON.parse(fs.readFileSync(path.join(home, patch, n + '.json'), 'utf8')), saved = f => fs.readFileSync(path.join(home, 'builds', f), 'utf8').replace(/^.*\n/, ''), files = fs.readdirSync(path.join(home, 'builds'));
 const champs = {}, items = {}, runes = {}, trees = {};
@@ -10,16 +13,42 @@ for (const f of files) {
   ((guides[m[1]] ??= { lane: m[2], into: {} }).into)[m[3]] = { tip, pages: JSON.parse(pages), slots: s, boots };
 }
 for (const c in guides) { const f = `vs-${c}-${guides[c].lane}.txt`; if (files.includes(f)) guides[c].vs = JSON.parse(saved(f)) }
+// What isn't saved is asked for once and kept in target/x, one question at a time.
+const kept = path.join(__dirname, '../target/x/ui-data-' + patch), builds = {}; fs.mkdirSync(kept, { recursive: true });
+const once = async (name, get) => { const f = path.join(kept, name); if (!fs.existsSync(f)) { fs.writeFileSync(f, await get()); await new Promise(r => setTimeout(r, 400)) } return fs.readFileSync(f, 'utf8') };
+const opgg = async (tool, args) => {
+  const r = await fetch('https://mcp-api.op.gg/mcp', { method: 'POST', headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } }) });
+  const v = await r.json(), t = v.result?.content?.[0]?.text; if (!t || v.result.isError) throw Error(`${r.status} ${JSON.stringify(args)} ${t || JSON.stringify(v)}`.slice(0, 400)); return t;
+};
+const key = c => champs[c][0].replace(/['.’]/g, '').split(/[^A-Za-z0-9]+/).filter(Boolean).join('_').toUpperCase();
+// The two ways to play Kayn (src/advice/styles.rs, KNOWN).
+const STYLES = { 141: [['Blue', [8128, 9923, 8112], [3158], [6699, 6697, 6696, 3814, 6694, 6695, 3142, 2520, 3179, 3026]], ['Red', [8010], [3047, 3111], [6692, 3071, 6333, 3161, 3065, 2517, 3053, 3742, 3026]]] };
+for (const [lane, [mine, foe]] of Object.entries(LANES)) for (const c of mine) {
+  const d = JSON.parse(await once(`guide-${c}-${lane}-${foe}.json`, () => opgg('lol_get_lane_matchup_guide', { my_champion: key(c), opponent_champion: key(foe), position: lane }))).data;
+  const slots = [...d.single_items].sort((a, b) => a.depth - b.depth).map(s => s.items.map(i => [i.ids[0], i.play]).sort((a, b) => b[1] - a[1])), pages = [];
+  for (const r of [...d.runes].sort((a, b) => b.play - a.play)) if ((!pages.length || r.play >= 100) && pages.length < 3 && r.primary_rune_ids.length == 4 && !pages.some(o => o[2][0] == r.primary_rune_ids[0] && o[1] == r.secondary_page_id)) pages.push([r.primary_page_id, r.secondary_page_id, r.primary_rune_ids, r.secondary_rune_ids, r.stat_mod_ids, r.play, r.win]);
+  const boots = d.boots.map(b => [b.ids[0], b.play, b.pick_rate]).filter(b => all[b[0]]?.tags.includes('Boots')), g = guides[c] ??= { lane, into: {} };
+  g.into[foe] = { tip: d.opponent_champion_tip || '', pages, slots: slots.map(s => s.slice(0, 4)), boots: boots.filter(b => b[2] > .02).slice(0, 3) };
+  g.vs = d.counters.map(x => [x.champion_id, x.play, x.win]);
+  if (STYLES[c]) g.styles = STYLES[c].map(([name, keys, shoes, own]) => ({ name, page: keys.map(k => pages.find(p => p[2][0] == k)).find(Boolean), slots: slots.map(s => s.filter(x => own.includes(x[0])).slice(0, 4)), boots: boots.filter(b => shoes.includes(b[0])).slice(0, 2) })).sort((a, b) => (b.page?.[5] || 0) - (a.page?.[5] || 0));
+  for (const s of [g.into[foe], ...g.styles || []]) [...s.slots.flat(), ...s.boots].forEach(x => used.add(x[0]));
+  const w = '.{ids[],play}', i = '_items[].{ids[],play}';
+  builds[c] = await once(`build-${c}-${lane}.txt`, () => opgg('lol_get_champion_analysis', { game_mode: 'ranked', champion: key(c), position: lane, tier: 'emerald_plus', desired_output_fields: ['champion', 'position', 'data.runes.{primary_page_id,primary_rune_ids[],secondary_page_id,secondary_rune_ids[],stat_mod_ids[],play,win}', 'data.summoner_spells' + w, 'data.starter_items' + w, 'data.boots' + w, 'data.core_items' + w, 'data.fourth' + i, 'data.fifth' + i, 'data.sixth' + i, 'data.skills.{order[],play}'] }));
+}
+// The abilities' names and icons.
+await Promise.all(Object.keys(guides).map(c => once(champs[c][1] + '.json', async () => (await fetch(`https://ddragon.leagueoflegends.com/cdn/${patch}/data/en_US/champion/${champs[c][1]}.json`)).text())));
+// What the best players farm, where that's a fair measure (src/advice/farm.rs).
+const best = {}, farm = JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/farm.json'), 'utf8')); for (const c in guides) if (guides[c].lane != 'support' && farm[c]?.[0] >= 4) best[c] = farm[c][0];
 // The usual start, spells and skill order.
 for (const c in guides) {
-  const t = saved(`ranked-${c}-${guides[c].lane}-emerald_plus.txt`), a = t.slice(t.indexOf('LolGetChampionAnalysis("')), lists = [...a.matchAll(/CoreItems\((\[[\d,]+\])/g)].map(m => JSON.parse(m[1]));
-  guides[c].start = lists[2]; guides[c].spells = lists.at(-1); guides[c].skills = JSON.parse(a.match(/Skills\((\[[^\]]+\])/)[1]); lists[2].forEach(i => used.add(i));
-  const f = path.join(home, patch, 'champion', champs[c][1] + '.json'); if (fs.existsSync(f)) { const d = Object.values(JSON.parse(fs.readFileSync(f, 'utf8')).data)[0]; guides[c].icons = d.spells.map(s => [s.name, s.image.full]) }
+  const t = builds[c] || saved(`ranked-${c}-${guides[c].lane}-emerald_plus.txt`), a = t.slice(t.indexOf('LolGetChampionAnalysis("')), lists = [...a.matchAll(/CoreItems\((\[[\d,]+\])/g)].map(m => JSON.parse(m[1]));
+  guides[c].start = guides[c].lane == 'support' ? [3865, 2003] : lists[2]; guides[c].spells = lists.at(-1); guides[c].skills = JSON.parse(a.match(/Skills\((\[[^\]]+\])/)[1]); lists[2].forEach(i => used.add(i));
+  const f = [path.join(home, patch, 'champion'), kept].map(d => path.join(d, champs[c][1] + '.json')).find(fs.existsSync); if (f) { const d = Object.values(JSON.parse(fs.readFileSync(f, 'utf8')).data)[0]; guides[c].icons = d.spells.map(s => [s.name, s.image.full]) }
 }
 // The part to buy on the first trip home: the dearest one.
 const part = i => (all[i].from || []).filter(p => all[p].gold.total >= 700).sort((a, b) => all[b].gold.total - all[a].gold.total)[0];
 // Items for the example scoreboard.
-for (const i of [1054, 1055, 3051, 1001, 2508, 1052, 6692, 3047, 3071, 6699, 3142, 3158, 3006, 6672, 3031, 3134, 1036, 1028, 3067, 3111, 3009, 1037, 3044, 3340, 6610, 3133, 3504, 3114]) if (all[i]) used.add(i);
+for (const i of [1054, 1055, 3051, 1001, 2508, 1052, 6692, 3047, 3071, 6699, 3142, 3158, 3006, 6672, 3031, 3134, 1036, 1028, 3067, 3111, 3009, 1037, 3044, 3340, 6610, 3133, 3504, 3114, 3865, 3869, 3870, 3871, 3877]) if (all[i]) used.add(i);
 for (const i of [...used]) { const p = all[i] && part(i); if (p) used.add(+p) }
 // Riot's words as the app reads them (src/league/words.rs): lines of runs, each run [words, tag] or [words, null].
 // A line is {t: text, r: runs or null when nothing is coloured, s: in the stats, n: an effect's name, a: an active's name}.
@@ -111,4 +140,5 @@ for (const i of used) if (all[i]) {
 const magic = {}; for (const c of Object.values(riot('champion').data)) magic[c.key] = c.info.magic > c.info.attack ? 1 : 0;
 const spells = {}; for (const x of Object.values(riot('summoner').data)) spells[x.key] = [x.name, x.image.full, lines(x.description || '').filter(l => !l.s).map(line), +x.cooldownBurn];
 for (const t of riot('runesReforged')) { trees[t.id] = [t.name, t.icon, t.slots.map(s => s.runes.map(r => r.id))]; for (const r of t.slots.flatMap(s => s.runes)) { const ls = lines(r.longDesc || ''); runes[r.id] = [r.name, r.icon, (ls.length ? ls : lines(r.shortDesc || '')).filter(l => !l.s).map(line)] } }
-fs.writeFileSync(path.join(__dirname, 'ui-data.js'), 'const FLOW=' + JSON.stringify({ patch, champs, items, runes, trees, magic, spells, lanes: JSON.parse(saved('lanes.txt')), guides }) + ';\n');
+fs.writeFileSync(path.join(__dirname, 'ui-data.js'), 'const FLOW=' + JSON.stringify({ patch, champs, items, runes, trees, magic, spells, lanes: JSON.parse(saved('lanes.txt')), best, guides }) + ';\n');
+})();

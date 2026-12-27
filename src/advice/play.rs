@@ -602,6 +602,12 @@ pub fn play(o: &Answer, p: f32, w: f32, edge: f32) -> Vec<Mark> {
     all
 }
 
+/// Whether `b` of the loop looks just as `a` did, so it needn't be drawn. An ability that's on breathes, so then it never does.
+pub fn stands(o: &Answer, a: f32, b: f32, w: f32, edge: f32) -> bool {
+    let now = play(o, b, w, edge);
+    !now.iter().any(|m| matches!(m, Mark::Ready { on: true, .. })) && now == play(o, a, w, edge)
+}
+
 /// The one frame that says most, for when it stands still.
 pub fn still(o: &Answer) -> f32 {
     if o.scene == PLAIN { return match o.theirs.story { "miss" | "take" => 0.27, "used" | "over" => 0.30, "barin" => 0.5, "bar" => 0.55, "stack" => 0.48, _ => 0.40 } }
@@ -633,6 +639,19 @@ mod tests {
     const STAGES: [(f32, f32); 5] = [(422.5, 68.8), (450.7, 73.4), (469.1, 76.4), (493.8, 80.4), (790.1, 118.2)];
 
     fn champion(all: &[Mark], me: Who) -> (f32, f32, f32) { all.iter().find_map(|m| match m { Mark::Champion { who, x, y, a, .. } if *who == me => Some((*x, *y, *a)), _ => None }).unwrap() }
+
+    #[test]
+    fn only_what_moves_is_drawn_again() {
+        let (mut stood, mut all) = (0, 0);
+        for (_, o) in different() { for i in 0..105 {
+            let (a, b) = (i as f32 / 105.6, (i + 1) as f32 / 105.6);
+            let marks = play(&o, b, 469.1, 76.4);
+            all += 1;
+            if stands(&o, a, b, 469.1, 76.4) { stood += 1; assert_eq!(play(&o, a, 469.1, 76.4), marks) }
+            if marks.iter().any(|m| matches!(m, Mark::Ready { on: true, .. } | Mark::Casting { .. })) { assert!(!stands(&o, a, b, 469.1, 76.4)) }
+        } }
+        assert!(stood * 12 > all && stood * 2 < all, "{stood} of {all}");
+    }
 
     #[test]
     fn every_scene_stays_on_the_stage_moves_smoothly_and_loops() {

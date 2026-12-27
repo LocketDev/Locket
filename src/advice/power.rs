@@ -102,6 +102,7 @@ fn words(sides: &[(bool, usize, usize)]) -> (String, Vec<i32>) {
 
 /// The curve as it's drawn. It's made from the same stretches as the sentence, so the two can't disagree, and has no
 /// wiggles: nobody plays half a level differently.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Light {
     /// From 0 at the top to 1 at the bottom. In the middle nobody is ahead.
     pub y: Curve,
