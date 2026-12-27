@@ -35,6 +35,10 @@ pub fn over(s: &Settings) -> crate::overlay::Want { crate::overlay::Want { size:
 
 const RETRY_SECS: [f64; 3] = [5.0, 15.0, 60.0];
 const RETRY_WAKE: WakeKey = WakeKey::new(1);
+/// Every wake looks at all of these, so each has one time of its own: without that they add up.
+const LANE_WAKE: WakeKey = WakeKey::new(2);
+const BEAT_WAKE: WakeKey = WakeKey::new(3);
+const HANG_WAKE: WakeKey = WakeKey::new(4);
 /// What stayed away can be asked for again after this long, if a screen still wants it.
 const AGAIN_SECS: f64 = 60.0;
 /// How many times the lane plays before it stands still.
@@ -262,7 +266,7 @@ impl State {
         let nothing = self.came.is_empty() && (!coming || slow);
         if !nothing {
             let until = *self.waiting.get_or_insert(clock) + if slow { TRICKLE } else { PATIENCE };
-            if coming && clock < until { tx.wake_after(Duration::from_secs_f64(until - clock)); return false }
+            if coming && clock < until { tx.wake_at_key(HANG_WAKE, until); return false }
         }
         self.waiting = None;
         self.slow.store(coming, SeqCst);
@@ -718,7 +722,8 @@ fn play(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     // Where nobody moves the last drawing stays.
     let stands = |from: &f32| same && now.is_some_and(|((me, foe), i)| s.answers(me, foe).get(i).is_some_and(|a| play::stands(a, *from, at, s.stage.get().0, s.stage.get().1)));
     let next = moving.then(|| s.loop_at.filter(stands).unwrap_or(at));
-    if moving { tx.wake_after(std::time::Duration::from_secs_f64(wait)) }
+    // While a moment is going on that says when to look again.
+    if moving && s.beat.is_none() { tx.wake_at_key(LANE_WAKE, clock + if since < 0.0 { -since } else { wait }) } else { tx.cancel_wake(LANE_WAKE) }
     let changed = next != s.loop_at || beat != s.beat;
     s.loop_at = next;
     changed
@@ -731,11 +736,11 @@ fn moment(s: &mut State, clock: f64, tx: &mut Tx) -> Option<(Moment, f32)> {
     let each = FRAMES[(s.zoom.get() > 1.3) as usize];
     let m = s.moment.as_mut().filter(|_| !s.calm.get() && tx.window_visible())?;
     let asked = *m.asked.get_or_insert(clock);
-    if m.what == Moment::Foe && m.began.is_none() && !here && clock < asked + 1.0 { tx.wake_after(Duration::from_secs_f64(asked + 1.0 - clock)); return Some((m.what, 0.0)) }
+    if m.what == Moment::Foe && m.began.is_none() && !here && clock < asked + 1.0 { tx.wake_at_key(BEAT_WAKE, asked + 1.0); return Some((m.what, 0.0)) }
     let since = clock - *m.began.get_or_insert(clock);
     if since >= m.what.takes() { s.moment = None; return None }
     let (at, next) = if m.what == Moment::Lock { locking(since) } else { let step = (since * each).floor(); (step / each, (step + 1.0) / each) };
-    tx.wake_after(Duration::from_secs_f64((next - since).max(0.004)));
+    tx.wake_at_key(BEAT_WAKE, clock + (next - since).max(0.004));
     Some((m.what, at as f32))
 }
 
