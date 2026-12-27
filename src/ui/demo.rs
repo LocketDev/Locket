@@ -11,7 +11,7 @@ use crate::statics::Statics;
 use crate::draft::Lanes;
 use crate::history::Record;
 use crate::lcu::Pick;
-use crate::picks::{Ban, Blind, Choice, Why};
+use crate::picks::{self, Ban, Blind, Choice, Odds, Why};
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("ready", ready),
@@ -36,6 +36,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pick-unknown", pick_unknown),
     ("pick", pick),
     ("pick-maybe", pick_maybe),
+    ("pick-full", pick_full),
+    ("picking", picking),
+    ("pick-drawer", |s| { pick(s); s.drawer = Some(true) }),
+    ("pick-other", |s| { pick(s); (s.sel, s.drawer) = (4, Some(false)) }),
     ("build", build),
     ("build-maybe", build_maybe),
     ("build-first", build_first),
@@ -174,6 +178,24 @@ fn lanes() -> Option<Arc<Lanes>> {
     Some(Arc::new(saved.unwrap_or_else(|| Lanes([(AHRI, 900, 461), (ZED, 800, 392), (YASUO, 900, 447), (KATARINA, 700, 356), (LISSANDRA, 300, 152), (VEX, 300, 157), (XERATH, 300, 153), (VEIGAR, 400, 200), (SYNDRA, 500, 244), (4, 650, 331), (893, 400, 203), (99, 600, 304)].into_iter().map(|(c, n, w)| (c, [(0, 0), (n * 100, w * 100), (0, 0), (0, 0), (0, 0)])).collect()))))
 }
 
+/// Everyone for mid in this draft, with made-up results into the enemy laner (0 is nobody yet).
+fn role(a: &Advice, foe: i64) -> Vec<Odds> {
+    let lanes = lanes().unwrap();
+    let total: i64 = lanes.0.values().map(|l| l[1].0).sum();
+    let all: Vec<i64> = lanes.0.iter().filter(|(c, l)| l[1].0 * 200 >= total && !a.mates.contains(c) && !a.enemies.contains(c)).map(|l| *l.0).collect();
+    let mut tables = a.tables.clone();
+    for c in &a.choices { if let Some(m) = c.0.matchup { tables.entry(c.0.champion).or_default().retain(|t| t.0 != foe); tables.entry(c.0.champion).or_default().push((foe, m.games, m.wins)) } }
+    tables.insert(foe, all.iter().map(|&c| { let n = 420 + c * 37 % 2600; (c, n, n * (455 + c * 7919 % 85) / 1000) }).collect());
+    let chances = if foe > 0 { vec![(foe, 1.0)] } else { a.chances.clone() };
+    picks::odds(&all, &picks::Facing { lane: 1, lanes: &lanes, tables: &tables, laner: (foe > 0).then_some(foe), chances: &chances, foes: &a.enemies, mates: &[], pairs: &Default::default() })
+}
+fn ranked(mut a: Advice, foe: i64) -> Advice {
+    a.odds = role(&a, foe);
+    // With nobody there yours are by how safe they are.
+    if !a.enemies.is_empty() { let at = |c: i64| a.odds.iter().position(|o| o.champion == c); a.choices.sort_by_key(|c| at(c.0.champion)) }
+    a
+}
+
 /// A made-up player.
 fn me() -> crate::me::Me {
     crate::me::Me { name: "Moonpetal".into(), level: 214, icon: 4568, rank: Some(crate::lcu::Rank { tier: "gold", division: "II".into(), points: 64 }), mastery: [(AHRI, 10), (LISSANDRA, 7), (VEX, 6), (VEIGAR, 5)].into(),
@@ -189,7 +211,7 @@ fn you() -> Arc<You> {
 /// Your champions while the enemy is hidden, and what the rest of the team plays.
 fn five() -> Advice {
     let choice = |champion, chance| (Choice { champion, matchup: None, blind: blind(chance, 1.2, vec![ZED, KATARINA]) }, Record::default());
-    Advice { choices: vec![choice(AHRI, 0.05), choice(LISSANDRA, 0.08), choice(VEX, 0.12), choice(VEIGAR, 0.2), choice(XERATH, 0.22)], mates: vec![266, 64, 222, 412], tables: tables(), builds: [(AHRI, Arc::new(ahri_build()))].into(), ..Advice::default() }
+    Advice { choices: vec![choice(AHRI, 0.05), choice(LISSANDRA, 0.08), choice(VEX, 0.12), choice(VEIGAR, 0.2), choice(XERATH, 0.22)], mates: vec![266, 64, 222, 412], seat: 2, tables: tables(), builds: [(AHRI, Arc::new(ahri_build()))].into(), ..Advice::default() }
 }
 
 /// A draft in mid with this advice.
@@ -277,7 +299,7 @@ fn bans_none(s: &mut State) {
 }
 
 fn pick_unknown(s: &mut State) {
-    show(s, mid(p(0, false, "mid"), five()));
+    show(s, mid(p(0, false, "mid"), ranked(five(), 0)));
 }
 
 /// The lane isn't known either, and nothing is saved for the champion on top.
@@ -289,20 +311,35 @@ fn pick(s: &mut State) {
     let row = |champion, games, wins, r| (Choice { champion, matchup: Some(Matchup::new(games, wins, None, None)), blind: None }, r);
     let none = Record::default();
     let choices = vec![row(XERATH, 1335, 713, none), row(AHRI, 4119, 2104, Record { wins: 3, losses: 1 }), row(VEX, 920, 470, none), row(LISSANDRA, 2947, 1494, none), row(VEIGAR, 61, 31, none)];
-    show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), Advice { choices, mates: vec![266, 64, 222, 412], ..against_zed() }) });
+    show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), ranked(Advice { choices, mates: vec![266, 64, 222, 412], seat: 2, ..against_zed() }, ZED)) });
 }
 
 /// Nobody can say yet which of these is in your lane.
 fn unclear(enemies: Vec<i64>, advice: Advice) -> Advice {
-    let mut chances: Vec<(i64, f64)> = enemies.iter().copied().zip(crate::draft::chances(&enemies, 1, &lanes().unwrap())).collect();
+    let lanes = lanes().unwrap();
+    let enemies = crate::draft::seated(&enemies, None, &lanes);
+    let mut chances: Vec<(i64, f64)> = enemies.iter().copied().zip(crate::draft::chances(&enemies, 1, &lanes)).collect();
     chances.sort_by(|a, b| b.1.total_cmp(&a.1));
     Advice { team: counter::team(&enemies), enemies, chances, ..advice }
 }
 
 fn pick_maybe(s: &mut State) {
-    let mut advice = unclear(vec![254, YASUO, 80], five());
-    advice.choices.swap(0, 1);
-    show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), advice) });
+    let advice = unclear(vec![254, YASUO, 80], five());
+    show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), ranked(advice, 0)) });
+}
+
+/// Zed locks in after Darius, Vi, Caitlyn and Nami. How far into it: `HEXLITE_BEAT=0.15`.
+fn picking(s: &mut State) {
+    pick(s);
+    let at = std::env::var("HEXLITE_BEAT").ok().and_then(|t| t.parse().ok()).unwrap_or(0.15);
+    s.was = Rows { theirs: vec![DARIUS, 254, 51, 267], ours: vec![266, 64, AHRI, 222, 412], ring: 0, fresh: vec![ZED] };
+    s.beat = Some((Moment::Pick, at));
+}
+
+/// You pick last, and their whole team is there without anyone knowing who's in your lane.
+fn pick_full(s: &mut State) {
+    let advice = unclear(vec![YASUO, 517, 50, SYNDRA, 3], five());
+    show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), ranked(advice, 0)) });
 }
 
 /// Locked in, and their whole team is there, but it could still be any of them.
@@ -360,7 +397,7 @@ fn support(s: &mut State) { show(s, in_lane("support", 412, thresh_build(), into
 /// Yours are all for mid, and League made you support.
 fn fill_in() -> Advice {
     let choice = |champion, chance, fears| (Choice { champion, matchup: None, blind: blind(chance, 1.2, fears) }, Record::default());
-    Advice { choices: vec![choice(99, 0.05, vec![53, 555]), choice(XERATH, 0.08, vec![53, 111]), choice(16, 0.1, vec![53, 63]), choice(117, 0.12, vec![111, 555]), choice(89, 0.14, vec![25, 117])], filled: true, played: [(99, 12), (XERATH, 60), (16, 0), (117, 0), (89, 0)].into(), mates: vec![266, 64, AHRI, 222], ..Advice::default() }
+    Advice { choices: vec![choice(99, 0.05, vec![53, 555]), choice(XERATH, 0.08, vec![53, 111]), choice(16, 0.1, vec![53, 63]), choice(117, 0.12, vec![111, 555]), choice(89, 0.14, vec![25, 117])], filled: true, played: [(99, 12), (XERATH, 60), (16, 0), (117, 0), (89, 0)].into(), mates: vec![266, 64, AHRI, 222], seat: 4, ..Advice::default() }
 }
 fn autofill(s: &mut State) { show(s, View { position: "support".into(), ..mid(p(0, false, "support"), fill_in()) }) }
 fn autofill_bans(s: &mut State) {

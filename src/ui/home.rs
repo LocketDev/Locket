@@ -53,7 +53,7 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, tall: f32) -> (El, El
         let (foe, lane) = (h.0, at.to_string());
         threat(s, room, foe, format!("You'd win {} of {} games", lane::percent(h.1, h.2), thousands(h.1)), met(s, foe, at), half, format!("hard-{foe}"), format!("{} into {}", st.champion(me), st.champion(foe))).on_press(move |s: &mut State| s.browse(me, &lane, foe))
     }).collect::<Vec<_>>();
-    if few && !hard.is_empty() { page = page.child(group(&format!("Hardest for {}", st.champion(me)), columns(hard, 2, GAP))) }
+    if few && !hard.is_empty() { page = page.child(group("Hardest matchups", columns(hard, 2, GAP))) }
     if !few { page = page.child(group("Last games", col().w_full().gap(GAP).children(v.recent.iter().take(5).map(|g| game(s, room, st, g)).collect::<Vec<_>>()))) }
     if v.ready.is_empty() { page = page.child(find::champions(s, st, room, inner)) }
     if !known { return (top(&say, under, skin), page) }

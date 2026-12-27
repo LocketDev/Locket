@@ -166,6 +166,84 @@ pub fn weighed(champion: i64, chances: &[(i64, f64)], lane: usize, tables: &Tabl
     Some(chances.iter().map(|&(enemy, chance)| chance * into(enemy)).sum::<f64>() + (1.0 - known).max(0.0) * usual)
 }
 
+/// One champion for your lane in this draft: the chance to win, and what speaks for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Odds { pub champion: i64, pub chance: f64, /** Into the enemy laner, once that's clear. */ pub matchup: Option<Matchup>, /** The teammate it goes best with, if that's worth a point or more. */ pub with: Option<With> }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct With { pub ally: i64, pub games: i64, pub wins: i64 }
+
+/// What the draft knows, for ranking every champion of the role against both teams.
+pub struct Facing<'a> {
+    pub lane: usize,
+    pub lanes: &'a Lanes,
+    /// Own tables: a candidate's own where saved, and each possible laner's, turned round.
+    pub tables: &'a Tables,
+    /// The enemy laner, once it's clear.
+    pub laner: Option<i64>,
+    /// Every possible laner with his chance; the known one has 1.
+    pub chances: &'a [(i64, f64)],
+    /// Every locked enemy.
+    pub foes: &'a [i64],
+    /// Locked teammates with their lane.
+    pub mates: &'a [(i64, usize)],
+    /// Each teammate's commonest partners in this lane: (partner, games, wins), the wins the pair's.
+    pub pairs: &'a HashMap<i64, Vec<(i64, i64, i64)>>,
+}
+
+fn logit(p: f64) -> f64 { let p = p.clamp(1e-9, 1.0 - 1e-9); (p / (1.0 - p)).ln() }
+
+/// A champion's rate in a lane, pulled towards even so that small samples don't shout.
+fn smoothed(lanes: &Lanes, champion: i64, lane: usize) -> Option<f64> {
+    let (games, wins) = lanes.0.get(&champion)?[lane];
+    (games > 0).then(|| (wins as f64 + 375.0) / (games as f64 + 750.0))
+}
+
+/// A candidate's games and wins into an enemy: its own table where saved, else the enemy's turned round.
+fn row(tables: &Tables, champion: i64, enemy: i64) -> Option<(i64, i64)> {
+    if let Some(&(_, games, wins)) = tables.get(&champion).and_then(|t| t.iter().find(|x| x.0 == enemy)) { return Some((games, wins)) }
+    tables.get(&enemy).and_then(|t| t.iter().find(|x| x.0 == champion)).map(|&(_, games, wins)| (games, games - wins))
+}
+
+/// Every candidate for the lane, best first, ties by champion id. Under 100 games in the lane gets no Odds.
+pub fn odds(candidates: &[i64], f: &Facing) -> Vec<Odds> {
+    let mut out = Vec::new();
+    for &c in candidates {
+        let Some(mine) = smoothed(f.lanes, c, f.lane) else { continue };
+        if f.lanes.0.get(&c).map_or(0, |l| l[f.lane].0) < 100 { continue }
+        let mut score = logit(mine);
+        // Teammates lift everyone equally, enemies lower everyone equally.
+        for &(t, tl) in f.mates { if let Some(s) = smoothed(f.lanes, t, tl) { score += logit(s) } }
+        for &e in f.foes {
+            let el = if Some(e) == f.laner { Some(f.lane) } else { f.lanes.usual(e, None).map(|u| u.0) };
+            if let Some(s) = el.and_then(|l| smoothed(f.lanes, e, l)) { score -= logit(s) }
+        }
+        // The matchup into each possible laner, weighed by how likely they are.
+        for &(e, chance) in f.chances {
+            if chance <= 0.0 { continue }
+            let Some(theirs) = smoothed(f.lanes, e, f.lane) else { continue };
+            let Some((games, wins)) = row(f.tables, c, e) else { continue };
+            score += chance * (logit(matchup::adjusted(games, wins, Some(mine), Some(theirs))) - logit(matchup::expected(Some(mine), Some(theirs))));
+        }
+        // Its word comes from the same rates as everywhere else.
+        let matchup = f.laner.and_then(|e| row(f.tables, c, e).map(|(games, wins)| Matchup::new(games, wins, f.lanes.win_rate(c, f.lane), f.lanes.win_rate(e, f.lane))));
+        // The teammates it goes best with.
+        let mut with: Option<(f64, With)> = None;
+        for &(t, tl) in f.mates {
+            let Some(rows) = f.pairs.get(&t) else { continue };
+            let Some(&(_, games, wins)) = rows.iter().find(|r| r.0 == c) else { continue };
+            let Some(theirs) = smoothed(f.lanes, t, tl) else { continue };
+            let expected = mine + theirs - 0.5;
+            let adjusted = (wins as f64 + 2100.0 * expected) / (games as f64 + 2100.0);
+            score += logit(adjusted) - logit(expected);
+            if with.as_ref().is_none_or(|(edge, _)| adjusted - expected > *edge) { with = Some((adjusted - expected, With { ally: t, games, wins })) }
+        }
+        out.push(Odds { champion: c, chance: 1.0 / (1.0 + (-score).exp()), matchup, with: with.and_then(|(edge, w)| (edge >= 0.01).then_some(w)) });
+    }
+    out.sort_by(|a, b| b.chance.total_cmp(&a.chance).then(a.champion.cmp(&b.champion)));
+    out
+}
+
 /// Champions you know come first (F6): an unfamiliar one loses up to ten points of win rate, as in `design/ui.html`.
 /// `score` is the adjusted win rate, or the same scale for an early pick. Unrated ones stay last.
 pub fn known_first(list: &mut [Choice], games: &HashMap<i64, i64>, score: &dyn Fn(&Choice) -> Option<f64>) {
@@ -575,5 +653,89 @@ mod tests {
         let k = |champion, laner| Killer { champion, laner, deaths: 2.0, usual: 0.5, games: 3 };
         let b = bans(0, &[], 0, &Tables::new(), &Lanes::default(), &[(122, 2, 2), (58, 2, 3)], &[k(122, true), k(254, false), k(24, true)], &[24]);
         assert_eq!(b, [Ban { champion: 122, why: Why::KillsYou { deaths: 2.0, usual: 0.5 } }, Ban { champion: 254, why: Why::GanksYou { deaths: 2.0, usual: 0.5 } }, Ban { champion: 58, why: Why::BeatYou { lost: 2, games: 3 } }]);
+    }
+
+    fn facing<'a>(lanes: &'a Lanes, tables: &'a Tables, laner: Option<i64>, chances: &'a [(i64, f64)], foes: &'a [i64], mates: &'a [(i64, usize)], pairs: &'a HashMap<i64, Vec<(i64, i64, i64)>>) -> Facing<'a> {
+        Facing { lane: MID, lanes, tables, laner, chances, foes, mates, pairs }
+    }
+
+    #[test]
+    fn with_only_the_laner_known_the_chance_is_the_adjusted_win_rate() {
+        let lanes = lanes_mid(&[(1, 10_000, 5_100), (2, 10_000, 4_900)]);
+        let tables = tables_mid(&[(1, vec![(2, 2_000, 1_100)])]);
+        let pairs = HashMap::new();
+        let o = odds(&[1], &facing(&lanes, &tables, Some(2), &[(2, 1.0)], &[2], &[], &pairs));
+        assert_eq!(o.len(), 1);
+        let (mine, theirs) = (smoothed(&lanes, 1, MID).unwrap(), smoothed(&lanes, 2, MID).unwrap());
+        let adjusted = matchup::adjusted(2_000, 1_100, Some(mine), Some(theirs));
+        assert!((o[0].chance - adjusted).abs() < 0.003, "{} against {adjusted}", o[0].chance);
+        assert_eq!(o[0].matchup, against(&[1], 2, MID, &tables, &lanes)[0].matchup, "the same word as in your own list");
+        assert_eq!(o[0].with, None);
+    }
+
+    #[test]
+    fn the_enemys_table_turned_round_gives_the_same_odds_as_the_own_table() {
+        let lanes = lanes_mid(&[(1, 10_000, 5_100), (2, 10_000, 4_900)]);
+        let own = tables_mid(&[(1, vec![(2, 2_000, 1_100)])]);
+        let turned = tables_mid(&[(2, vec![(1, 2_000, 900)])]); // his wins; 2,000 - 900 are ours
+        let pairs = HashMap::new();
+        let own_odds = odds(&[1], &facing(&lanes, &own, Some(2), &[(2, 1.0)], &[2], &[], &pairs));
+        let turned_odds = odds(&[1], &facing(&lanes, &turned, Some(2), &[(2, 1.0)], &[2], &[], &pairs));
+        assert_eq!(own_odds, turned_odds);
+    }
+
+    #[test]
+    fn an_unclear_laner_is_weighed_by_his_chance() {
+        // 3 and 4 may be the laner; 1 is strong into 3 and weak into 4, 2 is even into both.
+        let lanes = lanes_mid(&[(1, 10_000, 5_000), (2, 10_000, 5_000), (3, 10_000, 5_000), (4, 10_000, 5_000)]);
+        let tables = tables_mid(&[
+            (1, vec![(3, 2_000, 1_200), (4, 2_000, 800)]),
+            (2, vec![(3, 2_000, 1_000), (4, 2_000, 1_000)]),
+            (3, vec![(1, 2_000, 800), (2, 2_000, 1_000)]),
+            (4, vec![(1, 2_000, 1_200), (2, 2_000, 1_000)]),
+        ]);
+        let pairs = HashMap::new();
+        let order = |chances: &[(i64, f64)]| odds(&[1, 2], &facing(&lanes, &tables, None, chances, &[3, 4], &[], &pairs)).iter().map(|o| o.champion).collect::<Vec<_>>();
+        assert_eq!(order(&[(3, 0.7), (4, 0.2)]), [1, 2], "the likelier laner is the one it beats");
+        assert_eq!(order(&[(3, 0.2), (4, 0.7)]), [2, 1], "and the other way round");
+        assert_eq!(odds(&[1, 2], &facing(&lanes, &tables, None, &[], &[3, 4], &[], &pairs)).iter().map(|o| o.champion).collect::<Vec<_>>(), [1, 2], "no laner in sight: ties by champion id");
+    }
+
+    #[test]
+    fn a_strong_teammate_lifts_everyone_equally_and_keeps_the_order() {
+        let lanes = lanes_mid(&[(1, 10_000, 5_000), (2, 10_000, 5_200), (9, 10_000, 6_000)]);
+        let tables = tables_mid(&[(1, vec![]), (2, vec![])]);
+        let pairs = HashMap::new();
+        let alone = odds(&[1, 2], &facing(&lanes, &tables, None, &[], &[], &[], &pairs));
+        let lifted = odds(&[1, 2], &facing(&lanes, &tables, None, &[], &[], &[(9, MID)], &pairs));
+        assert_eq!(alone.iter().map(|o| o.champion).collect::<Vec<_>>(), lifted.iter().map(|o| o.champion).collect::<Vec<_>>(), "the order doesn't change");
+        let logit_of = |o: &Odds| (o.chance / (1.0 - o.chance)).ln();
+        let lift = logit_of(&lifted[0]) - logit_of(&alone[0]);
+        assert!(lift > 0.0, "a strong teammate lifts the chance");
+        for (a, b) in alone.iter().zip(&lifted) { assert!((logit_of(b) - logit_of(a) - lift).abs() < 1e-9, "everyone by the same amount") }
+    }
+
+    #[test]
+    fn a_pair_row_with_a_teammate_changes_the_order() {
+        let lanes = lanes_mid(&[(1, 10_000, 5_000), (2, 10_000, 5_000), (9, 10_000, 5_000)]);
+        let tables = tables_mid(&[(1, vec![]), (2, vec![])]);
+        let pairs: HashMap<i64, Vec<(i64, i64, i64)>> = [(9, vec![(1, 4_000, 2_400), (2, 4_000, 1_900)])].into();
+        let mates = [(9, MID)];
+        let without = odds(&[1, 2], &facing(&lanes, &tables, None, &[], &[], &mates, &HashMap::new()));
+        assert_eq!(without[0].chance, without[1].chance, "equal without the pair rows");
+        let with = odds(&[1, 2], &facing(&lanes, &tables, None, &[], &[], &mates, &pairs));
+        assert_eq!(with.iter().map(|o| o.champion).collect::<Vec<_>>(), [1, 2]);
+        assert!(with[0].chance > with[1].chance, "{with:?}");
+        assert_eq!(with[0].with, Some(With { ally: 9, games: 4_000, wins: 2_400 }), "worth a point or more");
+        assert_eq!(with[1].with, None, "under a point above what both win rates predict");
+    }
+
+    #[test]
+    fn under_a_hundred_games_in_the_lane_gets_no_odds() {
+        let lanes = lanes_mid(&[(1, 99, 50), (2, 100, 50), (3, 10_000, 5_500)]);
+        let tables = tables_mid(&[]);
+        let pairs = HashMap::new();
+        let o = odds(&[1, 2, 3, 99], &facing(&lanes, &tables, None, &[], &[], &[], &pairs));
+        assert_eq!(o.iter().map(|o| o.champion).collect::<Vec<_>>(), [3, 2], "99 games and unknown champions are left out: {o:?}");
     }
 }

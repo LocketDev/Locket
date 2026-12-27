@@ -28,7 +28,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f3
     if v.mode == "ranked" && (s.ask_lane || v.pick.position.is_empty() && v.look == Look::No) { top = top.child(lane_tabs(s, here(v), State::set_lane)) }
     top = top.children(two(s, st)).children(timers(s, width)).children(bench(s, st, room, width));
     // Until it's clear who's in your lane, the enemies are at the top.
-    let foes = || lane::foes(s, 28.0, 0.0).filter(|_| s.enemy() > 0);
+    let foes = || lane::foes(s, 28.0, 7.0).filter(|_| s.enemy() > 0);
     if v.build.is_none() {
         // The page's shape, still, so nothing jumps while a slow connection answers.
         let blank = |w: f32, h: f32| el().w(w).h(h).radius(18.0).fill(card());
@@ -45,7 +45,7 @@ fn rest(s: &State, st: &Statics, b: &Build, room: Room, width: f32, (gap, apart)
     let mut top = col().w_full().gap(gap);
     let cards = |down: bool, w: f32| runes::cards(s, st, b, small, down, w);
     let any = runes::count(v) > 1;
-    let choose = if super::ways(v).is_empty() { "Most used runes first" } else { "Two ways to play" };
+    let choose = if super::ways(v).is_empty() { "Most used first" } else { "Two ways to play" };
     let column = |w: f32, all: Vec<El>| col().w(w).gap(gap).children(all);
     let board = |w: f32, u: f32| s.still("runes", (w, 0.0), || runes::board(s, st, b, w, u));
     let order = order(s, v.pick.champion, b);
@@ -112,7 +112,7 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
         let (word, colour) = verdict(e.matchup);
         let r = v.advice.record;
         if curve.is_none() { say = word.into() }
-        under = under.child(small(match word { "Good" | "Hard" | "Even" => format!("{word} {}", if here(v) == "jungle" { "matchup" } else { "lane" }), _ => word.into() }, colour)).child(small(match e.matchup { Some(m) if m.games >= TOO_FEW => format!("{} games", odds(e.matchup)), _ => "Too few games to tell".into() }, dim()));
+        under = under.child(small(match word { "Good" | "Hard" | "Even" => format!("{word} matchup"), _ => word.into() }, colour)).child(small(match e.matchup { Some(m) if m.games >= TOO_FEW => format!("{} games", odds(e.matchup)), _ => "Too few games to tell".into() }, dim()));
         under = under.help(format!("{} into {}", st.champion(me), st.champion(foe)));
         if r.wins + r.losses > 0 { under = under.child(small(format!("You won {} of {}", r.wins, r.wins + r.losses), ink())) }
         if e.matchup.is_some_and(|m| m.unsure()) { under = under.help_row("Based on champion strength") }
@@ -130,7 +130,7 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
         }
     }
     let right = versus.map_or_else(el, |e| lane::foe_name(s, st, e.enemy, room));
-    Top { say, under, left, right, curve, over: None, foot: if foe > 0 { None } else if s.solo() { Some(lane::kit(s, st, me, if room == Room::Small { 34.0 } else { 42.0 })) } else if !v.advice.chances.is_empty() { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }, 0.0) } else if v.advice.partner.is_some() { lane::partner(s, st, "Facing") } else if v.phase == Phase::Select { None } else { lane::hardest(s, me, room) } }
+    Top { say, under, left, right, curve, foot: if foe > 0 { None } else if s.solo() { Some(lane::kit(s, st, me, if room == Room::Small { 34.0 } else { 42.0 })) } else if !v.advice.chances.is_empty() { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }, 7.0) } else if v.advice.partner.is_some() { lane::partner(s, st, "Facing") } else if v.phase == Phase::Select { None } else { if room == Room::Small { lane::hardest(s, me, 28.0, 380.0) } else { lane::hardest(s, me, 34.0, 470.0) } } }
 }
 
 /// What went into League, while that's worth saying.

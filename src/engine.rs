@@ -11,11 +11,11 @@ use crate::players;
 use crate::me::{self, Me};
 use crate::matchup::{self, Matchup, Versus};
 use crate::opgg::{Build, Fail, OpGg, TIER};
-use crate::picks::{self, Ban, Blind, Choice, Tables};
+use crate::picks::{self, Ban, Blind, Choice, Odds, Tables};
 use crate::pool;
 use crate::statics::{self, Statics};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -86,7 +86,7 @@ pub struct Advice {
     pub versus: Option<Versus>,
     /// In a bot lane, the other one you'll face. It can be known before your own opponent is.
     pub partner: Option<i64>,
-    /// The enemies locked in so far, and their damage.
+    /// The enemies locked in so far, from top to support as far as that can be told, and their damage.
     pub enemies: Vec<i64>,
     /// While it isn't clear who's in your lane: how likely each enemy is to be, the likeliest first. Empty when nobody is.
     pub chances: Vec<(i64, f64)>,
@@ -102,6 +102,8 @@ pub struct Advice {
     pub record: Record,
     /// Your champions for this lane, best first, each with your record into the enemy laner.
     pub choices: Vec<(Choice, Record)>,
+    /// Every champion of the role, best first, with the chance to win and what speaks for it. Champ select only.
+    pub odds: Vec<Odds>,
     /// None of your champions is played in this lane, so these are others that are.
     pub filled: bool,
     /// About how many games you have on each champion.
@@ -115,8 +117,10 @@ pub struct Advice {
     pub bans: Vec<Ban>,
     /// ARAM: your champion and the bench with games and share won, the best first.
     pub bench: Vec<(i64, i64, f64)>,
-    /// What your teammates picked or want to play.
+    /// What your teammates picked or want to play, from top to support. You'd stand at `seat` among them, and those in `sure` are locked in.
     pub mates: Vec<i64>,
+    pub seat: usize,
+    pub sure: Vec<i64>,
     /// How your champions do into everyone in this lane.
     pub tables: Tables,
     /// The saved builds of your champions, to compare them before you pick.
@@ -286,10 +290,14 @@ struct Inner {
     curious: bool,
     /// The champion and enemies it was asked for once more, after OP.GG didn't answer.
     again: Option<(i64, Vec<i64>)>,
+    /// What OP.GG has no answer for in this draft, and isn't asked again until the next one.
+    never: HashSet<String>,
     /// A failed import is being tried again.
     retrying: bool,
     /// A made-up draft without League: nothing is imported or remembered.
     demo: bool,
+    /// Which moment of a made-up draft this is, counted up.
+    turn: u64,
 }
 
 impl Inner {
@@ -301,6 +309,14 @@ fn in_game(phase: &str) -> bool { matches!(phase, "GameStart" | "InProgress" | "
 
 /// Tip, items and rune pages for one enemy. The lane comes first, so that all enemies in it can be listed.
 fn guide_key(champion: i64, enemy: i64, lane: usize) -> String { format!("guide-{champion}-{}-{enemy}", draft::LANES[lane]) }
+
+/// A locked teammate's commonest partners in your lane.
+fn pairs_key(ally: i64, ally_lane: usize, lane: usize) -> String { format!("pairs-{ally}-{}-{}", draft::LANES[ally_lane], draft::LANES[lane]) }
+
+/// One thing this draft still needs for the whole role's odds.
+enum Want { /** An enemy's own table, asked with his commonest opponent so the shared cache is hit. */ Table(i64, usize), /** A locked teammate's partners in this lane. */ Pairs(i64, usize, usize) }
+
+impl Want { fn key(&self) -> String { match *self { Want::Table(e, lane) => counters_key(e, lane), Want::Pairs(a, al, lane) => pairs_key(a, al, lane) } } }
 
 struct Saved { lane: String, build: Build, fresh: bool, old: Option<String> }
 
@@ -359,7 +375,7 @@ impl Engine {
 
     fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, matchups: bool, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
         let inner = Inner { view: View::default(), settings, lcu: None, map: 11, chosen: None, asked: 0, undone: Undone::default(), spelled: String::new(), working: false, studying: false, last_ask: None, old: None, next_check: None, next_ready: Some(Instant::now()),
-            board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, skin: 0, arts: HashMap::new(), enemies: vec![], chosen_enemy: None, lanes: None, versus: None, partner: None, chances: vec![], slots: vec![], flow: String::new(), curious: false, again: None, retrying: false, demo: false };
+            board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, skin: 0, arts: HashMap::new(), enemies: vec![], chosen_enemy: None, lanes: None, versus: None, partner: None, chances: vec![], slots: vec![], flow: String::new(), curious: false, again: None, never: HashSet::new(), retrying: false, demo: false, turn: 0 };
         Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, matchups, tell }
     }
 
@@ -444,6 +460,7 @@ impl Engine {
             i.board = Board::default();
             (i.pool, i.pickable) = (vec![], None);
             (i.curious, i.again) = (false, None);
+            i.never.clear();
             i.asked += 1;
             i.slots.clear();
             i.view = View { phase: next, mode: mode(queue["gameMode"].as_str().unwrap_or("CLASSIC")).into(), ..i.view.afresh() };
@@ -785,6 +802,7 @@ impl Engine {
             i.asked += 1;
             (i.chosen, i.chosen_enemy, i.versus, i.partner, i.chances, i.curious) = (None, foe, None, None, vec![], false);
             (i.enemies, i.board) = (foes, Board::default());
+            i.never.clear();
             i.view = View { look, mode: if lane.is_empty() && look == Look::Game { "aram" } else { "ranked" }.into(), pick: Pick { champion, position: lane.into(), ..Default::default() }, ..i.view.afresh() };
         });
         self.fetch();
@@ -864,10 +882,13 @@ impl Engine {
         self.change(|i| {
             i.asked += 1;
             (i.chosen, i.chosen_enemy, i.versus, i.partner, i.chances, i.curious, i.pickable) = (None, None, None, None, vec![], false, None);
-            i.enemies = if matches!(step, Step::Ban | Step::Pick | Step::Aram) { vec![] } else { d.foes.clone() };
+            i.never.clear();
+            i.enemies = if picked && step != Step::Aram { d.foes.clone() } else { vec![] };
+            i.turn += 1;
             i.pool = d.pool.iter().map(|&c| (c, d.lane.clone())).collect();
             i.played = d.pool.iter().copied().zip([142, 61, 24, 8, 0]).collect();
-            i.board = Board { banning: step == Step::Ban, wanted: d.mates.clone(), bench: if step == Step::Aram { d.pool[1..].to_vec() } else { vec![] }, ..Default::default() };
+            let spots = d.mates.iter().copied().zip((0..5).filter(|l| draft::LANES[*l] != d.lane)).collect();
+            i.board = Board { banning: step == Step::Ban, wanted: d.mates.clone(), spots, bench: if step == Step::Aram { d.pool[1..].to_vec() } else { vec![] }, ..Default::default() };
             let (mode, lane) = if step == Step::Aram { ("aram", "") } else { ("ranked", d.lane.as_str()) };
             i.view = View { phase: if step == Step::Game { Phase::Game } else { Phase::Select }, look: if step == Step::Game { Look::Game } else { Look::No }, mode: mode.into(),
                 pick: Pick { champion: if picked { me } else { 0 }, locked: picked, position: lane.into(), ..Default::default() }, ..i.view.afresh() };
@@ -875,6 +896,7 @@ impl Engine {
         self.fetch();
         self.face(true);
         if picked { return }
+        if step == Step::Enemy { self.pick_in_turn(d) }
         // The real app has these from before champ select.
         let (me, d) = (self.clone(), d.clone());
         std::thread::spawn(move || {
@@ -884,6 +906,22 @@ impl Engine {
                 if me.saved(c, "ranked", &d.lane).is_none() { let _ = me.refresh(c, "ranked", &d.lane, &|| true); }
                 me.face(false);
             }
+        });
+    }
+
+    /// Both teams of a made-up draft lock in one after another, your opponent near the end.
+    fn pick_in_turn(self: &Arc<Self>, d: &Draft) {
+        let (me, d, turn) = (self.clone(), d.clone(), self.lock().turn);
+        std::thread::spawn(move || for (n, (theirs, at)) in [(false, 1), (true, 2), (true, 1), (false, 0), (false, 3), (true, 3), (true, 0), (false, 2), (true, 4)].into_iter().enumerate() {
+            std::thread::sleep(Duration::from_millis(800));
+            {
+                let mut i = me.lock();
+                if i.turn != turn { return }
+                let Some(&c) = (if theirs { &d.foes } else { &d.mates }).get(at) else { continue };
+                if theirs { i.enemies.push(c) } else { i.board.wanted.retain(|w| *w != c); i.board.allies.push(c) }
+                i.board.taken.push(c);
+            }
+            me.face(n == 8);
         });
     }
 
@@ -1195,6 +1233,8 @@ impl Engine {
         if chances.first().is_none_or(|c| c.1 < draft::MAYBE) { chances.clear() }
         // The likeliest one's guide is fetched ahead, and with it how this champion does into all of them.
         if let (Some(c), true) = (chances.first(), champion > 0) { missing |= !self.has_guide(champion, c.0, lane, patch.as_deref()) }
+        // The whole role is ranked against both teams: the laner's table, likely laners' while unclear, then pairs.
+        missing |= self.want(lane, patch.as_deref(), enemy, &chances).is_some();
         // While looking a champion up, the enemies are only those to choose from.
         let partner = draft::partner_lane(lane).filter(|_| self.lock().view.look != Look::Browse).and_then(|l| draft::laner(&enemies, l, &lanes.as_ref()?.0)).filter(|p| Some(*p) != enemy);
         let versus = lanes.zip(enemy).map(|((lanes, _), enemy)| {
@@ -1228,6 +1268,31 @@ impl Engine {
     /// Everything about this lane is saved, from this patch and not too old.
     fn has_guide(&self, champion: i64, enemy: i64, lane: usize, patch: Option<&str>) -> bool {
         [counters_key(champion, lane), guide_key(champion, enemy, lane)].iter().all(|k| cache::load(&self.home, k).is_some_and(|s| s.age < FRESH_LANES && Some(s.patch.as_str()) == patch))
+    }
+
+    /// What this draft still needs for the whole role's odds, the first one: the enemy laner's table, while
+    /// it's unclear each likely laner's (three at most), then each locked teammate's pairs. None when all is fresh.
+    /// Only in champ select, ranked, and while the player hasn't locked in.
+    fn want(&self, lane: usize, patch: Option<&str>, laner: Option<i64>, chances: &[(i64, f64)]) -> Option<Want> {
+        let fresh = |key: &str| cache::load(&self.home, key).is_some_and(|s| s.age < FRESH_LANES && Some(s.patch.as_str()) == patch);
+        let (likely, roles, never) = {
+            let i = self.lock();
+            if i.view.phase != Phase::Select || i.view.pick.locked || i.view.mode != "ranked" { return None }
+            let likely: Vec<i64> = match laner { Some(e) => vec![e], None => chances.iter().filter(|c| c.1 >= draft::MAYBE).take(3).map(|c| c.0).collect() };
+            (likely, i.board.roles.clone(), i.never.clone())
+        };
+        for e in likely {
+            let w = Want::Table(e, lane);
+            if fresh(&w.key()) || never.contains(&w.key()) { continue }
+            if self.common(e, draft::LANES[lane], 1).first().is_none() { continue }
+            return Some(w)
+        }
+        for &(ally, al) in &roles {
+            let w = Want::Pairs(ally, al, lane);
+            if fresh(&w.key()) || never.contains(&w.key()) { continue }
+            return Some(w)
+        }
+        None
     }
 
     /// ARAM: the champions to choose from, yours first. Empty when there's nothing to swap with.
@@ -1273,15 +1338,40 @@ impl Engine {
             };
             let tables: Tables = pool.iter().chain(&[me]).filter_map(|&c| Some((c, self.table(c, lane)?))).collect();
             if let Some((lanes, _)) = &lanes {
+                // The whole role, best first: every champion of the lane that can be picked, plus your own, minus
+                // what teammates want. Only in champ select, and not while banning.
+                let mut odds = Vec::new();
+                if view.phase == Phase::Select && !board.banning {
+                    let total: i64 = lanes.0.values().map(|l| l[lane].0).sum();
+                    let mut candidates: Vec<i64> = lanes.0.keys().copied().filter(|&c| total > 0 && lanes.0[&c][lane].0 * 200 >= total && can(&c)).collect();
+                    for &c in pool.iter().chain(&[me]) { if !candidates.contains(&c) { candidates.push(c) } }
+                    candidates.retain(|&c| !board.wanted.contains(&c) || pool.contains(&c) || c == me);
+                    // The laner's and likely laners' own tables, turned round for every candidate, and each teammate's pairs.
+                    let mut all = tables.clone();
+                    for &e in enemy.iter().chain(chances.iter().map(|c| &c.0)) { if let Some(t) = self.table(e, lane) { all.entry(e).or_insert(t); } }
+                    let mut pairs: HashMap<i64, Vec<(i64, i64, i64)>> = HashMap::new();
+                    for &(ally, al) in &board.roles {
+                        if let Some(rows) = cache::load(&self.home, &pairs_key(ally, al, lane)).and_then(|s| matchup::load_counters(&s.text)) { pairs.insert(ally, rows); }
+                    }
+                    let seen: Vec<(i64, f64)> = match enemy { Some(e) => vec![(e, 1.0)], None => chances.clone() };
+                    odds = picks::odds(&candidates, &picks::Facing { lane, lanes, tables: &all, laner: enemy, chances: &seen, foes: &facing, mates: &board.roles, pairs: &pairs });
+                }
                 let mut list = match enemy { Some(e) => picks::against(&pool, e, lane, &tables, lanes), None => picks::early(&pool, lane, &tables, lanes) };
+                // One of yours without a table of its own is in the enemy laner's.
+                for c in list.iter_mut().filter(|c| enemy.is_some() && c.matchup.is_none()) { c.matchup = odds.iter().find(|o| o.champion == c.champion).and_then(|o| o.matchup) }
                 if enemy.is_none() && chances.is_empty() && me > 0 && !view.pick.locked { a.late = picks::early(&[me], lane, &tables, lanes).first().and_then(|c| picks::late_pick(c, &list)) }
+                // Once the laner is known or likely, the order fits the numbers shown; before that, blind-pick safety.
+                let chance_of = |c: i64| odds.iter().find(|o| o.champion == c).map(|o| o.chance);
                 let score = |c: &Choice| match enemy {
-                    Some(e) => { let m = c.matchup.filter(|m| m.verdict.is_some())?; Some(matchup::adjusted(m.games, m.wins, lanes.win_rate(c.champion, lane), lanes.win_rate(e, lane))) }
-                    None if !chances.is_empty() => picks::weighed(c.champion, &chances, lane, &tables, lanes),
+                    Some(e) => c.matchup.filter(|m| m.verdict.is_some()).and_then(|m| chance_of(c.champion).or(Some(matchup::adjusted(m.games, m.wins, lanes.win_rate(c.champion, lane), lanes.win_rate(e, lane))))),
+                    None if !chances.is_empty() => chance_of(c.champion).or_else(|| picks::weighed(c.champion, &chances, lane, &tables, lanes)),
                     None => c.blind.as_ref().map(|b| 1.0 - b.chance / 2.0),
                 };
-                if !chances.is_empty() { list.sort_by(|a, b| score(b).unwrap_or(0.0).total_cmp(&score(a).unwrap_or(0.0))) }
+                if enemy.is_some() || !chances.is_empty() { list.sort_by(|a, b| score(b).unwrap_or(0.0).total_cmp(&score(a).unwrap_or(0.0))) }
                 picks::known_first(&mut list, &played, &score);
+                // The one you're on is in the laner's table too, before its own guide is there.
+                if let Some(v) = a.versus.as_mut().filter(|v| v.matchup.is_none()) { v.matchup = odds.iter().find(|o| o.champion == me).and_then(|o| o.matchup) }
+                a.odds = odds;
                 // Said only once most of the team has picked; before that a tank may still come.
                 if let Some(st) = view.statics.as_ref().filter(|s| board.allies.len() >= 3 && !board.allies.iter().any(|c| s.tanks.contains(c))) { a.tough = list.iter().map(|c| c.champion).filter(|c| st.tanks.contains(c)).collect() }
                 a.played = list.iter().filter_map(|c| Some((c.champion, played.get(&c.champion).copied().or(a.filled.then_some(0))?))).collect();
@@ -1316,7 +1406,13 @@ impl Engine {
                 a.builds = a.choices.iter().take(6).filter_map(|(c, _)| Some((c.champion, view.advice.builds.get(&c.champion).cloned().or_else(|| Some(Arc::new(self.saved(c.champion, "ranked", draft::LANES[lane])?.build)))?))).collect();
             }
             a.tables = tables;
-            (a.enemies, a.chances) = (enemies, chances);
+            // Both teams stand from top to support, like in the game. While browsing, the enemies are all from one lane.
+            a.enemies = match &lanes { Some((l, _)) if view.look != Look::Browse => draft::seated(&enemies, enemy.map(|e| (e, lane)), l), _ => enemies };
+            a.chances = chances;
+            let spot = |c: &i64| board.spots.iter().find(|s| s.0 == *c).map(|s| draft::place(s.1));
+            a.mates.sort_by_key(|c| spot(c).unwrap_or(5));
+            a.seat = if board.spots.is_empty() { draft::place(lane).min(a.mates.len()) } else { a.mates.iter().filter(|c| spot(c).is_some_and(|p| p < draft::place(lane))).count() };
+            a.sure = board.allies;
             // Any guide of this patch tells the styles apart; the enemy's own comes first.
             let start = format!("guide-{me}-{}-", draft::LANES[lane]);
             let mut keys = cache::keys(&self.home, &start);
@@ -1404,6 +1500,25 @@ impl Engine {
             if self.saved(c, "ranked", at).is_none_or(|b| !b.fresh) { let _ = self.refresh(c, "ranked", at, &|| self.lock().view.pick.champion == champion); }
             // On to the next, unless this one couldn't be saved: it would be asked for again and again.
             self.face(self.table(c, lane).is_some())
+        }
+        // The whole role's odds, one request at a time and only while picking, after everything above: the laner's
+        // table, likely laners' while it's unclear, then each locked teammate's pairs. A new pick's own guide goes first.
+        let (laner, chances) = { let i = self.lock(); (i.versus.as_ref().map(|v| v.enemy), i.chances.clone()) };
+        if let Some(w) = self.want(lane, Some(&statics.version), laner, &chances) {
+            let key = w.key();
+            let asked = match w {
+                Want::Table(e, lane) => self.ask_guide(&statics, e, self.common(e, draft::LANES[lane], 1).first().copied().unwrap_or(0), lane, until()),
+                Want::Pairs(ally, al, lane) => match statics.champion(ally) {
+                    "" => Err(Fail::Never("Unknown champion".into())),
+                    name => self.opgg.pairs(name, draft::LANES[al], draft::LANES[lane], until()).map(|rows| cache::save(&self.home, &pairs_key(ally, al, lane), &statics.version, &matchup::save_counters(&rows))),
+                },
+            };
+            match asked {
+                // The screen updates after each answer; on to the next unless the answer couldn't be saved.
+                Ok(()) => self.face(cache::load(&self.home, &key).is_some()),
+                Err(e @ Fail::Later(..)) => return self.again(e),
+                Err(Fail::Never(_)) => { self.lock().never.insert(key); self.face(true) }
+            }
         }
     }
 
@@ -1818,12 +1933,26 @@ mod tests {
         let e = with(&d, DEAD, true);
         e.lock().demo = true;
         let draft = Draft { lane: "top".into(), pool: vec![266, 267], foes: vec![270, 268, 269, 271, 272], mates: vec![273] };
-        for (step, phase, champion, foes, banning) in [(Step::Ban, Phase::Select, 0, 0, true), (Step::Pick, Phase::Select, 0, 0, false), (Step::Enemy, Phase::Select, 0, 5, false), (Step::Locked, Phase::Select, 266, 5, false), (Step::Game, Phase::Game, 266, 5, false), (Step::Aram, Phase::Select, 266, 0, false)] {
+        for (step, phase, champion, foes, banning) in [(Step::Ban, Phase::Select, 0, 0, true), (Step::Pick, Phase::Select, 0, 0, false), (Step::Enemy, Phase::Select, 0, 0, false), (Step::Locked, Phase::Select, 266, 5, false), (Step::Game, Phase::Game, 266, 5, false), (Step::Aram, Phase::Select, 266, 0, false)] {
             e.play(&draft, step);
             let i = e.lock();
             assert_eq!((i.view.phase, i.view.pick.champion, i.enemies.len(), i.board.banning), (phase, champion, foes, banning), "{step:?}");
         }
         assert!(!d.join("picks.json").exists() && !d.join("playing.json").exists());
+    }
+
+    #[test]
+    fn both_teams_stand_from_top_to_support() {
+        const LEE: i64 = 64;
+        let d = home("seats");
+        let e = mids(&d, &real(Arc::new(Mutex::new(vec![]))));
+        e.picked(at_mid(AHRI));
+        e.drafted(vec![YASUO, LEE], Board { allies: vec![412, 266], wanted: vec![254], spots: vec![(412, 4), (254, 2), (266, 0)], ..Default::default() });
+        let a = settled(&e).advice;
+        assert_eq!((&a.mates[..], a.seat, &a.sure[..]), (&[266, 254, 412][..], 2, &[412, 266][..]), "you're between the jungler and the support");
+        assert_eq!(a.enemies, [LEE, YASUO], "Yasuo picked first and plays mid");
+        e.set_enemy(LEE);
+        assert_eq!(advice(&e).enemies, [YASUO, LEE], "the one you press is in your lane");
     }
 
     #[test]
@@ -2106,7 +2235,8 @@ mod tests {
 
     #[test]
     fn a_matchup_opgg_was_too_slow_for_is_asked_for_once_more() {
-        for (fails, found) in [(1, true), (9, false)] {
+        // Once the retry works, one more guide request follows: the laner's table, for the whole role's odds.
+        for (fails, found, asks) in [(1, true, 3), (9, false, 2)] {
             let (good, _) = opponents();
             let asked = Arc::new(AtomicUsize::new(0));
             let (web, n) = (statics::web(), asked.clone());
@@ -2119,7 +2249,7 @@ mod tests {
             e.drafted(with_others(&[238]), Board::default());
             std::thread::sleep(Duration::from_millis(2500));
             settled(&e);
-            assert_eq!((e.versus().is_some_and(|v| v.tip.is_some()), asked.load(SeqCst)), (found, 2), "{fails}");
+            assert_eq!((e.versus().is_some_and(|v| v.tip.is_some()), asked.load(SeqCst)), (found, asks), "{fails}");
         }
     }
 
@@ -2154,7 +2284,7 @@ mod tests {
         e.drafted(with_others(&[238]), Board::default());
         settled(&e);
         let v = e.versus().unwrap();
-        assert_eq!(*log.lock().unwrap(), ["build", "lanes", "guide"]);
+        assert_eq!(*log.lock().unwrap(), ["build", "lanes", "guide", "guide"], "the pick's own guide, then the laner's table for the whole role's odds");
         assert_eq!((v.enemy, v.tip.as_deref()), (238, Some("Save your dash")));
         assert_eq!(v.matchup, Some(Matchup { games: 1000, wins: 600, verdict: Some(matchup::Verdict::Good) }));
         // The next game needs no internet for any of it.
@@ -2162,6 +2292,66 @@ mod tests {
         e.picked(mid());
         e.drafted(with_others(&[238]), Board::default());
         assert_eq!(e.versus(), Some(v));
+    }
+
+    /// The whole role ranked once the laner locks: the pick's own guide first, then exactly one more
+    /// request (the laner's table), and a champion that is not the player's shows with its matchup.
+    #[test]
+    fn the_whole_role_is_ranked_once_the_laner_locks() {
+        const LEE: i64 = 64;
+        const DARIUS: i64 = 122;
+        let d = home("odds");
+        // Ahri, Yasuo, Zed, Syndra and Galio mid; Lee Sin jungle, Darius top.
+        let mut lanes = Lanes::default();
+        for (c, l, g, w) in [(AHRI, 1, 6000, 3000), (YASUO, 1, 5000, 2600), (ZED, 1, 5500, 2600), (SYNDRA, 1, 3000, 1500), (GALIO, 1, 2500, 1300), (LEE, 2, 9000, 4500), (DARIUS, 0, 9000, 4500)] {
+            lanes.0.entry(c).or_default()[l] = (g, w);
+        }
+        save_old(&d, "lanes", "16.24.1", &lanes.save(), 60);
+        for c in [AHRI, YASUO] { save_old(&d, &key(c, "ranked", "mid"), "16.24.1", AATROX, 60) }
+        let log = Arc::new(Mutex::new(vec![]));
+        let seen = log.clone();
+        let url = serve(move |_, body| {
+            let v: Value = serde_json::from_str(body).unwrap_or_default();
+            let a = &v["params"]["arguments"];
+            let name = |k: &str| a[k].as_str().unwrap_or("").to_lowercase();
+            let text = if v["params"]["name"] == "lol_get_lane_matchup_guide" {
+                let pair = format!("{}-{}", name("my_champion"), name("opponent_champion"));
+                seen.lock().unwrap().push(pair.clone());
+                let counters = match pair.as_str() {
+                    "ahri-zed" => json!([{"champion_id": ZED, "play": 2000, "win": 1100}, {"champion_id": SYNDRA, "play": 1500, "win": 800}]),
+                    "zed-ahri" => json!([{"champion_id": AHRI, "play": 2000, "win": 900}, {"champion_id": YASUO, "play": 1800, "win": 900}, {"champion_id": SYNDRA, "play": 2000, "win": 1200}, {"champion_id": GALIO, "play": 2000, "win": 800}]),
+                    _ => json!([]),
+                };
+                json!({"data": {"counters": counters}}).to_string()
+            } else { AATROX.into() };
+            (200, "", json!({"result": {"content": [{"text": text}]}}).to_string())
+        });
+        let e = engine(&d, &url);
+        let st = Statics { version: "16.24.1".into(), champions: [(AHRI, "Ahri"), (YASUO, "Yasuo"), (ZED, "Zed"), (SYNDRA, "Syndra"), (GALIO, "Galio"), (LEE, "Lee Sin"), (DARIUS, "Darius")].map(|(c, n)| (c, (n.to_string(), String::new()))).into(), ..Default::default() };
+        { let mut i = e.lock(); i.view.statics = Some(Arc::new(st)); i.pool = vec![(AHRI, "mid".into()), (YASUO, "mid".into())] }
+        e.picked(at_mid(AHRI));
+        e.drafted(vec![], Board::default());
+        settled(&e);
+        assert!(log.lock().unwrap().is_empty(), "nothing asked before anyone locks: {:?}", log.lock().unwrap());
+        // The laner locks: the pick's own guide first, then one more request, the laner's table.
+        e.drafted(vec![ZED, LEE, DARIUS], Board { taken: vec![ZED, LEE, DARIUS], ..Default::default() });
+        settled(&e);
+        assert_eq!(*log.lock().unwrap(), ["ahri-zed", "zed-ahri"]);
+        let a = advice(&e);
+        assert!(a.odds.windows(2).all(|w| w[0].chance >= w[1].chance), "best first: {:?}", a.odds);
+        let syndra = a.odds.iter().find(|o| o.champion == SYNDRA).expect("a champion that is not the player's");
+        assert!(syndra.matchup.is_some(), "with its matchup into the laner: {syndra:?}");
+        assert!(a.odds.iter().any(|o| o.champion == AHRI), "the player's own included");
+        assert_eq!(a.choices.iter().find(|c| c.0.champion == YASUO).unwrap().0.matchup.map(|m| (m.games, m.wins)), Some((1800, 900)), "nothing is saved for Yasuo, but Zed's table has him");
+        // A second pass asks nothing.
+        e.face(true);
+        settled(&e);
+        assert_eq!(log.lock().unwrap().len(), 2);
+        // Going through champions that aren't yours, each has its number before its own guide is there.
+        e.picked(at_mid(GALIO));
+        assert_eq!(advice(&e).versus.as_ref().and_then(|v| v.matchup).map(|m| (m.games, m.wins)), Some((2000, 1200)));
+        settled(&e);
+        assert_eq!(advice(&e).versus.as_ref().and_then(|v| v.matchup).map(|m| (m.games, m.wins)), Some((2000, 1200)), "its own guide has nobody in it");
     }
 
     #[test]
@@ -2344,7 +2534,8 @@ mod tests {
         assert!(!d.join(me::FILE).exists());
         assert_eq!(e.lock().view.you.hard.first().map(|h| h.1 > 0), Some(true), "without games, whom your champion does badly against");
         assert_eq!(advice(&e).record, Record::default());
-        // The next game against Zed asks for nothing.
+        // The next game against Zed asks for nothing. The laner's table is saved too, so the whole role's odds need none.
+        save_old(&d, &counters_key(ZED, 1), "16.24.1", &matchup::save_counters(&[(AHRI, 2_000, 900), (YASUO, 2_000, 1_000)]), 60);
         let asked = log.lock().unwrap().len();
         let e = mids(&d, &real(log.clone()));
         e.picked(at_mid(AHRI));

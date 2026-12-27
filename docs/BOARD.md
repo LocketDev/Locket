@@ -17,6 +17,7 @@ Every thread reads this file, so it holds only what's going on and what's left. 
 | The design page's in-game screen only follows a mid player and a jungler | `design/ui.js` |
 | A maximised window (1920x1040) with its icons saved took 82 MB instead of 72 in 2 of 7 runs, over the 80 MB limit. Why isn't known | `src/ui/` |
 | Icons on disk are never deleted (spec section 6), nor is `hud/` with League's fonts (0.5 MB), which nothing uses since the marks have their own look | `src/league/statics.rs` |
+| Every test run leaves about 30 small folders (`hexlite-test-…`) in Windows' Temp; 9,577 had piled up. The tests should delete their own | `src/league/cache.rs` |
 | With hexlite closed, measure `./x.cmd release` and lower its limit if it uses less than 1.8 GB. Its linker is still Microsoft's | `tools/x.ps1` |
 
 ## Only a real game can tell
@@ -26,7 +27,7 @@ Never ask the user to play for these. When they send a picture or say how a game
 - **The objective timers (F16):** whether anything of League's sits under the kills and score at the top right, that Swiftplay calls itself something other than `CLASSIC`, and that each Voidgrub comes as its own `HordeKill`.
 - **The marks (F16):** size and place with their `GlobalScale=0.0000`, the loading screen's lower row, the scoreboard while Tab is held (its rows, and the blue side on the left also for a player on the red side), whether the thin outline is noticed at a level-up, frame rate, Vanguard, focus.
 - **Import:** every rune slot full, a page they edited, "Import again", and whether League keeps Borderless.
-- **Draft:** how early enemy picks show in a ranked queue, and how good the laner guess is there.
+- **Draft:** how early enemy picks show in a ranked queue, how good the laner guess is there, and whether the faces landing and swapping places (F12) look calm when picks come close together.
 - **Swiftplay:** both champions filled, whether the client keeps the runes, which one was dealt. "Turn on" for camp timers.
 - **The minutes under the curve (F17):** how close they are in each lane. They're worked out, not measured; the jungle's most of all.
 - **After a game:** the first item's time and the item list in "Last games".
