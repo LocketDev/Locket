@@ -6,11 +6,11 @@ param([Parameter(Position = 0)][string]$Task = 'status', [Parameter(Position = 1
 $root = Split-Path $PSScriptRoot
 $out = Join-Path $root 'target\x'
 $jobs = 6          # of 16 threads, so the PC stays usable
-# GB free needed to start. Measured in use: a build from nothing 3.4 (release 4.1), one after an edit about 1.5 (release 1.8).
+# GB free needed to start: what it uses and $stopRam. Measured in use: after an edit up to 0.8 (release 1.8), from nothing 2.0 with one job (release 4.1 with six).
 $release = $Task -eq 'release'
 $warm = Test-Path (Join-Path $root "target\$(if ($release) { 'release' } else { 'debug' })\deps\librune-*.rlib")
-$minRam = if ($warm) { if ($release) { 3.2 } else { 2.5 } } else { if ($release) { 5 } else { 4.5 } }
-$stopRam = 0.8     # GB free at which a running job is stopped
+$minRam = if ($warm) { if ($release) { 3.2 } else { 1.4 } } else { if ($release) { 5 } else { 2.7 } }
+$stopRam = 0.6     # GB free at which a running job is stopped
 $minDisk = 15      # GB free needed to start
 $waitSec = 90      # how long to queue behind another agent
 
@@ -36,7 +36,11 @@ if ($Task -eq 'status') {
 }
 
 # Every debug build uses the same flags. Different ones make cargo keep another full copy of Rune.
+# One job, so Rune's big crates never compile side by side: from nothing that's 13 minutes, so with room to spare it gets all six. After an edit six save 1 s.
+if (-not $release -and ($warm -or $ram -lt 6)) { $jobs = 1 }
 $dev = "--offline --locked --features dev -j $jobs"
+# Rust's own linker: Microsoft's needs half a GB more. Always set for debug builds: without it cargo builds Rune again.
+if ($Task -ne 'release') { $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'rust-lld' }
 $hidden = 'powershell -NoProfile -ExecutionPolicy Bypass -File tools\e2e\hidden.ps1'
 # The real exe when it's up to date, else a quick build of the code as it is now.
 $newest = (Get-ChildItem (Join-Path $root 'src'), (Join-Path $root 'assets') -Recurse -File | Sort-Object LastWriteTime | Select-Object -Last 1).LastWriteTime
@@ -86,6 +90,11 @@ try {
     Set-Content $ownerFile "$Task since $(Get-Date -Format HH:mm:ss)"
     $log = Join-Path $out "$Task.log"
     (Get-Process -Id $PID).PriorityClass = 'BelowNormal'   # cargo and rustc inherit it
+    # They inherit this too: when memory gets tight, Windows takes it from the build before the user's apps. Not in e2e, which measures the app.
+    if ($Task -ne 'e2e') {
+        Add-Type -Namespace X -Name Mem -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool SetProcessInformation(IntPtr h, int c, ref uint v, int n);'
+        $level = [uint32]2; $null = [X.Mem]::SetProcessInformation((Get-Process -Id $PID).Handle, 0, [ref]$level, 4)
+    }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $p = Start-Process cmd.exe -ArgumentList "/d /c $cmd > `"$log`" 2>&1" -WorkingDirectory $root -NoNewWindow -PassThru
     $null = $p.Handle   # keeps ExitCode readable
