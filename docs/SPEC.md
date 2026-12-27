@@ -368,7 +368,7 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=1 ./x.cmd 
 2. **One build request at a time.** Keep only the newest waiting request; merge duplicates. The first is asked for at once; only going from champion to champion waits 0.25 s before each.
 3. **5 seconds in total** for a build in champ select, including one retry. Longer for background work.
 4. **Retry only temporary failures,** with growing random delays. Respect `Retry-After`. Never retry during a game. A matchup that didn't come is asked for once more after a second, as the enemy may be the last to pick.
-5. **Icons never block text.** Four are fetched at a time and decoded outside the window. What stayed away is asked for again after a minute.
+5. **Icons never block text.** Eight are fetched at a time, as Riot takes about half a second for each, and decoded outside the window. What stayed away is asked for again after a minute.
     While nothing is going on the pictures are fetched ahead, one at a time: those of your champions' builds, the art of whom the first three meet most, then every rune and every champion's face (once, about 5 MB).
 6. **Trim game data.** `item.json` is two thirds of the start-up download; only needed fields are saved.
 7. **Read only the fields we need** from champ select messages, which arrive about once a second.
