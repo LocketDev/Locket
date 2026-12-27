@@ -93,7 +93,7 @@ fn window() {
         let (open, quit, feed) = (handle.clone(), handle.clone(), handle.clone());
         let icon = tray(move || open.open(), move || { QUIT.store(true, SeqCst); quit.quit() });
         let (last, going) = (std::sync::Mutex::new(Phase::NoClient), AtomicBool::new(false));
-        let show = { let feed = feed.clone(); ui::gather(move |v| { feed.update(move |s, _| s.show(v)); }) };
+        let show = { let feed = feed.clone(); ui::gather(move |v| { feed.update(move |s, tx| if s.told_of(v) { tx.live_only() }); }) };
         let engine = Engine::start(Settings::load(), true, move |v| {
             report::seen(&v);
             let before = std::mem::replace(&mut *last.lock().unwrap_or_else(|p| p.into_inner()), v.phase);

@@ -380,6 +380,7 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=1 ./x.cmd 
 11. **Moving things go in fixed steps, and state changes are instant.** Rune otherwise animates every change for 0.7 s at full speed.
 12. **One drawing for each burst.** A whole window costs 20–40 ms to draw. News from League waits until it's been quiet for 30 ms, 100 ms at most. Pictures asked for together come up together; if that takes over
     150 ms, what's there is shown every half second. Both wait outside the window: waking it already draws.
+    News that needs a champion's art from disk is drawn when that's read, 15 ms later, and not once before and once after. Art that has to be downloaded isn't waited for.
     Each thing the window wakes up for has one timer of its own (`WakeKey`): timers without a key add up, as every wake sets the next.
 
 ## 8. Design

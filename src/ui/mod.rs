@@ -196,6 +196,8 @@ pub struct State {
     /// The moment that's going on, and how many seconds into it this drawing is.
     moment: Option<Happening>,
     beat: Option<(Moment, f32)>,
+    /// There's news that isn't drawn yet, as its art is being read.
+    held: bool,
     looks: RefCell<looks::Looks>,
     laid: RefCell<looks::Laid>,
     /// Pixels to a point, and whether Windows is asked to keep things still, as of the last run of the view.
@@ -218,7 +220,7 @@ impl State {
         State {
             view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
             tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, studied: false, find: None, find_lane: "mid", sel: 0, ban: 0,
-            duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
+            duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
     }
 
@@ -231,6 +233,18 @@ impl State {
         // ARAM deals the champions out, so there's nothing to pick there.
         else if v.pick.champion > 0 && (v.pick.locked || v.mode != "ranked") { Screen::Build }
         else { Screen::Draft }
+    }
+
+    /// News from the engine. True when it's drawn in a moment, together with its art: reading that takes 15 ms, and
+    /// without it the whole window would be drawn twice.
+    pub fn told_of(&mut self, v: View) -> bool {
+        self.show(v);
+        let foe = self.lane().map_or(0, |l| l.1 * 1000);
+        for skin in [self.on_top(), foe] { if skin > 0 && self.screen() != Screen::Find { self.art(skin); } }
+        let coming: Vec<i64> = self.art.borrow().iter().filter(|a| a.1.is_none() && self.soon(a.0)).map(|a| a.0).collect();
+        // What has to be downloaded isn't waited for.
+        self.held = !coming.is_empty() && coming.iter().all(|c| self.paths(*c).is_some_and(|p| statics::has_icon(&p[0])));
+        self.held
     }
 
     fn enemy(&self) -> i64 { self.view.advice.versus.as_ref().map_or(0, |v| v.enemy) }
@@ -685,7 +699,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     // What stayed away is only worth waking up for while someone's looking.
     let missing = s.missing.iter().map(|m| m.0).filter(|_| tx.window_visible());
     match s.retries.values().map(|r| r.due).filter(|d| d.is_finite()).chain(missing).min_by(f64::total_cmp) { Some(due) => tx.wake_at_key(RETRY_WAKE, due), None => tx.cancel_wake(RETRY_WAKE) }
-    let changed = play(s, clock, tx) || changed;
+    // It wakes up again for the art, or when that takes too long.
+    if s.held && !changed && coming { return false }
+    let changed = std::mem::take(&mut s.held) | play(s, clock, tx) | changed;
     if changed { tx.instant() } // Rune would draw each one for most of a second more, at full speed.
     changed
 }
@@ -1206,6 +1222,28 @@ mod tests {
         assert!(!poll(&mut s, 3.0, &mut tx), "nothing new");
         s.tx.send(art()).unwrap();
         assert!(!poll(&mut s, 4.0, &mut tx) && !poll(&mut s, 4.4, &mut tx) && poll(&mut s, 4.51, &mut tx) && s.art.get_mut()[0].1.is_some());
+    }
+
+    #[test]
+    fn news_is_drawn_once_together_with_its_art() {
+        let mut s = finding();
+        let mut tx = Tx::default();
+        s.art.get_mut().push((103_000, None));
+        s.coming.store(1, SeqCst);
+        s.held = true;
+        assert!(!poll(&mut s, 1.0, &mut tx) && s.held, "in a moment");
+        s.tx.send(Loaded::Art(103_000, Some(Pixels::from_rgba(1, 1, vec![9; 4])))).unwrap();
+        s.coming.store(0, SeqCst);
+        assert!(poll(&mut s, 1.02, &mut tx) && !s.held && s.art.get_mut()[0].1.is_some());
+        assert!(!poll(&mut s, 1.03, &mut tx), "and that's all");
+        // A disk that's busy doesn't hold up the news.
+        s.coming.store(1, SeqCst);
+        s.held = true;
+        assert!(!poll(&mut s, 2.0, &mut tx) && poll(&mut s, 2.16, &mut tx) && !s.held);
+        // Nor does it stay away when nothing is on its way any more.
+        s.coming.store(0, SeqCst);
+        s.held = true;
+        assert!(poll(&mut s, 3.0, &mut tx) && !s.held);
     }
 
     #[test]
