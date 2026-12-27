@@ -143,6 +143,8 @@ pub struct State {
     came: Vec<Loaded>,
     waiting: Option<f64>,
     slow: Arc<AtomicBool>,
+    /// The window knows that something came while it's slow, and has set itself a time to show it.
+    rung: Arc<AtomicBool>,
     /// What the mouse is on.
     tip: Option<tip::Tip>,
     /// Goes up with everything new to show, apart from the lane moving.
@@ -218,7 +220,7 @@ impl State {
     fn new() -> State {
         let (tx, rx) = mpsc::channel();
         State {
-            view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
+            view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
             tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, studied: false, find: None, find_lane: "mid", sel: 0, ban: 0,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
@@ -274,12 +276,15 @@ impl State {
         d.1.clone()
     }
 
+    /// How long pictures wait for each other.
+    fn patience(&self) -> f64 { if self.slow.load(SeqCst) { TRICKLE } else { PATIENCE } }
+
     /// Whether the pictures that came are shown now: all of them at once, or what there is when it takes long.
     fn hang(&mut self, clock: f64, coming: bool, tx: &mut Tx) -> bool {
         let slow = self.slow.load(SeqCst);
         let nothing = self.came.is_empty() && (!coming || slow);
         if !nothing {
-            let until = *self.waiting.get_or_insert(clock) + if slow { TRICKLE } else { PATIENCE };
+            let until = *self.waiting.get_or_insert(clock) + self.patience();
             if coming && clock < until { tx.wake_at_key(HANG_WAKE, until); return false }
         }
         self.waiting = None;
@@ -299,10 +304,10 @@ impl State {
     /// Whether a skin's art may still be here in a moment, so nothing needs to stand in for it.
     fn soon(&self, skin: i64) -> bool { self.coming.load(SeqCst) > 0 && !self.slow.load(SeqCst) && !self.missing.iter().any(|m| matches!(m.1, Missing::Art(c) if c == skin)) }
 
-    /// What a thread brings a picture with. Only the last one on its way wakes the window, unless it takes long.
+    /// What a thread brings a picture with. Only the last one on its way wakes the window, and when it takes long the first of each round.
     fn bring(&self) -> Option<impl Fn(Loaded) + Clone + Send + 'static> {
-        let (waker, tx, coming, slow) = (self.waker.clone()?, self.tx.clone(), self.coming.clone(), self.slow.clone());
-        Some(move |n| { let _ = tx.send(n); if coming.fetch_sub(1, SeqCst) == 1 || slow.load(SeqCst) { waker() } })
+        let (waker, tx, coming, slow, rung) = (self.waker.clone()?, self.tx.clone(), self.coming.clone(), self.slow.clone(), self.rung.clone());
+        Some(move |n| { let _ = tx.send(n); if coming.fetch_sub(1, SeqCst) == 1 || slow.load(SeqCst) && !rung.swap(true, SeqCst) { waker() } })
     }
 
     pub fn show(&mut self, v: View) {
@@ -674,6 +679,8 @@ fn setup(s: &mut State, waker: Waker) { (s.cache, s.waker) = (Some(Arc::new(Imag
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
+    // They're shown now, so whatever comes from here on rings again. Before looking what came: then none is missed.
+    if s.waiting.is_none_or(|w| clock >= w + s.patience()) { s.rung.store(false, SeqCst) }
     // Asked first: then none of them can have come in between.
     let coming = s.coming.load(SeqCst) > 0;
     while let Ok(got) = s.rx.try_recv() {
@@ -1191,15 +1198,21 @@ mod tests {
         let mut s = finding();
         let woken = Arc::new(AtomicUsize::new(0));
         s.waker = Some({ let woken = woken.clone(); Arc::new(move || { woken.fetch_add(1, SeqCst); }) });
-        s.coming.store(3, SeqCst);
+        s.coming.store(5, SeqCst);
         let bring = s.bring().unwrap();
         bring(Loaded::Art(1, None));
         assert_eq!(woken.load(SeqCst), 0, "the others may be here in a moment");
         assert!(!poll(&mut s, 1.0, &mut Tx::default()) && poll(&mut s, 1.2, &mut Tx::default()));
         bring(Loaded::Art(2, None));
         assert_eq!(woken.load(SeqCst), 1);
+        assert!(!poll(&mut s, 1.3, &mut Tx::default()));
+        bring(Loaded::Art(4, None));
+        assert!(!poll(&mut s, 1.4, &mut Tx::default()));
+        bring(Loaded::Art(5, None));
+        assert_eq!(woken.load(SeqCst), 2, "it looks again at 1.8 anyway");
+        assert!(poll(&mut s, 1.81, &mut Tx::default()) && s.rx.try_recv().is_err());
         bring(Loaded::Art(3, None));
-        assert!(woken.load(SeqCst) == 2 && poll(&mut s, 1.3, &mut Tx::default()) && !s.slow.load(SeqCst));
+        assert!(woken.load(SeqCst) == 3 && poll(&mut s, 1.9, &mut Tx::default()) && !s.slow.load(SeqCst));
     }
 
     #[test]
