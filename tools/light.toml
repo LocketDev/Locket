@@ -1,0 +1,9 @@
+# Debug builds in less memory, only for x.cmd on the user's PC. Not in Cargo.toml: there GitHub builds every library with them too, 14 minutes.
+
+# Smaller libraries, so linking after every edit reads less into memory.
+[profile.dev.package."*"]
+opt-level = 1
+
+# Rune's biggest crate, in smaller pieces so fewer of them are in memory at once.
+[profile.dev.package.rune-runtime]
+codegen-units = 128

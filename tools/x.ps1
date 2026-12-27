@@ -38,7 +38,7 @@ if ($Task -eq 'status') {
 # Every debug build uses the same flags. Different ones make cargo keep another full copy of Rune.
 # One job, so Rune's big crates never compile side by side: from nothing that's 13 minutes, so with room to spare it gets all six. After an edit six save 1 s.
 if (-not $release -and ($warm -or $ram -lt 6)) { $jobs = 1 }
-$dev = "--offline --locked --features dev -j $jobs"
+$dev = "--config tools/light.toml --offline --locked --features dev -j $jobs"
 # Rust's own linker: Microsoft's needs half a GB more. Always set for debug builds: without it cargo builds Rune again.
 if ($Task -ne 'release') { $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'rust-lld' }
 $hidden = 'powershell -NoProfile -ExecutionPolicy Bypass -File tools\e2e\hidden.ps1'
