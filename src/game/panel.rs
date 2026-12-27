@@ -175,7 +175,6 @@ const PNG_ENCODER: Guid = Guid { data1: 0x557C_F406, data2: 0x1A04, data3: 0x11D
 #[link(name = "gdiplus")]
 unsafe extern "system" {
     fn GdiplusStartup(token: *mut usize, input: *const StartupInput, output: *mut c_void) -> i32;
-    fn GdiplusShutdown(token: usize);
     fn GdipCreateBitmapFromScan0(width: i32, height: i32, stride: i32, format: i32, scan0: *mut u32, bitmap: *mut *mut c_void) -> i32;
     fn GdipCreateBitmapFromStream(stream: *mut c_void, bitmap: *mut *mut c_void) -> i32;
     fn GdipDisposeImage(image: *mut c_void) -> i32;
@@ -232,8 +231,6 @@ unsafe extern "system" {
 
 // RAII wrappers so every GDI+ object is freed on every path, including early returns.
 
-struct Token(usize);
-impl Drop for Token { fn drop(&mut self) { /* SAFETY: token came from GdiplusStartup and is shut down once. */ unsafe { GdiplusShutdown(self.0); } } }
 struct GpImage(*mut c_void);
 impl Drop for GpImage { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ bitmap, disposed once. */ unsafe { GdipDisposeImage(self.0); } } } }
 struct GpGraphics(*mut c_void);
@@ -294,13 +291,19 @@ fn small(src: *mut c_void, z: i32, round: f32) -> Option<Small> {
     Some(Small { image, _pixels: pixels })
 }
 
+/// GDI+ started once and never shut down, as Microsoft asks: the token stays for as long as hexlite runs.
+fn gdiplus() -> Option<usize> {
+    static TOKEN: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    *TOKEN.get_or_init(|| {
+        let (mut token, input) = (0usize, StartupInput { version: 1, debug_callback: std::ptr::null(), suppress_bg: 0, suppress_ext: 0 });
+        // SAFETY: input is the documented 1.0 startup struct; null output is allowed.
+        (unsafe { GdiplusStartup(&mut token, &input, std::ptr::null_mut()) } == 0 && token != 0).then_some(token)
+    })
+}
+
 /// The middle of a champion's art, `w` by `h`, as RGBA. Windows reads the JPEG, as the window's own library is built without.
 pub fn art(jpeg: &[u8], w: i32, h: i32) -> Option<Vec<u8>> {
-    let input = StartupInput { version: 1, debug_callback: std::ptr::null(), suppress_bg: 0, suppress_ext: 0 };
-    let mut token = 0usize;
-    // SAFETY: input is the documented 1.0 startup struct; null output is allowed. Token outlives the bitmaps below.
-    if unsafe { GdiplusStartup(&mut token, &input, std::ptr::null_mut()) } != 0 || token == 0 { return None }
-    let _token = Token(token);
+    gdiplus()?;
     let src = decode(jpeg)?;
     let (mut sw, mut sh) = (0u32, 0u32);
     // SAFETY: src is live and the out-pointers are valid.
