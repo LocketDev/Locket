@@ -16,9 +16,9 @@ use crate::pool;
 use crate::statics::{self, Statics};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Seconds a saved build is used without asking OP.GG again.
 const FRESH: u64 = 12 * 3600;
@@ -66,8 +66,23 @@ pub const THEMES: [&str; 6] = ["graphite", "black", "navy", "ice", "violet", "pi
 
 impl Default for Settings { fn default() -> Settings { Settings { runes: true, items: true, spells: true, popup: true, rank: Rank::Emerald, show: true, hud: 0.0, marks: [true; 7], theme: 0 } } }
 
+/// Settings with the modification time of the file they came from, so an unchanged file isn't read and parsed again.
+type Loaded = Mutex<Option<(SystemTime, Settings)>>;
+static LOADED: Loaded = Mutex::new(None);
+
 impl Settings {
-    pub fn load() -> Settings { Settings::read(&std::fs::read_to_string(statics::dir().join("settings.json")).unwrap_or_default()) }
+    pub fn load() -> Settings { Settings::load_from(&statics::dir().join("settings.json"), &LOADED) }
+
+    fn load_from(path: &Path, loaded: &Loaded) -> Settings {
+        let mut loaded = loaded.lock().unwrap_or_else(|p| p.into_inner());
+        let at = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        if let Some((t, s)) = *loaded && Some(t) == at { return s }
+        // One that can't be read just now is tried again next time: the defaults it gives must not stay.
+        let text = std::fs::read_to_string(path);
+        let s = Settings::read(text.as_deref().unwrap_or_default());
+        *loaded = at.filter(|_| text.is_ok()).map(|t| (t, s));
+        s
+    }
 
     /// Marks a file from an older hexlite doesn't name start on, so a newer one only ever adds.
     fn read(text: &str) -> Settings {
@@ -77,6 +92,8 @@ impl Settings {
     }
     pub fn save(&self) {
         let _ = cache::write(&statics::dir().join("settings.json"), &json!({"runes": self.runes, "items": self.items, "spells": self.spells, "popup": self.popup, "show": self.show, "hud": self.hud, "marks": MARKS.iter().zip(self.marks).collect::<HashMap<_, _>>(), "theme": THEMES[self.theme], "rank": match self.rank { Rank::Emerald => "emerald", Rank::Mine => "mine", Rank::All => "all" }}).to_string());
+        // A load after this reads the file again, so the save takes effect at once.
+        *LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
 }
 
@@ -1902,6 +1919,27 @@ mod tests {
         assert_eq!((THEMES[s.theme], Settings::read(r#"{"theme":"navy"}"#).theme), ("navy", 2), "gold is called navy now");
         assert_eq!(s.marks, [false, true, false, true, false, true, true], "the six stay as they were, the objectives start on");
         assert_eq!(Settings::read(""), Settings::default(), "no file at all");
+    }
+
+    #[test]
+    fn settings_are_read_again_only_when_the_file_changed() {
+        let (d, loaded) = (home("settings"), Loaded::default());
+        let (file, at) = (d.join("settings.json"), SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000));
+        let write = |text: &str, at: SystemTime| { std::fs::write(&file, text).unwrap(); std::fs::File::options().write(true).open(&file).unwrap().set_modified(at).unwrap() };
+        let runes = || Settings::load_from(&file, &loaded).runes;
+        std::fs::create_dir_all(&d).unwrap();
+        assert!(runes(), "no file yet");
+        write(r#"{"runes":false}"#, at);
+        assert!(!runes());
+        write(r#"{"runes":true}"#, at);
+        assert!(!runes(), "the same time: not read again");
+        write(r#"{"runes":true}"#, at + Duration::from_secs(1));
+        assert!(runes());
+        // Its time can be read and its text can't, as when another program holds it.
+        write("", at);
+        std::fs::write(&file, [0xFF]).unwrap();
+        assert!(runes() && loaded.lock().unwrap().is_none(), "the defaults aren't kept");
+        let _ = std::fs::remove_dir_all(d);
     }
 
     /// An OP.GG on this PC: `answer` gets the number of the request, from 0, and gives status, extra header and text.
