@@ -314,25 +314,36 @@ pub mod tests {
     pub fn serve(answer: impl Fn(&str, &str) -> (u16, &'static str, String) + Send + 'static) -> String {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());
-        std::thread::spawn(move || for s in l.incoming() {
-            let (mut s, mut got, mut buf) = (s.unwrap(), vec![], [0; 4096]);
-            let (what, body) = loop {
-                let text = String::from_utf8_lossy(&got).into_owned();
-                if let Some((head, body)) = text.split_once("\r\n\r\n") {
-                    let low = head.to_lowercase();
-                    let len = low.split("content-length: ").nth(1).and_then(|l| l.lines().next()?.parse().ok()).unwrap_or(0);
-                    if if low.contains("chunked") { body.ends_with("0\r\n\r\n") } else { body.len() >= len } {
-                        break (head.split(' ').take(2).collect::<Vec<_>>().join(" "), body.to_string());
-                    }
-                }
-                match s.read(&mut buf) { Ok(n) if n > 0 => got.extend(&buf[..n]), _ => break Default::default() }
-            };
-            if what.is_empty() { continue }
-            let (code, header, body) = answer(&what, &body);
-            if code == 0 { continue }
-            let _ = write!(s, "HTTP/1.1 {code} X\r\n{header}content-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len());
-        });
+        std::thread::spawn(move || for s in l.incoming() { reply(s.unwrap(), &answer) });
         url
+    }
+
+    /// The same, but a slow answer holds up no other, as with a real one.
+    pub fn serve_all(answer: impl Fn(&str, &str) -> (u16, &'static str, String) + Send + Sync + 'static) -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let answer = Arc::new(answer);
+        std::thread::spawn(move || for s in l.incoming() { let answer = answer.clone(); std::thread::spawn(move || reply(s.unwrap(), &*answer)); });
+        url
+    }
+
+    fn reply(mut s: std::net::TcpStream, answer: &dyn Fn(&str, &str) -> (u16, &'static str, String)) {
+        let (mut got, mut buf) = (vec![], [0; 4096]);
+        let (what, body) = loop {
+            let text = String::from_utf8_lossy(&got).into_owned();
+            if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                let low = head.to_lowercase();
+                let len = low.split("content-length: ").nth(1).and_then(|l| l.lines().next()?.parse().ok()).unwrap_or(0);
+                if if low.contains("chunked") { body.ends_with("0\r\n\r\n") } else { body.len() >= len } {
+                    break (head.split(' ').take(2).collect::<Vec<_>>().join(" "), body.to_string());
+                }
+            }
+            match s.read(&mut buf) { Ok(n) if n > 0 => got.extend(&buf[..n]), _ => break Default::default() }
+        };
+        if what.is_empty() { return }
+        let (code, header, body) = answer(&what, &body);
+        if code == 0 { return }
+        let _ = write!(s, "HTTP/1.1 {code} X\r\n{header}content-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len());
     }
 
     impl Lcu {
