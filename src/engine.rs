@@ -32,6 +32,8 @@ const RETRY: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 4000 
 const SLOTS: &str = "slots.json";
 /// Another champion this soon after one was asked for: somebody is going through them.
 const SOON: Duration = Duration::from_millis(600);
+/// On one for this long, somebody may well pick it.
+const STAY: Duration = Duration::from_millis(700);
 /// Builds kept ready for the champions this player plays.
 const READY: usize = 10;
 
@@ -927,6 +929,22 @@ impl Engine {
         });
     }
 
+    /// You stay on a champion: get the pictures its own screen has, so that they're there as you lock in. From then on the window gets them.
+    fn look_ahead(self: &Arc<Self>, asked: u64) {
+        // The test client's champions have no pictures.
+        if self.home != statics::dir() { return }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(STAY);
+            let wanted = || { let i = me.lock(); (i.asked == asked && i.view.phase == Phase::Select && i.view.mode == "ranked" && !i.view.pick.locked).then(|| i.view.clone()) };
+            let Some((v, st, b)) = wanted().and_then(|v| Some((v.clone(), v.statics.clone()?, v.build.clone()?))) else { return };
+            let left = Mutex::new(drawn_with(&st, v.pick.champion, v.pick.skin, &b).into_iter().filter(|p| !statics::has_icon(p)).collect::<Vec<_>>());
+            let next = || left.lock().unwrap_or_else(|p| p.into_inner()).pop();
+            // Half of what the window may take: the matchup is being asked for too.
+            std::thread::scope(|t| for _ in 0..statics::AT_ONCE / 2 { t.spawn(|| while wanted().is_some() && let Some(p) = next() { if statics::get_icon(&me.web, &p).is_err() { return } }); });
+        });
+    }
+
     /// The pictures those builds are drawn with, so that a pick has them at once, also on a slow line: about 0.3 MB for a
     /// champion the first time. And the art of whom the first few meet most. After a patch, the icons again.
     fn get_pictures(&self, pool: &[(i64, String)], pause: Duration, idle: &dyn Fn() -> bool) {
@@ -945,17 +963,14 @@ impl Engine {
         for (n,(champion, lane)) in pool.iter().enumerate() {
             let b = self.saved(*champion, "ranked", lane).map(|s| s.build).unwrap_or_default();
             let foes = self.common(*champion, lane, if n < 3 { 4 } else { 0 });
-            let art = st.art(skins.get(champion).copied().unwrap_or(champion * 1000));
-            let items = [&b.starter, &b.boots, &b.core].into_iter().chain(&b.late).flatten().map(|&i| Some(st.item_icon(i)));
-            let runes = [&b.primary, &b.secondary].into_iter().flatten().chain([&b.primary_style, &b.sub_style]).map(|&r| st.rune_icon(r));
-            let all = [art, st.champion_icon(*champion)].into_iter().chain("PQWER".chars().map(|k| st.ability(*champion, k))).chain(items).chain(runes).chain(b.spells.iter().map(|&s| st.spell_icon(s)))
-                .chain(foes.into_iter().flat_map(|f| [st.art(f * 1000), st.champion_icon(f)]));
-            if !get(&mut all.flatten()) { return }
+            let all = drawn_with(&st, *champion, skins.get(champion).copied().unwrap_or(0), &b);
+            if !get(&mut all.into_iter().chain(foes.into_iter().flat_map(|f| [st.art(f * 1000), st.champion_icon(f)]).flatten())) { return }
         }
-        // Then what every page and every draft has: the board shows all runes of a tree, and everyone's champion has a face. Once, 5 MB.
+        // Then what every page and every draft has: the board shows all runes of a tree, and everyone's champion has a face.
+        // And every item, as those are most of what a champion you never picked is drawn with. Once, 7 MB.
         let mut faces: Vec<_> = st.champions.keys().copied().collect();
         faces.sort_unstable();
-        get(&mut st.runes.keys().filter_map(|&r| st.rune_icon(r)).chain(faces.into_iter().filter_map(|c| st.champion_icon(c))));
+        get(&mut st.runes.keys().filter_map(|&r| st.rune_icon(r)).chain(faces.into_iter().filter_map(|c| st.champion_icon(c))).chain(st.shop().into_iter().map(|i| st.item_icon(i))).chain(st.spells.keys().filter_map(|&s| st.spell_icon(s))));
     }
 
     /// Matchups for the player's champions: a day old at most, and enough enemies of the first few to
@@ -1074,6 +1089,7 @@ impl Engine {
             (i.asked, i.view.pick.champion, i.view.mode.clone(), lane, ask)
         };
         let saved = if ask { self.saved(champion, &mode, &lane) } else { None };
+        if saved.is_some() { self.look_ahead(asked) }
         let mut import = false;
         self.change(|i| if i.asked == asked && let Some(s) = saved {
             i.view.loading = !s.fresh;
@@ -1129,6 +1145,7 @@ impl Engine {
                 }
             });
             if import { me.import_later(Import::Auto) }
+            me.look_ahead(asked);
             me.face(true); // The main lane may only be known now.
         });
     }
@@ -1562,6 +1579,14 @@ impl Engine {
     }
 }
 
+/// Every picture a champion's own screen has, in this skin or with 0 as it comes.
+fn drawn_with(st: &Statics, champion: i64, skin: i64, b: &Build) -> Vec<String> {
+    let items = [&b.starter, &b.boots, &b.core].into_iter().chain(&b.late).flatten().map(|&i| Some(st.item_icon(i)));
+    let runes = [&b.primary, &b.secondary].into_iter().flatten().chain([&b.primary_style, &b.sub_style]).map(|&r| st.rune_icon(r));
+    let art = st.art(if skin / 1000 == champion { skin } else { champion * 1000 });
+    [art, st.champion_icon(champion)].into_iter().chain("PQWER".chars().map(|k| st.ability(champion, k))).chain(items).chain(runes).chain(b.spells.iter().map(|&s| st.spell_icon(s))).flatten().collect()
+}
+
 /// What the in-game panel needs to know, decided now and not looked up again during the game.
 fn plan_of(view: &View) -> Plan {
     let (a, b) = (&view.advice, view.shown().unwrap_or_default());
@@ -1689,6 +1714,15 @@ mod tests {
     use crate::opgg::tests::AATROX;
     use crate::lcu::tests::{Client, page, serve};
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    #[test]
+    fn a_champions_pictures_are_its_own_skin_and_its_builds() {
+        let st = Statics { version: "1.1".into(), champions: [(266, ("Aatrox".into(), "Aatrox.png".into()))].into(), ..Default::default() };
+        let b = Build { boots: vec![3047], core: vec![3071], ..Default::default() };
+        let has = |skin: i64, what: &str| drawn_with(&st, 266, skin, &b).iter().any(|p| p.ends_with(what));
+        assert!(has(266_007, "Aatrox_7.jpg") && has(0, "Aatrox_0.jpg") && has(103_005, "Aatrox_0.jpg"), "the skin can still be the last champion's");
+        assert!(["champion/Aatrox.png", "item/3047.png", "item/3071.png"].iter().all(|p| has(0, p)));
+    }
 
     #[test]
     fn a_settings_file_saved_with_six_marks_keeps_its_choices() {
