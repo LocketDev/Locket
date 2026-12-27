@@ -97,6 +97,8 @@ pub struct OpGg {
 const SHARED: &str = "https://gspil.dev/hexlite";
 /// The cache gets this long, so OP.GG itself can still answer within `limit`.
 const SHARED_LIMIT: Duration = Duration::from_millis(2000);
+/// A matchup nobody asked for lately takes OP.GG 2.5 s, also when it's asked by the cache, which waits 4 s for it. Asking again from here would only start over.
+const GUIDE_LIMIT: Duration = Duration::from_millis(4300);
 const REST: Duration = Duration::from_secs(300);
 
 impl OpGg {
@@ -108,23 +110,25 @@ impl OpGg {
     }
 
     /// OP.GG's text from our cache. Anything but a clean answer means asking OP.GG.
-    fn saved(&self, path: &str, until: Instant) -> Option<String> {
+    fn saved(&self, path: &str, most: Duration, until: Instant) -> Option<String> {
         let resting = || self.resting.lock().unwrap_or_else(|p| p.into_inner());
         if self.shared.is_empty() || resting().is_some_and(|t| Instant::now() < t) { return None }
-        let left = until.saturating_duration_since(Instant::now()).min(SHARED_LIMIT).max(Duration::from_millis(1));
-        let answer = self.agent.get(format!("{}/v1/{path}", self.shared)).config().timeout_global(Some(left)).http_status_as_error(false).build()
+        let left = until.saturating_duration_since(Instant::now()).min(most).max(Duration::from_millis(1));
+        let answer = self.agent.get(format!("{}/v1/{path}", self.shared)).config().timeout_global(Some(left)).timeout_connect(Some(left.min(SHARED_LIMIT))).http_status_as_error(false).build()
             .header("user-agent", concat!("hexlite/", env!("CARGO_PKG_VERSION"))).call();
         match answer {
             Ok(mut r) if r.status() == 200 => r.body_mut().read_to_string().ok(),
-            // It knows nothing about this one, but it works.
-            Ok(r) if r.status() == 404 => None,
+            // It knows nothing about this one, or couldn't reach OP.GG, but it works.
+            Ok(r) if matches!(r.status().as_u16(), 404 | 503) => None,
+            // Slow for a matchup is OP.GG's doing. What the cache has is still there at once.
+            Err(ureq::Error::Timeout(t)) if most == GUIDE_LIMIT && t != ureq::Timeout::Connect => None,
             _ => { *resting() = Some(Instant::now() + REST); None }
         }
     }
 
     /// Open the connection, so that the first pick doesn't wait for it: 0.2 instead of 0.5 s.
     pub fn warm(&self) {
-        if self.saved("lanes", Instant::now() + self.limit).is_some() { return }
+        if self.saved("lanes", SHARED_LIMIT, Instant::now() + self.limit).is_some() { return }
         let _ = self.agent.post(&self.url).config().timeout_global(Some(self.limit)).http_status_as_error(false).build()
             .header("accept", "application/json, text/event-stream")
             .send_json(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"})).map(|mut r| r.body_mut().read_to_string());
@@ -160,14 +164,14 @@ impl OpGg {
     /// Games and wins of every champion in every lane, for `draft::Lanes`.
     pub fn lanes(&self, until: Instant) -> Result<Value, Fail> {
         let fields = crate::draft::LANES.map(|l| format!("data.positions.{l}[].{{champion,play,win}}"));
-        if let Some(v) = self.saved("lanes", until).and_then(|t| parse(&t).ok()) { return Ok(v) }
+        if let Some(v) = self.saved("lanes", SHARED_LIMIT, until).and_then(|t| parse(&t).ok()) { return Ok(v) }
         parse(&self.call("lol_list_lane_meta_champions", json!({"position": "all", "desired_output_fields": fields}), until)?).map_err(Fail::Never)
     }
 
     /// How a champion does against everyone in a lane, with advice for one of them, and OP.GG's own text.
     pub fn guide(&self, champion: &str, enemy: &str, lane: &str, until: Instant) -> Result<(Guide, String), Fail> {
         let path = format!("guide/{lane}/{}/{}", champion_key(champion), champion_key(enemy));
-        if let Some(t) = self.saved(&path, until) && let Some(g) = Guide::read(&t) { return Ok((g, t)) }
+        if let Some(t) = self.saved(&path, GUIDE_LIMIT, until) && let Some(g) = Guide::read(&t) { return Ok((g, t)) }
         let t = self.call("lol_get_lane_matchup_guide", json!({"my_champion": champion_key(champion), "opponent_champion": champion_key(enemy), "position": lane}), until)?;
         let g = Guide::read(&t).ok_or_else(|| Fail::Never(format!("OP.GG has no {lane} matchups for {champion}")))?;
         Ok((g, t))
@@ -175,7 +179,7 @@ impl OpGg {
 
     /// The lane a champion is played in most, for queues that don't assign one.
     pub fn main_position(&self, champion: &str, until: Instant) -> Result<String, Fail> {
-        if let Some(lane) = self.saved(&format!("lane/{}", champion_key(champion)), until).and_then(|t| main_lane(&parse(&t).ok()?)) { return Ok(lane) }
+        if let Some(lane) = self.saved(&format!("lane/{}", champion_key(champion)), SHARED_LIMIT, until).and_then(|t| main_lane(&parse(&t).ok()?)) { return Ok(lane) }
         let t = self.analysis(champion, "ranked", "mid", TIER, &["data.summary.positions[].name", "data.summary.positions[].stats.{role_rate}"], until)?;
         let v = parse(&t).map_err(Fail::Never)?;
         main_lane(&v).ok_or_else(|| Fail::Never(format!("OP.GG has no lane for {champion}")))
@@ -185,7 +189,7 @@ impl OpGg {
     pub fn build(&self, champion: &str, mode: &str, position: &str, tier: &str, until: Instant) -> Result<(Build, String), Fail> {
         // The cache holds the default rank group only.
         if matches!(mode, "ranked" | "aram") && (mode == "aram" || tier == TIER)
-            && let Some(t) = self.saved(&format!("build/{mode}/{position}/{}", champion_key(champion)), until) && let Some(b) = Build::read(&t) { return Ok((b, t)) }
+            && let Some(t) = self.saved(&format!("build/{mode}/{position}/{}", champion_key(champion)), SHARED_LIMIT, until) && let Some(b) = Build::read(&t) { return Ok((b, t)) }
         let mut fields = vec![
             "champion", "position",
             "data.runes.{primary_page_id,primary_rune_ids[],secondary_page_id,secondary_rune_ids[],stat_mod_ids[],play,win}",
@@ -351,7 +355,26 @@ pub mod tests {
         assert_eq!(ask(TIER), (2, 2));
         code.store(503, SeqCst);
         assert_eq!(ask(TIER), (3, 3));
-        assert_eq!(ask(TIER), (3, 4), "left alone for a while after trouble");
+        code.store(500, SeqCst);
+        assert_eq!(ask(TIER), (4, 4), "it couldn't reach OP.GG, but it has the others");
+        assert_eq!(ask(TIER), (4, 5), "left alone for a while after trouble");
+    }
+
+    #[test]
+    fn a_rare_matchup_is_waited_for_and_the_cache_stays_in_use() {
+        use std::sync::{Arc, atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst}};
+        const GUIDE: &str = r#"{"data": {"counters": [{"champion_id": 238, "play": 1000, "win": 600}]}}"#;
+        let (slow, asked) = (Arc::new(AtomicU64::new(2300)), Arc::new(AtomicUsize::new(0)));
+        let shared = { let slow = slow.clone(); crate::lcu::tests::serve_all(move |what, _| {
+            if what.contains("guide") { std::thread::sleep(Duration::from_millis(slow.load(SeqCst))); return (200, "", GUIDE.into()) }
+            (200, "", AATROX.into())
+        }) };
+        let url = { let asked = asked.clone(); crate::lcu::tests::serve(move |_, _| { asked.fetch_add(1, SeqCst); (500, "", String::new()) }) };
+        let o = OpGg { agent: crate::statics::web(), url, limit: Duration::from_secs(5), shared, resting: Default::default() };
+        let guide = |ms| o.guide("Aatrox", "Zed", "top", Instant::now() + Duration::from_millis(ms));
+        assert!(guide(5000).is_ok() && asked.load(SeqCst) == 0);
+        assert!(guide(300).is_err(), "too slow even so");
+        assert!(o.build("Aatrox", "ranked", "top", TIER, Instant::now() + o.limit).is_ok(), "and builds still come from the cache");
     }
 
     #[test]

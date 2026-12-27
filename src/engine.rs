@@ -248,6 +248,7 @@ struct Inner {
     spelled: String,
     /// The one thread that asks OP.GG is running, and when it last asked for a build.
     working: bool,
+    studying: bool,
     last_ask: Option<Instant>,
     /// Set while the build shown is an old saved one: how old, in words.
     old: Option<String>,
@@ -355,7 +356,7 @@ impl Engine {
     }
 
     fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, matchups: bool, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
-        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, chosen: None, asked: 0, undone: Undone::default(), spelled: String::new(), working: false, last_ask: None, old: None, next_check: None, next_ready: Some(Instant::now()),
+        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, chosen: None, asked: 0, undone: Undone::default(), spelled: String::new(), working: false, studying: false, last_ask: None, old: None, next_check: None, next_ready: Some(Instant::now()),
             board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, skin: 0, arts: HashMap::new(), enemies: vec![], chosen_enemy: None, lanes: None, versus: None, partner: None, chances: vec![], slots: vec![], flow: String::new(), curious: false, again: None, retrying: false, demo: false };
         Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, matchups, tell }
     }
@@ -1085,9 +1086,19 @@ impl Engine {
         self.work();
     }
 
-    /// One worker asks for one build at a time, always the newest one wanted. It ends when there is nothing left to ask.
+    /// One worker asks for one build at a time, always the newest one wanted, and one looks into the matchup once the build is there.
+    /// They're apart so that a new pick's build never waits for a slow matchup. Each ends when there is nothing left to ask.
     fn work(self: &Arc<Self>) {
-        { let mut i = self.lock(); if i.working || !i.view.loading && !i.curious { return } i.working = true }
+        let (build, study) = {
+            let mut i = self.lock();
+            // The build comes first; it's what gets imported.
+            let (build, study) = (i.view.loading && !i.working, !i.view.loading && !i.studying && std::mem::take(&mut i.curious));
+            i.working |= build;
+            i.studying |= study;
+            (build, study)
+        };
+        if study { let me = self.clone(); std::thread::spawn(move || { me.study(); me.lock().studying = false; me.work() }); }
+        if !build { return }
         let me = self.clone();
         std::thread::spawn(move || loop {
             let (asked, hovering) = { let i = me.lock(); (i.asked, i.view.loading && !i.view.pick.locked && i.last_ask.is_some_and(|t| t.elapsed() < SOON)) };
@@ -1096,9 +1107,7 @@ impl Engine {
             let (champion, mode, lane) = {
                 let mut i = me.lock();
                 if i.asked != asked { continue }
-                // The build comes first; it's what gets imported.
-                if !i.view.loading && !std::mem::take(&mut i.curious) { i.working = false; return }
-                if !i.view.loading { drop(i); me.study(); continue }
+                if !i.view.loading { i.working = false; drop(i); return me.work() }
                 i.last_ask = Some(Instant::now());
                 (i.view.pick.champion, i.view.mode.clone(), i.lane())
             };
@@ -1351,8 +1360,7 @@ impl Engine {
             return
         }
         let Ok(statics) = self.statics() else { return };
-        // Short, because a new pick's build has to wait for it.
-        let until = || Instant::now() + self.opgg.limit.min(Duration::from_secs(3));
+        let until = || Instant::now() + self.opgg.limit;
         if self.lock().lanes.as_ref().is_none_or(|l| !l.1) {
             if let Err(e) = self.ask_lanes(&statics, until()) { return self.again(e) }
             // Now it's known who the opponent is; ask about them next, unless a build is waiting.
@@ -1726,7 +1734,7 @@ mod tests {
 
     fn settled(e: &Engine) -> View {
         for _ in 0..400 {
-            { let i = e.lock(); if !i.working && !i.view.loading { return i.view.clone() } }
+            { let i = e.lock(); if !i.working && !i.studying && !i.curious && !i.view.loading { return i.view.clone() } }
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("still loading")
@@ -2079,6 +2087,28 @@ mod tests {
             settled(&e);
             assert_eq!((e.versus().is_some_and(|v| v.tip.is_some()), asked.load(SeqCst)), (found, 2), "{fails}");
         }
+    }
+
+    #[test]
+    fn a_new_pick_never_waits_for_a_slow_matchup() {
+        let (good, _) = opponents();
+        let web = statics::web();
+        let url = crate::lcu::tests::serve_all(move |_, body| {
+            if body.contains("matchup_guide") { std::thread::sleep(Duration::from_millis(900)) }
+            (200, "", web.post(&good).send(body).unwrap().body_mut().read_to_string().unwrap())
+        });
+        let e = against(&home("beside"), &url);
+        e.picked(mid());
+        e.drafted(with_others(&[238]), Board::default());
+        until("the matchup is asked for", || e.lock().studying && e.lock().lanes.as_ref().is_some_and(|l| l.1));
+        std::thread::sleep(Duration::from_millis(100));
+        let from = Instant::now();
+        e.picked(Pick { champion: 103, ..mid() });
+        until("the build is there", || { let i = e.lock(); i.view.build.is_some() && i.view.pick.champion == 103 });
+        assert!(from.elapsed() < Duration::from_millis(600), "{:?}", from.elapsed());
+        assert!(e.versus().is_none_or(|v| v.tip.is_none()));
+        settled(&e);
+        assert_eq!(e.versus().and_then(|v| v.tip.clone()).as_deref(), Some("Save your dash"), "and then its own matchup");
     }
 
     #[test]
