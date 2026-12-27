@@ -3,6 +3,7 @@
 
 use crate::cache;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const DAY: f64 = 24.0 * 3600.0;
@@ -47,9 +48,14 @@ pub fn usual_lane(picks: &[Played], champion: i64, now: u64) -> Option<String> {
 /// `mastery` is the client's list. Someone's top champion there counts for just under one pick made today.
 pub fn likely(picks: &[Played], mastery: &Value, now: u64, n: usize) -> Vec<(i64, String)> {
     let mut all: Vec<((i64, String), f64)> = vec![];
-    let mut add = |champion: i64, lane: String, w: f64| match all.iter_mut().find(|a| a.0 == (champion, lane.clone())) { Some(a) => a.1 += w, None => all.push(((champion, lane), w)) };
+    let mut add = |champion: i64, lane: &str, w: f64| match all.iter_mut().find(|a| a.0.0 == champion && a.0.1 == lane) { Some(a) => a.1 += w, None => all.push(((champion, lane.into()), w)) };
+    // A champion's usual lane cannot change during the call, so it is worked out once.
+    let mut usual = HashMap::new();
+    let mut lane_of = |champion: i64| usual.entry(champion).or_insert_with(|| usual_lane(picks, champion, now).unwrap_or_default()).clone();
     // A pick without a lane belongs to the lane they usually play.
-    for p in picks { add(p.champion, if p.lane.is_empty() { usual_lane(picks, p.champion, now).unwrap_or_default() } else { p.lane.clone() }, weight(p.at, now)) }
+    for p in picks {
+        if p.lane.is_empty() { let lane = lane_of(p.champion); add(p.champion, &lane, weight(p.at, now)) } else { add(p.champion, &p.lane, weight(p.at, now)) }
+    }
     let points = |m: &Value| m["championPoints"].as_f64().unwrap_or(0.0);
     let list = mastery.as_array().map_or(&[][..], |l| l);
     let top = list.iter().map(points).fold(1.0, f64::max);
@@ -57,7 +63,7 @@ pub fn likely(picks: &[Played], mastery: &Value, now: u64, n: usize) -> Vec<(i64
         let Some(champion) = m["championId"].as_i64().filter(|&c| c > 0) else { continue };
         let last = m["lastPlayTime"].as_u64().map_or(now, |ms| ms / 1000);
         // Mastery lasts longer than a pick: half after about six months away.
-        add(champion, usual_lane(picks, champion, now).unwrap_or_default(), 0.9 * points(m) / top * weight(last, now).powf(1.0 / 6.0));
+        add(champion, &lane_of(champion), 0.9 * points(m) / top * weight(last, now).powf(1.0 / 6.0));
     }
     all.sort_by(|a, b| b.1.total_cmp(&a.1));
     all.truncate(n);
@@ -143,6 +149,30 @@ mod tests {
         assert_eq!(usual_lane(&picks, 51, NOW), None);
         // Both lanes are worth having ready, the current one first.
         assert_eq!(likely(&picks, &Value::Null, NOW, 5), [(50, "mid".into()), (50, "support".into())]);
+    }
+
+    #[test]
+    fn the_likely_list_merges_picks_and_mastery() {
+        let picks = [
+            played(1, "mid", 0),
+            played(1, "mid", 30),
+            played(1, "", 0),
+            played(2, "top", 0),
+            played(4, "top", 90),
+            played(4, "jungle", 0),
+        ];
+        let mastery = json!([
+            {"championId": 1, "championPoints": 600, "lastPlayTime": NOW * 1000},
+            {"championId": 2, "championPoints": 300, "lastPlayTime": NOW * 1000},
+            {"championId": 3, "championPoints": 300},
+            {"championId": 4, "championPoints": 600, "lastPlayTime": NOW * 1000}
+        ]);
+        // Picks and mastery for the same champion and lane add up; a laneless pick takes the usual lane.
+        assert_eq!(
+            likely(&picks, &mastery, NOW, 5),
+            [(1, "mid".into()), (4, "jungle".into()), (2, "top".into()), (3, "".into()), (4, "top".into())]
+        );
+        assert_eq!(likely(&picks, &mastery, NOW, 3), [(1, "mid".into()), (4, "jungle".into()), (2, "top".into())]);
     }
 
     #[test]
