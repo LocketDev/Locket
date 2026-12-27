@@ -259,13 +259,16 @@ pub fn renew_icons(agent: &ureq::Agent, version: &str, idle: &dyn Fn() -> bool) 
     let _ = cache::write(&mark, version);
 }
 
+/// How many icons are fetched at a time: 28 took 2.6 s with 4 and 1.4 s with 8.
+pub const AT_ONCE: usize = 8;
+
 /// The client for everything but League itself: Windows' own TLS and certificate store.
 pub fn web() -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     ureq::Agent::config_builder()
         .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
         .max_idle_age(std::time::Duration::from_secs(180)) // All of champ select, with its pauses. Our cache keeps one open that long too.
-        .max_idle_connections_per_host(4) // As many as fetch icons at a time. Making a new one costs more than an icon.
+        .max_idle_connections_per_host(AT_ONCE).max_idle_connections(2 * AT_ONCE) // Making a new one costs more than an icon.
         .timeout_global(Some(std::time::Duration::from_secs(20))).user_agent("hexlite").build().new_agent()
 }
 

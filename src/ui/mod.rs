@@ -620,9 +620,12 @@ impl State {
     fn fetch_icons(&self, paths: Vec<String>) {
         let (Some(bring), Some(cache), false) = (self.bring(), &self.cache, paths.is_empty()) else { return };
         let web = self.web();
-        for part in paths.chunks(paths.len().div_ceil(4)) {
-            let (part, web, bring, cache) = (part.to_vec(), web.clone(), bring.clone(), cache.clone());
-            std::thread::spawn(move || for p in part { let i = decode(&cache, &p, ours(&p).unwrap_or_else(|| statics::icon(&web, &p))); bring(Loaded::Icon(p, i)) });
+        // Riot takes about half a second for each, however small. Whoever is done takes the next, so a slow one holds up nothing.
+        let (many, left) = (paths.len().min(statics::AT_ONCE), Arc::new(Mutex::new(paths.into_iter())));
+        for _ in 0..many {
+            let (left, web, bring, cache) = (left.clone(), web.clone(), bring.clone(), cache.clone());
+            let next = move || left.lock().unwrap_or_else(|p| p.into_inner()).next();
+            std::thread::spawn(move || while let Some(p) = next() { let i = decode(&cache, &p, ours(&p).unwrap_or_else(|| statics::icon(&web, &p))); bring(Loaded::Icon(p, i)) });
         }
     }
 
