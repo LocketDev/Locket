@@ -80,14 +80,15 @@ pub fn screen() -> Option<(f32, f32)> {
 /// Put our window over the others once it's there, without taking the keyboard from League:
 /// opened by itself in champ select, Windows leaves it behind whatever is in front.
 pub fn raise() {
-    std::thread::spawn(|| for _ in 0..30 {
+    // The same three seconds, looked through half as often: the window takes a moment to show.
+    std::thread::spawn(|| for _ in 0..15 {
         if let Some(h) = ours() {
             // SAFETY: Windows checks the handle. -1 is "always on top" and -2 ends that, which leaves it first
             // of the usual ones. 0x4013: keep size and place, don't activate, don't wait.
             unsafe { SetWindowPos(h, -1, 0, 0, 0, 0, 0x4013); SetWindowPos(h, -2, 0, 0, 0, 0, 0x4013); }
             return
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(std::time::Duration::from_millis(200));
     });
 }
 
