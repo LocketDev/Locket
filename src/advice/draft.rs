@@ -182,8 +182,32 @@ pub fn laner(enemies: &[i64], lane: usize, lanes: &Lanes) -> Option<i64> {
 /// Where a lane stands in a team, from top to support.
 pub fn place(lane: usize) -> usize { [0, 2, 1, 3, 4].get(lane).copied().unwrap_or(4) }
 
+/// The lane of a place in a team.
+pub fn lane_at(place: usize) -> &'static str { LANES[[0, 2, 1, 3, 4].get(place).copied().unwrap_or(4)] }
+
+/// Your teammates by their places, with yours at `mine`: who has no lane of their own, or yours, gets one that's left. 0 hasn't shown anything.
+pub fn beside(mates: &[i64], spots: &[(i64, usize)], mine: usize) -> [i64; 5] {
+    let mut all = [0; 5];
+    let mut rest = vec![];
+    for &c in mates {
+        match spots.iter().find(|s| s.0 == c).map(|s| (s.1, place(s.1))) {
+            // Somebody who hovers one champion and wants another stands there once, with what comes first.
+            Some((l, p)) if p != mine => if spots.iter().find(|s| s.1 == l && mates.contains(&s.0)).is_some_and(|s| s.0 == c) { all[p] = c },
+            _ => rest.push(c),
+        }
+    }
+    for c in rest { if let Some(p) = (0..5).find(|&p| p != mine && all[p] == 0) { all[p] = c } }
+    all
+}
+
 /// The enemies from top to support, each where they fit best beside the others. `known` is one whose lane is clear.
 pub fn seated(enemies: &[i64], known: Option<(i64, usize)>, lanes: &Lanes) -> Vec<i64> {
+    if enemies.len() > 5 { return enemies.to_vec() }
+    seats(enemies, known, lanes).into_iter().filter(|c| *c != 0).collect()
+}
+
+/// The same with a place for all five; 0 hasn't picked.
+pub fn seats(enemies: &[i64], known: Option<(i64, usize)>, lanes: &Lanes) -> [i64; 5] {
     fn best(at: usize, used: u8, weight: f64, shares: &[[f64; 5]], now: &mut Vec<usize>, top: &mut (f64, Vec<usize>)) {
         if at == shares.len() { if weight > top.0 { *top = (weight, now.clone()) } return }
         for l in (0..5).filter(|l| used & 1 << l == 0) {
@@ -192,13 +216,13 @@ pub fn seated(enemies: &[i64], known: Option<(i64, usize)>, lanes: &Lanes) -> Ve
             now.pop();
         }
     }
-    if enemies.len() > 5 { return enemies.to_vec() }
+    let enemies = &enemies[..enemies.len().min(5)];
     let shares: Vec<_> = enemies.iter().map(|&c| match known { Some((k, lane)) if k == c => std::array::from_fn(|l| if l == lane { 1.0 } else { 0.0 }), _ => lanes.shares(c) }).collect();
     let mut top = (0.0, vec![]);
     best(0, 0, 1.0, &shares, &mut vec![], &mut top);
-    let mut all: Vec<_> = enemies.iter().copied().zip(top.1).collect();
-    all.sort_by_key(|c| place(c.1));
-    all.into_iter().map(|c| c.0).collect()
+    let mut all = [0; 5];
+    for (c, l) in enemies.iter().zip(top.1) { all[place(l)] = *c }
+    all
 }
 
 /// The other half of a bot lane.
@@ -492,6 +516,19 @@ pub mod tests {
         // The one you say is in your lane is.
         assert_eq!(sit(&[YASUO, ZED], Some((ZED, 0))), [ZED, YASUO]);
         assert!(sit(&[], None).is_empty());
+        assert_eq!(seats(&[JINX, LEE], None, &real()), [0, LEE, 0, JINX, 0], "each at once where they'll be when all five are there");
+    }
+
+    #[test]
+    fn your_teammates_leave_your_place_free_and_the_empty_ones_open() {
+        let spots = [(THRESH, 4), (LEE, 2), (SION, 0)];
+        assert_eq!(beside(&[SION, THRESH, LEE], &spots, 2), [SION, LEE, 0, 0, THRESH]);
+        assert_eq!(beside(&[], &[], 2), [0; 5]);
+        assert_eq!(beside(&[SION, LEE], &[], 0), [0, SION, LEE, 0, 0], "a custom game, where nobody has a lane");
+        assert_eq!(beside(&[SION, THRESH, LEE], &spots, 0), [0, LEE, SION, 0, THRESH], "you swapped with the top laner, and League doesn't know yet");
+        // One teammate who hovers Thresh and wanted Swain.
+        assert_eq!(beside(&[SWAIN, THRESH], &[(THRESH, 4), (SWAIN, 4)], 2), [0, 0, 0, 0, THRESH]);
+        assert_eq!((0..5).map(|p| place(lane(lane_at(p)).unwrap())).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
     }
 
     /// Every seat of the 90 teams, and how often the one with the outline sits in your lane.

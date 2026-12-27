@@ -2,7 +2,7 @@
 
 use super::State;
 use super::kit::*;
-use super::{find, lane, looks, tip};
+use super::{build, find, lane, looks, tip};
 use crate::engine::Phase;
 use crate::history::{Beat, Game};
 use crate::statics::Statics;
@@ -16,7 +16,7 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, tall: f32) -> (El, El
     let pad = if room == Room::Small { 16.0 } else { 28.0 };
     let over = |top: El| {
         let wide = (width * if room == Room::Small { 0.56 } else { 0.42 }).min(360.0);
-        let field = button(row(), "find", "Find any champion").radius(PRESS).w(wide).hover_brightness(1.12).on_press(|s: &mut State| s.type_in(Some(String::new()))).child(search(None));
+        let field = button(row(), "find", "Find any champion").radius(PRESS).w(wide).hover_brightness(1.12).on_press(|s: &mut State| s.type_in(String::new())).child(search(None));
         let over = row().absolute(pad, 7.0).w(width - pad - s.buttons.get() - 6.0).items_center().child(field).child(el().grow(1.0)).child(gear());
         top.child(over)
     };
@@ -43,7 +43,8 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, tall: f32) -> (El, El
     let (gap, half) = (if room == Room::Small { 6.0 } else { 8.0 }, (inner - GAP) / 2.0);
     let wide = (inner - gap * (across as f32 - 1.0)) / across as f32;
     let champions = rest.into_iter().map(|(c, lane, _)| champion(s, st, *c, lane, wide)).collect::<Vec<_>>();
-    let mut page = page;
+    // Home from the Swiftplay lobby, which is still there.
+    let mut page = page.children(build::two(s, st));
     if !champions.is_empty() { page = page.child(group("Your champions", columns(champions, across, gap))) }
     let beats = v.you.beats.iter().take(2).map(|b| beat(s, room, st, b, half)).collect::<Vec<_>>();
     if !beats.is_empty() { page = page.child(group("Who beats you", columns(beats, 2, GAP))) }

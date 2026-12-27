@@ -28,7 +28,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f3
     if v.mode == "ranked" && (s.ask_lane || v.pick.position.is_empty() && v.look == Look::No) { top = top.child(lane_tabs(s, here(v), State::set_lane)) }
     top = top.children(two(s, st)).children(timers(s, width)).children(bench(s, st, room, width));
     // Until it's clear who's in your lane, the enemies are at the top.
-    let foes = || lane::foes(s, 28.0, 7.0).filter(|_| s.enemy() > 0);
+    let foes = || lane::foes(s, 28.0, 7.0, false).filter(|_| s.enemy() > 0);
     if v.build.is_none() {
         // The page's shape, still, so nothing jumps while a slow connection answers.
         let blank = |w: f32, h: f32| el().w(w).h(h).radius(18.0).fill(card());
@@ -45,7 +45,7 @@ fn rest(s: &State, st: &Statics, b: &Build, room: Room, width: f32, (gap, apart)
     let mut top = col().w_full().gap(gap);
     let cards = |down: bool, w: f32| runes::cards(s, st, b, small, down, w);
     let any = runes::count(v) > 1;
-    let choose = if super::ways(v).is_empty() { "Most used first" } else { "Two ways to play" };
+    let choose = if super::ways(v).is_empty() { "Runes" } else { "Ways to play" };
     let column = |w: f32, all: Vec<El>| col().w(w).gap(gap).children(all);
     let board = |w: f32, u: f32| s.still("runes", (w, 0.0), || runes::board(s, st, b, w, u));
     let order = order(s, v.pick.champion, b);
@@ -76,13 +76,14 @@ fn head<'a>(s: &State, st: &Statics, b: &dyn Fn() -> Option<&'a Build>, room: Ro
     let v = &s.view;
     let me = v.pick.champion;
     let back = |e: El| match v.look {
-        Look::Browse => e.child(back_button(State::back).absolute(10.0, 7.0)).children(s.is_mine().map(|on| star(on, move |s| if let Some(e) = &s.engine { e.keep(!on) }).absolute(50.0, 7.0))),
-        Look::Lobby => e.child(back_button(|s: &mut State| if let Some(e) = &s.engine { e.leave() }).absolute(10.0, 7.0)),
+        Look::Browse => e.child(back_button().absolute(10.0, 7.0)).children(s.is_mine().map(|on| star(on, move |s| s.keep(!on)).absolute(50.0, 7.0))),
+        Look::Lobby => e.child(back_button().absolute(10.0, 7.0)),
         _ => e,
     };
     if v.mode != "ranked" {
-        // ARAM has no lane to win, so there's only you.
-        let won = b().filter(|b| b.rune_games >= TOO_FEW).map_or(String::new(), |b| format!(", {} won in {} games", percent(b.rune_games, b.rune_wins), thousands(b.rune_games)));
+        // ARAM has no lane to win, so there's only you. It's the number the bench has, or without it how often these runes win.
+        let of = |b: &Build| b.overall.map_or((b.rune_games, percent(b.rune_games, b.rune_wins)), |(n, rate)| (n, format!("{:.1}%", 100.0 * rate)));
+        let won = b().map(of).filter(|o| o.0 >= TOO_FEW).map_or(String::new(), |(n, won)| format!(", {won} won in {} games", thousands(n)));
         return s.still("head", (width, tall), || back(lane::hero(s, room, width, tall * 0.62, s.worn(me), st.champion(me), row().items_center().gap(10.0).child(under(format!("{}{won}", mode_name(&v.mode)))).children(imported(s)))));
     }
     let foe = s.enemy();
@@ -130,7 +131,7 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
         }
     }
     let right = versus.map_or_else(el, |e| lane::foe_name(s, st, e.enemy, room));
-    Top { say, under, left, right, curve, foot: if foe > 0 { None } else if s.solo() { Some(lane::kit(s, st, me, if room == Room::Small { 34.0 } else { 42.0 })) } else if !v.advice.chances.is_empty() { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }, 7.0) } else if v.advice.partner.is_some() { lane::partner(s, st, "Facing") } else if v.phase == Phase::Select { None } else { if room == Room::Small { lane::hardest(s, me, 28.0, 380.0) } else { lane::hardest(s, me, 34.0, 470.0) } } }
+    Top { say, under, left, right, curve, foot: if foe > 0 { None } else if s.solo() { Some(lane::kit(s, st, me, if room == Room::Small { 34.0 } else { 42.0 })) } else if !v.advice.chances.is_empty() { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }, 7.0, false) } else if v.advice.partner.is_some() { lane::partner(s, st, "Facing") } else if v.phase == Phase::Select { None } else { if room == Room::Small { lane::hardest(s, me, 28.0, 380.0) } else { lane::hardest(s, me, 34.0, 470.0) } } }
 }
 
 /// What went into League, while that's worth saying.
@@ -146,17 +147,18 @@ fn imported(s: &State) -> Option<El> {
     Some(row().items_center().gap(5.0).role("status").label(done.to_string()).help(done.to_string()).child(el().size(15.0, 16.0).live_shape(&s.hex)).child(label("Imported", 13.0, 500.0, ink())))
 }
 
-/// Swiftplay: both champions you have ready, to look at either build.
-fn two(s: &State, st: &Statics) -> Option<El> {
+/// Swiftplay: both champions you have ready, to look at either build. On the first screen neither is open.
+pub fn two(s: &State, st: &Statics) -> Option<El> {
     let v = &s.view;
-    if v.look != Look::Lobby || v.two.len() < 2 { return None }
+    if v.two.len() < 2 || v.look != Look::Lobby && (v.look != Look::No || v.phase != Phase::Idle) { return None }
     Some(row().w_full().px(3.0).py(3.0).radius(PRESS).fill(card()).children(v.two.iter().map(|(c, lane)| {
         let (c, lane) = (*c, lane.clone());
-        let on = v.pick.champion == c && v.pick.position == lane;
+        let on = v.look == Look::Lobby && v.pick.champion == c && v.pick.position == lane;
         let words = format!("{} {}", st.champion(c), lane_name(&lane).to_lowercase());
-        let e = button(row(), format!("two-{c}-{lane}"), words.clone()).a11y_selected(on).grow(1.0).flex_basis(0.0).h(34.0).gap(8.0).radius(10.0).center();
+        let which = mark(s, &format!("lane-{lane}"), 18.0).help(lane_name(&lane)).opacity(if on { 1.0 } else { 0.6 });
+        let e = button(row(), format!("two-{c}-{lane}"), words).a11y_selected(on).grow(1.0).flex_basis(0.0).h(34.0).gap(8.0).radius(10.0).center();
         let e = if on { e.fill(tab_on()) } else { e.hover_fill(theme().control_off) };
-        e.on_press(move |s: &mut State| if let Some(e) = &s.engine { e.show_slot(c, &lane) }).child(face(s, c, 24.0)).child(label(words, 14.0, 500.0, if on { ink() } else { dim() }).max_lines(1))
+        e.on_press(move |s: &mut State| if let Some(e) = &s.engine { e.show_slot(c, &lane) }).child(face(s, c, 24.0)).child(label(st.champion(c), 14.0, 500.0, if on { ink() } else { dim() }).max_lines(1)).child(which)
     }).collect::<Vec<_>>()))
 }
 
@@ -169,17 +171,17 @@ fn timers(s: &State, w: f32) -> Option<El> {
     Some(if now == Timers::Off { e.child(text_button("timers", "Turn on", |s, _| if let Some(e) = &s.engine { e.show_timers() }).help("Shows on the minimap when camps come back")) } else { e })
 }
 
-/// ARAM: what you could swap to, the best first.
+/// ARAM: what you could swap to, the best first. A press shows its build; yours keeps the outline.
 fn bench(s: &State, st: &Statics, room: Room, width: f32) -> Option<El> {
-    let all = &s.view.advice.bench;
+    let all = &s.base().advice.bench;
     if all.len() < 2 { return None }
     let (across, h) = if all.len() <= 4 { (4, 104.0) } else if room == Room::Full { (all.len().min(10), 84.0) } else { (5, 84.0) };
     let w = (width - GAP * (across as f32 - 1.0)) / across as f32;
     let tiles = all.iter().map(|&(c, games, share)| {
-        let e = home::tile(s, st, c, looks::Cut::Low, w, h).hover_group().help(st.champion(c)).help_row(format!("{} games", thousands(games)));
+        let e = button(home::tile(s, st, c, looks::Cut::Low, w, h), format!("bench-{c}"), format!("{} {:.0}%", st.champion(c), share * 100.0)).on_press(move |s: &mut State| s.peek(c)).help(st.champion(c)).help_row(format!("{} games", thousands(games)));
         let words = col().absolute(10.0, h - 50.0).w(w - 20.0).gap(0.0).child(label(st.champion(c), 13.5, 500.0, ink()).max_lines(1)).child(label(format!("{:.0}%", share * 100.0), 20.0, 600.0, ink()));
-        let e = e.child(words).role("img").label(format!("{} {:.0}%", st.champion(c), share * 100.0));
-        if c == s.view.pick.champion { e.child(el().absolute(0.0, 0.0).size(w, h).radius(ROUND).border(1.5, accent().alpha(0.8))) } else { e }
+        let e = e.child(words);
+        if c == s.base().pick.champion { e.child(el().absolute(0.0, 0.0).size(w, h).radius(ROUND).border(1.5, accent().alpha(0.8))) } else { e }
     }).collect::<Vec<_>>();
     Some(col().w_full().gap(6.0).child(title("Your options by games won")).child(columns(tiles, across, GAP)))
 }

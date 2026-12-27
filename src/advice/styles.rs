@@ -1,7 +1,7 @@
-//! Champions with two real ways to play (F14). Top players' games told us which champions have them, which
-//! keystones and which items go with each (December 2026). What is bought when, and the whole rune page, come
-//! from the matchup guide, so they stay up to date. For everyone else a keystone moves the items that are bought
-//! more, or less, with it than with the others. No network here.
+//! Champions with more than one real way to play, each named after what it is (F14). Top players' games told us which
+//! champions have them, which keystones and which items go with each (December 2026). What is bought when, and the whole
+//! rune page, come from the matchup guide, so they stay up to date. For everyone else a keystone moves the items that are
+//! bought more, or less, with it than with the others. No network here.
 
 use crate::counter::{Buy, Page};
 use crate::draft;
@@ -13,6 +13,8 @@ use std::sync::OnceLock;
 
 /// (item, games) for the first, second, … finished item, the most bought first.
 pub type Slots = Vec<Vec<(i64, i64)>>;
+/// (item, games, wins) for the first and second finished item.
+pub type Firsts = Vec<Vec<(i64, i64, i64)>>;
 
 /// One way to play the champion, ready to import.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -24,10 +26,25 @@ pub struct Style {
     /// Empty keeps the build's own.
     pub boots: Vec<i64>,
     pub late: [Vec<i64>; 3],
+    /// Games and wins of those who play it, as far as their items tell.
+    pub played: Option<(i64, i64)>,
+    /// Everything that belongs to it.
+    pub items: &'static [i64],
 }
 
 /// Name, keystones best first, boots best first (empty: no difference), and the items that belong to it.
 type Known = (&'static str, &'static [i64], &'static [i64], &'static [i64]);
+
+/// The same for every other champion and lane with builds of more than one kind, made by `tools/styles.js`.
+type Found = HashMap<String, Vec<(String, Vec<i64>, Vec<i64>, Vec<i64>)>>;
+
+fn known(champion: i64, lane: &str) -> Vec<Known> {
+    static FOUND: OnceLock<Found> = OnceLock::new();
+    let Some(l) = draft::lane(lane) else { return vec![] };
+    if let Some(k) = KNOWN.iter().find(|k| k.0 == champion && draft::lane(k.1) == Some(l)) { return k.2.to_vec() }
+    let all = FOUND.get_or_init(|| serde_json::from_str(include_str!("../../assets/styles.json")).unwrap_or_default());
+    all.get(&format!("{champion}-{l}")).into_iter().flatten().map(|(name, keys, shoes, items)| (name.as_str(), &keys[..], &shoes[..], &items[..])).collect()
+}
 
 const KNOWN: [(i64, &str, [Known; 2]); 8] = [
     (141, "jungle", [ // Kayn
@@ -79,6 +96,26 @@ pub fn slots(guide: &str) -> Slots {
     all.into_iter().map(|s| s.1).collect()
 }
 
+/// The first two of those with their wins.
+pub fn firsts(guide: &str) -> Firsts {
+    let v: Value = serde_json::from_str(guide).unwrap_or_default();
+    let slot = |depth| v["data"]["single_items"].as_array().into_iter().flatten().find(|s| s["depth"] == depth).and_then(|s| s["items"].as_array());
+    [1, 2].map(|d| slot(d).into_iter().flatten().filter_map(|i| Some((i["ids"][0].as_i64()?, i["play"].as_i64()?, i["win"].as_i64()?))).collect()).into()
+}
+
+/// Games and wins for each way to play, by what only that one buys, at whichever of the first two items tells them apart best.
+fn played(ways: &[Known], firsts: &Firsts) -> Vec<Option<(i64, i64)>> {
+    let sum = |all: &[(i64, i64, i64)], fine: &dyn Fn(i64) -> bool| all.iter().filter(|x| fine(x.0)).fold((0, 0), |t, x| (t.0 + x.1, t.1 + x.2));
+    let told: Vec<Vec<(i64, i64)>> = firsts.iter().map(|slot| (0..ways.len()).map(|n| sum(slot, &|i| ways[n].3.contains(&i) && !ways.iter().enumerate().any(|(m, w)| m != n && w.3.contains(&i)))).collect()).collect();
+    let least = |n: usize| told.get(n).and_then(|t| t.iter().map(|x| x.0).min()).unwrap_or(0);
+    let at = (least(1) > least(0)) as usize;
+    if least(at) == 0 { return vec![None; ways.len()] }
+    // Whoever gets to a second item wins more often, whichever it is. That much comes off again.
+    let rate = |n: usize| { let (g, w) = sum(&firsts[n], &|_| true); w as f64 / g.max(1) as f64 };
+    let more = if at == 1 { rate(1) - rate(0) } else { 0.0 };
+    told[at].iter().map(|&(g, w)| Some((g, (w as f64 - more * g as f64).round() as i64))).collect()
+}
+
 /// What goes with which runes in a sample of real games, made by `tools/fits.js`: champion and lane → `items`, and
 /// how many in a hundred have each of them with a keystone, or keystone and second tree. `0` is everyone.
 /// The first `clear` of the items differ for certain. The rest only tell what doesn't belong in a build that changed.
@@ -91,6 +128,8 @@ pub struct Times { clear: Vec<(i64, f64)>, rest: Vec<(i64, f64)>, /** The Doran'
 const DORANS: [i64; 3] = [1054, 1055, 1056];
 
 impl Times {
+    /// Puts the Doran's item that goes with these runes in the place of another.
+    pub fn begin(&self, starter: &mut [i64]) { if let Some(start) = self.start { for i in starter { if DORANS.contains(i) { *i = start } } } }
     /// 1 where nothing says otherwise.
     pub fn of(&self, item: i64) -> f64 { self.clear.iter().find(|x| x.0 == item).map_or(1.0, |x| x.1) }
     fn find(&self, item: i64) -> Option<f64> { self.clear.iter().chain(&self.rest).find(|x| x.0 == item).map(|x| x.1) }
@@ -154,7 +193,7 @@ pub fn suit(b: &mut Build, slots: &Slots, shoes: &[(i64, i64)], times: &Times) {
         for n in 0..3 { if was[n] != now[n] { mixed[n] = now[n] } }
         let twice = (1..3).any(|n| mixed[..n].contains(&mixed[n]));
         b.core = if twice { now.clone() } else { mixed };
-        if let (true, Some(start)) = (was != now, times.start) { for i in &mut b.starter { if DORANS.contains(i) { *i = start } } }
+        if was != now { times.begin(&mut b.starter) }
         // Another build doesn't end with what belongs to the first one.
         let suits = |i: &i64| was == now || times.suits(*i);
         for s in &mut new { s.retain(|x| suits(&x.0)) }
@@ -171,10 +210,10 @@ pub fn suit(b: &mut Build, slots: &Slots, shoes: &[(i64, i64)], times: &Times) {
     }
 }
 
-/// Both styles of this champion in this lane, or nothing: one alone is no choice.
-pub fn of(champion: i64, lane: &str, slots: &Slots, buys: &[Buy], pages: &[Page]) -> Vec<Style> {
-    let Some((_, _, known)) = KNOWN.iter().find(|k| k.0 == champion && draft::lane(k.1) == draft::lane(lane)) else { return vec![] };
-    let all: Vec<Style> = known.iter().filter_map(|&(name, keys, shoes, items)| {
+/// Every style of this champion in this lane, or nothing: one alone is no choice.
+pub fn of(champion: i64, lane: &str, slots: &Slots, firsts: &Firsts, buys: &[Buy], pages: &[Page]) -> Vec<Style> {
+    let known = known(champion, lane);
+    let all: Vec<Style> = known.iter().zip(played(&known, firsts)).filter_map(|(&(name, keys, shoes, items), played)| {
         let core = core(slots, |i| items.contains(i))?;
         let mut late: [Vec<i64>; 3] = Default::default();
         for (out, slot) in late.iter_mut().zip(&slots[3..]) {
@@ -182,7 +221,7 @@ pub fn of(champion: i64, lane: &str, slots: &Slots, buys: &[Buy], pages: &[Page]
         }
         let page = keys.iter().find_map(|&k| pages.iter().find(|p| p.primary.first() == Some(&k))).cloned();
         let boots = buys.iter().filter(|b| shoes.contains(&b.item)).max_by_key(|b| b.games).map(|b| vec![b.item]).unwrap_or_default();
-        Some(Style { name, page, core, boots, late })
+        Some(Style { name, page, core, boots, late, played, items })
     }).collect();
     if all.len() == known.len() { all } else { vec![] }
 }
@@ -196,11 +235,30 @@ pub fn popular(styles: &[Style], keystone: i64, core: &[i64]) -> Option<usize> {
     (0..styles.len()).rev().max_by_key(|&i| score(&styles[i]))
 }
 
-/// Games and wins with a style's runes. Nothing where both have the same page: that says nothing about either.
-pub fn won(styles: &[Style], name: &str) -> Option<(i64, i64)> {
-    let page = styles.iter().find(|s| s.name == name)?.page.as_ref()?;
-    let shared = styles.iter().any(|s| s.name != name && s.page.as_ref() == Some(page));
-    (!shared).then_some((page.games, page.wins))
+/// The style played with this keystone and second tree, if that's only one.
+pub fn with(styles: &[Style], key: i64, sub: i64) -> Option<Style> {
+    let mut all = styles.iter().filter(|s| s.page.as_ref().is_some_and(|p| p.primary.first() == Some(&key) && p.sub_style == sub));
+    all.next().filter(|_| all.next().is_none()).cloned()
+}
+
+/// The first two items that only this style buys.
+pub fn tells(styles: &[Style], one: &Style) -> Vec<i64> {
+    one.core.iter().copied().filter(|i| !styles.iter().any(|s| s.name != one.name && s.core.contains(i))).take(2).collect()
+}
+
+/// What runes are for, in a word or two. A second page with the same keystone says what its other tree adds. `all` are
+/// keystones and second trees, the most used first.
+pub fn meaning(all: &[(i64, i64)], n: usize) -> &'static str {
+    let (key, sub) = all[n];
+    if all[..n].iter().any(|x| x.0 == key) { return match sub { 8000 => "Finish kills", 8100 => "More damage", 8200 => "Late game", 8300 => "Easier lane", 8400 => "Tougher", _ => "" } }
+    match key {
+        8112 => "Burst", 8128 => "Scaling", 9923 => "Fast trades",
+        8351 => "Slows", 8360 => "More spells", 8369 => "Gold",
+        8005 => "Duels", 8008 => "Attack speed", 8021 => "Healing", 8010 => "Long fights",
+        8437 => "Short trades", 8439 => "Engage", 8465 => "Protect",
+        8214 => "Easy poke", 8229 => "Poke", 8230 => "Speed", 8992 => "Burn",
+        _ => "",
+    }
 }
 
 /// What the player last chose for a champion and lane, so the next game starts with it.
@@ -248,7 +306,7 @@ mod tests {
     use super::*;
     use crate::counter;
 
-    fn kayn(lane: &str) -> Vec<Style> { of(141, lane, &slots(KAYN), &counter::buys(KAYN).unwrap(), &counter::pages(KAYN)) }
+    fn kayn(lane: &str) -> Vec<Style> { of(141, lane, &slots(KAYN), &firsts(KAYN), &counter::buys(KAYN).unwrap(), &counter::pages(KAYN)) }
 
     #[test]
     fn kayn_is_blue_or_red_with_runes_items_and_boots_that_belong_together() {
@@ -259,10 +317,17 @@ mod tests {
     }
 
     #[test]
+    fn a_rune_page_says_what_its_for_and_no_two_the_same() {
+        let all = [(8112, 8200), (8992, 8100), (8112, 8300)];
+        assert_eq!([0, 1, 2].map(|n| meaning(&all, n)), ["Burst", "Burn", "Easier lane"]);
+        assert_eq!(meaning(&[(1, 8200)], 0), "", "a keystone of a later patch");
+    }
+
+    #[test]
     fn no_styles_in_another_lane_or_without_the_items() {
         assert!(kayn("top").is_empty());
-        assert!(of(141, "jungle", &vec![], &[], &[]).is_empty());
-        assert!(of(103, "mid", &slots(KAYN), &[], &[]).is_empty());
+        assert!(of(141, "jungle", &vec![], &vec![], &[], &[]).is_empty());
+        assert!(of(103, "mid", &slots(KAYN), &vec![], &[], &[]).is_empty());
     }
 
     #[test]
@@ -272,14 +337,34 @@ mod tests {
         assert_eq!(popular(&s, 8010, &[6699, 3071, 6333]), Some(1));
     }
 
+    /// Real numbers for Jax into Renekton (OP.GG, patch 16.24): the same runes, and other items from the second one on.
     #[test]
-    fn a_style_shows_its_own_games_or_none() {
-        let mut s = kayn("jungle");
-        assert_eq!((won(&s, "Blue"), won(&s, "Red")), (Some((949, 470)), Some((706, 350))));
-        s[1].page = s[0].page.clone();
-        assert_eq!((won(&s, "Blue"), won(&s, "Red")), (None, None), "the same runes for both");
-        s[1].page = None;
-        assert_eq!((won(&s, "Blue"), won(&s, "Red")), (Some((949, 470)), None));
+    fn builds_with_the_same_runes_have_their_own_name_items_and_games() {
+        let slots: Slots = vec![vec![(3078, 3614), (2510, 664), (3153, 158)], vec![(6610, 1116), (3153, 647), (3146, 368), (4633, 319), (3078, 106)], vec![(3157, 870), (6333, 519), (3053, 301), (4633, 130)], vec![]];
+        let firsts: Firsts = vec![vec![(3078, 3614, 1880), (2510, 664, 360), (3153, 158, 80)], vec![(6610, 1116, 610), (3153, 647, 340), (3146, 368, 200), (4633, 319, 175), (3078, 106, 50)]];
+        let pages = [Page { primary: vec![8008, 9111, 9104, 8299], games: 1500, wins: 760, ..Default::default() }];
+        let s = of(24, "top", &slots, &firsts, &[], &pages);
+        assert_eq!(s.iter().map(|s| (s.name, s.core.clone(), tells(&[], s).len())).collect::<Vec<_>>(), [("Bruiser", vec![3078, 6610, 6333], 2), ("AP", vec![2510, 3146, 3157], 2)]);
+        assert_eq!((tells(&s, &s[0]), s[0].page == s[1].page), (vec![3078, 6610], true));
+        // Second items win 53.8% and first ones 52.3%, so 1.5% comes off what's told by the second.
+        assert_eq!((s[0].played, s[1].played), (Some((1222, 642)), Some((687, 365))));
+        assert!(of(24, "top", &slots, &vec![], &[], &pages).iter().all(|s| s.played.is_none()), "a guide saved before the wins were");
+        assert!(of(24, "jungle", &slots, &firsts, &[], &pages).is_empty());
+    }
+
+    #[test]
+    fn every_way_to_play_can_be_told_from_the_others() {
+        let all: Found = serde_json::from_str(include_str!("../../assets/styles.json")).unwrap();
+        assert!(all.len() > 20);
+        for (k, ways) in &all {
+            assert!(ways.len() > 1, "{k}");
+            for (n, w) in ways.iter().enumerate() {
+                assert!(!w.0.is_empty() && !w.1.is_empty() && w.3.len() >= 3, "{k} {}", w.0);
+                assert!(w.3.iter().any(|i| !ways.iter().enumerate().any(|(m, o)| m != n && o.3.contains(i))), "{k} {}", w.0);
+            }
+            let (c, l) = k.split_once('-').unwrap();
+            assert!(!KNOWN.iter().any(|x| x.0.to_string() == c && draft::lane(x.1).unwrap().to_string() == l), "{k} is in both lists");
+        }
     }
 
     /// One keystone whose players buy 3 twice as often and 1 hardly at all.

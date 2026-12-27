@@ -104,8 +104,9 @@ fn window() {
             if v.phase == Phase::Select && before != Phase::Select && Settings::load().popup { win::raise() }
             show(v);
         });
-        let (web, news) = (engine.web().clone(), handle.clone());
-        handle.update(move |s, tx| { s.engine = Some(engine); s.tray = icon; tx.live_only() });
+        let (web, news, feed) = (engine.web().clone(), handle.clone(), handle.clone());
+        let book = engine.book(ui::gather(move |v| { feed.update(move |s, tx| if s.read(v) { tx.live_only() }); }));
+        handle.update(move |s, tx| { s.engine = Some(engine); s.book = Some(book); s.tray = icon; tx.live_only() });
         // The window often opens for a pick with 30 seconds on the clock; the build goes first.
         if !win::test() { std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(15));
@@ -124,9 +125,10 @@ fn demo() {
     let app = ui::app();
     let handle = app.handle();
     app.on_ready(move |_| {
-        let feed = handle.clone();
+        let (feed, more) = (handle.clone(), handle.clone());
         let engine = Engine::demo(move |v| { feed.update(move |s, _| s.show(v)); });
-        handle.update(move |s, _| { s.engine = Some(engine); s.draw(engine::Step::Locked) });
+        let book = engine.book(ui::gather(move |v| { more.update(move |s, tx| if s.read(v) { tx.live_only() }); }));
+        handle.update(move |s, _| { s.engine = Some(engine); s.book = Some(book); s.draw(engine::Step::Locked) });
     }).run();
 }
 

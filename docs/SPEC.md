@@ -50,7 +50,9 @@ into games. A pick counts for half after a month, and one recent game outweighs 
 - **Your own say:** the star on a champion you look up adds it to yours in that lane, or takes it off, until you press it again. Added ones come right after your favourite, all show on the first screen, and they're fetched ahead like the rest.
 - **Your lane:** when League assigns none, the one you usually play that champion in, else OP.GG's most popular one.
 - The first screen is yours: your icon, level and rank, the champion you play most in the skin you last wore, with your mastery and last seven games, then your other champions, who beats you and your last games. Before there are games, it shows whom your champion does worst against. Press a champion to look it up; nothing is imported.
-- **A champion you look up** stands alone, its art over half the window: when it's strong, how much it wins in that lane and how much you do, your mastery, and its abilities. Below that its runes, items and skills, then whom it does best and worst against. Press one of those to see that lane face to face; back returns to the champion. Rows that name an enemy, such as who beats you, open the matchup straight away.
+- **A champion you look up** stands alone, its art over half the window: when it's strong, how much it wins in that lane and how much you do, your mastery, and its abilities. Below that its runes, items and skills, then whom it does best and worst against. Press one of those to see that lane face to face; there a press on the enemy's name opens them. Rows that name an enemy, such as who beats you, open the matchup straight away.
+- **Finding one:** a letter typed on any screen but Settings starts the search, and players' short names work too (MF, TF, J4). Draft, build and game go on meanwhile.
+- **Back** (Esc, the arrow or the mouse's back button) returns to the screen before as it was left: what was typed, the drawer, how far down. A new screen starts at its top.
 
 ### Banning and picking
 
@@ -60,7 +62,8 @@ Your champion stands alone at the top, with how likely you win with it: this scr
 - **No enemy laner yet:** your pool by how safe each is as a blind pick, and whom it fears (F6). If a safer one of yours exists, it says so. The moment: someone offers to swap pick order.
 - **Not clear yet:** the likeliest enemy has the outline, each one's chance is on hover, and one press says who it is (F5).
 - **One number for each champion:** how often it wins into the enemy laner, over the number of games. While the laner is unclear, how likely you win with it.
-- **Everyone else for your role** is in a drawer at the foot of the window, which shows the best three while it's shut. Press it and it slides up; press again or Esc and it goes back. Pressing a champion there shows it like one of yours. The moment: yours are banned or all lose to this enemy.
+- **Everyone else for your role** is in a drawer at the foot of the window, which shows the best three while it's shut. Press it and low rows of faces slide up, each with its number, the best first; press again or Esc and it goes back. The moment: yours are banned or all lose to this enemy.
+- **A press on any champion here opens it**, into the enemy laner once that's known; a ban opens your main into them. The draft goes on under it, and hovering another champion in League or locking in brings the draft back. The top of this screen is always the one you hover in League. Settings close when champ select starts.
 - Picked and banned champions disappear from both lists.
 
 ### Locked in
@@ -160,7 +163,7 @@ chance = my lane win rate + each teammate's − each enemy's       (all pulled t
 ```
 
   So the order can differ a little from the lane win rates shown. Betting on the likeliest laner alone loses more games.
-- **Yours stay on top.** People new to a champion win 8–13 points less, and a typical matchup is only worth about 2. The other champions with 0.5% of the lane's games are in the drawer, by the same chance.
+- **Yours stay on top.** People new to a champion win 8–13 points less, and a typical matchup is only worth about 2. The other champions with 0.5% of the lane's games are in the drawer, in the order of the number they show.
 - A champion whose own table isn't saved is read from the enemy laner's, turned round. One request then covers the whole role.
 - Before any enemy laner: by the **chance of a Hard lane**, lowest first. Don't count Hard matchups: luck creates false ones.
 
@@ -228,8 +231,8 @@ Your own champion is at the top. Four parts: **Look** (theme, each shown on a ve
 
 ### F12. Whole-team view
 
-The pick screen shows both teams on one line over the two lists, yours left and theirs right: the faces from top to support, you among yours, and how many of them deal physical and magic damage. Yours go by the lane League gave each; the enemies by where they fit best together (F5), so the order can change as more pick. Before any enemy is there, the right side shows whom your champion is hard into. A champion of yours that can take hits is marked when nobody else on your team can.
-When someone locks in, their face lands in its place, the others move aside, and the outline closes around your opponent. The damage count changes as the face lands, with a small bump on the number that went up. It takes 0.4 s and never happens when Windows asks for less motion. A teammate who only hovers just appears.
+The pick screen shows both teams on one line over the two lists, yours left and theirs right: the faces from top to support, you among yours, and how many of them deal physical and magic damage. Yours go by the lane League gave each; the enemies by where they fit best together (F5), so the order can change as more pick. Each side always has five places, with a "?" for who hasn't picked. Before any enemy is there, the right side also shows whom your champion is hard into. A champion of yours that can take hits is marked when nobody else on your team can.
+When someone locks in, their face lands on its "?", the others move aside, and the outline closes around your opponent. The damage count changes as the face lands, with a small bump on the number that went up. It takes 0.4 s and never happens when Windows asks for less motion. A teammate who only hovers just appears.
 Damage mix makes little difference between 20% and 80% physical, so it never changes the order.
 
 ### F13. Choice of rank
@@ -241,13 +244,13 @@ Damage mix makes little difference between 20% and 80% physical, so it never cha
 
 ### F14. Build styles
 
-The moment: you lock in Kayn and want Red, but the popular build is Blue, or a mix of both.
+The moment: you lock in Kayn and want Red, but the popular build is Blue, or a mix of both. Or it's Jax into three tanks, and you want the AP build with the same runes.
 
-- Eight champions with two real ways to play get two buttons: Kayn, Shaco, Varus, Vayne, Udyr, Nocturne, Miss Fortune and Malphite. One click changes runes, items and boots together.
-  Each shows how often its runes win, unless both ways use the same page.
-- All 173 were screened and 21 checked in top players' games. **Left out:** Katarina, Galio, Volibear and Swain (unclear); Senna, Ashe, Ekko, Pantheon, Jarvan and Seraphine only looked split. AP Malphite is thin (14 games).
-- What belongs to a style is a list in `styles.rs`, checked by a person on big patches. Buying order and rune pages come from the matchup guide.
-- **Everyone else** has OP.GG's two or three most-used rune pages, and the items follow the page where players clearly buy something else with that keystone. Each card then shows the item that tells it apart.
+- **"Ways to play"** only shows where the builds really differ, and each says what it is. 36 champions and lanes have builds of different kinds: Bruiser, AP, Tank, Crit, On-hit, Lethality, Enchanter, or a name of their own (Kayn's Blue and Red, Darius' Speed). One click changes runes, items and boots together, also where the runes are the same.
+  Each card has the two items only that build has, and how often it wins: counted from whoever buys what only that build buys, first or second. People who finish a second item win more often whatever it is, so that much comes off.
+- Eight of them are a list in `styles.rs`, checked by a person. The other 28 are in `assets/styles.json`, made by `tools/styles.js` from the same sample as `fits.json`: a kind counts when 10 players and a tenth of the builds have it. The tool holds the kind of each item and the champions left out by hand. Look at both on big item patches.
+- Buying order and rune pages come from the matchup guide. A build whose items hardly anyone buys into this enemy isn't offered.
+- **Everyone else** has OP.GG's two or three most-used rune pages under "Runes", each with its keystone's own name and its second tree's icon. What they're for ("Poke", "Easier lane") only shows on hover: on the card it would look like a build of its own, as "Bruiser" and "AP" are. The items follow the page where players clearly buy something else with that keystone, and each card then shows the item that tells it apart.
 - What goes with which keystone is in `assets/fits.json`, made by `tools/fits.js` from 41,579 builds of Master players and up. It counts players, not games, so one main's habit isn't a rule; its `check` says how much is luck
   (about 5%). It found a difference for 132 champions. Take a new sample on big item patches.
 - Your choice is remembered per champion and lane.
@@ -255,7 +258,7 @@ The moment: you lock in Kayn and want Red, but the popular build is Blue, or a m
 ### F15. ARAM bench help
 
 One row: your champion and the bench, each with its ARAM win rate, best first. Games on hover. OP.GG has 65,000–90,000 ARAM games per champion, so these need no correction.
-Each one's build comes along, so after a swap it shows at once. Swapping happens in League.
+Each one's build comes along, so after a swap it shows at once. A press shows it before you swap, with yours still outlined; a press on yours goes back. Swapping happens in League.
 
 ### F16. Marks over the game
 
@@ -306,7 +309,7 @@ drawing from inside League is what cheats do.
 
 - Choosing one puts its runes and spells into its place in the lobby, and both item sets into the shop. No rune page of yours is touched. Nothing can be changed once the queue has started.
 - What you change there yourself stays; choosing other runes in hexlite puts those in. "Imported" shows only while League says the runes are really there.
-- The window shows either build, and a press goes to the other. The tray does all this without a window.
+- The window shows either build, and a press goes to the other. Each has its champion and League's icon for the lane. Both are on the first screen too while you're in the lobby. The tray does all this without a window.
 - When the game starts, League says which champion and lane you got. The marks (F16) use that one.
 - Starting items are Swiftplay's own (Guardian's instead of Doran's).
 
@@ -403,7 +406,7 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=new ./x.cm
 ## 8. Design
 
 - **It's a build companion, not a wiki,** and a desktop app at every size. Opens as large as it was left; the first time at 980 × 860, or what the screen has room for. Goes down to 600 × 440 with scrolling; 640 × 720 fits beside the League client on a 1080p screen. Two columns from the start, three from 1,180 wide. A wider window never has smaller text.
-- **One screen per moment:** between games, ban, pick, build, in game. hexlite moves between them by itself; Esc or the arrow goes back. A new screen needs a moment these can't serve.
+- **One screen per moment:** between games, ban, pick, build, in game. hexlite moves between them by itself. A new screen needs a moment these can't serve.
 - **Every group has its own shape** (curve, board, list, tiles), so you can find it mid-game without reading. More information means more to see, not more sentences.
 - **Items are one thing, like Blitz:** one list in buying order.
 - **No screen is ever just empty.** While something loads or is missing, it shows what is known and says what's coming.

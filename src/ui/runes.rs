@@ -2,7 +2,7 @@
 
 use super::kit::*;
 use super::lane::{self, TOO_FEW, percent};
-use super::tip::about;
+use super::tip::{about, choice};
 use super::{Moment, State, alt_pages, ways};
 use crate::engine::View;
 use crate::opgg::Build;
@@ -126,45 +126,50 @@ pub fn board(s: &State, st: &Statics, b: &Build, width: f32, u: f32) -> El {
 /// How many builds there are to choose from.
 pub fn count(v: &View) -> usize { let ways = ways(v).len(); if ways > 0 { ways } else { 1 + alt_pages(v).len() } }
 
-/// The builds to choose from, the most used first: the champion's two ways to play, or the pages played into this enemy.
-/// A press picks one, and puts it into League if you're locked in. All of them take `width`, beside each other or `down` a column.
+/// The builds to choose from, the most used first: the champion's ways to play, each named after what it is and with the
+/// items only that one has, or the rune pages played into this enemy, named after their keystone, with what they're for on hover. A press picks one, and puts it into League if you're locked in. All of them take `width`, beside each other or `down` a column.
 pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool, width: f32) -> El {
     let v = &s.view;
     let name = |id: i64| st.runes.get(&id).map_or("", |r| r.0.as_str());
-    let (z, h) = if small { (28.0, 44.0) } else { (34.0, 50.0) };
+    let (z, h) = if small { (28.0, 48.0) } else { (34.0, 54.0) };
     let across = if down { 1 } else { count(v) };
     let w = (width - 8.0 * (across as f32 - 1.0)) / across as f32;
     // Each in the colour of its tree, and Kayn's in that of the form.
-    let one = |key: String, say: String, rune: i64, second: Option<El>, words: El, on: bool| {
-        let colour = match say.as_str() { "Blue" => Color::srgb(0x5b9df0), "Red" => Color::srgb(0xf0636b), _ => tree(st.runes.get(&rune).and_then(|r| style_of(&r.1, rune)).unwrap_or(8000)) };
-        button(super::kit::lit(s, w, h, Some(colour), on), key, say).a11y_selected(on).px(if small { 8.0 } else { 12.0 }).gap(8.0).items_center().child(sheen(w, h))
-            .child(pic(s, st.rune_icon(rune), z, z / 2.0)).children(second).child(el().grow(1.0)).child(words)
+    let one = |key: String, say: &str, means: &str, (rune, sub): (i64, i64), played: Option<(i64, i64)>, end: Vec<El>, on: bool| {
+        let colour = match say { "Blue" => Color::srgb(0x5b9df0), "Red" => Color::srgb(0xf0636b), _ => tree(st.runes.get(&rune).and_then(|r| style_of(&r.1, rune)).unwrap_or(8000)) };
+        let won = played.map(|(games, wins)| if games < TOO_FEW { "Few games".into() } else { format!("{} of {}", percent(games, wins), thousands(games)) });
+        // A rune's name is long, so in a small window it has the first line to itself.
+        let (end, low) = if small && key.starts_with("page") { (vec![], end) } else { (end, vec![]) };
+        let won = won.map(|t| label(t, if small { 13.0 } else { 13.5 }, 400.0, dim()).max_lines(1).grow(1.0).min_w(0.0));
+        let words = col().grow(1.0).min_w(0.0).gap(0.0).child(label(say, if small { 14.0 } else { 15.0 }, 600.0, ink()).max_lines(1)).child(row().w_full().items_center().children(won).children(low));
+        let runes = format!("{} and {}", name(rune), name(sub));
+        let (what, more) = if means.is_empty() { (runes.clone(), String::new()) } else { (means.to_string(), runes.clone()) };
+        let e = button(super::kit::lit(s, w, h, Some(colour), on), key.clone(), format!("{say}. {runes}")).a11y_selected(on).px(if small { 8.0 } else { 12.0 }).gap(if small { 8.0 } else { 10.0 }).items_center().child(sheen(w, h))
+            .child(pic(s, st.rune_icon(rune), z, z / 2.0)).child(words).children((!end.is_empty()).then(|| row().gap(5.0).items_center().children(end)));
+        choice(e, &key, what, more, !down)
     };
-    let won = |games: i64, wins: i64| {
-        if games < TOO_FEW { return label("Few games", 13.5, 400.0, dim()) }
-        row().gap(4.0).items_center().child(label(percent(games, wins), if small { 13.5 } else { 14.5 }, 600.0, ink())).child(label(format!("of {}", thousands(games)), if small { 13.0 } else { 14.0 }, 400.0, dim()))
-    };
+    let item = |i: i64, z: f32| pic(s, Some(st.item_icon(i)), z, z / 4.5).role("img").label(st.item(i).to_string());
     let ways = ways(v);
     let all: Vec<El> = if !ways.is_empty() {
         let now = v.style.as_ref().map(|x| x.name);
         ways.into_iter().enumerate().map(|(i, (set, way))| {
-            let on = now == set.as_ref().map(|x| x.name);
-            let key = way.page.as_ref().map_or(&b.primary, |p| &p.primary).first().copied().unwrap_or(0);
-            let core = way.core.first().map(|&i| pic(s, Some(st.item_icon(i)), z - 8.0, 4.0));
-            let told = row().gap(8.0).items_center().children(core).child(label(way.name, 14.5, 600.0, ink()));
-            let words = styles::won(&v.advice.styles, way.name).map_or_else(el, |(games, wins)| won(games, wins));
-            one(format!("way-{i}"), way.name.into(), key, Some(told), words, on).help(format!("{} with {}", way.name, name(key))).on_press(move |s: &mut State| s.apply_style(set.clone()))
+            let on = now.map_or(set.is_none(), |n| n == way.name);
+            // Without a page of its own it goes with the build's, whichever is chosen now.
+            let usual = v.build.as_deref().unwrap_or(b);
+            let runes = way.page.as_ref().map_or((&usual.primary, usual.sub_style), |p| (&p.primary, p.sub_style));
+            let end = styles::tells(&v.advice.styles, &way).into_iter().map(|i| item(i, if small { 24.0 } else { 27.0 })).collect();
+            one(format!("way-{i}"), way.name, "", (runes.0.first().copied().unwrap_or(0), runes.1), way.played, end, on).on_press(move |s: &mut State| s.apply_style(set.clone()))
         }).collect()
     } else {
         let usual = v.build.as_deref().unwrap_or(b);
         let first = (usual.primary.first().copied(), usual.sub_style, usual.rune_games, usual.rune_wins, None);
         let signs = v.signs(&[None].into_iter().chain(alt_pages(v).into_iter().map(Some)).collect::<Vec<_>>());
-        [first].into_iter().chain(alt_pages(v).into_iter().map(|p| (p.primary.first().copied(), p.sub_style, p.games, p.wins, Some(p)))).enumerate().map(|(i, (key, sub, games, wins, page))| {
-            let key = key.unwrap_or(0);
+        let all: Vec<_> = [first].into_iter().chain(alt_pages(v).into_iter().map(|p| (p.primary.first().copied(), p.sub_style, p.games, p.wins, Some(p)))).collect();
+        let runes: Vec<_> = all.iter().map(|x| (x.0.unwrap_or(0), x.1)).collect();
+        all.into_iter().enumerate().map(|(i, (_, sub, games, wins, page))| {
             let on = match (&v.page, &page) { (None, None) => true, (Some(a), Some(b)) => a.primary.first() == b.primary.first() && a.sub_style == b.sub_style, _ => false };
-            let item = signs.as_ref().map(|all| all[i]).map(|i| pic(s, Some(st.item_icon(i)), z - 8.0, 4.0));
-            let second = row().gap(8.0).items_center().child(pic(s, st.rune_icon(sub), 18.0, 0.0)).children(item);
-            one(format!("page-{i}"), format!("{} and {}", name(key), name(sub)), key, Some(second), won(games, wins), on).help(format!("{} and {}", name(key), name(sub))).on_press(move |s: &mut State| s.apply_page(page.clone()))
+            let end = signs.as_ref().map_or_else(|| pic(s, st.rune_icon(sub), if small { 16.0 } else { 18.0 }, 0.0), |all| item(all[i], if small { 19.0 } else { 27.0 }));
+            one(format!("page-{i}"), name(runes[i].0), styles::meaning(&runes, i), runes[i], Some((games, wins)), vec![end], on).on_press(move |s: &mut State| s.apply_page(page.clone()))
         }).collect()
     };
     columns(all, across, 8.0)

@@ -23,7 +23,7 @@ use crate::words::{self, Told, What};
 use crate::duels::{self, Answer};
 use crate::{panel, play, riot, statics};
 use kit::*;
-use rune::{App, AppSpec, CpuFirst, Cx, El, Image, ImageCache, Key, KeyEvent, Pixels, Titlebar, Tx, WakeKey, Waker, col, el, row};
+use rune::{App, AppSpec, CpuFirst, Cx, El, Image, ImageCache, Key, KeyEvent, Pixels, PointerButton, Titlebar, Tx, WakeKey, Waker, col, el, row};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
@@ -64,9 +64,16 @@ pub enum Moment { Lock, Foe, Pick }
 
 impl Moment { /** How many seconds it takes. */ fn takes(self) -> f64 { match self { Moment::Lock => runes::lit_from(9), Moment::Foe => 0.85, Moment::Pick => 0.4 } } }
 
-/// How both teams stood before the last pick, who had the outline, and who has just locked in.
+/// How both teams stood before the last pick, each with its five places, who had the outline, and who has just locked in.
 #[derive(Default)]
-struct Rows { theirs: Vec<i64>, ours: Vec<i64>, ring: i64, fresh: Vec<i64> }
+struct Rows { theirs: [i64; 5], ours: [i64; 5], ring: i64, fresh: Vec<i64> }
+
+/// Where you were before you opened something, for going back to it: whom you had looked up and against whom, what was typed, and how far down the page was.
+#[derive(Clone)]
+struct Place { up: Option<(View, i64)>, find: Option<String>, lane: &'static str, top: f32 }
+
+/// So many steps back are kept.
+const STEPS_BACK: usize = 30;
 
 /// Where locking in is after `t` seconds, and when it next looks different: only then is it drawn. First the light on you, then rune by rune.
 fn locking(t: f64) -> (f64, f64) {
@@ -118,6 +125,17 @@ pub struct State {
     view: View,
     settings: Settings,
     pub engine: Option<Arc<Engine>>,
+    /// The one that looks champions up. While one of those is shown, what the first engine says waits in `under`.
+    pub book: Option<Arc<Engine>>,
+    under: Option<View>,
+    /// Whom the champion looked up is against; 0 is nobody.
+    against: i64,
+    /// Asked for and not here yet: the champion, against whom, and the place to come back to unless it's shown in the place of another.
+    next: Option<(i64, i64, Option<Place>)>,
+    /// The way back, the last step last.
+    trail: Vec<Place>,
+    /// How far down this page is.
+    scrolled: f32,
     /// Held for its icon, which goes when this drops.
     pub tray: Option<rune::Tray>,
     /// `None` is asked for and not here yet.
@@ -183,14 +201,9 @@ pub struct State {
     delete: Delete,
     /// The row to say who your lane opponent is, and the one to change your lane.
     ask_lane: bool,
-    /// The matchup was opened from the champion's own screen, so that's where back goes.
-    studied: bool,
     /// What's typed to find a champion; `None` while you aren't looking for one. And the lane listed there.
     find: Option<String>,
     find_lane: &'static str,
-    /// The champion and the ban pressed here, over the one that's hovered in League.
-    sel: i64,
-    ban: i64,
     /// The drawer with everyone else for your lane: open, shut again, or never opened in this draft.
     drawer: Option<bool>,
     /// What to do in the last lane looked at, and which of them is acted out.
@@ -227,8 +240,8 @@ impl State {
     fn new() -> State {
         let (tx, rx) = mpsc::channel();
         State {
-            view: View::default(), settings: Settings::load(), engine: None, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, studied: false, find: None, find_lane: "mid", sel: 0, ban: 0, drawer: None,
+            view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", drawer: None,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
     }
@@ -237,17 +250,43 @@ impl State {
         let v = &self.view;
         if self.settings_open { Screen::Settings }
         else if v.statics.is_none() { Screen::Home }
+        else if self.find.is_some() { Screen::Find }
         else if v.look != Look::No { Screen::Build }
-        else if v.phase != Phase::Select { if self.find.is_some() { Screen::Find } else { Screen::Home } }
+        else if v.phase != Phase::Select { Screen::Home }
         // ARAM deals the champions out, so there's nothing to pick there.
         else if v.pick.champion > 0 && (v.pick.locked || v.mode != "ranked") { Screen::Build }
         else { Screen::Draft }
     }
 
-    /// News from the engine. True when it's drawn in a moment, together with its art: reading that takes 15 ms, and
-    /// without it the whole window would be drawn twice.
+    /// What's going on in League, also while a champion is looked up on top of it.
+    fn base(&self) -> &View { self.under.as_ref().unwrap_or(&self.view) }
+
+    /// The engine this screen is from.
+    fn at(&self) -> Option<&Arc<Engine>> { if self.under.is_some() { self.book.as_ref() } else { self.engine.as_ref() } }
+
+    /// News from the engine. True when there's nothing to draw for it now: it isn't about what's shown, or it's drawn
+    /// in a moment, together with its art. Reading that takes 15 ms, and without it the whole window would be drawn twice.
     pub fn told_of(&mut self, v: View) -> bool {
+        let news = self.news;
         self.show(v);
+        self.news == news || self.waits_for_art()
+    }
+
+    /// News of the champion that's looked up. It opens once there's something to show, so nothing flashes by before.
+    pub fn read(&mut self, v: View) -> bool {
+        let (champion, foe) = self.next.as_ref().map_or((self.view.pick.champion, self.against), |n| (n.0, n.1));
+        let about = if foe > 0 { v.advice.enemies.contains(&foe) } else { v.advice.enemies.is_empty() };
+        if v.look != Look::Browse || v.pick.champion != champion || !about || self.next.is_none() && self.under.is_none() { return true }
+        if let Some((_, _, from)) = self.next.take() {
+            if let Some(p) = from { self.step(p) }
+            (self.find, self.settings_open, self.against, self.answer, self.ask_lane) = (None, false, foe, 0, false);
+        }
+        if self.under.is_none() { self.under = Some(self.view.clone()) }
+        self.put(v);
+        self.waits_for_art()
+    }
+
+    fn waits_for_art(&mut self) -> bool {
         let foe = self.lane().map_or(0, |l| l.1 * 1000);
         for skin in [self.on_top(), foe] { if skin > 0 && self.screen() != Screen::Find { self.art(skin); } }
         let coming: Vec<i64> = self.art.borrow().iter().filter(|a| a.1.is_none() && self.soon(a.0)).map(|a| a.0).collect();
@@ -318,29 +357,47 @@ impl State {
     }
 
     pub fn show(&mut self, v: View) {
+        let (old, phase) = (&self.base().pick, self.base().phase);
+        let locked = v.pick.locked != old.locked || v.phase != phase;
+        let moved = locked || v.pick.champion != old.champion;
+        if moved { self.ask_lane = false }
+        if locked { self.drawer = None }
+        if v.phase != phase { (self.covered, self.uncovered) = (self.is_covered(), None) }
+        // A draft begins, or you hover another champion in League, lock in or are dealt one: that's what you want to see now.
+        if moved && (phase == Phase::Select || matches!(v.phase, Phase::Select | Phase::Game)) { self.close() }
+        if v.phase == Phase::Select && phase != Phase::Select { self.settings_open = false }
+        if self.under.is_none() {
+            let had = build::went_in(self).is_some();
+            self.put(v);
+            if !had && build::went_in(self).is_some() { self.close_hex() }
+            return
+        }
+        // The rest waits until you're back from the champion you're looking up. Only this is on its screen too.
+        let new = !Arc::ptr_eq(&v.ready, &self.view.ready) || v.advice.bench != self.base().advice.bench;
+        (self.view.ready, self.view.added, self.view.you, self.view.recent) = (v.ready.clone(), v.added, v.you.clone(), v.recent.clone());
+        if new { self.news += 1 }
+        self.under = Some(v);
+        self.install();
+    }
+
+    /// Draw this from now on.
+    fn put(&mut self, v: View) {
         let lane = self.lane();
         let about = |s: &State| (s.screen(), s.view.pick.champion, s.enemy());
         let before = about(self);
-        let old_pick = self.view.pick.clone();
-        let picking = |s: &State| s.view.phase == Phase::Select && s.view.mode == "ranked";
-        let was = picking(self);
-        if v.pick.champion != old_pick.champion || v.pick.locked != old_pick.locked || v.phase != self.view.phase { (self.sel, self.ban, self.ask_lane) = (0, 0, false) }
-        if v.pick.locked != old_pick.locked || v.phase != self.view.phase { self.drawer = None }
-        if v.phase != self.view.phase { (self.covered, self.uncovered) = (self.is_covered(), None) }
-        // A draft has begun, so what you were looking for can wait.
-        if v.phase == Phase::Select { self.find = None }
-        let had = build::went_in(self).is_some();
+        let was_locked = self.view.pick.locked;
+        let picking = |v: &View| v.phase == Phase::Select && v.mode == "ranked";
+        let was = picking(&self.view);
         let (old, new) = (&self.view.advice, &v.advice);
         let fresh: Vec<i64> = new.enemies.iter().filter(|c| !old.enemies.contains(c)).chain(new.sure.iter().filter(|c| !old.sure.contains(c))).copied().collect();
-        let picks = was && (!fresh.is_empty() || !new.enemies.is_empty() && new.enemies != old.enemies);
-        if picks { self.was = Rows { theirs: old.enemies.clone(), ours: draft::ours(self), ring: lane::ringed(self), fresh } }
+        let picks = was && picking(&v) && (!fresh.is_empty() || !new.enemies.is_empty() && new.enemies != old.enemies);
+        if picks { self.was = Rows { theirs: lane::theirs(self), ours: draft::ours(self), ring: lane::ringed(self), fresh } }
         self.view = v;
-        if !had && build::went_in(self).is_some() { self.close_hex() }
         // League says something about once a second; a card being read stays unless it's about something else now.
         if about(self) != before { self.tip = None }
         if self.lane() != lane { self.answer = 0 }
-        if was && picking(self) {
-            let locked = !old_pick.locked && self.view.pick.locked;
+        if was && picking(&self.view) {
+            let locked = !was_locked && self.view.pick.locked;
             let what = if locked { Some(Moment::Lock) } else if before.0 == Screen::Build && lane.is_none() && self.lane().is_some() { Some(Moment::Foe) }
                 // The larger ones aren't cut short by it.
                 else if picks && self.moment.as_ref().is_none_or(|m| m.what == Moment::Pick) { Some(Moment::Pick) } else { None };
@@ -366,7 +423,7 @@ impl State {
         if self.demo.is_some() { return }
         if matches!(self.updating, Update::Ready(_)) { self.hurry = true; return self.install() }
         let Some(waker) = self.waker.clone() else { return };
-        (self.updating, self.hurry, self.news) = (Update::Getting(0), self.view.phase == Phase::Select, self.news + 1);
+        (self.updating, self.hurry, self.news) = (Update::Getting(0), self.base().phase == Phase::Select, self.news + 1);
         let (web, tx) = (self.web(), self.tx.clone());
         std::thread::spawn(move || {
             let say = |u| { let _ = tx.send(Loaded::Update(u)); waker() };
@@ -375,7 +432,7 @@ impl State {
     }
 
     /// Whether what was downloaded waits: hexlite never closes by itself while you pick or as a game starts.
-    fn holds(&self) -> bool { !self.hurry && matches!(self.view.phase, Phase::Select | Phase::Game) }
+    fn holds(&self) -> bool { !self.hurry && matches!(self.base().phase, Phase::Select | Phase::Game) }
 
     /// Put the new hexlite in this one's place, which closes this one.
     fn install(&mut self) {
@@ -385,14 +442,64 @@ impl State {
         std::thread::spawn(move || { crate::update::install(&statics::dir(), &new); let _ = tx.send(Loaded::Update(Update::Failed)); waker() });
     }
 
-    fn type_in(&mut self, t: Option<String>) {
-        if self.find.is_none() && let Some(r) = self.view.ready.first() && let Some(l) = LANES.iter().find(|l| l.0 == r.1) { self.find_lane = l.0 }
-        (self.find, self.tip) = (t, None);
+    /// Look for a champion with this typed. It starts in the lane you're in now, or the one you play most.
+    fn type_in(&mut self, t: String) {
+        if self.find.is_none() {
+            let v = self.base();
+            let lane = if v.phase == Phase::Select && !draft::here(v).is_empty() { draft::here(v) } else { v.ready.first().map_or("", |r| r.1.as_str()) };
+            let lane = LANES.iter().find(|l| l.0 == lane).map_or(self.find_lane, |l| l.0);
+            self.step(self.place());
+            self.find_lane = lane;
+        }
+        (self.find, self.tip, self.next) = (Some(t), None, None);
         self.news += 1;
     }
 
-    /// Look a champion up in this lane, by itself or against `foe`.
-    fn browse(&mut self, champion: i64, lane: &str, foe: i64) { self.studied = false; if let Some(e) = &self.engine { e.browse(champion, lane, foe) } }
+    fn place(&self) -> Place { Place { up: self.under.as_ref().map(|_| (self.view.clone(), self.against)), find: self.find.clone(), lane: self.find_lane, top: self.scrolled } }
+
+    /// On from this place to another.
+    fn step(&mut self, from: Place) {
+        if self.trail.len() >= STEPS_BACK { self.trail.remove(0); }
+        self.trail.push(from);
+        (self.scrolled, self.moved) = (0.0, false);
+    }
+
+    /// The page this screen scrolls. Each one opened is new, so it starts at its top.
+    fn page(&self) -> String { format!("body-{}-{:?}", self.trail.len(), self.screen()) }
+
+    /// Look a champion up in this lane, by itself or against `foe`. It's on top of what's going on, which goes on under it.
+    fn browse(&mut self, champion: i64, lane: &str, foe: i64) { let from = self.place(); self.ask(champion, lane, foe, Some(from)) }
+
+    fn ask(&mut self, champion: i64, lane: &str, foe: i64, from: Option<Place>) {
+        self.next = Some((champion, foe, from));
+        let (Some(book), Some(e)) = (&self.book, &self.engine) else { return };
+        let v = self.base();
+        // In a draft, whoever is there to choose from is really there.
+        let foes = if v.phase == Phase::Select { v.advice.enemies.clone() } else { vec![] };
+        book.look_up(e, champion, lane, foe, foes);
+    }
+
+    /// The same with a champion on the bench. From one to the next is no step, and yours is what's going on.
+    fn peek(&mut self, champion: i64) {
+        if champion == self.base().pick.champion { return self.close() }
+        if self.under.is_none() { return self.browse(champion, "", 0) }
+        if champion != self.view.pick.champion { self.ask(champion, "", 0, None) }
+    }
+
+    /// Close everything on top of what's going on.
+    fn close(&mut self) {
+        (self.next, self.find) = (None, None);
+        self.trail.clear();
+        self.down();
+    }
+
+    /// Away from the champion that's looked up.
+    fn down(&mut self) {
+        let Some(v) = self.under.take() else { return };
+        self.put(v);
+        self.answer = 0;
+        if let Some(b) = &self.book { b.leave() }
+    }
 
     /// The same from the search: in the lane listed there if it's played in it, else in its own.
     fn open(&mut self, champion: i64) {
@@ -406,29 +513,34 @@ impl State {
     /// Whether the champion being looked up is one of yours in this lane. `None` until its lane is known.
     fn is_mine(&self) -> Option<bool> {
         let v = &self.view;
-        (v.look == Look::Browse && v.pick.champion > 0 && !v.position.is_empty()).then(|| v.ready.iter().any(|r| r.0 == v.pick.champion && r.1 == v.position))
+        (v.look == Look::Browse && v.mode == "ranked" && v.pick.champion > 0 && !v.position.is_empty()).then(|| v.ready.iter().any(|r| r.0 == v.pick.champion && r.1 == v.position))
+    }
+
+    /// It becomes one of yours in this lane, or is no longer. Both engines go by that.
+    fn keep(&mut self, on: bool) {
+        if let Some(b) = self.at() { b.keep(on) }
+        if self.under.is_some() && let Some(e) = &self.engine { e.yours_changed() }
     }
 
     /// The champion being looked up, against somebody else.
     fn look_into(&mut self, foe: i64) {
-        let (me, lane, from) = (self.view.pick.champion, self.view.position.clone(), self.studied || self.solo());
+        let (me, lane) = (self.view.pick.champion, self.view.position.clone());
         self.browse(me, &lane, foe);
-        self.studied = from && foe > 0;
     }
 
     /// Buy another item in the place of one.
     fn swap(&mut self, from: i64, to: i64) {
         self.tip = None;
         self.news += 1;
-        match &self.engine { Some(e) => e.set_item(from, to), None => self.view.swaps.push((from, to)) }
+        match self.at().cloned() { Some(e) => e.set_item(from, to), None => self.view.swaps.push((from, to)) }
     }
 
     fn is_covered(&self) -> bool { !rune::is_headless() && self.demo.is_none() && crate::overlay::covered() }
 
-    fn can_uncover(&self) -> bool { self.covered && matches!(self.view.phase, Phase::NoClient | Phase::Idle) && self.uncovered.is_none() }
+    fn can_uncover(&self) -> bool { self.covered && matches!(self.base().phase,Phase::NoClient | Phase::Idle) && self.uncovered.is_none() }
 
     fn uncover(&mut self) {
-        self.uncovered = Some(self.demo.is_none() && self.view.phase != Phase::Game && crate::overlay::uncover());
+        self.uncovered = Some(self.demo.is_none() && self.base().phase != Phase::Game && crate::overlay::uncover());
         self.covered = self.is_covered();
     }
 
@@ -441,7 +553,7 @@ impl State {
 
     /// Copy what's needed to find a problem and open the page to paste it in. The player reads it before it goes anywhere.
     fn report(&mut self, tx: &mut Tx) {
-        tx.copy_then(crate::report::text(&self.view, &self.settings, self.update.as_deref()), |s: &mut State, done, _| s.reported = Some(done.is_ok()));
+        tx.copy_then(crate::report::text(self.base(),&self.settings, self.update.as_deref()), |s: &mut State, done, _| s.reported = Some(done.is_ok()));
         open(tx, "report");
     }
 
@@ -455,23 +567,31 @@ impl State {
 
     fn set_lane(&mut self, lane: &'static str) {
         (self.ask_lane, self.news) = (false, self.news + 1);
-        match &self.engine { Some(e) => e.set_position(lane), None => self.view.position = lane.into() }
+        match self.at().cloned() { Some(e) => e.set_position(lane), None => self.view.position = lane.into() }
     }
 
     fn choose_enemy(&mut self, champion: i64) {
-        if let Some(e) = &self.engine { e.set_enemy(champion) }
+        if self.under.is_some() { self.against = champion }
+        if let Some(e) = self.at() { e.set_enemy(champion) }
+    }
+
+    /// Whom a choice of runes is for: this screen, and the draft too when you're looking at the champion you hover there.
+    fn choosers(&self) -> Vec<Arc<Engine>> {
+        let (v, b) = (&self.view, self.base());
+        let same = self.under.is_some() && b.phase == Phase::Select && !b.pick.locked && (v.pick.champion, &v.position, &v.mode) == (b.pick.champion, &b.position, &b.mode);
+        self.at().into_iter().chain(self.engine.as_ref().filter(|_| same)).cloned().collect()
     }
 
     fn apply_page(&mut self, page: Option<Page>) {
         (self.view.page, self.view.style, self.tip) = (page.clone(), None, None);
         self.news += 1;
-        if let Some(e) = &self.engine { e.set_page(page) }
+        for e in self.choosers() { e.set_page(page.clone()) }
     }
 
     fn apply_style(&mut self, style: Option<Style>) {
         (self.view.page, self.view.style, self.tip) = (None, style.clone(), None);
         self.news += 1;
-        if let Some(e) = &self.engine { e.set_style(style) }
+        for e in self.choosers() { e.set_style(style.clone()) }
     }
 
     /// The first, second or third way to play, as with the buttons over the runes.
@@ -483,14 +603,27 @@ impl State {
         true
     }
 
-    /// Back to where this screen was opened from.
-    fn back(&mut self) {
-        if self.settings_open { self.settings_open = false }
-        else if self.screen() == Screen::Draft && self.drawer == Some(true) { (self.drawer, self.news) = (Some(false), self.news + 1) }
-        else if self.view.look == Look::Browse && self.studied { self.look_into(0) }
-        else if self.view.look == Look::Browse { if let Some(e) = &self.engine { e.leave() } }
-        else if self.find.is_some() { self.type_in(None) }
-        else if self.sel > 0 { (self.sel, self.answer, self.news) = (0, 0, self.news + 1) }
+    /// Back to where this screen was opened from, as it was left.
+    fn back(&mut self, tx: &mut Tx) {
+        (self.next, self.news) = (None, self.news + 1);
+        if self.screen() == Screen::Draft && self.drawer == Some(true) { self.drawer = Some(false); return }
+        if self.settings_open { self.settings_open = false; return }
+        let Some(p) = self.trail.pop() else {
+            if self.under.is_none() && self.find.is_none() && self.view.look == Look::Lobby && let Some(e) = &self.engine { e.leave() }
+            return self.close()
+        };
+        (self.find, self.find_lane, self.tip, self.ask_lane) = (p.find, p.lane, None, false);
+        match p.up {
+            Some((v, foe)) => {
+                (self.against, self.answer) = (foe, 0);
+                let v = View { ready: self.view.ready.clone(), added: self.view.added, ..v };
+                self.put(v.clone());
+                if let Some(b) = &self.book { b.reopen(v, foe) }
+            }
+            None => self.down(),
+        }
+        (self.scrolled, self.moved) = (p.top, p.top > 8.0);
+        tx.scroll_to_instant(self.page(), 0.0, p.top);
     }
 
     /// An icon, or `None` until it's there. The first time a screen wants one is what loads it.
@@ -675,7 +808,7 @@ fn decode(cache: &ImageCache, path: &str, bytes: Option<Vec<u8>>) -> Option<Imag
     Some(i)
 }
 
-/// The two ways to play, each with what choosing it sets: `None` for the one the popular build already is.
+/// The ways to play, each with what choosing it sets: `None` for the one the popular build already is.
 fn ways(v: &View) -> Vec<(Option<Style>, Style)> {
     let (Some(b), all) = (v.build.as_deref(), &v.advice.styles) else { return vec![] };
     let usual = styles::popular(all, b.primary.first().copied().unwrap_or(0), &b.core);
@@ -795,18 +928,20 @@ fn frame(since: f64, each: f64) -> (f32, f64) {
     ((step / each) as f32 / play::SECONDS % 1.0, ((step + 1.0) / each - since).max(0.004))
 }
 
-fn key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
+fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.key == Key::BrowserBack { s.back(tx); return true }
     if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt { return false }
-    let looking = matches!(s.screen(), Screen::Home | Screen::Find) && s.view.statics.is_some();
+    let looking = s.screen() == Screen::Find;
     match &ev.key {
-        Key::Escape => { s.back(); true }
-        Key::Text(t) if looking && t.chars().all(|c| !c.is_control()) && (s.find.is_some() || t.trim() == t) => {
+        Key::Escape => { s.back(tx); true }
+        // A letter looks for a champion from anywhere, as it does in League's own champ select.
+        Key::Text(t) if looking && t.chars().all(|c| !c.is_control()) || s.screen() != Screen::Settings && s.view.statics.is_some() && !t.is_empty() && t.chars().all(char::is_alphabetic) => {
             let mut now = s.find.clone().unwrap_or_default();
             if now.chars().count() < 24 { now += t }
-            s.type_in(Some(now));
+            s.type_in(now);
             true
         }
-        Key::Backspace if s.screen() == Screen::Find => { let mut now = s.find.clone().unwrap_or_default(); now.pop(); s.type_in(Some(now)); true }
+        Key::Backspace if looking => { let mut now = s.find.clone().unwrap_or_default(); now.pop(); s.type_in(now); true }
         Key::Enter if s.screen() == Screen::Find && s.find.as_ref().is_some_and(|f| !f.trim().is_empty()) => {
             let first = s.view.statics.as_ref().and_then(|st| find::list(st, None, "", s.find.as_deref().unwrap_or("")).first().copied());
             if let Some(c) = first { s.open(c) }
@@ -908,7 +1043,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.demo.is_some() { page = page.child(demo_bar(s)) }
     let card = tip::card(s, cx, width, h / k);
     // Contained: else Rune moves the page as one sheet, and then draws every picture on it pixel by pixel instead of copying it.
-    let page = page.child(col().key("body").w_full().grow(1.0).min_h(0.0).items_center().paint_contained_self().scroll(Default::default()).on_scroll_offset_state(|s: &mut State, at, tx| { let now = (at.offset[1] > 8.0, at.max[1] - at.offset[1] > 8.0); if now == (s.moved, s.more) { tx.live_only() } (s.moved, s.more) = now })
+    let page = page.child(col().key(s.page()).w_full().grow(1.0).min_h(0.0).items_center().paint_contained_self().scroll(Default::default()).on_scroll_offset_state(|s: &mut State, at, tx| { let now = (at.offset[1] > 8.0, at.max[1] - at.offset[1] > 8.0); if now == (s.moved, s.more) { tx.live_only() } (s.moved, s.more, s.scrolled) = (now.0, now.1, at.offset[1]) })
         .child(el().absolute(0.0, 0.0).size(width, BAR).window_drag()).child(top).child(body));
     // Once the page moves under the window's buttons, their line is solid.
     let page = if s.moved && s.demo.is_none() { page.child(el().absolute(0.0, 0.0).size(width, BAR).fill(theme().bg).window_drag()) } else { page };
@@ -916,6 +1051,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let page = if s.more { page.child(el().absolute(0.0, h / k - FADE - foot).size(width, FADE).gradient(theme().bg.alpha(0.0), theme().bg)) } else { page };
     // It hangs under a gap that shrinks, which Rune does by itself: the page isn't built again for it.
     let page = page.children(drawer.map(|(e, out)| col().absolute(0.0, 0.0).size(width, 2.0 * h / k).child(el().w_full().animated_height(h / k - out, rune::Curve::tween(SLIDE, rune::Easing::EASE_OUT))).child(e)));
+    let page = page.on_button(|s: &mut State, button: PointerButton, tx: &mut Tx| { let back = button == PointerButton::Back; if back { s.back(tx) } back });
     match card { Some(c) => page.child(c), None => page }
 }
 
@@ -1069,17 +1205,137 @@ mod tests {
     #[test]
     fn back_from_a_matchup_goes_to_the_champion_it_was_opened_from() {
         let mut s = finding();
-        s.view = View { look: Look::Browse, pick: crate::lcu::Pick { champion: 103, ..Default::default() }, ..s.view.clone() };
+        s.find = None;
+        s.browse(103, "mid", 0);
+        assert!(s.under.is_none() && s.trail.is_empty(), "nothing changes until it's there");
+        see(&mut s, 103, 0);
         assert!(s.solo());
         s.look_into(1);
-        s.view.advice = Arc::new(crate::engine::Advice { enemies: vec![1], ..Default::default() });
-        assert!(s.studied && !s.solo());
-        s.look_into(1);
-        assert!(s.studied, "on to another one");
-        s.back();
-        assert!(!s.studied);
-        s.look_into(1);
-        assert!(!s.studied, "opened from the first screen, with the enemy named there");
+        see(&mut s, 103, 1);
+        assert!(!s.solo() && s.against == 1);
+        s.browse(1, "mid", 0);
+        see(&mut s, 1, 0);
+        // Late news of the one before is nothing to this screen.
+        let late = looked(&s, 103, 1);
+        s.read(late);
+        assert_eq!((s.view.pick.champion, s.trail.len()), (1, 3));
+        let mut tx = Tx::default();
+        let mut back = || { s.back(&mut tx); (s.view.pick.champion, s.against, s.under.is_some()) };
+        assert_eq!([back(), back()], [(103, 1, true), (103, 0, true)]);
+        back();
+        assert!(s.screen() == Screen::Home && s.under.is_none() && s.trail.is_empty());
+    }
+
+    /// What the second engine says about this champion, alone or against `foe`.
+    fn looked(s: &State, champion: i64, foe: i64) -> View {
+        let foes: Vec<i64> = Some(foe).filter(|f| *f > 0).into_iter().collect();
+        let versus = foes.first().map(|&enemy| crate::matchup::Versus { enemy, matchup: None, tip: None });
+        let advice = Arc::new(crate::engine::Advice { versus, enemies: foes, ..Default::default() });
+        View { phase: Phase::Idle, look: Look::Browse, mode: "ranked".into(), pick: crate::lcu::Pick { champion, position: "mid".into(), ..Default::default() }, position: "mid".into(), advice, ..s.base().clone() }
+    }
+
+    fn see(s: &mut State, champion: i64, foe: i64) { let v = looked(s, champion, foe); s.read(v); }
+
+    #[test]
+    fn a_new_screen_starts_at_its_top_and_back_is_as_it_was_left() {
+        let mut s = finding();
+        s.find = None;
+        let game = |id| crate::history::Game { id, champion: 103, enemy: 1, lane: "mid".into(), ..Default::default() };
+        s.show(View { recent: Arc::new((1..=6).map(game).collect()), ..s.view.clone() });
+        let mut rt = rune::Runtime::new(s, view, (600.0, 440.0), rune::Env::new(true, 1.0));
+        rt.on_key = Some(key);
+        rt.frame(0.0);
+        rt.update(|s, tx| { let p = s.page(); tx.scroll_to_instant(p, 0.0, 90.0) });
+        rt.frame(0.1);
+        let far = |rt: &rune::Runtime<State>| (rt.scroll_offset_f64(&rt.state.page()).map_or(0.0, |o| o.1), rt.state.scrolled);
+        assert_eq!(far(&rt), (90.0, 90.0));
+        rt.update(|s, _| { s.browse(103, "mid", 0); see(s, 103, 0) });
+        rt.frame(0.2);
+        assert_eq!((rt.state.screen(), far(&rt)), (Screen::Build, (0.0, 0.0)));
+        rt.update(|s, _| s.type_in("a".into()));
+        rt.frame(0.3);
+        assert_eq!((rt.state.screen(), far(&rt).0), (Screen::Find, 0.0));
+        rt.button_down(300.0, 300.0, PointerButton::Back);
+        rt.frame(0.4);
+        assert_eq!(rt.state.screen(), Screen::Build, "the mouse's own button");
+        rt.key(KeyEvent { key: Key::Escape, mods: Default::default() });
+        rt.frame(0.5);
+        rt.frame(0.6);
+        assert_eq!((rt.state.screen(), far(&rt)), (Screen::Home, (90.0, 90.0)));
+    }
+
+    #[test]
+    fn a_draft_starting_closes_whatever_is_open() {
+        let mut s = finding();
+        s.settings_open = true;
+        see_draft(&mut s, 103, false);
+        assert_eq!(s.screen(), Screen::Draft);
+        // Settings opened during it stay.
+        s.settings_open = true;
+        see_draft(&mut s, 103, false);
+        assert!(s.settings_open);
+        s.settings_open = false;
+        let open = |s: &mut State| { s.browse(1, "mid", 0); see(s, 1, 0); assert_eq!((s.screen(), s.view.pick.champion), (Screen::Build, 1)) };
+        open(&mut s);
+        let v = View { advice: Arc::new(crate::engine::Advice { enemies: vec![1], ..Default::default() }), ..s.base().clone() };
+        assert!(s.told_of(v) && s.view.pick.champion == 1, "somebody else's pick waits");
+        assert_eq!(s.base().advice.enemies, [1]);
+        see_draft(&mut s, 1, false);
+        assert_eq!((s.screen(), s.under.is_some(), s.trail.len()), (Screen::Draft, false, 0), "you hover another one in League");
+        open(&mut s);
+        see_draft(&mut s, 1, true);
+        assert_eq!((s.screen(), s.under.is_some()), (Screen::Build, false), "you lock in");
+    }
+
+    fn see_draft(s: &mut State, champion: i64, locked: bool) { let v = drafting(s, locked, 0); s.show(View { pick: crate::lcu::Pick { champion, ..v.pick.clone() }, ..v }) }
+
+    #[test]
+    fn typing_looks_anyone_up_from_the_draft_and_esc_goes_back_to_it() {
+        let mut s = finding();
+        s.find = None;
+        see_draft(&mut s, 103, false);
+        s.drawer = Some(true);
+        let mut tx = Tx::default();
+        let mut press = |s: &mut State, k: Key| key(s, &KeyEvent { key: k, mods: Default::default() }, &mut tx);
+        assert!(!press(&mut s, Key::Text("1".into())), "a number is a way to play");
+        for c in ["a", "n"] { assert!(press(&mut s, Key::Text(c.into()))) }
+        assert_eq!((s.screen(), s.find.as_deref(), s.find_lane, s.trail.len()), (Screen::Find, Some("an"), "mid", 1));
+        press(&mut s, Key::Enter);
+        see(&mut s, 1, 0);
+        assert_eq!((s.screen(), s.view.pick.champion), (Screen::Build, 1));
+        press(&mut s, Key::BrowserBack);
+        assert_eq!((s.screen(), s.find.as_deref()), (Screen::Find, Some("an")), "with what was typed");
+        press(&mut s, Key::Escape);
+        assert_eq!((s.screen(), s.drawer), (Screen::Draft, Some(true)));
+        press(&mut s, Key::Escape);
+        assert_eq!((s.screen(), s.drawer), (Screen::Draft, Some(false)));
+        s.settings_open = true;
+        assert!(!press(&mut s, Key::Text("a".into())));
+    }
+
+    #[test]
+    fn the_bench_shows_a_build_and_your_own_brings_yours_back() {
+        let mut s = finding();
+        s.find = None;
+        let v = View { mode: "aram".into(), position: String::new(), ..drafting(&s, true, 0) };
+        s.show(v);
+        assert_eq!(s.screen(), Screen::Build);
+        let peek = |s: &mut State, c| { s.peek(c); if s.next.is_some() { let v = View { mode: "aram".into(), position: String::new(), ..looked(s, c, 0) }; s.read(v); } (s.view.pick.champion, s.trail.len()) };
+        assert_eq!([peek(&mut s, 1), peek(&mut s, 1), peek(&mut s, 103)], [(1, 1), (1, 1), (103, 0)]);
+        assert!(s.under.is_none() && s.screen() == Screen::Build);
+    }
+
+    #[test]
+    fn the_enemys_name_opens_them() {
+        let mut s = finding();
+        s.find = None;
+        let v = drafting(&s, true, 1);
+        s.show(v);
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.click("foe");
+        rt.frame(0.1);
+        assert_eq!(rt.state.next.as_ref().map(|n| (n.0, n.1)), Some((1, 0)));
     }
 
     #[test]
@@ -1136,7 +1392,7 @@ mod tests {
     /// In a ranked draft as Ahri, with this enemy in the lane or none (0).
     fn drafting(s: &State, locked: bool, foe: i64) -> View {
         let versus = (foe > 0).then(|| crate::matchup::Versus { enemy: foe, matchup: None, tip: None });
-        View { phase: Phase::Select, mode: "ranked".into(), pick: crate::lcu::Pick { champion: 103, locked, position: "mid".into(), ..Default::default() }, position: "mid".into(), advice: Arc::new(crate::engine::Advice { versus, ..Default::default() }), ..s.view.clone() }
+        View { phase: Phase::Select, mode: "ranked".into(), pick: crate::lcu::Pick { champion: 103, locked, position: "mid".into(), ..Default::default() }, position: "mid".into(), advice: Arc::new(crate::engine::Advice { versus, ..Default::default() }), ..s.base().clone() }
     }
 
     #[test]
@@ -1157,12 +1413,7 @@ mod tests {
         assert_eq!(way[24], way[39], "it's there in under a quarter of a second");
         rt.click("else-1");
         rt.frame(1.0);
-        assert_eq!((rt.state.sel, rt.state.drawer), (1, Some(false)));
-        assert!(rt.find("mine-1").is_some(), "the one you chose is in your list now");
-        for n in 0..40 { rt.frame(1.0 + n as f64 / 100.0); }
-        assert!(rt.find("drawer").is_none(), "and nobody is left for the drawer");
-        rt.state.sel = 0;
-        rt.state.drawer = Some(true);
+        assert_eq!((rt.state.next.as_ref().map(|n| (n.0, n.1)), rt.state.drawer), (Some((1, 238)), Some(true)), "into the enemy laner, and the drawer is still open after it");
         rt.key(KeyEvent { key: Key::Escape, mods: Default::default() });
         rt.frame(2.0);
         assert_eq!(rt.state.drawer, Some(false), "Esc shuts it");
@@ -1186,13 +1437,14 @@ mod tests {
     #[test]
     fn a_pick_lands_in_its_lane_and_pushes_the_others_aside() {
         let mut s = finding();
-        let draft = |s: &State, enemies: &[i64], sure: &[i64]| { let mut v = drafting(s, false, 0); let a = Arc::get_mut(&mut v.advice).unwrap(); (a.enemies, a.sure, a.mates, a.seat) = (enemies.to_vec(), sure.to_vec(), vec![266, 412], 1); v };
+        let draft = |s: &State, enemies: &[i64], sure: &[i64]| { let mut v = drafting(s, false, 0); let a = Arc::get_mut(&mut v.advice).unwrap(); (a.enemies, a.sure, a.mates, a.beside) = (enemies.to_vec(), sure.to_vec(), vec![266, 412], [266, 0, 0, 0, 412]); v };
         let v = draft(&s, &[122, 51], &[]);
         s.show(v);
         assert!(s.moment.is_none(), "opened in the middle of it");
         let v = draft(&s, &[122, 238, 51], &[]);
         s.show(v);
-        assert_eq!((s.moment.as_ref().map(|m| m.what), &s.was.theirs[..], &s.was.fresh[..]), (Some(Moment::Pick), &[122, 51][..], &[238][..]));
+        assert_eq!((s.moment.as_ref().map(|m| m.what), &s.was.theirs[..], &s.was.fresh[..]), (Some(Moment::Pick), &[122, 51, 0, 0, 0][..], &[238][..]));
+        assert_eq!((lane::theirs(&s), draft::ours(&s)), ([122, 238, 51, 0, 0], [266, 0, 103, 0, 412]), "always five against five");
         s.moment = None;
         let v = draft(&s, &[122, 238, 51], &[]);
         s.show(v);

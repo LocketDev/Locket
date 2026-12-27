@@ -21,8 +21,9 @@ const opgg = async (tool, args) => {
   const v = await r.json(), t = v.result?.content?.[0]?.text; if (!t || v.result.isError) throw Error(`${r.status} ${JSON.stringify(args)} ${t || JSON.stringify(v)}`.slice(0, 400)); return t;
 };
 const key = c => champs[c][0].replace(/['.’]/g, '').split(/[^A-Za-z0-9]+/).filter(Boolean).join('_').toUpperCase();
-// The two ways to play Kayn (src/advice/styles.rs, KNOWN).
-const STYLES = { 141: [['Blue', [8128, 9923, 8112], [3158], [6699, 6697, 6696, 3814, 6694, 6695, 3142, 2520, 3179, 3026]], ['Red', [8010], [3047, 3111], [6692, 3071, 6333, 3161, 3065, 2517, 3053, 3742, 3026]]] };
+// The ways to play a champion (assets/styles.json), and Kayn's (src/advice/styles.rs, KNOWN).
+const PLACE = ['top', 'mid', 'jungle', 'adc', 'support'], WAYS = JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/styles.json'), 'utf8'));
+const STYLES = { '141-2': [['Blue', [8128, 9923, 8112], [3158], [6699, 6697, 6696, 3814, 6694, 6695, 3142, 2520, 3179, 3026]], ['Red', [8010], [3047, 3111], [6692, 3071, 6333, 3161, 3065, 2517, 3053, 3742, 3026]]] };
 for (const [lane, [mine, foe]] of Object.entries(LANES)) for (const c of mine) {
   const d = JSON.parse(await once(`guide-${c}-${lane}-${foe}.json`, () => opgg('lol_get_lane_matchup_guide', { my_champion: key(c), opponent_champion: key(foe), position: lane }))).data;
   const slots = [...d.single_items].sort((a, b) => a.depth - b.depth).map(s => s.items.map(i => [i.ids[0], i.play]).sort((a, b) => b[1] - a[1])), pages = [];
@@ -30,7 +31,15 @@ for (const [lane, [mine, foe]] of Object.entries(LANES)) for (const c of mine) {
   const boots = d.boots.map(b => [b.ids[0], b.play, b.pick_rate]).filter(b => all[b[0]]?.tags.includes('Boots')), g = guides[c] ??= { lane, into: {} };
   g.into[foe] = { tip: d.opponent_champion_tip || '', pages, slots: slots.map(s => s.slice(0, 4)), boots: boots.filter(b => b[2] > .02).slice(0, 3) };
   g.vs = d.counters.map(x => [x.champion_id, x.play, x.win]);
-  if (STYLES[c]) g.styles = STYLES[c].map(([name, keys, shoes, own]) => ({ name, page: keys.map(k => pages.find(p => p[2][0] == k)).find(Boolean), slots: slots.map(s => s.filter(x => own.includes(x[0])).slice(0, 4)), boots: boots.filter(b => shoes.includes(b[0])).slice(0, 2) })).sort((a, b) => (b.page?.[5] || 0) - (a.page?.[5] || 0));
+  const ways = STYLES[`${c}-${PLACE.indexOf(lane)}`] || WAYS[`${c}-${PLACE.indexOf(lane)}`];
+  if (ways) {
+    // Games and wins of what only that way buys, first or second (styles.rs, played).
+    const raw = [...d.single_items].sort((a, b) => a.depth - b.depth).slice(0, 2).map(s => s.items.map(i => [i.ids[0], i.play, i.win])), sum = a => a.reduce((t, x) => [t[0] + x[1], t[1] + x[2]], [0, 0]);
+    const told = raw.map(s => ways.map(w => sum(s.filter(x => w[3].includes(x[0]) && !ways.some(o => o != w && o[3].includes(x[0])))))), least = n => Math.min(...told[n].map(x => x[0])), n = +(least(1) > least(0));
+    const [a, b] = raw.map(sum).map(x => x[1] / x[0]), won = told[n].map(([g, w]) => [g, Math.round(w - (n ? b - a : 0) * g)]);
+    const all = ways.map(([name, keys, shoes, own], i) => ({ name, won: won[i], page: keys.map(k => pages.find(p => p[2][0] == k)).find(Boolean) || pages[0], slots: slots.map(s => s.filter(x => own.includes(x[0])).slice(0, 4)), boots: boots.filter(b => shoes.includes(b[0])).slice(0, 2) })).map(w => w.boots.length ? w : { ...w, boots: g.into[foe].boots });
+    if (all.every(w => w.slots.slice(0, 3).every(s => s[0]?.[1] >= 30))) g.styles = all.sort((a, b) => b.won[0] - a.won[0]);
+  }
   for (const s of [g.into[foe], ...g.styles || []]) [...s.slots.flat(), ...s.boots].forEach(x => used.add(x[0]));
   const w = '.{ids[],play}', i = '_items[].{ids[],play}';
   builds[c] = await once(`build-${c}-${lane}.txt`, () => opgg('lol_get_champion_analysis', { game_mode: 'ranked', champion: key(c), position: lane, tier: 'emerald_plus', desired_output_fields: ['champion', 'position', 'data.runes.{primary_page_id,primary_rune_ids[],secondary_page_id,secondary_rune_ids[],stat_mod_ids[],play,win}', 'data.summoner_spells' + w, 'data.starter_items' + w, 'data.boots' + w, 'data.core_items' + w, 'data.fourth' + i, 'data.fifth' + i, 'data.sixth' + i, 'data.skills.{order[],play}'] }));

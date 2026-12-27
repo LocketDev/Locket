@@ -27,7 +27,7 @@ Never ask the user to play for these. When they send a picture or say how a game
 - **The objective timers (F16):** whether anything of League's sits under the kills and score at the top right, that Swiftplay calls itself something other than `CLASSIC`, and that each Voidgrub comes as its own `HordeKill`.
 - **The marks (F16):** size and place with their `GlobalScale=0.0000`, the loading screen's lower row, the scoreboard while Tab is held (its rows, and the blue side on the left also for a player on the red side), whether the thin outline is noticed at a level-up, frame rate, Vanguard, focus.
 - **Import:** every rune slot full, a page they edited, "Import again", and whether League keeps Borderless.
-- **Draft:** how early enemy picks show in a ranked queue, how good the laner guess is there, and whether the faces landing and swapping places (F12) look calm when picks come close together.
+- **Draft:** how early enemy picks show in a ranked queue, how good the laner guess is there, and whether the faces landing and swapping places (F12) look calm when picks come close together. That hovering or locking in closes a champion you're looking up at the right moment and never in the way, and that the mouse's back button works in the real window.
 - **Swiftplay:** both champions filled, whether the client keeps the runes, which one was dealt. "Turn on" for camp timers.
 - **The minutes under the curve (F17):** how close they are in each lane. They're worked out, not measured; the jungle's most of all.
 - **After a game:** the first item's time and the item list in "Last games".

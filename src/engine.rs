@@ -96,7 +96,7 @@ pub struct Advice {
     /// Items for this enemy. When not `compared`, they're only popular, not special to it.
     pub good: Vec<Good>,
     pub compared: bool,
-    /// Two ways to play this champion, or empty.
+    /// The ways to play this champion, or empty where there's only one.
     pub styles: Vec<Style>,
     /// Your own games with this champion into this enemy.
     pub record: Record,
@@ -117,10 +117,11 @@ pub struct Advice {
     pub bans: Vec<Ban>,
     /// ARAM: your champion and the bench with games and share won, the best first.
     pub bench: Vec<(i64, i64, f64)>,
-    /// What your teammates picked or want to play, from top to support. You'd stand at `seat` among them, and those in `sure` are locked in.
+    /// What your teammates picked or want to play, from top to support. Those in `sure` are locked in.
     pub mates: Vec<i64>,
-    pub seat: usize,
     pub sure: Vec<i64>,
+    /// The same by their places in the team; 0 is yours, or hasn't shown anything.
+    pub beside: [i64; 5],
     /// How your champions do into everyone in this lane.
     pub tables: Tables,
     /// The saved builds of your champions, to compare them before you pick.
@@ -192,8 +193,13 @@ impl View {
 
     /// What's bought first, second and so on with these runes. A style has its own items only.
     pub fn slots(&self) -> styles::Slots {
-        if self.style.is_some() { return vec![] }
         let own = self.build.as_deref().map(|b| (b.primary.first().copied().unwrap_or(0), b.sub_style));
+        let styles = &self.advice.styles;
+        if let (Some(b), false) = (self.build.as_deref(), styles.is_empty()) {
+            let now = self.style.as_ref().or_else(|| styles::popular(styles, own.map_or(0, |o| o.0), &b.core).map(|n| &styles[n]));
+            let other = |i: &i64| !now.is_some_and(|s| s.items.contains(i)) && (self.style.is_some() || styles.iter().any(|s| s.items.contains(i)));
+            return self.advice.slots.iter().map(|s| s.iter().filter(|x| !other(&x.0)).copied().collect()).collect();
+        }
         let times = self.times(self.chosen().or(own));
         let mut all = styles::weigh(&self.advice.slots, &times);
         // Where the pages buy different things, only what belongs to this one can take an item's place.
@@ -213,6 +219,8 @@ impl View {
     pub fn shown(&self) -> Option<Build> {
         let mut b = self.build.as_deref()?.clone();
         if let Some(s) = self.style.clone() {
+            // Other runes than the build's own mean another start as well.
+            if let Some(p) = s.page.as_ref().filter(|p| p.primary.first() != b.primary.first()) { styles::times(self.pick.champion, &self.position, &self.advice.pages, (p.primary.first().copied().unwrap_or(0), p.sub_style)).begin(&mut b.starter) }
             (b.core, b.late) = (s.core, s.late);
             if !s.boots.is_empty() { b.boots = s.boots }
         } else if self.page.is_some() {
@@ -504,7 +512,6 @@ impl Engine {
         if old != two {
             self.change(|i| i.view.two = two.clone());
             let on = if look == Look::Lobby && two.contains(&shown) { shown.clone() } else { two.iter().find(|t| !old.contains(t)).unwrap_or(&two[0]).clone() };
-            // Someone looking up a champion isn't thrown out of it.
             if look == Look::No || look == Look::Lobby && on != shown { self.show_slot(on.0, &on.1) }
             if old.is_empty() { self.look_at_timers() }
             self.fill_two(false);
@@ -529,8 +536,10 @@ impl Engine {
     fn prepared(&self, champion: i64, lane: &str, build: Build) -> View {
         let mut v = { let i = self.lock(); View { mode: "ranked".into(), position: lane.into(), pick: Pick { champion, position: lane.into(), ..Default::default() }, build: Some(Arc::new(build)), ..i.view.afresh() } };
         let Some((l, e)) = draft::lane(lane).and_then(|l| Some((l, self.guide(champion, l)?))) else { return v };
+        let styles = styles::of(champion, draft::LANES[l], &e.slots, &e.firsts, &e.buys, &e.pages);
         match styles::chosen(&self.home, champion, lane) {
-            Some(Chosen::Style(name)) => v.style = styles::of(champion, draft::LANES[l], &e.slots, &e.buys, &e.pages).into_iter().find(|s| s.name == name),
+            Some(Chosen::Style(name)) => v.style = styles.into_iter().find(|s| s.name == name),
+            Some(Chosen::Page(key, sub)) if !styles.is_empty() => v.style = styles::with(&styles, key, sub),
             Some(Chosen::Page(key, sub)) => v.page = e.pages.iter().find(|p| p.primary.first() == Some(&key) && p.sub_style == sub).cloned(),
             None => {}
         }
@@ -773,6 +782,16 @@ impl Engine {
         self.list_ready();
     }
 
+    /// The other engine added a champion to yours or took one off: this draft offers them from now on.
+    pub fn yours_changed(self: &Arc<Self>) {
+        self.list_ready();
+        let pool = self.saved_pool();
+        { let mut i = self.lock(); if i.demo || i.pool.is_empty() || pool.is_empty() { return } i.pool.clear() }
+        let pool = self.yours(pool).into_iter().filter(|p| !p.1.is_empty()).collect();
+        self.lock().pool = pool;
+        self.face(true);
+    }
+
     /// The champions for the Ready screen, each judged as an early pick in its own lane.
     fn list_ready(&self) {
         let lanes = self.known_lanes();
@@ -798,19 +817,57 @@ impl Engine {
 
     /// Show a champion's build outside champ select, against `foe` where that's known. Nothing goes into League.
     fn show(self: &Arc<Self>, look: Look, champion: i64, lane: &str, foe: Option<i64>, foes: Vec<i64>) {
+        self.show_in(if lane.is_empty() && look == Look::Game { "aram" } else { "ranked" }, look, champion, lane, foe, foes)
+    }
+
+    fn show_in(self: &Arc<Self>, mode: &str, look: Look, champion: i64, lane: &str, foe: Option<i64>, foes: Vec<i64>) {
         self.change(|i| {
             i.asked += 1;
             (i.chosen, i.chosen_enemy, i.versus, i.partner, i.chances, i.curious) = (None, foe, None, None, vec![], false);
             (i.enemies, i.board) = (foes, Board::default());
             i.never.clear();
-            i.view = View { look, mode: if lane.is_empty() && look == Look::Game { "aram" } else { "ranked" }.into(), pick: Pick { champion, position: lane.into(), ..Default::default() }, ..i.view.afresh() };
+            i.view = View { look, mode: mode.into(), pick: Pick { champion, position: lane.into(), ..Default::default() }, ..i.view.afresh() };
         });
         self.fetch();
         self.face(true);
     }
 
-    /// Between games: look a champion up by itself, or against `foe`, with others from that lane to choose from.
-    pub fn browse(self: &Arc<Self>, champion: i64, lane: &str, foe: i64) {
+    /// A second one, to look champions up with while this one stays with the draft. It never talks to League.
+    pub fn book(&self, tell: impl Fn(View) + Send + Sync + 'static) -> Arc<Engine> {
+        let opgg = OpGg { agent: self.opgg.agent.clone(), url: self.opgg.url.clone(), limit: self.opgg.limit, shared: self.opgg.shared.clone(), resting: Default::default() };
+        Arc::new(Engine::new(self.lock().settings, opgg, self.web.clone(), self.home.clone(), self.matchups, Box::new(tell)))
+    }
+
+    /// Look a champion up with it, by itself or against `foe`: for ARAM while `main` is there, and with the `foes` of its draft to choose from.
+    pub fn look_up(self: &Arc<Self>, main: &Engine, champion: i64, lane: &str, foe: i64, foes: Vec<i64>) {
+        let (settings, tier, lanes, demo, view) = { let i = main.lock(); (i.settings, i.tier, i.lanes.clone(), i.demo, i.view.clone()) };
+        {
+            let mut i = self.lock();
+            (i.settings, i.tier, i.demo, i.lanes) = (settings, tier, demo, lanes.or(i.lanes.take()));
+            i.view = View { phase: Phase::Idle, two: vec![], timers: None, ..view.afresh() };
+        }
+        if view.mode == "aram" { return self.show_in("aram", Look::Browse, champion, "", None, vec![]) }
+        if foes.contains(&foe) && foe != champion { return self.show(Look::Browse, champion, lane, Some(foe), foes) }
+        self.browse(champion, lane, foe)
+    }
+
+    /// Back to one that was looked up before, as it was left.
+    pub fn reopen(self: &Arc<Self>, v: View, foe: i64) {
+        self.change(|i| {
+            i.asked += 1;
+            i.chosen = Some(v.position.clone()).filter(|p| !p.is_empty());
+            (i.chosen_enemy, i.versus, i.partner, i.chances, i.curious) = (Some(foe).filter(|f| *f > 0), None, None, vec![], false);
+            (i.enemies, i.board) = (v.advice.enemies.clone(), Board::default());
+            i.never.clear();
+            i.view = View { ready: i.view.ready.clone(), added: i.view.added, ..v };
+        });
+        // It was left before its build came.
+        if self.lock().view.build.is_none() { self.fetch() }
+        self.face(true);
+    }
+
+    /// Look a champion up by itself, or against `foe`, with others from that lane to choose from.
+    fn browse(self: &Arc<Self>, champion: i64, lane: &str, foe: i64) {
         if foe <= 0 || foe == champion { return self.show(Look::Browse, champion, lane, None, vec![]) }
         let mut foes = self.common(champion, lane, 5);
         foes.retain(|c| *c != foe);
@@ -821,11 +878,7 @@ impl Engine {
 
     /// Back to the first screen. A champ select that's running stays.
     pub fn leave(self: &Arc<Self>) {
-        let was = self.lock().view.look;
         self.change(|i| if i.view.phase != Phase::Select { i.asked += 1; i.enemies.clear(); (i.versus, i.partner, i.chances) = (None, None, vec![]); i.curious = false; i.view = i.view.afresh() });
-        // From another champion back to the ones for this lobby, and from those to the first screen.
-        let two = { let i = self.lock(); if was == Look::Browse && i.view.phase == Phase::Idle { i.slots.first().map(|s| (s.champion, s.lane.clone())) } else { None } };
-        if let Some((c, lane)) = two { self.show_slot(c, &lane) }
     }
 
     /// Opened during a game: show what was decided in champ select, unless that was another game.
@@ -1411,14 +1464,14 @@ impl Engine {
             a.chances = chances;
             let spot = |c: &i64| board.spots.iter().find(|s| s.0 == *c).map(|s| draft::place(s.1));
             a.mates.sort_by_key(|c| spot(c).unwrap_or(5));
-            a.seat = if board.spots.is_empty() { draft::place(lane).min(a.mates.len()) } else { a.mates.iter().filter(|c| spot(c).is_some_and(|p| p < draft::place(lane))).count() };
+            a.beside = draft::beside(&a.mates, &board.spots, draft::place(lane));
             a.sure = board.allies;
             // Any guide of this patch tells the styles apart; the enemy's own comes first.
             let start = format!("guide-{me}-{}-", draft::LANES[lane]);
             let mut keys = cache::keys(&self.home, &start);
             keys.sort_by_key(|k| Some(k.as_str()) != enemy.map(|e| guide_key(me, e, lane)).as_deref());
             a.styles = keys.iter().filter_map(|k| Extra::load(&cache::load(&self.home, k)?.text))
-                .map(|e| styles::of(me, draft::LANES[lane], &e.slots, &e.buys, &e.pages)).find(|s| !s.is_empty()).unwrap_or_default();
+                .map(|e| styles::of(me, draft::LANES[lane], &e.slots, &e.firsts, &e.buys, &e.pages)).find(|s| !s.is_empty()).unwrap_or_default();
         }
         a.bench = self.bench().into_iter().filter_map(|c| { let (games, won) = self.saved(c, "aram", "")?.build.overall?; Some((c, games, won)) }).collect();
         a.bench.sort_by(|a, b| b.2.total_cmp(&a.2));
@@ -1431,6 +1484,8 @@ impl Engine {
             if i.view.style.is_none() && i.view.page.is_none() && !(i.view.pick.locked && i.view.note.is_some()) {
                 match &again {
                     Some(Chosen::Style(name)) => i.view.style = a.styles.iter().find(|s| s.name == name).cloned(),
+                    // Chosen before its builds had names.
+                    Some(Chosen::Page(key, sub)) if !a.styles.is_empty() => i.view.style = styles::with(&a.styles, *key, *sub),
                     Some(Chosen::Page(key, sub)) => i.view.page = a.pages.iter().find(|p| p.primary.first() == Some(key) && p.sub_style == *sub).cloned(),
                     None => {}
                 }
@@ -1460,7 +1515,7 @@ impl Engine {
         if me.is_empty() || them.is_empty() { return Err(Fail::Never("Unknown champion".into())) }
         let (g, text) = self.opgg.guide(me, them, draft::LANES[lane], until)?;
         cache::save(&self.home, &counters_key(champion, lane), &statics.version, &matchup::save_counters(&g.counters));
-        let e = Extra { tip: g.tip, buys: counter::buys(&text).unwrap_or_default(), pages: counter::pages(&text), slots: styles::slots(&text) };
+        let e = Extra { tip: g.tip, buys: counter::buys(&text).unwrap_or_default(), pages: counter::pages(&text), slots: styles::slots(&text), firsts: styles::firsts(&text) };
         cache::save(&self.home, &guide_key(champion, enemy, lane), &statics.version, &e.save());
         Ok(())
     }
@@ -1724,13 +1779,13 @@ fn wider(tier: &str) -> String { format!("{}, not enough {} games", rank_name(TI
 fn mastery(lcu: &Lcu) -> Value { lcu.get("/lol-champion-mastery/v1/local-player/champion-mastery").unwrap_or_default() }
 
 /// What's kept of a guide besides the results: advice, items and rune pages for one enemy.
-struct Extra { tip: String, buys: Vec<counter::Buy>, pages: Vec<Page>, slots: styles::Slots }
+struct Extra { tip: String, buys: Vec<counter::Buy>, pages: Vec<Page>, slots: styles::Slots, /** Empty in what an older hexlite saved. */ firsts: styles::Firsts }
 
 impl Extra {
-    fn save(&self) -> String { json!([self.tip, counter::save_buys(&self.buys), counter::save_pages(&self.pages), self.slots]).to_string() }
+    fn save(&self) -> String { json!([self.tip, counter::save_buys(&self.buys), counter::save_pages(&self.pages), self.slots, self.firsts]).to_string() }
     fn load(text: &str) -> Option<Extra> {
         let v: Value = serde_json::from_str(text).ok()?;
-        Some(Extra { tip: v[0].as_str()?.into(), buys: counter::load_buys(v[1].as_str()?)?, pages: counter::load_pages(v[2].as_str()?)?, slots: serde_json::from_value(v[3].clone()).unwrap_or_default() })
+        Some(Extra { tip: v[0].as_str()?.into(), buys: counter::load_buys(v[1].as_str()?)?, pages: counter::load_pages(v[2].as_str()?)?, slots: serde_json::from_value(v[3].clone()).unwrap_or_default(), firsts: serde_json::from_value(v[4].clone()).unwrap_or_default() })
     }
 }
 
@@ -1949,7 +2004,7 @@ mod tests {
         e.picked(at_mid(AHRI));
         e.drafted(vec![YASUO, LEE], Board { allies: vec![412, 266], wanted: vec![254], spots: vec![(412, 4), (254, 2), (266, 0)], ..Default::default() });
         let a = settled(&e).advice;
-        assert_eq!((&a.mates[..], a.seat, &a.sure[..]), (&[266, 254, 412][..], 2, &[412, 266][..]), "you're between the jungler and the support");
+        assert_eq!((&a.mates[..], a.beside, &a.sure[..]), (&[266, 254, 412][..], [266, 254, 0, 0, 412], &[412, 266][..]), "you're between the jungler and the bot laner, who hasn't shown anything");
         assert_eq!(a.enemies, [LEE, YASUO], "Yasuo picked first and plays mid");
         e.set_enemy(LEE);
         assert_eq!(advice(&e).enemies, [YASUO, LEE], "the one you press is in your lane");
@@ -2374,6 +2429,38 @@ mod tests {
     }
 
     #[test]
+    fn looking_someone_up_leaves_the_draft_as_it_is() {
+        let d = home("book");
+        let (url, _) = opponents();
+        let e = against(&d, &url);
+        e.picked(mid());
+        e.drafted(with_others(&[238]), Board::default());
+        settled(&e);
+        let about = |v: &View| (v.phase, v.look, v.pick.champion, v.position.clone(), v.advice.enemies.clone());
+        let before = about(&e.lock().view);
+        let b = e.book(|_| {});
+        let foes = e.lock().view.advice.enemies.clone();
+        b.look_up(&e, 103, "mid", 238, foes);
+        let v = settled(&b);
+        assert_eq!((v.phase, v.look, v.pick.champion, v.advice.versus.as_ref().map(|v| v.enemy)), (Phase::Idle, Look::Browse, 103, Some(238)));
+        assert_eq!({ let mut all = v.advice.enemies.clone(); all.sort(); all }, [64, 122, 238], "the ones who are really there");
+        assert!(v.build.is_some() && v.note.is_none());
+        // Somebody not in this draft, by themselves; then back to the first as it was, with the other enemy it was seen against.
+        b.look_up(&e, 266, "mid", 0, vec![]);
+        assert!(settled(&b).advice.enemies.is_empty());
+        b.reopen(v, 122);
+        let v = settled(&b);
+        assert_eq!((v.pick.champion, v.position.as_str(), v.advice.versus.as_ref().map(|v| v.enemy)), (103, "mid", Some(122)));
+        settled(&e);
+        assert_eq!(about(&e.lock().view), before);
+        // In ARAM it's that build, and nobody to face.
+        e.lock().view.mode = "aram".into();
+        b.look_up(&e, 103, "", 0, vec![]);
+        let v = settled(&b);
+        assert!(v.mode == "aram" && v.build.is_some() && v.advice.versus.is_none() && v.advice.enemies.is_empty());
+    }
+
+    #[test]
     fn saying_who_you_face_wins_until_they_swap_away() {
         let (url, _) = opponents();
         let e = against(&home("chosen"), &url);
@@ -2614,7 +2701,7 @@ mod tests {
         const KAYN: i64 = 141;
         let d = home("style");
         let (g, t) = (crate::matchup::Guide::read(styles::KAYN).unwrap(), styles::KAYN);
-        let extra = Extra { tip: g.tip, buys: counter::buys(t).unwrap(), pages: counter::pages(t), slots: styles::slots(t) };
+        let extra = Extra { tip: g.tip, buys: counter::buys(t).unwrap(), pages: counter::pages(t), slots: styles::slots(t), firsts: styles::firsts(t) };
         cache::save(&d, &guide_key(KAYN, 64, draft::lane("jungle").unwrap()), "16.24.1", &extra.save());
         let game = || { let e = engine(&d, DEAD); { let mut i = e.lock();
             (i.view.phase, i.view.mode, i.view.position) = (Phase::Select, "ranked".into(), "jungle".into());
@@ -2643,7 +2730,7 @@ mod tests {
         let pages = vec![page(8112, 8000, 1673), page(8010, 8100, 420)];
         let slots = vec![vec![(3100, 4549), (6672, 1401), (3146, 970)], vec![(4645, 4208), (3153, 645), (3302, 589)], vec![(3157, 1645), (3089, 1028), (3302, 448), (6333, 325)]];
         let buys = [(3020, 4720), (3008, 523)].map(|(item, games)| counter::Buy { item, games, share: 0.5 }).to_vec();
-        cache::save(&d, &guide_key(KATARINA, AHRI, draft::lane("mid").unwrap()), "16.24.1", &Extra { tip: String::new(), buys, pages: pages.clone(), slots }.save());
+        cache::save(&d, &guide_key(KATARINA, AHRI, draft::lane("mid").unwrap()), "16.24.1", &Extra { tip: String::new(), buys, pages: pages.clone(), slots, firsts: vec![] }.save());
         let game = || { let e = mids(&d, DEAD); { let mut i = e.lock();
             (i.view.phase, i.view.mode, i.view.position, i.chosen_enemy, i.enemies) = (Phase::Select, "ranked".into(), "mid".into(), Some(AHRI), vec![AHRI]);
             i.versus = Some(Arc::new(Versus { enemy: AHRI, matchup: None, tip: None }));
@@ -2655,6 +2742,11 @@ mod tests {
         let v = e.lock().view.clone();
         assert_eq!((v.shown().unwrap().core, v.signs(&[None, Some(pages[0].clone())]), v.signs(&[None, Some(pages[1].clone())])), (vec![3100, 4645, 3157], None, Some(vec![3100, 6672])));
         assert_eq!(v.slots()[1].iter().map(|x| x.0).collect::<Vec<_>>(), [4645], "the other build's items can't take its place");
+        // Her builds have names, and what's offered beside each step belongs to the one chosen.
+        let on_hit = v.advice.styles[1].clone();
+        let v = View { style: Some(on_hit), build: Some(Arc::new(Build { starter: vec![1056, 2003], ..v.build.as_deref().unwrap().clone() })), ..v };
+        assert_eq!((v.style.as_ref().unwrap().name, v.shown().unwrap().starter[0]), ("On-hit", 1055), "Doran's Blade with Conqueror");
+        assert_eq!(v.slots()[1].iter().map(|x| x.0).collect::<Vec<_>>(), [3153, 3302]);
         e.set_item(4645, 3089);
         e.set_page(Some(pages[1].clone()));
         let b = e.lock().view.shown().unwrap();

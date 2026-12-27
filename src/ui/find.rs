@@ -8,7 +8,7 @@ use rune::{El, col, row};
 
 pub fn view(s: &State, st: &Statics, room: Room, width: f32) -> El {
     let typed = s.find.as_deref().unwrap_or("");
-    col().w_full().gap(14.0).child(row().w_full().pr(s.buttons.get()).gap(10.0).items_center().child(back_button(State::back)).child(row().grow(1.0).min_w(0.0).child(search(Some(typed))))).child(champions(s, st, room, width))
+    col().w_full().gap(14.0).child(row().w_full().pr(s.buttons.get()).gap(10.0).items_center().child(back_button()).child(row().grow(1.0).min_w(0.0).child(search(Some(typed))))).child(champions(s, st, room, width))
 }
 
 /// The common champion that wins most in the lane listed here, to stand at the top while nobody's known.
@@ -46,14 +46,21 @@ pub fn champions(s: &State, st: &Statics, room: Room, width: f32) -> El {
 
 fn flat(name: &str) -> String { name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
 
-/// What fits the letters, the ones that start with them first. Without letters, the lane's champions by games won.
+/// What players call some of them, where the letters aren't in the name.
+const NICK: [(&str, i64); 6] = [("j4", 59), ("k6", 121), ("gp", 41), ("lb", 7), ("ww", 19), ("asol", 136)];
+
+/// The first letters of a name's words: MF, TF.
+fn short(name: &str) -> String { name.split(|c: char| !c.is_alphanumeric()).filter_map(|w| w.chars().next()).flat_map(char::to_lowercase).collect() }
+
+/// What fits the letters: the one players call that, then those that start with them. Without letters, the lane's champions by games won.
 pub fn list(st: &Statics, lanes: Option<&Lanes>, lane: &str, typed: &str) -> Vec<i64> {
     let q = flat(typed);
     let mut all: Vec<(i64, String)> = st.champions.iter().map(|(id, c)| (*id, flat(&c.0))).collect();
     all.sort_by(|a, b| a.1.cmp(&b.1));
     if !q.is_empty() {
-        all.retain(|c| c.1.contains(&q));
-        all.sort_by_key(|c| !c.1.starts_with(&q));
+        let called = |c: i64| NICK.contains(&(q.as_str(), c)) || q.chars().count() > 1 && short(st.champion(c)) == q;
+        all.retain(|c| c.1.contains(&q) || called(c.0));
+        all.sort_by_key(|c| (!called(c.0), !c.1.starts_with(&q)));
     } else if let (Some(l), Some(lane)) = (lanes, draft::lane(lane)) {
         // Below this it's somebody trying things out.
         all.retain(|c| l.share(c.0, lane) > 0.005);
@@ -75,6 +82,10 @@ mod tests {
         assert_eq!(find("Dr M"), [36]);
         assert_eq!(find("a")[..3], [266, 103, 1], "the ones that start with it first");
         assert!(find("zzz").is_empty());
+        for (id, name) in [(21, "Miss Fortune"), (4, "Twisted Fate"), (59, "Jarvan IV"), (7, "LeBlanc"), (238, "Mufasa")] { st.champions.insert(id, (name.into(), String::new())); }
+        let find = |q: &str| list(&st, None, "mid", q);
+        assert_eq!((find("MF"), find("tf"), find("j4"), find("lb")), (vec![21], vec![4], vec![59], vec![7]), "as players call them");
+        assert_eq!(find("m")[..2], [21, 238], "one letter is only the start of a name");
         let mut lanes = Lanes::default();
         for (c, games, wins) in [(103, 1000, 510), (1, 900, 480), (266, 2, 2)] { lanes.0.insert(c, [(0, 0), (games, wins), (0, 0), (0, 0), (0, 0)]); }
         assert_eq!(list(&st, Some(&lanes), "mid", ""), [1, 103], "by games won, without the odd ones");
