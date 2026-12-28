@@ -1,5 +1,6 @@
 //! Watches the League client and tells the window what to show, as `View`s. One file per job in `engine/`; the tests are split the same way.
 
+mod act;
 mod advise;
 mod browse;
 mod builds;
@@ -20,7 +21,7 @@ use import::*;
 use crate::cache;
 use crate::counter::{self, Good, Page, Team};
 use crate::styles::{self, Chosen, Style};
-use crate::draft::{self, Board, Lanes};
+use crate::draft::{self, Act, Board, Lanes, Snag};
 use crate::history::{self, Record};
 use crate::live::{self, Plan};
 use crate::lcu::{self, Fill, Lcu, Pick, Slot, TAG, install_dir};

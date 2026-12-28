@@ -53,7 +53,8 @@ impl Engine {
             i.pool = d.pool.iter().map(|&c| (c, d.lane.clone())).collect();
             i.played = d.pool.iter().copied().zip([142, 61, 24, 8, 0]).collect();
             let spots = d.mates.iter().copied().zip((0..5).filter(|l| draft::LANES[*l] != d.lane)).collect();
-            i.board = Board { banning: step == Step::Ban, wanted: d.mates.clone(), spots, bench: if step == Step::Aram { d.pool[1..].to_vec() } else { vec![] }, ..Default::default() };
+            let act = match step { Step::Ban => Some(Act::Ban), Step::Pick => Some(Act::Declare), Step::Enemy => Some(Act::Lock), _ => None };
+            i.board = Board { act, banning: step == Step::Ban, wanted: d.mates.clone(), spots, bench: if step == Step::Aram { d.pool[1..].to_vec() } else { vec![] }, ..Default::default() };
             let (mode, lane) = if step == Step::Aram { ("aram", "") } else { ("ranked", d.lane.as_str()) };
             i.view = View { phase: if step == Step::Game { Phase::Game } else { Phase::Select }, look: if step == Step::Game { Look::Game } else { Look::No }, mode: mode.into(),
                 pick: Pick { champion: if picked { me } else { 0 }, locked: picked, position: lane.into(), ..Default::default() }, ..i.view.afresh() };
