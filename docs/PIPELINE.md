@@ -54,7 +54,6 @@ Each agent works in a git worktree of its own, not the shared checkout. Changes 
 
 | Task | Where |
 |---|---|
-| Making, naming and deleting your own build in hexlite itself, once the user likes the design (`target/x/customise/try.html`, made by `build.js` there). The design page has no card for your own build yet either | `design/ui.{js,html}`, `src/ui/{runes,mod}.rs`, `src/engine/import.rs` |
 | The design page's in-game screen only follows a mid player and a jungler | `design/ui.js` |
 | A maximised window (1920x1040) with its icons saved took 82 MB instead of 72 in 2 of 7 runs, over the 80 MB limit. Why isn't known | `src/ui/` |
 | Icons on disk are never deleted (spec section 6), nor is `hud/` with League's fonts (0.5 MB), which nothing uses since the marks have their own look | `src/league/statics.rs` |
@@ -68,7 +67,7 @@ Never ask the user to play for these. When they send a picture or say how a game
 
 - **Accept matches for me (F11):** that the real client takes it, in a normal queue and Swiftplay.
 - **The objective timers (F16):** whether anything of League's sits under the kills and score at the top right, that Swiftplay calls itself something other than `CLASSIC`, and that each Voidgrub comes as its own `HordeKill`.
-- **The marks (F16):** size and place now that `GlobalScale=0.0000` draws at 66% (measured on the ability bar only), and with the slider anywhere else; the loading screen's lower row, the scoreboard while Tab is held (its rows, and the blue side on the left also for a player on the red side), whether the thin outline is noticed at a level-up, frame rate, Vanguard, focus.
+- **The marks (F16):** size and place now that `GlobalScale=0.0000` draws at 66% (measured on the ability bar only), and with the slider anywhere else; the loading screen's lower row, the scoreboard while Tab is held (its rows, and the blue side on the left also for a player on the red side), where the next item sits above the inventory, dragging the curve with Tab, frame rate, Vanguard, focus.
 - **The window during a game:** its memory and CPU on their PC, that it stays behind League, and that it still has the game after the client or hexlite restarts.
 - **Skins:** that the first screen shows ones they own, without a game played since.
 - **Import:** that every build of the champion shows in the rune menu and the shop with the chosen one selected, every rune slot full, a page they edited, "Import again", and whether League keeps Borderless. That League lists our page as selected and valid, so "imported" shows, and whether the log ever says "League hung up, and is back".

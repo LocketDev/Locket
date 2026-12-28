@@ -127,6 +127,12 @@ The moment: you lock in, the timer is running, and you go into the game with wha
   - Rename one, and the build has that name. Without "Hexlite" in it, it's your page: hexlite selects it and never writes to it.
   - Delete one, and it stays away for this champ select. Your own build is deleted here as well.
   - Select a page you made yourself, and it stays selected: the window shows its name and runes beside the items of the build.
+- **Your own build can be made here too,** in ranked and draft until the game starts. The moment: you want one rune different and there's time on the clock.
+  - The pencil after the builds makes yours from the one that's chosen and opens its runes: press a rune, a small one or a tree. The last two pressed stay in the second tree. "Done" or Esc closes them.
+  - It's kept at once, and goes into League when you pause for 0.6 seconds, so ten presses are one import.
+  - Press its name to write another, 16 characters at most. League's page gets it too.
+  - The bin asks once, "Delete? Press again", and stops asking by itself. If it was chosen, the usual build comes back.
+  - Only your own build has a pencil and a bin of its own. The usual builds and pages you made in League have neither.
 - The item set has Blitz's five blocks and titles: "Starting Items", "Core Build Order" (the first three items, each after what it's made of), "Core Final Build" (six), "Situational items that are also good" and "Boots Options".
 
 ### F3. Trust labels

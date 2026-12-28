@@ -277,12 +277,13 @@ impl Engine {
         a.bench = self.bench().into_iter().filter_map(|c| { let (games, won) = self.saved(c, "aram", "")?.build.overall?; Some((c, games, won)) }).collect();
         a.bench.sort_by(|a, b| b.2.total_cmp(&a.2));
         let again = styles::chosen(&self.home, me, &view.position).filter(|_| view.mode == "ranked");
-        let own = if view.mode == "ranked" && me > 0 { styles::own(&self.home, me, &view.position) } else { None };
         let (told, items, recalled) = {
             let mut i = self.lock();
             if i.view.pick.champion != me || i.view.position != view.position { return } // Their own call has the answer.
             // Start with what you chose last time, unless something is in League already.
             let mut recalled = false;
+            // Read only now, so that a change you make meanwhile isn't taken back.
+            let own = if view.mode == "ranked" && me > 0 { styles::own(&self.home, me, &view.position) } else { None };
             let made = i.view.own != own;
             i.view.own = own;
             // The items it belongs to may only be known now.

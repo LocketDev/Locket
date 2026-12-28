@@ -48,10 +48,29 @@ const menu=async()=>{
   await step('drop?id='+a.id);check('deleted in League, deleted here',await want(()=>!read('yours.json')['266-top']&&!read('chosen.json')['266-top']),read('yours.json'));
   await step('lobby');stop();
 };
+// A build of your own made in hexlite's window with a mouse and keys, and what League gets of it.
+const own=async()=>{
+  stop();await until(s=>!s.clients);for(const f of ['yours.json','chosen.json','page.json'])fs.rmSync('data/hexlite/'+f,{force:true});
+  fs.writeFileSync('data/hexlite/window.json','[960,1000]');fs.writeFileSync('data/hexlite/settings.json','{"runes":true,"items":true,"spells":false,"show":true}');
+  const stage=await t.stage(),pic=n=>stage('shot',require('path').resolve('../../target/x/e2e-'+n+'.png')),press=async(x,y)=>{await stage('click',x,y);await sleep(700)};
+  await stage('open',1920,1080);await step('room');await step('lobby');for(const p of mine(await step('state')))await step('drop?id='+p.id);start();await until(s=>s.clients==1);
+  await step('select');await step('hover?c=266');await step('lock');await step('foe?c=122');await until(s=>mine(s).length==2,12000);await sleep(2500);
+  const read=f=>{try{return JSON.parse(fs.readFileSync('data/hexlite/'+f))['266-top']}catch{}},on=async()=>mine(await step('state')).find(p=>p.current)||{},want=async f=>{for(let i=0;i<30&&!await f();i++)await sleep(200);return!!await f()};
+  const usual=String((await on()).selectedPerkIds);
+  await press(896,472);check('the pencil makes a build of your own',await want(()=>read('yours.json')&&read('chosen.json')===true),read('yours.json'));await pic('own-edit');
+  await press(78,659);const rune=read('yours.json')?.runes?.[1];check('a press changes the rune',rune&&String(rune)!=usual.split(',')[1],read('yours.json'));
+  check('and League has it a moment later',await want(async()=>(await on()).selectedPerkIds?.[1]==rune),await on());
+  await press(740,462);for(let i=0;i<16;i++)await stage('key',8);await stage('type','Darius killer');await sleep(400);await pic('own-name');await stage('key',13);
+  check('the name typed here is the page\'s in League',await want(async()=>(await on()).name=='Hexlite: Darius killer'),{own:read('yours.json'),on:await on()});
+  await press(902,472);await pic('own-ask');check('one press deletes nothing',!!read('yours.json'));
+  await press(902,472);check('the second does, here and in League, and the usual build is back',await want(async()=>!read('yours.json')&&!mine(await step('state')).some(p=>p.name.includes('Darius killer'))&&String((await on()).selectedPerkIds)==usual),{own:read('yours.json'),on:await on()});await pic('own-gone');
+  stop();
+};
 t.run(async()=>{
-  // ONLY=act or ONLY=menu skips the rest.
+  // ONLY=act, ONLY=menu or ONLY=own skips the rest.
   if(process.env.ONLY=='act')return act();
   if(process.env.ONLY=='menu')return menu();
+  if(process.env.ONLY=='own')return own();
   // SIZE=640,720 opens the window that large.
   if(process.env.SIZE)fs.writeFileSync('data/hexlite/window.json',`[${process.env.SIZE}]`);
   fs.writeFileSync('data/hexlite/settings.json','{"show":true}');if(fast)clock=await t.clock();start();
@@ -160,5 +179,5 @@ t.run(async()=>{
    await tray(true);await step('found?said=Declined');await sleep(4500);s=await step('state');check('F: declined stays declined',!took(s),s.log);
    await step('lobby');await step('found');await sleep(1000);s=await step('state');check('F: the player has a moment to answer',!took(s),s.log);
    s=await until(took,5000);check('F: then it is accepted, once',took(s)==1,s.log)}
-  await menu();await act();
+  await menu();await own();await act();
 });

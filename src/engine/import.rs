@@ -5,6 +5,9 @@ use super::*;
 /// Said when an automatic import left the player's own version of the page alone.
 pub const KEPT: &str = "Kept your changes to the rune page";
 
+/// How long after the last change to your own build it goes into League: each time there the page is written anew.
+const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 60 } else { 600 });
+
 /// How much of the build to import. `Auto` leaves alone what the player changed; the rest are asked for.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Import { Auto, Runes, Items, /** Another style: runes and items. */ Style }
@@ -47,6 +50,45 @@ impl Engine {
         self.change(|i| { let styles = i.view.advice.styles.clone(); i.view.take_own(&styles); (i.view.hand, i.view.swaps) = (None, vec![]) });
         self.advise();
         self.put(Import::Style);
+    }
+
+    /// Your own build as it is now, while you make or change it. It's kept at once and goes into League when you pause.
+    pub fn change_own(self: &Arc<Self>, own: Own) {
+        let (at, page) = { let v = &self.lock().view; ((v.pick.champion, v.position.clone()), v.own.as_ref().map(|o| o.page.clone())) };
+        if at.0 == 0 || at.1.is_empty() { return }
+        // First on disk: whoever works out the advice meanwhile reads it from there.
+        styles::keep(&self.home, at.0, &at.1, Some(&own));
+        self.choose(Some(Chosen::Yours));
+        let other = page.as_ref() != Some(&own.page);
+        let items = |v: &View| v.shown().map(|b| (b.core, b.boots, b.late));
+        self.change(|i| {
+            let had = items(&i.view);
+            (i.tuned, i.tuning, i.view.own, i.view.hand) = (i.tuned + 1, true, Some(own), None);
+            let styles = i.view.advice.styles.clone();
+            i.view.take_own(&styles);
+            if items(&i.view) != had { i.view.swaps.clear() }
+        });
+        let n = self.lock().tuned;
+        if other { self.advise() }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(PAUSE);
+            { let mut i = me.lock(); if i.tuned != n { return } i.tuning &= i.view.pick.locked }
+            me.put(Import::Style)
+        });
+    }
+
+    /// Delete it. If it was the one you play, the popular build is again.
+    pub fn drop_own(self: &Arc<Self>) {
+        let (at, mine) = { let mut i = self.lock(); (i.tuned, i.tuning) = (i.tuned + 1, false); ((i.view.pick.champion, i.view.position.clone()), i.view.mine) };
+        styles::keep(&self.home, at.0, &at.1, None);
+        if mine { self.choose(None) }
+        self.change(|i| {
+            i.view.own = None;
+            if mine { (i.view.page, i.view.style, i.view.mine) = (None, None, false); i.view.swaps.clear() }
+        });
+        self.advise();
+        self.put(if mine { Import::Style } else { Import::Items });
     }
 
     /// Play it this way, or with `None` the popular way, and import it if you're locked in.
@@ -93,7 +135,7 @@ impl Engine {
     pub(super) fn import(&self, what: Import) {
         let by_hand = matches!(what, Import::Runes | Import::Style);
         let _one = self.importing.lock().unwrap_or_else(|p| p.into_inner());
-        let (lcu, mut view, settings, map, spelled, asked, before) = { let i = self.lock(); (i.lcu.clone(), i.view.clone(), i.settings, i.map, i.spelled.clone(), i.asked, i.undone.clone()) };
+        let (lcu, mut view, settings, map, spelled, asked, before) = { let mut i = self.lock(); i.tuning &= what == Import::Items; (i.lcu.clone(), i.view.clone(), i.settings, i.map, i.spelled.clone(), i.asked, i.undone.clone()) };
         let before = if before.asked == asked { before } else { Undone::default() };
         let force = by_hand || before.force;
         if self.lock().demo { return self.change(|i| i.view.note = Some((true, "Runes, items and spells imported".into()))) }
