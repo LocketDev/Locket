@@ -125,6 +125,9 @@ pub struct You { pub me: Me, pub records: HashMap<i64, Record>, pub beats: Vec<h
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sent { pub act: Act, pub champion: i64, pub no: bool }
 
+/// What the build you made is called until you name it.
+pub const YOURS: &str = "Yours";
+
 /// Everything the window shows.
 #[derive(Clone, Default)]
 pub struct View {
@@ -144,6 +147,11 @@ pub struct View {
     pub page: Option<Page>,
     /// The way to play chosen instead, for the few champions that have two.
     pub style: Option<Style>,
+    /// The build you made for this champion and lane, and whether it's the one chosen. `page` or `style` then say which items go with it.
+    pub own: Option<Own>,
+    pub mine: bool,
+    /// A rune page of your own that you selected in League, with its name. The items stay those of the build.
+    pub hand: Option<(String, Page)>,
     /// Your champions with their lane, and how each does as an early pick, where that's known.
     pub ready: Arc<Vec<(i64, String, Option<Blind>)>>,
     /// How many of those you added yourself.
@@ -222,19 +230,39 @@ impl View {
         self.advice.pages.iter().filter(|p| { let k = key(&p.primary, p.sub_style); let new = !seen.contains(&k); seen.push(k); new }).take(2).cloned().collect()
     }
 
-    /// The other builds there are to choose from, each as it would be with that one chosen, and its name.
+    /// Choose the build you made, with the items it belongs to among `styles`.
+    pub(super) fn take_own(&mut self, styles: &[Style]) {
+        let Some(o) = &self.own else { return };
+        let style = o.style.as_ref().and_then(|n| styles.iter().find(|s| s.name == *n)).cloned();
+        (self.page, self.style, self.mine) = (style.is_none().then(|| o.page.clone()), style, true);
+    }
+
+    /// Which of the champion's builds is chosen, the same word for as long as it's that one.
+    pub(super) fn key(&self) -> String {
+        if self.mine { return YOURS.into() }
+        if let Some(n) = self.style.as_ref().map(|s| s.name).or_else(|| self.ways().first().map(|w| w.1.name)) { return n.into() }
+        View { hand: None, ..self.clone() }.shown().map_or(String::new(), |b| format!("{}/{}", b.primary.first().unwrap_or(&0), b.sub_style))
+    }
+
+    /// The other builds there are to choose from, each as it would be with that one chosen, and its name. Yours comes first.
     pub(super) fn others(&self) -> Vec<(String, View)> {
-        let Some(st) = &self.statics else { return vec![] };
-        let with = |style: Option<Style>, page: Option<Page>| View { style, page, swaps: vec![], ..self.clone() };
+        let mut all = vec![];
+        if let Some(o) = self.own.as_ref().filter(|_| !self.mine) {
+            let mut v = View { swaps: vec![], hand: None, ..self.clone() };
+            v.take_own(&self.advice.styles);
+            all.push((if o.name.is_empty() { YOURS.into() } else { o.name.clone() }, v));
+        }
+        let Some(st) = &self.statics else { return all };
+        let with = |style: Option<Style>, page: Option<Page>| View { style, page, swaps: vec![], mine: false, hand: None, ..self.clone() };
         let ways = self.ways();
         if !ways.is_empty() {
             let now = self.style.as_ref().map(|s| s.name);
-            return ways.into_iter().filter(|(set, way)| now.map_or(set.is_some(), |n| n != way.name)).map(|(set, way)| (way.name.to_string(), with(set, None))).collect()
+            all.extend(ways.into_iter().filter(|(set, way)| self.mine || now.map_or(set.is_some(), |n| n != way.name)).map(|(set, way)| (way.name.to_string(), with(set, None))));
+            return all
         }
         let name = |id: i64| st.runes.get(&id).map_or("", |r| r.0.as_str());
         let key = |v: &View| v.shown().map(|b| (b.primary.first().copied().unwrap_or(0), b.sub_style));
-        let mut seen: Vec<(i64, i64)> = key(self).into_iter().collect();
-        let mut all = vec![];
+        let mut seen: Vec<(i64, i64)> = if self.mine { vec![] } else { key(&View { hand: None, ..self.clone() }).into_iter().collect() };
         for page in [None].into_iter().chain(self.alt_pages().into_iter().map(Some)) {
             let v = with(None, page);
             let Some(k) = key(&v).filter(|k| !seen.contains(k)) else { continue };
@@ -261,7 +289,8 @@ impl View {
         // OP.GG leaves out what every support starts with.
         if self.quest().is_some() && !b.starter.contains(&counter::ATLAS) { b.starter.insert(0, counter::ATLAS) }
         if !self.two.is_empty() && self.look != Look::Browse { for i in &mut b.starter { *i = counter::swift(*i) } }
-        Some(match self.style.as_ref().map_or(&self.page, |s| &s.page).clone() {
+        let own = self.hand.as_ref().map(|h| &h.1).or(self.own.as_ref().filter(|_| self.mine).map(|o| &o.page));
+        Some(match own.cloned().or_else(|| self.style.as_ref().map_or(&self.page, |s| &s.page).clone()) {
             Some(p) => Build { primary_style: p.primary_style, sub_style: p.sub_style, primary: p.primary, secondary: p.secondary, shards: p.shards, rune_games: p.games, rune_wins: p.wins, ..b },
             None => b,
         })

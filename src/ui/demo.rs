@@ -58,6 +58,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pick-typed", |s| { pick(s); s.find = Some("mf".into()) }),
     ("pick-look", pick_look),
     ("build", build),
+    ("build-own", |s| own(s, false)),
+    ("build-own-page", |s| own(s, true)),
     ("build-maybe", build_maybe),
     ("build-first", build_first),
     ("build-late", build_late),
@@ -420,6 +422,16 @@ fn build_first(s: &mut State) {
 
 fn build(s: &mut State) {
     show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, true, "mid"), against_zed()) });
+}
+
+/// The build you made is on, or a page of your own that you selected in League.
+fn own(s: &mut State, hand: bool) {
+    build(s);
+    let page = styles::own_page(8100, 8200, &[8112, 8126, 8140, 8106, 8226, 8237, 5008, 5008, 5001]).unwrap();
+    let mut v = s.view.clone();
+    (v.own, v.mine, v.page) = (Some(styles::Own { name: "Zed killer".into(), page: page.clone(), style: None }), !hand, Some(page).filter(|_| !hand));
+    if hand { v.hand = styles::own_page(8200, 8100, &[8229, 8226, 8210, 8237, 8139, 8106, 5008, 5008, 5001]).map(|p| ("My old poke page".into(), p)) }
+    show(s, v);
 }
 
 /// Any lane at any moment of it: `HEXLITE_DUEL=114-412-0-0.3` is Fiora into Thresh, the first answer, at 30% of the loop.

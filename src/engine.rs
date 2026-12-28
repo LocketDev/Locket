@@ -9,6 +9,7 @@ mod demo;
 mod import;
 mod ready;
 mod swiftplay;
+mod sync;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -21,7 +22,7 @@ use import::*;
 
 use crate::cache;
 use crate::counter::{self, Good, Page, Team};
-use crate::styles::{self, Chosen, Style};
+use crate::styles::{self, Chosen, Own, Style};
 use crate::draft::{self, Act, Board, Lanes, Snag};
 use crate::history::{self, Record};
 use crate::live::{self, Plan};
@@ -68,6 +69,9 @@ struct Inner {
     /// Counts builds asked for; an answer to an older question is dropped.
     asked: u64,
     undone: Undone,
+    /// The rune pages as hexlite left them in this champ select, and whether somebody is about to look what became of them.
+    league: sync::There,
+    looking: bool,
     /// The page title spells were last set for in this champ select.
     spelled: String,
     /// The one thread that asks OP.GG is running, and when it last asked for a build.
@@ -176,7 +180,7 @@ impl Engine {
     }
 
     fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, matchups: bool, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
-        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, practice: false, chosen: None, asked: 0, undone: Undone::default(), spelled: String::new(), working: false, studying: false, last_ask: None, tries: 0, old: None, next_check: None, next_ready: Some(Instant::now()),
+        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, practice: false, chosen: None, asked: 0, undone: Undone::default(), league: Default::default(), looking: false, spelled: String::new(), working: false, studying: false, last_ask: None, tries: 0, old: None, next_check: None, next_ready: Some(Instant::now()),
             board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, skin: 0, arts: HashMap::new(), enemies: vec![], chosen_enemy: None, lanes: None, versus: None, partner: None, chances: vec![], slots: vec![], flow: String::new(), found: 0, curious: false, again: None, never: HashSet::new(), retrying: false, demo: false, turn: 0, meeting: false, holding: false };
         Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, matchups, game: live::Client::new(), there: crate::panel::running, tell }
     }
@@ -218,6 +222,7 @@ impl Engine {
                             "/lol-lobby/v2/lobby" => self.lobby(&data),
                             "/lol-gameflow/v1/gameflow-phase" => self.phase(&lcu, data.as_str().unwrap_or("")),
                             "/lol-champ-select/v1/session" => self.session(&data),
+                            u if u.starts_with("/lol-perks/v1/") => self.pages_changed(),
                             _ => {}
                         }
                     }
@@ -287,7 +292,8 @@ impl Engine {
         // Between games the client moves from lobby to queue and back; each is a chance to get ready.
         if self.lock().view.phase == next { return if next == Phase::Idle { self.get_ready(Duration::from_secs(5)) } }
         // Only straight from champ select: after a dodge, or for TFT, the last pick isn't what's being played.
-        if next == Phase::Game && self.lock().view.phase == Phase::Select { self.remember() }
+        // What was changed in League's rune menu in the last moment still counts.
+        if next == Phase::Game && self.lock().view.phase == Phase::Select { self.follow(true); self.remember() }
         if next != Phase::Select {
             let mut played = false;
             // Whatever was still being asked for is no use now.
@@ -318,6 +324,7 @@ impl Engine {
             i.practice = queue["gameMode"] == "PRACTICETOOL" || flow["gameData"]["isCustomGame"] == true;
             i.chosen = None;
             i.spelled.clear();
+            i.league = Default::default();
             i.enemies.clear();
             i.chosen_enemy = None;
             (i.versus, i.partner, i.chances) = (None, None, vec![]);
