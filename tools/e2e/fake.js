@@ -48,7 +48,10 @@ const steps={
   edit(){const p=pages.find(x=>x.name.startsWith('Hexlite'));if(p)p.selectedPerkIds[1]=9999},
   norunes(){norunes=true}, runes(){norunes=false}, clear(){log=[]}, state(){},
   // The client goes on, but hangs up on everyone who listens.
-  cut(){socks.forEach(s=>s.destroy());socks=[]} };
+  cut(){socks.forEach(s=>s.destroy());socks=[]},
+  // League closes, and starts again as another process.
+  close(){fs.rmSync('League/lockfile',{force:true});steps.cut()}, launch(){lock()} };
+let pid=0;const lock=()=>fs.writeFileSync('League/lockfile',`LeagueClient:${++pid}:${srv.address().port}:${PASS}:https`);
 const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSync('cert.pem')},(q,r)=>{
   let b='';q.on('data',d=>b+=d).on('end',()=>{
     const u=new URL(q.url,'https://x'),J=(o,c=200)=>{r.writeHead(c,{'content-type':'application/json'});r.end(o===undefined?'':JSON.stringify(o))};
@@ -115,4 +118,4 @@ srv.on('upgrade',(q,s)=>{if(q.headers.authorization!==AUTH)return s.destroy();
   const a=crypto.createHash('sha1').update(q.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   s.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+a+'\r\n\r\n');
   socks.push(s);const gone=()=>socks=socks.filter(x=>x!==s);s.on('close',gone).on('error',gone).on('data',()=>{})});
-srv.listen(0,'127.0.0.1',()=>{const p=srv.address().port;fs.writeFileSync('port.txt',''+p);fs.writeFileSync('League/lockfile',`LeagueClient:1:${p}:${PASS}:https`);console.log('up',p)});
+srv.listen(0,'127.0.0.1',()=>{const p=srv.address().port;fs.writeFileSync('port.txt',''+p);lock();console.log('up',p)});
