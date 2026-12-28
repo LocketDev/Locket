@@ -202,7 +202,7 @@ fn game(s: &State, room: Room, st: &Statics, g: &Game, full: bool) -> El {
         let first = g.first.map(|(_, at)| (clock(at), s.view.you.first.get(&g.lane).map_or(ink(), |&u| colour(farm::pace(at, u)))));
         e = e.child(bag(s, st, g, full)).child(two(if full { 76.0 } else { 62.0 }, first, ("First item".into(), dim())));
     }
-    let cs = g.cs.map(|n| (format!("{n:.1}"), farm::farming(me, &g.lane, n).map_or(ink(), |f| colour(f.0))));
+    let cs = g.cs.map(|n| (format!("{n:.1}"), farm::farming(me, &g.lane, n).map_or(ink(), |f| farmed(f.0))));
     let died = g.early.as_ref().map_or(0, Vec::len);
     let e = e.child(two(if full { 76.0 } else { 62.0 }, cs, ("CS/min".into(), dim())))
         .child(two(if full { 104.0 } else { 88.0 }, g.score.map(|[k, d, a]| (format!("{k}/{d}/{a}"), ink())), if died > 1 { (format!("{died} early deaths"), bad()) } else { ("KDA".into(), dim()) }))

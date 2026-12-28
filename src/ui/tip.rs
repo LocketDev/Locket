@@ -45,8 +45,8 @@ fn hover(e: El, tip: Tip, row: Option<i64>) -> El {
 }
 
 /// A number's own line and what it's compared with under it.
-fn against(name: &str, number: String, mark: Mark, words: String) -> El {
-    let head = row().w_full().items_center().gap(10.0).child(fill_line(name, 14.0, 600.0, ink())).child(label(number, 14.0, 600.0, colour(mark)));
+fn against(name: &str, number: String, hue: Color, words: String) -> El {
+    let head = row().w_full().items_center().gap(10.0).child(fill_line(name, 14.0, 600.0, ink())).child(label(number, 14.0, 600.0, hue));
     col().w_full().mt(3.0).child(head).children((!words.is_empty()).then(|| label(words, 13.5, 400.0, dim()).wrap().w_full()))
 }
 
@@ -54,14 +54,14 @@ fn played(s: &State, st: &Statics, g: &Game) -> Vec<El> {
     let who = if g.enemy > 0 { format!("{} against {}", st.champion(g.champion), st.champion(g.enemy)) } else { st.champion(g.champion).into() };
     let mut all = vec![row().w_full().items_center().gap(10.0).child(label(who, 16.0, 600.0, ink()).wrap().max_lines(2).grow(1.0).min_w(0.0)).children(g.minutes.map(|m| label(format!("{m} min"), 13.5, 400.0, dim())))];
     if let Some(cs) = g.cs {
-        let (mark, words) = farming(g.champion, &g.lane, cs).map_or((Mark::Fair, String::new()), |(m, best)| (m, format!("{} farming. The best {} players get {best:.1}", match m { Mark::Good => "Good", Mark::Fair => "Fair", Mark::Bad => "Low" }, st.champion(g.champion))));
-        all.push(against("CS/min", format!("{cs:.1}"), mark, words));
+        let (hue, words) = farming(g.champion, &g.lane, cs).map_or((ink(), String::new()), |(m, best, own)| (farmed(m), format!("{} farming. The best {} players get {best:.1}", match m { Mark::Good => "Good", Mark::Fair => "Fair", Mark::Bad => "Low" }, if own { st.champion(g.champion).to_string() } else { lane_name(&g.lane).to_lowercase() })));
+        all.push(against("CS/min", format!("{cs:.1}"), hue, words));
     }
     if let Some((item, at)) = g.first {
         let (mark, words) = s.view.you.first.get(&g.lane).map_or((Mark::Fair, String::new()), |&usual| { let m = pace(at, usual); (m, format!("{}. Yours is {} in {}", match m { Mark::Good => "Faster than usual", Mark::Fair => "About as usual", Mark::Bad => "Slower than usual" }, clock(usual), lane_name(&g.lane).to_lowercase())) });
-        all.push(against(st.item(item), clock(at), mark, words));
+        all.push(against(st.item(item), clock(at), colour(mark), words));
     }
-    if let Some(n) = g.early.as_ref().map(Vec::len).filter(|n| *n > 0) { all.push(against("Died before 14:00", if n == 1 { "once".into() } else { format!("{n} times") }, if n > 1 { Mark::Bad } else { Mark::Fair }, String::new())) }
+    if let Some(n) = g.early.as_ref().map(Vec::len).filter(|n| *n > 0) { all.push(against("Died before 14:00", if n == 1 { "once".into() } else { format!("{n} times") }, if n > 1 { bad() } else { ink() }, String::new())) }
     all
 }
 

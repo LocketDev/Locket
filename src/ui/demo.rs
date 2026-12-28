@@ -104,7 +104,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tip-page-wide", |s| tip_page(s, false)),
     ("tip-ability", tip_ability),
     ("tip-lane", tip_lane),
-    ("tip-game", tip_game),
+    ("tip-game", |s| tip_game(s, 3)),
+    ("tip-game-lane", |s| tip_game(s, 50)),
     ("duel", duel),
     ("jungle", jungle),
     ("jungle-maybe", jungle_maybe),
@@ -272,8 +273,8 @@ fn ready(s: &mut State) {
         kept(&[3118, 3020, 3157, 1058], 730, 24, 3, Game { cs: Some(5.3), ..played(AHRI, YASUO, false, 3) }),
         kept(&[6655, 3020, 3157, 4645], 610, 27, 1, played(LISSANDRA, AHRI, true, 26)),
         kept(&[6655, 3020, 4645, 3157, 3089], 650, 34, 0, Game { cs: Some(5.9), score: Some([12, 10, 14]), ..played(VEX, 4, true, 27) }),
-        // Kept by an older hexlite.
-        played(AHRI, 112, false, 50),
+        // Kept by an older hexlite. Ekko is measured by the lane.
+        Game { cs: Some(6.0), minutes: Some(15), ..played(245, 136, false, 50) },
         // From League's own list, which doesn't know when the first item was there.
         Game { items: vec![3118, 3020, 3157, 4645], keystone: 8112, minutes: Some(29), ..played(AHRI, KATARINA, true, 51) },
         Game { items: vec![6655, 3020, 3157], keystone: 8112, minutes: Some(22), ..played(LISSANDRA, KATARINA, false, 73) },
@@ -504,7 +505,7 @@ fn swiftplay(s: &mut State) {
 
 fn tip_lane(s: &mut State) { build(s); s.tip = Some(tip::Tip { at: "how to play it".into(), note: s.view.advice.versus.as_ref().unwrap().tip.clone().unwrap(), ..Default::default() }) }
 fn tip_page(s: &mut State, below: bool) { build(s); s.tip = Some(tip::Tip { at: "page-1".into(), note: "Poke".into(), more: "Arcane Comet and Domination".into(), choice: Some(below), ..Default::default() }) }
-fn tip_game(s: &mut State) { ready(s); s.tip = Some(tip::Tip { at: "game-3".into(), game: Some(3), ..Default::default() }) }
+fn tip_game(s: &mut State, id: i64) { ready(s); s.tip = Some(tip::Tip { at: format!("game-{id}"), game: Some(id), ..Default::default() }) }
 
 fn tip(s: &mut State, what: What, place: &str) { build(s); s.tip = Some(tip::Tip { what: Some(what), at: format!("{place} {what:?}"), ..Default::default() }) }
 fn tip_item(s: &mut State) { tip(s, What::Item(3157), "buy") }

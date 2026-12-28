@@ -55,6 +55,8 @@ pub fn card() -> Color { theme().card }
 pub fn good() -> Color { rune::oklch(0.78, 0.13, 152.0) }
 pub fn bad() -> Color { rune::oklch(0.74, 0.15, 32.0) }
 pub fn colour(m: crate::farm::Mark) -> Color { use crate::farm::Mark::*; match m { Good => good(), Fair => ink(), Bad => bad() } }
+/// Minions a minute always say something: between good and bad they're yellow.
+pub fn farmed(m: crate::farm::Mark) -> Color { if m == crate::farm::Mark::Fair { gold() } else { colour(m) } }
 /// "9:20" for a moment in a game.
 pub fn clock(secs: i64) -> String { format!("{}:{:02}", secs / 60, secs % 60) }
 /// What a price is written in, as in the game.
