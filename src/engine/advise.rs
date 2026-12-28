@@ -282,8 +282,8 @@ impl Engine {
                 }
                 recalled = i.view.style.is_some() || i.view.page.is_some();
             }
-            // Items for this enemy came after the import: add them. Runes never change by themselves.
-            let items = i.view.advice.good != a.good && i.view.pick.locked && i.view.note.is_some();
+            // Items for this enemy, or other builds, came after the import: add them. The runes you have on never change by themselves.
+            let items = (i.view.advice.good != a.good || i.view.advice.pages != a.pages || i.view.advice.styles != a.styles) &&i.view.pick.locked && i.view.note.is_some() && i.view.phase == Phase::Select;
             if *i.view.advice == a { (recalled, false, recalled) } else { i.view.advice = Arc::new(a); (true, items, recalled) }
         };
         // Items for this enemy are worked out beside the build that is there now.

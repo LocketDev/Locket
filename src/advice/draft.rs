@@ -84,6 +84,14 @@ fn counted() -> &'static HashMap<i64, [u32; 5]> {
 /// How much of this champion's counted games were in this lane.
 pub fn played_in(champion: i64, lane: usize) -> f64 { counted().get(&champion).map_or(0.0, |g| g[lane] as f64 / g.iter().sum::<u32>().max(1) as f64) }
 
+/// Who's really played in a lane by those games, the most played first: for before OP.GG has said it.
+pub fn usual_in(lane: usize) -> Vec<i64> {
+    let all: u32 = counted().values().map(|g| g[lane]).sum();
+    let mut list: Vec<(i64, u32)> = counted().iter().map(|(c, g)| (*c, g[lane])).filter(|g| g.1 * 200 > all).collect();
+    list.sort_by_key(|g| (std::cmp::Reverse(g.1), g.0));
+    list.into_iter().map(|g| g.0).collect()
+}
+
 /// The enemy champions locked in so far. One they only hover may still change, so it doesn't count.
 /// Where nobody picks in turns, as in blind pick or ARAM, there's nothing to go by and all of them count.
 pub fn enemies(session: &Value) -> Vec<i64> {
@@ -309,6 +317,14 @@ pub mod tests {
         let new = Lanes([(9999, [(0, 0), (500, 250), (0, 0), (0, 0), (0, 0)])].into()).shares(9999);
         assert!(new[0] == 0.01 && (new[1] - 0.96).abs() < 1e-9);
         assert!(counted().len() > 150 && counted().values().all(|l| l.iter().sum::<u32>() > 0));
+    }
+
+    #[test]
+    fn every_lane_has_its_own_champions_before_opgg_says_anything() {
+        for (name, there, not) in [("top", AATROX, JINX), ("mid", AHRI, THRESH), ("jungle", LEE, AHRI), ("adc", JINX, LEE), ("support", THRESH, AATROX)] {
+            let all = usual_in(lane(name).unwrap());
+            assert!(all.contains(&there) && !all.contains(&not) && (20..90).contains(&all.len()), "{name}: {}", all.len());
+        }
     }
 
     /// 90 real ranked teams. Shares come from all ranked games that day, not from these.

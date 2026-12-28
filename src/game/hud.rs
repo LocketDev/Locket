@@ -2,8 +2,9 @@
 //! a grid 1600 by 1200, and the loading screen on one 1920 by 1440; so do we. The look is hexlite's own: white
 //! Barlow and one thin line. Each mark is a small `Piece`, and only one that changed is drawn again. No window here.
 
-use crate::live::{Cs, Fight, Lane, Leads, Look, Next, Plan, Point, Soon};
+use crate::live::{Buy, Cs, Fight, Lane, Leads, Look, Plan, Soon};
 use crate::players::{Player, Teams};
+use crate::power::{self, Light};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face { /** Barlow SemiBold, nearly everything. */ Bold, /** Barlow Medium, the quiet line on a loading screen card. */ Medium }
@@ -17,6 +18,8 @@ pub enum Bit {
     Say(String, u32),
     /// An ability's own icon with its key on it, in the theme's light.
     Key { champion: i64, key: char, light: u32 },
+    /// An item's icon.
+    Item(i64),
     /// A rank's crest, by its name in `riot`.
     Crest(&'static str),
 }
@@ -26,12 +29,15 @@ pub enum Bit {
 pub enum Op {
     /// `y` is the line the letters stand on. It gets smaller rather than wider than `w`. `under` is a thin line below it.
     Row { bits: Vec<Bit>, x: f32, y: f32, w: f32, size: f32, side: Side, face: Face, under: Option<u32> },
-    Item { item: i64, x: f32, y: f32, size: f32, alpha: f32 },
     /// Through all of these, with round ends.
     Line { at: Vec<(f32, f32)>, wide: f32, color: u32 },
+    /// Who's ahead over the levels, as the window draws it, on whole pixels. `line` is how wide its line is.
+    Curve { light: Box<Light>, at: [i32; 4], line: f32, colors: [u32; 3] },
     Dot { x: f32, y: f32, r: f32, color: u32 },
     /// An outline with round corners; `x` to `h` go through the middle of the line.
     Ring { x: f32, y: f32, w: f32, h: f32, r: f32, wide: f32, color: u32 },
+    /// A filled rounded rectangle.
+    Plate { x: f32, y: f32, w: f32, h: f32, r: f32, color: u32 },
     /// Darkens what's behind text, softly at both ends.
     Shade { x: f32, y: f32, w: f32, h: f32 },
 }
@@ -42,10 +48,9 @@ pub struct Piece { pub key: u8, pub x: i32, pub y: i32, pub w: i32, pub h: i32, 
 
 const INK: u32 = 0xFFF3F4F5;
 const DIM: u32 = 0xFFC3C7CC;
-const DARK: u32 = 0xD0101214;
-const TRACK: u32 = 0xFF5B6067;
 const GOOD: u32 = 0xFF6FD08C;
 const BAD: u32 = 0xFFFF7B6B;
+const EVEN: u32 = 0xFF8B9197;
 /// The teams as League colours them for you, for lines and for words.
 const US: [u32; 2] = [0xFF4FA1EA, 0xFF8CC4F7];
 const THEM: [u32; 2] = [0xFFE73F2C, 0xFFFF8A78];
@@ -77,9 +82,13 @@ impl Pen {
     fn line(&self, at: &[(f32, f32)], wide: f32, color: u32) -> Op { Op::Line { at: at.iter().map(|p| self.at(p.0, p.1)).collect(), wide: wide * self.u, color } }
 }
 
-/// How large League draws its HUD by its own size setting. The grid is 1600 by 1200 at 100%; `GlobalScale` is a
-/// multiplier on that, and 0 is League's unset/old default, which still draws at 100% (the client's default is 1.0).
-pub fn size(setting: f32) -> f32 { if setting <= 0.0 { 1.0 } else { setting.clamp(0.5, 1.5) } }
+/// League's HUD at the left end of its size slider, of what it is at the right end. Measured on the ability bar of a real game at
+/// 1080p (27 December): its icons are 0.595 of a pixel to a step of the grid there, where all of it would be 0.9.
+const LEAST: f32 = 0.66;
+
+/// How large League draws its HUD by its own size setting: `GlobalScale` is how far along the slider is, from 0 to 1. The
+/// grid is 1600 by 1200 at the right end. What's between the two ends isn't measured.
+pub fn size(setting: f32) -> f32 { LEAST + (1.0 - LEAST) * setting.clamp(0.0, 1.0) }
 
 /// "1,250" from 1250.
 pub fn thousands(n: i64) -> String {
@@ -95,56 +104,67 @@ pub fn playing((w, h): (f32, f32), hud: f32, look: &Look, light: u32) -> Vec<Pie
     // League's score bar stays as large as it is, whatever the size of the HUD (seen in two players' games).
     let u = h / 1200.0;
     let top = Grid { x: w - 1600.0 * u, y: 0.0, u };
-    [look.fight.as_ref().map(|f| fight(bottom, f)), look.point.map(|n| point(bottom, n, light)), look.next.map(|n| next(bottom, n, light)), look.cs.map(|c| minions(middle, c)), look.leads.map(|l| leads(middle, l)), objectives(top, &look.beasts, light)].into_iter().flatten().collect()
+    [look.fight.as_ref().map(|f| fight(bottom, f)), look.cs.map(|c| minions(middle, c)), look.leads.map(|l| leads(middle, l)), objectives(top, &look.beasts, light), look.buy.map(|b| buy_card(bottom, b))].into_iter().flatten().collect()
 }
 
-/// The app's own curve, small, above your portrait: high where you're stronger. The dot is your level now, and the words
-/// say where it turns.
+/// The app's own curve above your portrait: high where you're stronger. The dot is your level now, and the words say where
+/// it turns. It's as large as its words, so a small HUD doesn't make it too small to read.
 fn fight(grid: Grid, f: &Fight) -> Piece {
-    const W: f32 = 140.0;
     let z = grid.words();
-    let (right, foot, wide) = (440.0, 1030.0, (z * 11.0).max(W + 16.0));
-    let top = foot - z * 1.2 - 34.0;
-    grid.piece(20, [right - wide, top - 6.0, wide + 10.0, foot - top + 8.0], |p| {
-        let at = |i: usize| (right - W + i as f32 / 34.0 * W, top + 3.0 + 24.0 * f.y[i]);
-        let hue = |i: usize| if f.whose[i] > 0.5 { GOOD } else if f.whose[i] < -0.5 { BAD } else { DIM };
-        // One colour for each stretch, and a dark edge under all of it.
-        let mut ops = vec![p.line(&(0..35).map(at).collect::<Vec<_>>(), 6.0, DARK)];
-        let mut from = 0;
-        for i in 1..35 { if i == 34 || hue(i) != hue(from) { ops.push(p.line(&(from..=i).map(at).collect::<Vec<_>>(), 3.0, hue(from))); from = i } }
-        let (x, y) = p.at(at((f.level.clamp(1, 18) - 1) * 2).0, at((f.level.clamp(1, 18) - 1) * 2).1);
-        for (r, color) in [(7.0, 0xFF101214), (5.0, INK)] { ops.push(Op::Dot { x, y, r: r * p.u, color }) }
-        ops.push(p.text(&*f.say, right, foot - z * 0.25, wide - 4.0, z, Side::Right, INK));
+    let k = z / 17.0;
+    let (w, h) = (184.0 * k, 48.0 * k);
+    let (px, pt, pb) = (12.0 * k, 11.0 * k, 8.0 * k);
+    let (right, foot, wide) = (447.0 - 7.0 * k, 1030.0, (z * 10.5).max(w));
+    let (card_w, card_h) = (wide + 2.0 * px, pt + h + 6.0 * k + z * 1.15 + pb);
+    let (card_x, card_y) = (right - card_w, foot - card_h);
+    grid.piece(20, [card_x - 2.0 * k, card_y - 2.0 * k, card_w + 4.0 * k, card_h + 4.0 * k], |p| {
+        let s = k * p.u;
+        let (cx, cy) = p.at(card_x, card_y);
+        let corner = p.at(card_x + (card_w - w) / 2.0, card_y + pt);
+        let at = [corner.0, corner.1, w * p.u, h * p.u].map(|n| n.round() as i32);
+        let (level, line) = (f.level.clamp(1, 18) as f32, 2.5 * s);
+        // On its line, which `looks::light` puts there.
+        let x = at[0] as f32 + (level - 1.0) / 17.0 * at[2] as f32;
+        let y = at[1] as f32 + line / 2.0 + 0.5 + power::smooth(&f.light.y, level) * (at[3] as f32 - line - 1.0);
+        let bits = match f.say.split_once(' ') {
+            Some((word, rest)) => vec![Bit::Say(word.into(), if word == "Strong" { GOOD } else { BAD }), Bit::Say(format!(" {rest}"), INK)],
+            None => vec![Bit::Say(f.say.clone(), INK)],
+        };
+        let (border_w, border_c) = if f.unlocked { ((0.9 * s).max(0.9), 0x40FFFFFF) } else { ((0.7 * s).max(0.7), 0x16FFFFFF) };
+        let mut ops = vec![
+            Op::Plate { x: cx, y: cy, w: card_w * p.u, h: card_h * p.u, r: 8.0 * s, color: 0xC8101214 },
+            Op::Ring { x: cx + 0.5 * s, y: cy + 0.5 * s, w: card_w * p.u - s, h: card_h * p.u - s, r: 8.0 * s, wide: border_w, color: border_c },
+            Op::Curve { light: Box::new(f.light.clone()), at, line, colors: [GOOD, BAD, EVEN] },
+            Op::Dot { x, y, r: 5.5 * s, color: 0xE6101214 }, Op::Dot { x, y, r: 4.0 * s, color: INK },
+            p.row(bits, card_x + card_w / 2.0, foot - pb - z * 0.15, wide, z, Side::Centre),
+        ];
+        if f.unlocked {
+            for dx in [-6.0, 0.0, 6.0] {
+                let (gx, gy) = p.at(card_x + card_w / 2.0 + dx * k, card_y + 5.0 * k);
+                ops.push(Op::Dot { x: gx, y: gy, r: (1.3 * s).max(1.1), color: 0x88FFFFFF });
+            }
+        }
         ops
     })
 }
 
-/// An outline on League's own button for the ability to level. The button and the others stay as they are.
-fn point(grid: Grid, n: Point, light: u32) -> Piece {
-    // Two pixels around it for the soft edge of the line.
-    let (left, room) = ([548.0, 622.0, 696.0, 769.0][n.best], 1.5 + 2.0 / grid.u);
-    grid.piece(21, [left - room, 996.0 - room, 56.0 + 2.0 * room, 54.0 + 2.0 * room], |p| {
-        let (x, y) = p.at(left + 1.75, 997.75);
-        [(6.5, 0xFF101214), (3.5, light)].map(|(wide, color)| Op::Ring { x, y, w: 52.5 * p.u, h: 50.5 * p.u, r: 7.5 * p.u, wide: wide * p.u, color }).to_vec()
-    })
-}
-
-/// The next item, faint in the place it will go to: the gold that's still missing, and a line for how far you are.
-fn next(grid: Grid, n: Next, light: u32) -> Piece {
-    let (left, top, z) = (990.0 + 54.0 * (n.place % 3) as f32, 1052.0 + 52.0 * (n.place / 3) as f32, grid.words());
-    let room = 1.0 + 1.5 / grid.u;
-    let wide = (z * 3.0).max(46.0 + 2.0 * room);
-    // On a very small HUD the number is taller than the icon.
-    let over = room.max(z - 33.0 + room);
-    grid.piece(22, [left + 23.0 - wide / 2.0, top - over, wide, 46.0 + over + room], |p| {
-        let (x, y) = p.at(left, top);
-        let mut ops = vec![Op::Item { item: n.item, x, y, size: 46.0 * p.u, alpha: if n.missing > 0 { 0.5 } else { 0.8 } }];
-        if n.missing > 0 { ops.push(p.text(thousands(n.missing), left + 23.0, top + 33.0, wide - 2.0, z, Side::Centre, INK)) }
-        let bar = |far: f32, wide, color| p.line(&[(left + 5.0, top + 41.0), (left + 5.0 + 36.0 * far, top + 41.0)], wide, color);
-        let far = (1.0 - n.missing as f32 / n.price.max(1) as f32).clamp(0.0, 1.0);
-        ops.extend([bar(1.0, 9.0, 0xFF101214), bar(1.0, 6.0, TRACK)]);
-        if far > 0.0 { ops.push(bar(far, 6.0, light)) }
-        ops
+/// Next item or component to recall for, aligned above League's item slots.
+fn buy_card(grid: Grid, b: Buy) -> Piece {
+    let z = grid.words();
+    let k = z / 17.0;
+    let (w, h) = (96.0 * k, 32.0 * k);
+    let (left, foot) = (956.0, 1042.0);
+    let top = foot - h;
+    grid.piece(21, [left - 2.0 * k, top - 2.0 * k, w + 4.0 * k, h + 4.0 * k], |p| {
+        let s = k * p.u;
+        let (cx, cy) = p.at(left, top);
+        let (label, color) = if b.need <= 0 { ("Ready".into(), GOOD) } else { (format!("{}g", thousands(b.need)), INK) };
+        let border = if b.need <= 0 { 0x486FD08C } else { 0x16FFFFFF };
+        vec![
+            Op::Plate { x: cx, y: cy, w: w * p.u, h: h * p.u, r: 6.0 * s, color: 0xCC101214 },
+            Op::Ring { x: cx + 0.5 * s, y: cy + 0.5 * s, w: w * p.u - s, h: h * p.u - s, r: 6.0 * s, wide: (0.7 * s).max(0.7), color: border },
+            p.row(vec![Bit::Item(b.item), Bit::Say(format!(" {label}"), color)], left + w / 2.0, foot - h * 0.28, w - 10.0 * k, z, Side::Centre),
+        ]
     })
 }
 
@@ -159,7 +179,7 @@ fn objectives(grid: Grid, all: &[Soon], light: u32) -> Option<Piece> {
     let middle = (1411.0 - each).min(1289.0);
     let foot = 42.0 + z * 0.8;
     let all = &all[..all.len().min(2)];
-    (!all.is_empty()).then(|| grid.piece(25, [middle - each - 9.0, 38.0, 2.0 * each + 18.0, foot + z * 0.55 - 36.0], |p| all.iter().enumerate().map(|(i, s)| {
+    (!all.is_empty()).then(|| grid.piece(24, [middle - each - 9.0, 38.0, 2.0 * each + 18.0, foot + z * 0.55 - 36.0], |p| all.iter().enumerate().map(|(i, s)| {
         let (time, color) = match s.left { Some(n) if n > 60 => (format!("{} min", n / 60), TIME), Some(n) => (format!("{}:{:02}", n / 60, n % 60), TIME), None => ("up".to_string(), light) };
         let (x, side) = match (all.len(), i) { (1, _) => (middle, Side::Centre), (_, 0) => (middle - 7.0, Side::Right), _ => (middle + 7.0, Side::Left) };
         let mut row = p.row(vec![Bit::Say(format!("{} ", s.beast.name()), NAME), Bit::Say(time, color)], x, foot, each, z, side);
@@ -171,21 +191,32 @@ fn objectives(grid: Grid, all: &[Soon], light: u32) -> Option<Piece> {
 /// Under League's own number of minions, in your row of the scoreboard.
 fn minions(grid: Grid, c: Cs) -> Piece {
     let (x, y, z) = (if c.right { 990.0 } else { 391.0 }, 347.0 + 82.0 * c.row as f32 + 52.0, grid.words());
-    grid.piece(23, [x - z * 1.5, y - 2.0, z * 3.0, z * 1.3], |p| vec![p.text(format!("{}{}", if c.ahead > 0 { '+' } else { '\u{2212}' }, c.ahead.abs()), x, y + z * 0.85, z * 2.8, z, Side::Centre, if c.ahead > 0 { GOOD } else { BAD })])
+    grid.piece(22, [x - z * 1.5, y - 2.0, z * 3.0, z * 1.3], |p| vec![p.text(format!("{}{}", if c.ahead > 0 { '+' } else { '\u{2212}' }, c.ahead.abs()), x, y + z * 0.85, z * 2.8, z, Side::Centre, if c.ahead > 0 { GOOD } else { BAD })])
 }
 
-/// Between the two sides of the scoreboard: a line from the middle towards whoever has more gold in items, as long as the lead.
+/// Compact League-style gold lead: `+1.1k` or `+475`.
+fn compact_gold(n: i64) -> String {
+    let a = n.abs();
+    if a >= 1000 { format!("+{:.1}k", a as f64 / 1000.0) } else { format!("+{a}") }
+}
+
+/// Between the two sides of the scoreboard: a native-looking bar and compact gold lead toward whoever is ahead.
 fn leads(grid: Grid, l: Leads) -> Piece {
     let z = grid.words();
-    let half = 84.0 + z * 3.0;
+    let half = 88.0 + z * 3.0;
     let most = l.lanes.iter().flatten().chain([&l.all]).map(|n| n.abs()).max().unwrap_or(0).max(1000) as f32;
-    grid.piece(24, [800.0 - half, 326.0 - z, 2.0 * half, 427.0 + 2.0 * z], |p| {
+    grid.piece(23, [800.0 - half, 326.0 - z, 2.0 * half, 427.0 + 2.0 * z], |p| {
         let one = |n: i64, y: f32| {
             let ([line, words], out) = (if n > 0 { US } else { THEM }, if (n > 0) != l.right { -1.0 } else { 1.0 });
-            let w = (n.abs() as f32 / most * 76.0).max(6.0);
-            let to = [(800.0 + 2.0 * out, y), (800.0 + (w - 2.0) * out, y)];
-            [p.line(&to, 6.0, DARK), p.line(&to, 4.0, line), p.line(&[(800.0, y - 4.0), (800.0, y + 4.0)], 4.0, DARK), p.line(&[(800.0, y - 4.0), (800.0, y + 4.0)], 2.0, INK),
-                p.text(thousands(n.abs()), 800.0 + (w + 6.0) * out, y + z * 0.35, z * 3.0, z, if out < 0.0 { Side::Right } else { Side::Left }, words)]
+            let w = (n.abs() as f32 / most * 64.0).max(6.0);
+            let (px, py) = p.at(800.0 - 72.0, y - 10.0);
+            let to = [(800.0 + 1.5 * out, y), (800.0 + w * out, y)];
+            vec![
+                Op::Plate { x: px, y: py, w: 144.0 * p.u, h: 20.0 * p.u, r: 4.0 * p.u, color: 0x990D1117 },
+                p.line(&to, 2.5, line),
+                p.line(&[(800.0, y - 5.0), (800.0, y + 5.0)], 1.5, 0x99C8CDD2),
+                p.text(compact_gold(n), 800.0 + (w + 6.0) * out, y + z * 0.32, z * 3.2, z, if out < 0.0 { Side::Right } else { Side::Left }, words),
+            ]
         };
         [(l.all, 326.0)].into_iter().chain(l.lanes.into_iter().flatten().enumerate().map(|(i, n)| (n, 425.0 + 82.0 * i as f32))).filter(|x| x.0 != 0).flat_map(|(n, y)| one(n, y)).collect()
     })
@@ -275,8 +306,8 @@ pub mod tests {
     /// Every mark at once, more than ever shows: Ahri into Zed at level 6.
     pub fn full() -> Look {
         let plan = Plan { champion: 103, lane: "mid".into(), enemy: 238, edge: 0.0093, ..Default::default() };
-        Look { fight: Lane::of(&plan).light.and_then(|l| Fight::of(&l, 6)), point: Some(Point { best: 3 }), next: Some(Next { place: 4, item: 3118, missing: 650, price: 1500 }), cs: Some(Cs { row: 2, right: false, ahead: 9 }), leads: Some(Leads { lanes: Some([-1100, 50, 1550, 0, -975]), all: -475, right: false }),
-            beasts: vec![Soon { beast: Beast::Grubs, left: None }, Soon { beast: Beast::Dragon, left: Some(120) }] }
+        Look { fight: Lane::of(&plan).light.and_then(|l| Fight::of(&l, 6)), cs: Some(Cs { row: 2, right: false, ahead: 9 }), leads: Some(Leads { lanes: Some([-1100, 50, 1550, 0, -975]), all: -475, right: false }),
+            beasts: vec![Soon { beast: Beast::Grubs, left: None }, Soon { beast: Beast::Dragon, left: Some(120) }], buy: Some(Buy { item: 3118, need: 650 }) }
     }
 
     pub fn ten() -> (Teams, Plan, Lane) {
@@ -287,32 +318,29 @@ pub mod tests {
     }
 
     /// Abilities as `238W`, crests not at all.
-    fn read(bits: &[Bit]) -> String { bits.iter().map(|b| match b { Bit::Say(say, _) => say.clone(), Bit::Key { champion, key, .. } => format!("{champion}{key}"), Bit::Crest(_) => String::new() }).collect() }
+    fn read(bits: &[Bit]) -> String { bits.iter().map(|b| match b { Bit::Say(say, _) => say.clone(), Bit::Key { champion, key, .. } => format!("{champion}{key}"), Bit::Item(id) => format!("#{id}"), Bit::Crest(_) => String::new() }).collect() }
     fn says(p: &Piece) -> Vec<String> { p.ops.iter().filter_map(|o| match o { Op::Row { bits, .. } => Some(read(bits)), _ => None }).collect() }
 
     #[test]
     fn marks_sit_on_leagues_hud() {
-        let all = playing((1920.0, 1080.0), size(0.0), &full(), LIGHT);
+        let all = playing((1920.0, 1080.0), size(1.0), &full(), LIGHT);
         let at = |key| all.iter().find(|p| p.key == key).map(|p| (p.x, p.y, p.w, p.h)).unwrap();
-        assert_eq!(all.iter().map(says).collect::<Vec<_>>(), [vec!["Careful until level 12"], vec![], vec!["650"], vec!["+9"], vec!["475", "1,100", "50", "1,550", "975"], vec!["Grubs up", "Dragon 2 min"]], "an even lane says nothing");
+        assert_eq!(all.iter().map(says).collect::<Vec<_>>(), [vec!["Careful until level 12"], vec!["+9"], vec!["+475", "+1.1k", "+50", "+1.6k", "+975"], vec!["Grubs up", "Dragon 2 min"], vec!["#3118 650g"]], "an even lane says nothing");
         // Above the portrait, which starts at 1033 on the grid, and left of the buffs, which start at 450.
         let (x, y, w, h) = at(20);
         assert!(x + w <= 645 && y + h <= 1080 - 150, "{x},{y} {w}x{h}");
-        // R's button is at 768 by 995 on the 1600 by 1200 grid: 960 + (768 - 800) * .9, 1080 + (995 - 1200) * .9 = 931.2, 895.5.
-        let (x, y, w, h) = at(21);
-        assert!((928..932).contains(&x) && (892..896).contains(&y) && (54..60).contains(&w) && (52..58).contains(&h), "only around R: {x},{y} {w}x{h}");
         // On the grid hung from the top right corner League's score bar starts at 1125 and is 38 high, and the frame rate
         // under it starts at 1430: 480 + 1125 * .9 = 1492, 34 and 1767.
-        let strip = |hud| playing((1920.0, 1080.0), hud, &full(), LIGHT).into_iter().find(|p| p.key == 25).unwrap();
+        let strip = |hud| playing((1920.0, 1080.0), hud, &full(), LIGHT).into_iter().find(|p| p.key == 24).unwrap();
         let s = strip(1.0);
         assert!(s.x > 1492 && s.x + s.w <= 1767 && s.y >= 34 && s.y + s.h < 64, "under the kills and the score, left of the frame rate: {s:?}");
         assert_eq!(strip(0.6), s, "the score bar doesn't follow the size of the HUD");
         // On 720p the frame rate starts at 320 + 1430 * .6 = 1178.
-        let small = playing((1280.0, 720.0), 1.0, &full(), LIGHT).into_iter().find(|p| p.key == 25).unwrap();
+        let small = playing((1280.0, 720.0), 1.0, &full(), LIGHT).into_iter().find(|p| p.key == 24).unwrap();
         assert!(small.x + small.w <= 1178, "left of the frame rate on a small screen too: {small:?}");
         let last = Look { beasts: vec![Soon { beast: Beast::Baron, left: Some(60) }, Soon { beast: Beast::Elder, left: Some(9) }], ..Default::default() };
         assert_eq!(says(&playing((1920.0, 1080.0), 1.0, &last, LIGHT)[0]), ["Baron 1:00", "Elder 0:09"]);
-        assert_eq!([size(0.0), size(1.0), size(0.8)], [1.0, 1.0, 0.8], "League's unset/old value draws at 100%");
+        assert_eq!([size(0.0), size(1.0), size(3.0)], [0.66, 1.0, 1.0]);
         assert!(playing((1920.0, 1080.0), 1.0, &Look::default(), LIGHT).is_empty());
     }
 
@@ -332,7 +360,11 @@ pub mod tests {
     #[test]
     fn words_stay_readable_on_a_small_hud() {
         for (h, hud) in [(720.0, 0.5), (1080.0, 0.65), (1080.0, 1.0), (1440.0, 1.0)] {
-            for p in playing((h * 16.0 / 9.0, h), hud, &full(), LIGHT) { for o in &p.ops { if let Op::Row { size, .. } = o { assert!(*size >= 14.99, "{size} at {h} and {hud}") } } }
+            for p in playing((h * 16.0 / 9.0, h), hud, &full(), LIGHT) { for o in &p.ops { match o {
+                Op::Row { size, .. } => assert!(*size >= 14.99, "{size} at {h} and {hud}"),
+                Op::Curve { at, .. } => assert!(at[2] >= 148 && at[3] >= 38, "{at:?} at {h} and {hud}"),
+                _ => {}
+            } } }
         }
     }
 
@@ -340,7 +372,7 @@ pub mod tests {
     fn marks_stay_inside_the_game() {
         let (teams, plan, lane) = ten();
         for (w, h) in [(1280, 720), (1366, 768), (1920, 1080), (1920, 1200), (2560, 1440), (3440, 1440), (3840, 2160)] {
-            for hud in [size(0.0), size(0.5), size(1.5)] {
+            for hud in [0.5, size(0.0), size(1.0), 1.5] {
                 for p in playing((w as f32, h as f32), hud, &full(), LIGHT).iter().chain(&loading((w as f32, h as f32), &teams, &plan, &lane, LIGHT)) {
                     assert!(p.x >= 0 && p.y >= 0 && p.x + p.w <= w && p.y + p.h <= h, "{w}x{h}: {} at {},{} {}x{}", p.key, p.x, p.y, p.w, p.h);
                 }

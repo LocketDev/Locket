@@ -12,11 +12,12 @@ if it should start with Windows. When a new version is out, press "Update" in th
 Pick a champion, lock in, and the build is imported. The window shows how to play
 the matchup and what to buy. Closing it leaves hexlite in the tray; quit from Settings or the tray menu.
 
-In game it adds a few marks to League's own screen: everyone's rank while it loads, then your next item
-and skill, and who's ahead while you hold Tab. This needs League's Window Mode on Borderless,
+In game it adds a few marks to League's own screen: everyone's rank while it loads, then when to fight,
+your next skill, and who's ahead while you hold Tab. This needs League's Window Mode on Borderless,
 which fills the screen too. If League is in full screen, hexlite offers to switch it: press **Use Borderless**.
 
 - Rune pages and item sets it makes start with `hexlite`. It only ever replaces those, never yours.
+  Item sets Blitz left in the shop are removed when hexlite imports, since they'd show for every champion.
   If all your rune pages are in use, delete one to make room.
 - Flash stays on the key you have it on.
 - In Settings, under Opening, turn off "Open in champ select" to import from the tray without a window.
@@ -24,9 +25,9 @@ which fills the screen too. If League is in full screen, hexlite offers to switc
 
 ## Why it's light
 
-One exe with two modes, and only one runs at a time. The window is for champ select. When the game
-starts it exits and a tray watcher takes over: no GPU, efficiency mode and below-normal priority.
-Between games it sleeps on the League client's socket. In a game it draws the marks, each only when it changes.
+One exe with two modes, and only one runs at a time: the window, and once you close it a tray watcher without
+a GPU. Between games it sleeps on the League client's socket. In a game either runs in efficiency mode at
+below-normal priority and draws the marks, each only when it changes.
 
 ## Build
 

@@ -1,8 +1,8 @@
 //! hexlite: imports OP.GG runes, items and spells into League, and stays out of the game's way.
 //!
-//! One exe, two modes, one running at a time. The window (Rune, GPU) is for champ select. The
-//! tray watcher has no window, renderer or timers: it sleeps on the League client's socket.
-//! Each starts the other and exits, so nothing of the window is left in memory during a game.
+//! One exe, two modes, one running at a time. The window (Rune, GPU) opens for champ select and stays for its
+//! game, behind it and at low priority. The tray watcher has no window, renderer or timers: it sleeps on the
+//! League client's socket. Each starts the other and exits, so a window that's closed leaves nothing in memory.
 
 #![windows_subsystem = "windows"]
 
@@ -65,13 +65,13 @@ fn tray(open: impl Fn() + Send + Sync + 'static, quit: impl Fn() + Send + Sync +
 
 fn watcher() {
     let Some(show) = win::ShowSignal::create() else { return };
-    win::eco();
+    win::eco(true);
     report::start("in the tray");
     let settings = Settings::load();
     let icon = tray(move || show.set(), move || { QUIT.store(true, SeqCst); show.set() });
     // With the popup on, the window it opens does the importing.
     let mine = if settings.popup { Settings { runes: false, items: false, spells: false, popup: true, ..settings } } else { settings };
-    Engine::start(mine, true, move |v| {
+    Engine::start(mine, false, move |v| {
         report::seen(&v);
         overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), ui::over(&settings));
         if settings.popup && v.phase == Phase::Select { show.set() }
@@ -92,21 +92,32 @@ fn window() {
     app.on_ready(move |_| {
         let (open, quit, feed) = (handle.clone(), handle.clone(), handle.clone());
         let icon = tray(move || open.open(), move || { QUIT.store(true, SeqCst); quit.quit() });
-        let (last, going) = (std::sync::Mutex::new(Phase::NoClient), AtomicBool::new(false));
-        let show = { let feed = feed.clone(); ui::gather(move |v| { feed.update(move |s, tx| if s.told_of(v) { tx.live_only() }); }) };
+        let last = std::sync::Mutex::new(Phase::NoClient);
+        let show = { ui::gather(move |v| { feed.update(move |s, tx| if s.told_of(v) { tx.live_only() }); }) };
         let engine = Engine::start(Settings::load(), true, move |v| {
             report::seen(&v);
             let before = std::mem::replace(&mut *last.lock().unwrap_or_else(|p| p.into_inner()), v.phase);
-            // A window opened during a game stays; one left over from champ select goes.
-            if v.phase == Phase::Game && matches!(before, Phase::Select | Phase::Idle) { going.store(true, SeqCst); feed.close() }
+            // The game comes first.
+            if (v.phase == Phase::Game) != (before == Phase::Game) { win::eco(v.phase == Phase::Game) }
             // The tray that shows the marks isn't there while the window is.
-            if !going.load(SeqCst) { let s = Settings::load(); overlay::follow(s.show && v.phase == Phase::Game, v.statics.as_ref(), ui::over(&s)) }
+            let s = Settings::load();
+            overlay::follow(s.show && v.phase == Phase::Game, v.statics.as_ref(), ui::over(&s));
             if v.phase == Phase::Select && before != Phase::Select && Settings::load().popup { win::raise() }
             show(v);
         });
         let (web, news, feed) = (engine.web().clone(), handle.clone(), handle.clone());
         let book = engine.book(ui::gather(move |v| { feed.update(move |s, tx| if s.read(v) { tx.live_only() }); }));
         handle.update(move |s, tx| { s.engine = Some(engine); s.book = Some(book); s.tray = icon; tx.live_only() });
+        // Someone who reads that League has to be Borderless switches it there, and the line has to go then.
+        let seen = handle.clone();
+        std::thread::spawn(move || {
+            let mut was = overlay::covered();
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                let now = overlay::covered();
+                if now != was { was = now; seen.update(move |s, _| s.covers(now)) }
+            }
+        });
         // The window often opens for a pick with 30 seconds on the clock; the build goes first.
         if !win::test() { std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(15));

@@ -46,6 +46,19 @@ fn the_players_champions_are_ready_before_the_first_pick() {
     assert!(e.lock().view.build.is_some());
 }
 
+/// Hexlite starts with Windows and League right after it: the client answers, but doesn't know who you are yet.
+#[test]
+fn a_client_that_is_still_starting_is_waited_for() {
+    let (url, _) = fake(|_| (200, "", AATROX.into()));
+    let (lcu, c) = Client::start(vec![], 3);
+    let e = idle(&home("starting"), &url, &[]);
+    e.lock().lcu = Some(lcu);
+    e.get_ready(Duration::from_millis(100));
+    std::thread::sleep(Duration::from_millis(250));
+    c.lock().unwrap().mastery = json!([{"championId": 269, "championPoints": 9000}]);
+    until("your champion is there", || e.lock().view.ready.iter().any(|r| r.0 == 269));
+}
+
 #[test]
 fn a_champion_you_add_is_ready_too_and_one_you_take_off_is_not() {
     let d = home("yours");
@@ -64,6 +77,32 @@ fn a_champion_you_add_is_ready_too_and_one_you_take_off_is_not() {
     assert_eq!(list(), (vec![266, 268], 1), "also after the next look at what you play");
     assert!(e.forget());
     assert_eq!(list(), (vec![266, 267], 0));
+}
+
+/// Hexlite is new, or was closed for a week: what was played meanwhile is on the first screen all the same.
+#[test]
+fn your_last_games_are_there_from_the_first_day() {
+    let d = home("last-games");
+    let (url, _) = fake(|_| (200, "", AATROX.into()));
+    let game = |id: i64, c: i64, won: bool| json!({"gameId": id, "gameCreation": (cache::now() - id as u64 * 7200) * 1000, "gameDuration": 1800, "gameMode": "CLASSIC", "queueId": 420, "participants": [{"championId": c, "teamId": 100, "stats": {"win": won}}]});
+    let (lcu, c) = Client::start(vec![], 3);
+    { let mut c = c.lock().unwrap();
+      c.games = json!({"games": {"games": [game(1, AHRI, true), game(2, AHRI, false), game(3, AHRI, true)]}});
+      c.whole = json!({"participants": [{"championId": AHRI, "teamId": 100}, {"championId": ZED, "teamId": 200}], "participantIdentities": [{"player": {"gameName": "Someone"}}]});
+      c.mastery = json!([{"championId": 17, "championPoints": 900}]); }
+    // Two tries in the Practice Tool, from when those still counted.
+    let e = idle(&d, &url, &[(17, "top"), (17, "mid")]);
+    e.lock().lcu = Some(lcu);
+    readied(&e);
+    let v = e.lock().view.clone();
+    assert_eq!((v.recent.len(), v.recent[0].id, v.recent[0].enemy, v.recent[0].lane.as_str()), (3, 1, ZED, "mid"));
+    assert_eq!((v.ready[0].0, v.you.records[&AHRI]), (AHRI, Record { wins: 2, losses: 1 }));
+    assert_eq!(v.ready.iter().filter(|r| r.0 == 17).count(), 1);
+    assert!(!std::fs::read_to_string(d.join("history.json")).unwrap().contains("Someone"));
+    assert!(e.forget());
+    e.lock().next_ready = Some(Instant::now());
+    readied(&e);
+    assert!(e.lock().view.recent.is_empty(), "deleted games don't come back");
 }
 
 #[test]

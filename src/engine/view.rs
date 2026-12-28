@@ -24,12 +24,12 @@ pub enum Rank { #[default] Emerald, Mine, All }
 
 /// What to import, whether champ select opens the window (`popup`), and whose builds.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Settings { pub runes: bool, pub items: bool, pub spells: bool, pub popup: bool, pub rank: Rank, /** The marks over the game. */ pub show: bool, /** How large League's HUD is; 0 goes by League's settings. */ pub hud: f32, /** Which of the marks show, by `MARKS`. */ pub marks: [bool; 7], /** A place in `THEMES`. */ pub theme: usize }
+pub struct Settings { pub runes: bool, pub items: bool, pub spells: bool, pub popup: bool, pub rank: Rank, /** The marks over the game. */ pub show: bool, /** How large League's HUD is; 0 goes by League's settings. */ pub hud: f32, /** Which of the marks show, by `MARKS`. */ pub marks: [bool; 6], /** A place in `THEMES`. */ pub theme: usize }
 
-pub const MARKS: [&str; 7] = ["loading", "fight", "skill", "item", "minions", "leads", "objectives"];
+pub const MARKS: [&str; 6] = ["loading", "fight", "item", "minions", "leads", "objectives"];
 pub const THEMES: [&str; 6] = ["graphite", "black", "navy", "ice", "violet", "pink"];
 
-impl Default for Settings { fn default() -> Settings { Settings { runes: true, items: true, spells: true, popup: true, rank: Rank::Emerald, show: true, hud: 0.0, marks: [true; 7], theme: 0 } } }
+impl Default for Settings { fn default() -> Settings { Settings { runes: true, items: true, spells: true, popup: true, rank: Rank::Emerald, show: true, hud: 0.0, marks: [true; 6], theme: 0 } } }
 
 /// Settings with the modification time of the file they came from, so an unchanged file isn't read and parsed again.
 pub(super) type Loaded = Mutex<Option<(SystemTime, Settings)>>;
@@ -195,6 +195,47 @@ impl View {
         let cores: Vec<Vec<i64>> = pages.iter().map(|p| Some(View { page: p.clone(), style: None, swaps: vec![], ..self.clone() }.shown()?.core)).collect::<Option<_>>()?;
         let n = (0..cores.iter().map(Vec::len).min()?).find(|&n| cores.iter().any(|c| c[n] != cores[0][n]))?;
         Some(cores.iter().map(|c| c[n]).collect())
+    }
+
+    /// The ways to play, each with what choosing it sets: `None` for the one the popular build already is.
+    pub fn ways(&self) -> Vec<(Option<Style>, Style)> {
+        let (Some(b), all) = (self.build.as_deref(), &self.advice.styles) else { return vec![] };
+        let usual = styles::popular(all, b.primary.first().copied().unwrap_or(0), &b.core);
+        let mut list: Vec<_> = all.iter().enumerate().map(|(i, s)| ((Some(i) != usual).then(|| s.clone()), s.clone())).collect();
+        list.sort_by_key(|w| w.0.is_some());
+        list
+    }
+
+    /// Up to two other rune pages that are played into this enemy.
+    pub fn alt_pages(&self) -> Vec<Page> {
+        let Some(b) = self.build.as_deref() else { return vec![] };
+        let key = |primary: &[i64], sub: i64| (primary.first().copied().unwrap_or(0), sub);
+        let mut seen = vec![key(&b.primary, b.sub_style)];
+        self.advice.pages.iter().filter(|p| { let k = key(&p.primary, p.sub_style); let new = !seen.contains(&k); seen.push(k); new }).take(2).cloned().collect()
+    }
+
+    /// The other builds there are to choose from, each as it would be with that one chosen, and its name.
+    pub(super) fn others(&self) -> Vec<(String, View)> {
+        let Some(st) = &self.statics else { return vec![] };
+        let with = |style: Option<Style>, page: Option<Page>| View { style, page, swaps: vec![], ..self.clone() };
+        let ways = self.ways();
+        if !ways.is_empty() {
+            let now = self.style.as_ref().map(|s| s.name);
+            return ways.into_iter().filter(|(set, way)| now.map_or(set.is_some(), |n| n != way.name)).map(|(set, way)| (way.name.to_string(), with(set, None))).collect()
+        }
+        let name = |id: i64| st.runes.get(&id).map_or("", |r| r.0.as_str());
+        let key = |v: &View| v.shown().map(|b| (b.primary.first().copied().unwrap_or(0), b.sub_style));
+        let mut seen: Vec<(i64, i64)> = key(self).into_iter().collect();
+        let mut all = vec![];
+        for page in [None].into_iter().chain(self.alt_pages().into_iter().map(Some)) {
+            let v = with(None, page);
+            let Some(k) = key(&v).filter(|k| !seen.contains(k)) else { continue };
+            // The same keystone twice: the second tree tells them apart.
+            let words = if seen.iter().any(|s| s.0 == k.0) { format!("{} {}", name(k.0), name(k.1)) } else { name(k.0).to_string() };
+            seen.push(k);
+            if !words.trim().is_empty() { all.push((words, v)) }
+        }
+        all
     }
 
     /// The build as it will be imported: with the style or rune page the player chose, and the items that go with it.

@@ -52,7 +52,8 @@ const NICK: [(&str, i64); 6] = [("j4", 59), ("k6", 121), ("gp", 41), ("lb", 7), 
 /// The first letters of a name's words: MF, TF.
 fn short(name: &str) -> String { name.split(|c: char| !c.is_alphanumeric()).filter_map(|w| w.chars().next()).flat_map(char::to_lowercase).collect() }
 
-/// What fits the letters: the one players call that, then those that start with them. Without letters, the lane's champions by games won.
+/// What fits the letters: the one players call that, then those that start with them. Without letters, the lane's champions
+/// by games won, or while that isn't known by how much they're played.
 pub fn list(st: &Statics, lanes: Option<&Lanes>, lane: &str, typed: &str) -> Vec<i64> {
     let q = flat(typed);
     let mut all: Vec<(i64, String)> = st.champions.iter().map(|(id, c)| (*id, flat(&c.0))).collect();
@@ -61,10 +62,16 @@ pub fn list(st: &Statics, lanes: Option<&Lanes>, lane: &str, typed: &str) -> Vec
         let called = |c: i64| NICK.contains(&(q.as_str(), c)) || q.chars().count() > 1 && short(st.champion(c)) == q;
         all.retain(|c| c.1.contains(&q) || called(c.0));
         all.sort_by_key(|c| (!called(c.0), !c.1.starts_with(&q)));
-    } else if let (Some(l), Some(lane)) = (lanes, draft::lane(lane)) {
+    } else if let Some(lane) = draft::lane(lane) {
         // Below this it's somebody trying things out.
-        all.retain(|c| l.share(c.0, lane) > 0.005);
-        all.sort_by(|a, b| l.win_rate(b.0, lane).unwrap_or(0.0).total_cmp(&l.win_rate(a.0, lane).unwrap_or(0.0)));
+        if let Some(l) = lanes {
+            all.retain(|c| l.share(c.0, lane) > 0.005);
+            all.sort_by(|a, b| l.win_rate(b.0, lane).unwrap_or(0.0).total_cmp(&l.win_rate(a.0, lane).unwrap_or(0.0)));
+        } else {
+            let usual = draft::usual_in(lane);
+            all.retain(|c| usual.contains(&c.0));
+            all.sort_by_key(|c| usual.iter().position(|u| *u == c.0));
+        }
     }
     all.into_iter().map(|c| c.0).collect()
 }
@@ -86,6 +93,7 @@ mod tests {
         let find = |q: &str| list(&st, None, "mid", q);
         assert_eq!((find("MF"), find("tf"), find("j4"), find("lb")), (vec![21], vec![4], vec![59], vec![7]), "as players call them");
         assert_eq!(find("m")[..2], [21, 238], "one letter is only the start of a name");
+        assert_eq!((list(&st, None, "mid", ""), list(&st, None, "adc", "")), (vec![103, 238, 4, 7, 1], vec![145, 21]), "a lane has its own before any numbers are there");
         let mut lanes = Lanes::default();
         for (c, games, wins) in [(103, 1000, 510), (1, 900, 480), (266, 2, 2)] { lanes.0.insert(c, [(0, 0), (games, wins), (0, 0), (0, 0), (0, 0)]); }
         assert_eq!(list(&st, Some(&lanes), "mid", ""), [1, 103], "by games won, without the odd ones");

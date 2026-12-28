@@ -20,9 +20,9 @@ It's for a player with a small champion pool, on a low-end machine, in any lane.
 - **Every win rate shows its game count.** Too few games means no verdict, not a confident wrong one.
 - **Yours first.** Suggestions start from your champions and your games. Two players in the same draft should see different ones.
 - **Highlight, don't dictate.** Show the choices around a decision; never pick, ban or act for the player (section 9).
-- **Never touch what's yours.** Only pages and item sets that start with `hexlite` are replaced, and not if you edited them.
+- **Never touch what's yours.** Only pages and item sets that start with `hexlite` are replaced, and not if you edited them. Item sets Blitz left behind are deleted at import: they'd show for every champion.
 - **Instant.** Champ select never waits for OP.GG if hexlite has seen the champion before.
-- **Over the game it's quiet:** a few thin white marks in the gaps League leaves, and nothing in a fight (F16).
+- **Over the game it's quiet:** a few thin marks in the gaps League leaves, and nothing in a fight (F16).
 
 ## 2. Not built, and turned down
 
@@ -42,14 +42,14 @@ real ability footage or abilities drawn by us, augment win rates, timers on enem
 
 ### Before queue
 
-The tray gets your **pool** ready: the champions you play, each with your lane. It starts from champion mastery, then learns from the champions you take
-into games. A pick counts for half after a month, and one recent game outweighs any old mastery. ARAM isn't counted.
+The tray gets your **pool** ready: the champions you play, each with your lane. It goes by the games you really played and by champion mastery.
+A game counts for half after a month, and your top champion's mastery for two and a half games of today, so one odd game doesn't push a main aside and three do. ARAM, the Practice Tool and custom games aren't counted.
 
 - **Fetched ahead:** builds for the top ten that are a day old, from an older patch or missing, with a matchup guide each, and guides against four common enemies for the
   first three. One at a time, only between games. It stops for champ select, a game or an error, then rests for half an hour.
 - **Your own say:** the star on a champion you look up adds it to yours in that lane, or takes it off, until you press it again. Added ones come right after your favourite, all show on the first screen, and they're fetched ahead like the rest.
 - **Your lane:** when League assigns none, the one you usually play that champion in, else OP.GG's most popular one.
-- The first screen is yours: your icon, level and rank, the champion you play most in the skin you last wore, with your mastery and last seven games, then your other champions, who beats you and your last games. Before there are games, it shows whom your champion does worst against. Press a champion to look it up; nothing is imported.
+- The first screen is yours: your icon, level and rank, the champion you play most in the skin you last wore, or else the newest one you own for it, with your mastery and last seven games, then your other champions with one card each, who beats you and your last games: five, or up to ten where the window has room. Before there are games, it shows whom your champion does worst against. Press a champion to look it up; nothing is imported.
 - **A champion you look up** stands alone, its art over half the window: when it's strong, how much it wins in that lane and how much you do, your mastery, and its abilities. Below that its runes, items and skills, then whom it does best and worst against. Press one of those to see that lane face to face; there a press on the enemy's name opens them. Rows that name an enemy, such as who beats you, open the matchup straight away.
 - **Finding one:** a letter typed on any screen but Settings starts the search, and players' short names work too (MF, TF, J4). Draft, build and game go on meanwhile.
 - **Back** (Esc, the arrow or the mouse's back button) returns to the screen before as it was left: what was typed, the drawer, how far down. A new screen starts at its top.
@@ -74,23 +74,25 @@ Your champion stands alone at the top, with how likely you win with it: this scr
 
 ### In game: marks beside League's own HUD
 
-The window goes to the tray. A few marks stand in the gaps of League's HUD, each where your eyes already go.
+The window stays behind the game with the build and the lane, for a second screen or a look with Alt+Tab, in efficiency mode. A few marks stand in the gaps of League's HUD, each where your eyes already go.
 
 | Moment | Your question | What you see, and where |
 |---|---|---|
 | Loading screen | Who are these people? | On every card above League's name: rank with its crest, and one thing about them ("Only plays Zed", "Lost last 4"), or how much they win |
 | Loading screen | What does my opponent do to me? | On their card, with the icons of the abilities: "Hold (E) until (W) is used" |
-| The lane | Can I fight? | Above your portrait: the curve, small, with a dot at your level, and "Careful until level 12". Gone once nothing turns any more, and after 14:00 |
-| Level up | Which one? | A thin outline on League's own button for it |
-| Any time | What am I saving for? | The next item, faint, in the first free place of your inventory, with the gold still missing and a line for how far you are |
+| The lane | Can I fight? | Above your portrait: the curve as in the window, with a dot at your level, and "Careful until level 12". Gone once nothing turns any more, and after 14:00 |
+| Any time | How much gold until I go back? | Above League's inventory: the next item of the build, or the part of it to buy first, with the gold still missing, then "Ready" |
 | Holding Tab | Am I behind? | Under your own minions: "+9" against your usual by this time, from 5 away |
 | Holding Tab | Who's ahead? | Between the two sides: a line towards whoever has more gold in items, as long as the lead, for each lane and the team. Blue is yours, red is theirs |
-| Jungling | What's next to take? | Under League's kills and your own score, so the four make a block: the next two of dragon, grubs, herald and baron. "Dragon 3 min", then seconds in the last minute, then "up" on a thin line |
+| Any time | What's next to take? | Under League's kills and your own score, so the four make a block: the next two of dragon, grubs, herald and baron. "Dragon 3 min", then seconds in the last minute, then "up" on a thin line |
 | In the shop | What next? | League's own shop shows our item set |
 
-- **Left out:** runes, the starting item, the verdict and win rates. Nothing is left to decide with them.
+- **Left out:** runes, which skill to level (League lights it itself), the verdict and win rates. Nothing is left to decide with them.
 - **Never over the game:** enemy cooldowns or ultimates, "buy now" or "fight now", power-spike alerts, guesses about waves or the jungler, names, ads, sounds.
-- **Opened during a game,** the window stays and shows that game's plan. hexlite opened again comes to the front; the one that opens by itself in champ select leaves the keyboard to League.
+- **The enemy laner comes from the running game** when champ select didn't show one, as in a custom game or against bots: the one in your lane, or the only enemy there is. The window and the marks then get the matchup, and the runes stay as they are.
+- **Opened or restarted during a game,** hexlite shows that game's plan. Without one it asks League which champion and lane you play and makes it. It keeps the game while League's client restarts, for as long as the game's own window is open.
+- **Settings** open from the build too, in a draft and in a game.
+- hexlite opened again comes to the front; the one that opens by itself in champ select leaves the keyboard to League.
 
 ## 4. Features
 
@@ -110,7 +112,8 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 - A failed import is retried until it's in. A refresh never resets spells the player picked after the import. Flash keeps its key.
 - Say what worked and what didn't: "Items and spells imported. Couldn't import runes: …". When all went well that's a hexagon that closes and "Imported", with the rest on hover.
 - No Undo: the player's own pages are never changed, so going back is one click in the client.
-- The item set is one row like Blitz: the main build first, then the other suggested items, without starting items.
+- Every build the window offers goes into League, not only the chosen one: a rune page for each while there's room, and an item set for each that buys something else. The chosen one stays selected. The last champion's are removed. In ARAM there is one build.
+- The item set has Blitz's five blocks and titles: "Starting Items", "Core Build Order" (the first three items, each after what it's made of), "Core Final Build" (six), "Situational items that are also good" and "Boots Options".
 
 ### F3. Trust labels
 
@@ -209,6 +212,7 @@ The moment: the ban timer is running and you're hovering the champion you want t
 ### F10. Personal record
 
 - Saved per game, on this PC only: champion, lane, enemies in it, result, keystone, items, score, minions a minute, length, early deaths, when the first big item was there, patch. No names of other players.
+- Games from before hexlite, or while it was closed, come from the client's own list of your last 20, without early deaths and the first item's time. The list doesn't name the enemy laner, so that's worked out as in a draft, with the jungler known by Smite. Games from before you deleted your results stay away.
 - **Last games** on the first screen. Hovering says what each number is compared with. What an older hexlite didn't save stays empty.
   - CS/min is green from 85% of what the champion's best players get, red under 70% (`assets/farm.json`, Master and up, made by `tools/farm.js`). No colour for supports, for champions with under 4 a minute, or in a lane
     where less than half of their counted games are played (80% for a champion that's farmed differently from lane to lane).
@@ -222,12 +226,12 @@ The download is an installer, `hexlite.exe`: one small window in the app's look 
 
 Your own champion is at the top. Four parts: **Look** (theme, each shown on a very small first screen), **Champ select** (runes, items, spells, with the icons of what they put in; whose builds: F13; open in champ select, start with League), **In game** (marks at all, each one with a small picture of what it looks like, their size) and **About** (report a problem, how many games are kept and deleting them, legal). Quit is always at the bottom left.
 
-- **Themes:** Graphite, Black, Navy, Ice, Violet and Pink change the background and cards. What's chosen takes the champion's colour (section 8); green, red and Riot's colours stay. A theme also sets the light colour of the marks over the game: the outline on a button, the saving line, the ability keys and "up".
+- **Themes:** Graphite, Black, Navy, Ice, Violet and Pink change the background and cards. What's chosen takes the champion's colour (section 8); green, red and Riot's colours stay. A theme also sets the light colour of the marks over the game: the ability keys and "up".
 - **What deletes or quits is red.** Deleting asks once more.
 
 - **Report a problem** copies the version, the settings and a small log, without your Windows name or long ids, and opens a form on GitHub. Nothing is sent by itself.
 - **"hexlite X is out"** shows on the first screen, the build and Settings, never while banning or picking, and beside a failed import that an update could fix. "Update" downloads the installer, checks that it's signed with our key (`src/signed.rs`), runs it silently and opens the new hexlite. Nothing is downloaded before that press. If the download ends during champ select or a game it waits, unless it was asked for in that champ select. When it fails, hexlite stays as it is and a button opens the website.
-- **Use Borderless** is offered while League is in full screen, where no marks can show. It changes `WindowMode` in League's `game.cfg`, only when pressed and never during a game.
+- **Use Borderless** is offered while League is in full screen, where no marks can show. It changes `WindowMode` in League's `game.cfg`, only when pressed and never during a game. Changed in League instead, the line goes within a few seconds.
 
 ### F12. Whole-team view
 
@@ -264,24 +268,24 @@ Each one's build comes along, so after a swap it shows at once. A press shows it
 
 Section 3 says what shows and when, [OVERLAYS.md](OVERLAYS.md) why. The design is in `design/overlay.js`. On by default: the user decided on 25 December not to wait for Riot, as other apps have the same. Registration still comes before a public release (section 9).
 
-**Data.** Riot's Live Client Data API once a second, and four times a second while a skill point waits: your gold, levels, items and minions, and everyone's items from the scoreboard. While the game loads, the
+**Data.** Riot's Live Client Data API once a second: your levels, gold and minions, who is in your lane, and everyone's items from the scoreboard. While the game loads, the
 League client on this PC gives each player's rank and last 20 games. No memory reading, no screen reading, no injection.
 
 - **People.** Names are never read or shown. Accounts and ranks stay in memory and are gone after the loading screen. Someone without an account in the client's answer gets no marks.
 - The client often says others have no losses. Then it's "Won 12 of last 20" instead of a season's share. "Only plays" is 7 of 10 of their last games, "main" 4 of 10. A streak counts from 3.
 - **Minions.** Your usual is from your saved games in that lane, or your last games in the client; at least three. League tells other programs only every tenth minion, so the difference is taken when the number moves. Not for supports. It needs everyone's lane, as that's the order of the rows.
-- **Skills.** The build's order, corrected for what you really took. Only the one to press is touched.
+- **Next item.** The first of the build you don't have, less the parts you own. With all six places full, only a part that goes into something you carry. Upgraded boots and an item League turned into another count as had.
 - **Leads** count what items cost, not gold in the pocket, which League doesn't tell.
 - **Camps of one monster are League's own.** Blue, red and the rest die without a word from Riot's API; Blitz has code inside the game for it, which we don't do, and since October 2026 Riot [blocks unknown apps](https://support.riotgames.com/en-us/riot/performance/game-memory-access-removed-for-third-party-apps) from reading the game's memory. Nor can they be worked out from minions: Riot rounds that number down to tens [so that nobody works out a jungler's path](https://github.com/RiotGames/developer-relations/issues/416). League has timers on the minimap, but only for a camp your team saw cleared, or whose spot it sees shortly before it's back (a minute for blue and red, 10 seconds for the others). An enemy camp taken out of sight has none, and whether the scuttle crab has one isn't confirmed. A jungler who has them off gets a button that turns that setting on. It's never changed without that press.
-- **The epic monsters are timed here, for junglers.** League's minimap only says "2m+" until two minutes are left, which is late to plan a clear around; a laner has enough with that. The API reports each of their kills, so the dragon, the Elder, the Voidgrubs, the herald and the baron are timed under League's kills and your own score, left of its frame rate and wherever the minimap is. Only the two that are next show, soonest first, and in whole minutes until the last one, so the mark is drawn once a minute and not every second. One table in `game/live.rs`, from the LoL Wiki's pit pages for patch 16.24: drakes at 5:00 and every 5:00, the Elder instead once a team has taken its fourth drake and every 6:00 after, the Voidgrubs at 8:00 until 14:45, the herald at 15:00 until 19:45, the baron at 20:00 and every 6:00 after. Only in games Riot calls `CLASSIC`: Swiftplay has the same map with other times. The Voidgrubs leave the list once all three are dead; Riot reports them one at a time.
+- **The epic monsters are timed here, for every role.** League's minimap only says "2m+" until two minutes are left, which is late to plan around. The API reports each of their kills, so the dragon, the Elder, the Voidgrubs, the herald and the baron are timed under League's kills and your own score, left of its frame rate and wherever the minimap is. Only the two that are next show, soonest first, and in whole minutes until the last one, so the mark is drawn once a minute and not every second. One table in `game/live.rs`, from the LoL Wiki's pit pages for patch 16.24: drakes at 5:00 and every 5:00, the Elder instead once a team has taken its fourth drake and every 6:00 after, the Voidgrubs at 8:00 until 14:45, the herald at 15:00 until 19:45, the baron at 20:00 and every 6:00 after. Only in games Riot calls `CLASSIC`: Swiftplay has the same map with other times. The Voidgrubs leave the list once all three are dead; Riot reports them one at a time.
 
-**The look** is hexlite's own: white Barlow with a dark edge, and one thin line. No box, no name, nothing that moves, and while playing never under 15 pixels. Green and red mean good and bad, blue and red the teams, as League colours them for you. It doesn't pass for League's: Riot asks that products don't closely resemble theirs.
+**The look** is hexlite's own: white Barlow with a dark edge, and one thin line. Only the curve and the next item have a dark card behind them. No name, nothing that moves, and while playing never under 15 pixels. Green and red mean good and bad, blue and red the teams, as League colours them for you. It doesn't pass for League's: Riot asks that products don't closely resemble theirs.
 
-**Places** are on League's own grid (1600 by 1200, anchored like its HUD; 1920 by 1440 for the loading screen), taken from its layout files. `GlobalScale` in `game.cfg` is a multiplier on it, and League's old unset value 0 draws at 100%. The score bar at the top right doesn't follow it. The blue side stands on the left of the scoreboard for everyone.
+**Places** are on League's own grid (1600 by 1200, anchored like its HUD; 1920 by 1440 for the loading screen), taken from its layout files. `GlobalScale` in `game.cfg` is how far along League's size slider is: 0 draws at 66% (measured in a real game), 1 at 100%, and between them it's taken as a straight line (not measured). The score bar at the top right doesn't follow it. The blue side stands on the left of the scoreboard for everyone.
 **Size** in Settings sets it by hand, and changes during a game too. Each mark has a switch there.
 
-**Windows.** One small layered window for each mark, drawn on the processor and only when it changes. Always on top, ignores the mouse, never takes focus. In full screen a window on top never reaches the monitor (tried), and
-drawing from inside League is what cheats do.
+**Windows.** One small layered window for each mark, drawn on the processor and only when it changes. Always on top, ignores the mouse, never takes focus. Only while Tab is held the curve can be dragged elsewhere, where it stays; a double or right click puts it back. In full screen a window on top never reaches the monitor (tried), and
+drawing from inside League is what cheats do. The one other way is Windows' `uiAccess`: it needs a paid certificate and an install in Program Files with administrator rights, nobody has shown it over real full screen, and what Vanguard makes of it isn't known. A Game Bar widget often doesn't show there either.
 
 **Rethink it if** a real game shows any of these: frame rate drops by more than 2%, Vanguard complains, League loses focus or a click, a mark is in the wrong place, or Tab isn't noticed.
 
@@ -301,7 +305,7 @@ drawing from inside League is what cheats do.
 |---|---|---|
 | Ranked, Draft | Yes | Yes |
 | Swiftplay | Yes, for both champions, in the lobby | From the loading screen on |
-| Practice Tool, custom | Yes | When there's an enemy |
+| Practice Tool, custom | Yes | When there's an enemy, in champ select or once the game runs |
 | ARAM, ARAM: Mayhem | Yes | No lanes |
 | Anything else | "No builds for this game mode" | No |
 
@@ -430,7 +434,7 @@ From Riot's developer policies, read 23 December 2026. Riot says it will rewrite
 | Don't dictate decisions; offer several choices | Always shows alternatives; never picks or bans |
 | Don't identify hidden players | Never shows or looks up names. Ranks only once the game loads, when League itself shows who's playing |
 | Don't track enemy cooldowns | Never shown or estimated in game. A base cooldown on hover before it is static data |
-| Overlays may show "static data that is available prior to the game" | The lane tip and item order are, and the objectives' spawn times. The rest isn't: your next item and skill, minions, gold leads from the scoreboard, and what the game's own events say has been taken. The user decided to have them (F16); say so when registering |
+| Overlays may show "static data that is available prior to the game" | The lane tip and the curve are, and the objectives' spawn times. The rest isn't: the gold to your next item, minions, gold leads from the scoreboard, and what the game's own events say has been taken. The user decided to have them (F16); say so when registering |
 | No "drawing conclusions for you during gameplay" (Riot support) | Marks show numbers and the plan made before the game, not what to do about the enemy |
 | Don't show win rates for augments or Arena items | Neither is shown |
 | No game memory access (blocked since 6 October 2026) | Uses only the local client APIs |

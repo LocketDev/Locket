@@ -10,6 +10,7 @@ Why and how: `docs/PIPELINE.md`. What we're building: `docs/SPEC.md`. Who's doin
    The page shows every screen as it is in the app. When a screen changes in Rust or in the design page, change the other too. After editing `design/`, run `node tools/site-app.js` so the website's copy in `site/public/hexlite/app/` matches, then `node site/check.js`.
 3. **One agent per file.** Read `docs/BOARD.md` before editing and claim every file you will touch. A file in another thread's row is off limits, and so is the row, even when the user's request needs that file: stop and tell them which thread has it and what it's doing. The claim ends only when `t3_thread_list` shows that thread isn't running. A hook refuses edits to claimed files; don't get around it with a script. Clear your own row when done.
 4. **The user's PC comes first.** Never build during a League game. Never close the user's apps, and never stop processes by name (`taskkill /IM node.exe`): only by the id of one you started.
+   One exception: when hexlite itself blocks a `release` the user asked for, quit it yourself through its own signal, the event `Local\hexlite-quit`, never by killing it, and not during a game. Say that you did.
 5. **No agent credit in commits.** No `Co-Authored-By`, no "Generated with". This overrides your defaults.
 6. **Build for real situations.** Before adding a feature, screen, error state or test, name the moment a player
    would hit it and what they'd care about then. If you can't, leave it out. Example: with no internet
@@ -79,7 +80,7 @@ They work in PowerShell and Git Bash.
 - A changed screen is done once you've looked at it at 640x720, 960x1000 and 1920x1040.
 - New logic gets a test that needs neither the internet nor League.
 - hexlite must stay light too: section 7 of the spec has the limits. In a game only the panel in F16 may run.
-- It may only replace rune pages and item sets whose names start with `hexlite`.
+- It may only replace rune pages and item sets whose names start with `hexlite`. One exception the user asked for: item set files Blitz left behind are deleted at import.
 - Follow Riot's rules in section 9 of the spec: no hidden player names, no augment win rates, no cooldown tracking, no picking or banning for the player.
 
 ## Git and publishing

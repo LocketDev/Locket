@@ -1,12 +1,12 @@
 use super::*;
 
 #[test]
-fn a_settings_file_saved_with_six_marks_keeps_its_choices() {
+fn a_settings_file_with_other_marks_keeps_its_choices() {
     let old = r#"{"runes":false,"spells":false,"show":true,"hud":0.9,"rank":"all","theme":"gold","marks":{"loading":false,"fight":true,"skill":false,"item":true,"minions":false,"leads":true}}"#;
     let s = Settings::read(old);
     assert_eq!((s.runes, s.spells, s.hud, s.rank, s.theme), (false, false, 0.9, Rank::All, 2));
     assert_eq!((THEMES[s.theme], Settings::read(r#"{"theme":"navy"}"#).theme), ("navy", 2), "gold is called navy now");
-    assert_eq!(s.marks, [false, true, false, true, false, true, true], "the six stay as they were, the objectives start on");
+    assert_eq!(s.marks, [false, true, true, false, true, true], "each stays as it was, one it doesn't name starts on, and one that's gone does nothing");
     assert_eq!(Settings::read(""), Settings::default(), "no file at all");
 }
 
