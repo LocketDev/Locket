@@ -55,6 +55,8 @@ They work in PowerShell and Git Bash.
 - **Any number of agents may work at once.** Builds queue in `x.cmd`, and each agent works in its own worktree.
 - **No subagents unless the user asks.** When they do, run helpers on Mistral 5 Flash (`acpRegistry_mistral_vibe`, model `mistral-5-0-flash`) through `delegate_task`. If it is overloaded or fails, switch that task to Mistral's DeepSeek at once (same provider, model `deepseek-v4-1-flash-1017`), never the `opencode-go` one; don't retry the overloaded model and don't ask the user. Check their output.
 - **Each worktree has its own build folder,** so disk and memory use add up.
+- **No cold builds on this PC.** Build incrementally in the worktree you already have — never create a fresh worktree just to build: a cold build costs minutes of CPU and gigabytes of disk and RAM this PC doesn't have. Helpers share the parent agent's worktree on disjoint files. When `x.cmd` refuses for RAM or disk, do other work; never retry in a loop.
+- **Worktrees are temporary.** Delete your own when you finish; ask the user before deleting another agent's — their uncommitted work has no other copy.
 - **Slow internet:** ask before downloading over 5 MB, and before adding or updating a dependency. Builds are always offline.
 - **Don't change** build flags, `[profile.*]`, Cargo features or the Rune revision without the user's OK. Each change rebuilds everything.
 - **Temporary files** go in your scratch folder or `target/x/`. Stop every server and process you start.
