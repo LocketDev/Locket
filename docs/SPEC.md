@@ -86,8 +86,8 @@ The window stays behind the game with the build and the lane, for a second scree
 |---|---|---|
 | Loading screen | Who are these people? | On every card above League's name: rank with its crest, and one thing about them ("Only plays Zed", "Lost last 4"), or how much they win |
 | Loading screen | What does my opponent do to me? | On their card, with the icons of the abilities: "Hold (E) until (W) is used" |
-| The lane | Can I fight? | At the top left, under the place where League shows a unit you clicked: the curve, with a dot at your level, and "Careful until level 12". Gone once nothing turns any more, and after 14:00 |
-| Any time | How much gold until I go back? | On the upper edge of League's inventory: the next item of the build, or the part of it to buy first, with the gold still missing, then "READY" in a brighter frame |
+| The lane | Can I fight? | At the top left, under the place where League shows a unit you clicked: the curve, with a dot at your level, and "Careful until level 12". In a lane that never turns: "Even all lane", "Strong all lane" or "Careful all lane". Gone after the last turn, and after 14:00 |
+| Any time | How much gold until I go back? | On the upper edge of League's inventory: the next item of the build, or the part of it to buy first, with the gold still missing in white and without a coin, so that it isn't taken for the gold you have, then "READY" in a brighter frame |
 | Holding Tab | Am I behind? | Under your own minions: "+9" against your usual by this time, from 5 away |
 | Holding Tab | Who's ahead? | Between the two sides: a line towards whoever has more gold in items, as long as the lead, for each lane and the team. Blue is yours, red is theirs |
 | Any time | What's next to take? | On a small plate under League's kills and your own score: the next two of dragon, grubs, herald and baron, each by its picture. "3m", then seconds in the last minute, then "UP" in gold |
@@ -143,6 +143,8 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 | Under 30 | "Too few games", no percentage; "New" in a list of picks |
 | 30–99 | Percentage, "Few games", no verdict; a grey percentage in a list of picks |
 | 100 or more | Percentage and verdict. Under 250 the matchup hardly moves it (F4) |
+
+On the cards of the builds the percentage is green from 50%, red below, and grey under 100 games.
 
 Your own games have their own rules: a record shows from the first game in a matchup (F10), a ban when they beat you at least twice and more often than not (F9).
 
@@ -312,7 +314,7 @@ League's settings are read every 3 seconds during a game, the newer of `game.cfg
 Borderless at another shape than the screen's (1920 by 1080 on 1920 by 1200): if League's window fills the screen, its picture is taken to be stretched over it, and the marks move along. Not seen in a real game.
 **Size** in Settings sets it by hand, and changes during a game too. Each mark has a switch there.
 
-**Windows.** One small layered window for each mark, drawn on the processor and only when it changes. Always on top, ignores the mouse, never takes focus. Only while Tab is held the curve can be dragged elsewhere, where it stays; a double or right click puts it back. In full screen a window on top never reaches the monitor (tried), and
+**Windows.** One small layered window for each mark, drawn on the processor and only when it changes. Always on top, ignores the mouse, never takes focus. Only while Tab is held each of them can be dragged elsewhere, one by one, but for the loading screen's; a double or right click puts it back. Where they are is kept in `marks-pos.json` as soon as one is let go, as parts of the game's size, and they start there in the next game. The minions keep their distance from your row, which changes with your lane. In full screen a window on top never reaches the monitor (tried), and
 drawing from inside League is what cheats do. The one other way is Windows' `uiAccess`: it needs a paid certificate and an install in Program Files with administrator rights, nobody has shown it over real full screen, and what Vanguard makes of it isn't known. A Game Bar widget often doesn't show there either.
 
 **Rethink it if** a real game shows any of these: frame rate drops by more than 2%, Vanguard complains, League loses focus or a click, a mark is in the wrong place, or Tab isn't noticed.

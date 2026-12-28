@@ -477,6 +477,7 @@ impl Painter {
                     fill(g, (a.round() as u32) << 24 | 0x02060A, [x.round(), (top + i) as f32, w.round(), 1.0]);
                 }
             }
+            Op::Grab { x, y, w, h } => fill(g, 0x01000000, [*x, *y, *w, *h]),
             Op::Row { bits, x, y, w, size, side, face, under } => {
                 let mut size = *size;
                 let mut wide = bits.iter().map(|b| self.bit(g, *face, b, size)).sum::<f32>();
@@ -521,7 +522,7 @@ impl Painter {
 
     /// How much room one part of a row takes.
     fn bit(&mut self, g: *mut c_void, face: Face, b: &Bit, size: f32) -> f32 {
-        match b { Bit::Say(say, _) => self.wide(g, face, size, say), Bit::Number(say, _) => self.wide(g, Face::League, size, say), Bit::Rule => 1.6 * size, Bit::Icon("coin") => (icon(b) + 0.2) * size, Bit::Key { .. } => (icon(b) + 0.12) * size, _ => (icon(b) + 0.35) * size }
+        match b { Bit::Say(say, _) => self.wide(g, face, size, say), Bit::Number(say, _) => self.wide(g, Face::League, size, say), Bit::Rule => 1.6 * size, Bit::Key { .. } => (icon(b) + 0.12) * size, _ => (icon(b) + 0.35) * size }
     }
 
     /// Words with League's own small shadow, and a soft edge outside it.
@@ -598,7 +599,7 @@ fn dot(g: *mut c_void, color: u32, (x, y): (f32, f32), r: f32) {
 }
 
 /// How high an icon in a row is, for a size of 1.
-fn icon(b: &Bit) -> f32 { match b { Bit::Say(..) | Bit::Number(..) | Bit::Rule => 0.0, Bit::Key { .. } => 1.65, Bit::Item(_) => 1.27, Bit::Icon("coin") => 0.85, Bit::Icon(_) => 1.2 } }
+fn icon(b: &Bit) -> f32 { match b { Bit::Say(..) | Bit::Number(..) | Bit::Rule => 0.0, Bit::Key { .. } => 1.65, Bit::Item(_) => 1.27, Bit::Icon(_) => 1.2 } }
 
 /// Between two colours, `t` from 0 to 1.
 fn blend(a: u32, b: u32, t: f32) -> u32 { (0..4).fold(0, |all, n| { let of = |c: u32| (c >> (8 * n) & 255) as f32; all | ((of(a) + (of(b) - of(a)) * t).round() as u32) << (8 * n) }) }
@@ -715,9 +716,9 @@ unsafe extern "system" fn panel_proc(hwnd: isize, msg: u32, wparam: usize, lpara
     match msg {
         // WM_MOUSEACTIVATE => MA_NOACTIVATE: dragging never steals focus from League.
         0x0021 => 3,
-        // Double-click or right-click while Tab is held snaps the graph back to its default spot.
+        // Double-click or right-click while Tab is held puts a mark back in its usual place.
         0x0203 | 0x0204 => {
-            if let Ok(mut d) = DRAG.lock() && d.hwnd == hwnd { d.active = false; d.moved = None; d.reset = true; }
+            if let Ok(mut d) = DRAG.lock() { (d.hwnd, d.active, d.moved, d.reset) = (hwnd, false, None, true); }
             unsafe { ReleaseCapture(); }
             0
         }
@@ -725,9 +726,9 @@ unsafe extern "system" fn panel_proc(hwnd: isize, msg: u32, wparam: usize, lpara
         0x0201 => {
             let (mut pt, mut rc) = (Point { x: 0, y: 0 }, Rect { left: 0, top: 0, right: 0, bottom: 0 });
             if unsafe { GetCursorPos(&mut pt) != 0 && GetWindowRect(hwnd, &mut rc) != 0 }
-                && let Ok(mut d) = DRAG.lock() && d.hwnd == hwnd
+                && let Ok(mut d) = DRAG.lock()
             {
-                d.active = true;
+                (d.hwnd, d.active, d.moved, d.reset) = (hwnd, true, None, false);
                 d.grab = (pt.x - rc.left, pt.y - rc.top);
                 drop(d);
                 unsafe { SetCapture(hwnd); }
@@ -743,8 +744,8 @@ unsafe extern "system" fn panel_proc(hwnd: isize, msg: u32, wparam: usize, lpara
                     let (w, h) = (rc.right - rc.left, rc.bottom - rc.top);
                     let nx = (pt.x - d.grab.0).clamp(d.bounds.0, (d.bounds.2 - w).max(d.bounds.0));
                     let ny = (pt.y - d.grab.1).clamp(d.bounds.1, (d.bounds.3 - h).max(d.bounds.1));
-                    d.moved = Some((nx, ny));
-                    next = Some((nx, ny));
+                    // A click that goes nowhere moves nothing.
+                    if (nx, ny) != (rc.left, rc.top) { d.moved = Some((nx, ny)); next = d.moved }
                 }
             }
             if let Some((nx, ny)) = next {
@@ -843,13 +844,12 @@ impl Panel {
         unsafe { ShowWindow(self.hwnd, SW_HIDE); }
     }
 
-    /// Toggle click-through off while `unlocked` (Tab held) so the player can drag this panel like Blitz.
+    /// Toggle click-through off while `unlocked` (Tab held) so the player can drag this panel like Blitz. Only one is dragged at a time.
     pub fn set_movable(&mut self, unlocked: bool, bounds: Option<(i32, i32, i32, i32)>) {
         let mut release = false;
         if let Ok(mut d) = DRAG.lock() {
-            d.hwnd = self.hwnd;
             if let Some(b) = bounds { d.bounds = b; }
-            if !unlocked && d.active { d.active = false; release = true; }
+            if !unlocked && d.active && d.hwnd == self.hwnd { d.active = false; release = true; }
         }
         if release { unsafe { ReleaseCapture(); } }
         // SAFETY: self.hwnd is a live window; only toggles WS_EX_TRANSPARENT when needed.

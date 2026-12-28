@@ -15,9 +15,9 @@ What each mark is for, what to leave out, and why it looks as it does. The desig
 |---|---|---|---|---|
 | Loading | Who are they? | **Show** | On each card: rank with its crest, and one fact. How much they win only when there's no better fact. League shows the rank only as a border, and only from Silver ([wiki](https://wiki.leagueoflegends.com/en-us/Loading_Screen)) | When the game starts |
 | Loading | What does my opponent do to me? | **Show** | One line with the two ability icons and their keys: Hold (E) until (W) is used | Same |
-| In lane | Can I fight? | **Show** | The app's own curve on a plate at the top left, with a dot at your level, and "Careful until level 12" | At the last turn, or 14:00 |
+| In lane | Can I fight? | **Show** | The app's own curve on a plate at the top left, with a dot at your level, and "Careful until level 12". "Even all lane" when nothing ever turns | At the last turn, or 14:00 |
 | Level up | Which one? | **Nothing** | League shows the order itself | – |
-| Any time | How much until I go back? | **Show** | The next item or part of it on the inventory's upper edge, with the gold missing, then "READY" | With the build done |
+| Any time | How much until I go back? | **Show** | The next item or part of it on the inventory's upper edge, with the gold missing in white, no coin, then "READY" | With the build done |
 | Farming | Am I behind? | **Only with Tab** | "+9" under your own minion number, only from 5 away. You look this up, you don't need it told. There's also no room for "+12" before League's clock | On letting go of Tab |
 | Holding Tab | Who's ahead, and where? | **Show** | A line from the middle towards whoever is ahead, as long as the lead, with the gold | On letting go of Tab |
 | Any time | What's next to take? | **Show** | The next two epic monsters on a plate under the kills and your own score, by their pictures: "3m", seconds in the last minute, then "UP" | When both are gone |
@@ -58,7 +58,7 @@ The marks should look as if they came with the game. No logo or name.
 | | |
 |---|---|
 | Text | Beaufort for numbers and ranks, Spiegel for words, in League's cream, stone and gold. While playing never under 12.5 px on screen at any HUD size |
-| Plates | Dark teal, one pixel of brass around it, corners cut. Brighter brass when the item can be bought, and on the curve while it can be dragged. On the scoreboard and the loading screen there are none: League is dark there already |
+| Plates | Dark teal, one pixel of brass around it, corners cut. Brighter brass when the item can be bought, and while Tab lets them be dragged. On the scoreboard and the loading screen there are none: League is dark there already |
 | Icons | Square, in a thin brass frame; the ability's key at the lower left, as on League's bar |
 | Colour | Teal and red only for good and bad, blue and red only for the teams. Never alone: the curve goes up or down, a lead grows left or right, numbers have a sign |
 | Motion | None. Marks come and go at once |
