@@ -247,6 +247,48 @@ pub fn red_button(key: &'static str, name: &'static str, sure: bool, press: impl
     e.child(label(name, 13.5, 600.0, if sure { Color::srgb(0x1a0d0b) } else { bad() }))
 }
 
+/// How high what you can do in League is, and its colour: grey can be changed, red bans, white locks in. Never the champion's: Ahri's pink looks like a ban.
+pub const ACT: f32 = 38.0;
+fn act_colour(a: draft::Act) -> Color { match a { draft::Act::Ban => bad(), draft::Act::Declare | draft::Act::Lock => ink() } }
+
+fn act_sign(a: draft::Act, c: Color) -> El {
+    let line = |s: Shape, all: &[[f32; 2]]| all.windows(2).fold(s, |s, p| s.line(p[0], p[1], 1.8, LineCap::Round, c));
+    let shape = match a {
+        draft::Act::Declare => line(Shape::new(), &[[2.0, 3.0], [13.0, 3.0], [13.0, 10.0], [7.0, 10.0], [4.0, 13.0], [4.0, 10.0], [2.0, 10.0], [2.0, 3.0]]),
+        draft::Act::Ban => line(Shape::new().stroke_path(&circle(7.5, 7.5, 5.5), 1.8, LineCap::Round, c), &[[3.7, 3.7], [11.3, 11.3]]),
+        draft::Act::Lock => line(Shape::new(), &[[3.0, 7.0], [12.0, 7.0], [12.0, 13.0], [3.0, 13.0], [3.0, 7.0]]).stroke_path(&Path::from_svg("M5 7V4.5C5 1.2 10 1.2 10 4.5V7"), 1.8, LineCap::Round, c),
+    };
+    el().size(15.0, 15.0).shape(shape)
+}
+
+/// A plain button like the ones in Settings and the installer: grey to declare, red to ban, white to lock in. The one that confirms is solid.
+pub fn act_button(a: draft::Act, key: &'static str, name: String, sure: bool, press: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    let t = theme();
+    let white = Color::srgb(0xffffff);
+    let (fill, hover, words, weight) = if sure {
+        let c = act_colour(a);
+        (c, if a == draft::Act::Ban { Color::srgb(0xff9384) } else { white }, t.bg, 600.0)
+    } else {
+        match a {
+            draft::Act::Declare => (t.control_off, t.indicator, ink(), 500.0),
+            draft::Act::Lock => (ink(), white, t.bg, 600.0),
+            draft::Act::Ban => (blend(card(), bad(), 0.14), blend(card(), bad(), 0.24), bad(), 600.0),
+        }
+    };
+    button(row(), key, name.clone()).h(ACT).px(15.0).gap(7.0).radius(PRESS).items_center().fill(fill).hover_fill(hover).on_press(move |s: &mut State, tx: &mut Tx| press(s, tx))
+        .child(act_sign(a, words)).child(label(name, 15.0, weight, words).max_lines(1))
+}
+
+/// It's done, or on its way.
+pub fn act_said(a: draft::Act, words: &str) -> El {
+    let c = if a == draft::Act::Ban { bad() } else { ink() };
+    row().h(ACT).gap(7.0).items_center().child(act_sign(a, c)).child(label(words, 15.0, 600.0, c)).role("status")
+}
+
+pub fn act_cancel(press: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    button(row(), "act", "Cancel").h(ACT).px(15.0).radius(PRESS).items_center().fill(theme().control_off).hover_fill(theme().indicator).on_press(move |s: &mut State, tx: &mut Tx| press(s, tx)).child(label("Cancel", 15.0, 600.0, ink()))
+}
+
 pub fn circle(cx: f32, cy: f32, r: f32) -> Path {
     let mut p = Path::new();
     for i in 0..24 {

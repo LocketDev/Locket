@@ -472,7 +472,9 @@ pub fn stage(s: &State, width: f32, high: f32, skin: i64) -> El {
 pub fn hero(s: &State, room: Room, width: f32, high: f32, skin: i64, say: &str, under: El) -> El {
     let small = room == Room::Small;
     let (pad, h) = (if small { 16.0 } else { 28.0 }, if skin == 0 { 150.0 } else { high });
-    stage(s, width, h, skin).child(col().absolute(pad, 0.0).size(width - 2.0 * pad, h - 12.0).justify_end().gap(3.0).child(label(say, if small { 26.0 } else { 32.0 }, 600.0, ink()).max_lines(1)).child(under))
+    // About to be banned: they go dark. Rune's own drawing without the GPU has no grey.
+    let back = if s.arm.is_some_and(|a| a.act == crate::draft::Act::Ban) { el().size(width, h).child(stage(s, width, h, skin).absolute(0.0, 0.0).opacity(0.5)) } else { stage(s, width, h, skin) };
+    back.child(col().absolute(pad, 0.0).size(width - 2.0 * pad, h - 12.0).justify_end().gap(3.0).child(label(say, if small { 26.0 } else { 32.0 }, 600.0, ink()).max_lines(1)).child(under))
 }
 
 /// The enemy laner's name, which opens them, and who comes with them.

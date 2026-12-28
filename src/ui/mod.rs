@@ -39,6 +39,7 @@ const RETRY_WAKE: WakeKey = WakeKey::new(1);
 const LANE_WAKE: WakeKey = WakeKey::new(2);
 const BEAT_WAKE: WakeKey = WakeKey::new(3);
 const HANG_WAKE: WakeKey = WakeKey::new(4);
+const ARM_WAKE: WakeKey = WakeKey::new(5);
 /// What stayed away can be asked for again after this long, if a screen still wants it.
 const AGAIN_SECS: f64 = 60.0;
 /// How many times the lane plays before it stands still.
@@ -206,6 +207,15 @@ pub struct State {
     find_lane: &'static str,
     /// The drawer with everyone else for your lane: open, shut again, or never opened in this draft.
     drawer: Option<bool>,
+    /// Whom you chose here to ban or pick, 0 for nobody. And the ban or lock-in that asks whether you mean it, and until when.
+    aim: i64,
+    arm: Option<draft::Aim>,
+    until: Instant,
+    /// Since when that part of the screen is as it is.
+    since: Instant,
+    /// The last one you showed in League that you wanted, and whom you were about to ban when you no longer could.
+    wish: i64,
+    missed: Option<(i64, crate::draft::Snag)>,
     /// What to do in the last lane looked at, and which of them is acted out.
     duel: RefCell<((i64, i64), Arc<[Answer]>)>,
     answer: usize,
@@ -241,7 +251,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         State {
             view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", drawer: None,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", drawer: None, aim: 0, arm: None, until: Instant::now(), since: Instant::now(), wish: 0, missed: None,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
     }
@@ -392,7 +402,10 @@ impl State {
         let fresh: Vec<i64> = new.enemies.iter().filter(|c| !old.enemies.contains(c)).chain(new.sure.iter().filter(|c| !old.sure.contains(c))).copied().collect();
         let picks = was && picking(&v) && (!fresh.is_empty() || !new.enemies.is_empty() && new.enemies != old.enemies);
         if picks { self.was = Rows { theirs: lane::theirs(self), ours: draft::ours(self), ring: lane::ringed(self), fresh } }
+        let (could, hovered) = (draft::aim(self), self.view.pick.champion);
         self.view = v;
+        // A champion looked up is on top of the draft, which is where it was once that's closed.
+        if self.view.look == Look::No { self.follow(could, hovered) }
         // League says something about once a second; a card being read stays unless it's about something else now.
         if about(self) != before { self.tip = None }
         if self.lane() != lane { self.answer = 0 }
@@ -444,6 +457,7 @@ impl State {
 
     /// Look for a champion with this typed. It starts in the lane you're in now, or the one you play most.
     fn type_in(&mut self, t: String) {
+        self.disarm();
         if self.find.is_none() {
             let v = self.base();
             let lane = if v.phase == Phase::Select && !draft::here(v).is_empty() { draft::here(v) } else { v.ready.first().map_or("", |r| r.1.as_str()) };
@@ -471,6 +485,7 @@ impl State {
     fn browse(&mut self, champion: i64, lane: &str, foe: i64) { let from = self.place(); self.ask(champion, lane, foe, Some(from)) }
 
     fn ask(&mut self, champion: i64, lane: &str, foe: i64, from: Option<Place>) {
+        self.disarm();
         self.next = Some((champion, foe, from));
         let (Some(book), Some(e)) = (&self.book, &self.engine) else { return };
         let v = self.base();
@@ -552,6 +567,7 @@ impl State {
     }
 
     fn open_settings(&mut self) {
+        self.disarm();
         (self.settings_open, self.boot, self.delete, self.reported, self.covered) = (true, crate::win::starts_with_windows(), Delete::Idle, None, self.is_covered());
         self.usual_size = if rune::is_headless() { 1.0 } else { crate::overlay::usual_size() };
     }
@@ -612,6 +628,9 @@ impl State {
 
     /// Back to where this screen was opened from, as it was left.
     fn back(&mut self, tx: &mut Tx) {
+        if self.arm.is_some() { return self.disarm() }
+        // Whatever this brings back was only just there.
+        self.since = Instant::now();
         (self.next, self.news) = (None, self.news + 1);
         if self.screen() == Screen::Draft && self.drawer == Some(true) { self.drawer = Some(false); return }
         if self.settings_open { self.settings_open = false; return }
@@ -822,7 +841,7 @@ fn alt_pages(v: &View) -> Vec<Page> { v.alt_pages() }
 fn setup(s: &mut State, waker: Waker) { (s.cache, s.waker) = (Some(Arc::new(ImageCache::new(Arc::new(|| {})))), Some(waker)) }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
+    let mut changed = s.tire(clock, tx);
     // They're shown now, so whatever comes from here on rings again. Before looking what came: then none is missed.
     if s.waiting.is_none_or(|w| clock >= w + s.patience()) { s.rung.store(false, SeqCst) }
     // Asked first: then none of them can have come in between.
@@ -852,6 +871,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     match s.retries.values().map(|r| r.due).filter(|d| d.is_finite()).chain(missing).min_by(f64::total_cmp) { Some(due) => tx.wake_at_key(RETRY_WAKE, due), None => tx.cancel_wake(RETRY_WAKE) }
     // It wakes up again for the art, or when that takes too long.
     if s.held && !changed && coming { return false }
+    if s.held { s.since = Instant::now() }
     let changed = std::mem::take(&mut s.held) | play(s, clock, tx) | changed;
     if changed { tx.instant() } // Rune would draw each one for most of a second more, at full speed.
     changed
@@ -1078,7 +1098,9 @@ fn notice(s: &State, width: f32) -> Option<El> {
         Update::Ready(_) | Update::Installing => Some("Updating hexlite".into()),
         Update::Failed => Some("Couldn't update hexlite".into()),
     });
+    let missed = draft::missed(s);
     let words = match &v.note {
+        _ if let Some(w) = &missed => w.clone(),
         _ if let Some(w) = &going => w.clone(),
         // An old build says so by itself, under your champion's name.
         Some((false, n)) if v.build.is_none() || build::old_age(n).is_none() => n.replace("OP.GG", "The build server"),
@@ -1131,6 +1153,7 @@ fn demo_bar(s: &State) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::draft::{Act, Board, Snag};
 
     #[test]
     fn the_window_opens_as_it_was_left_and_fits_the_screen() {
@@ -1405,6 +1428,135 @@ mod tests {
     fn drafting(s: &State, locked: bool, foe: i64) -> View {
         let versus = (foe > 0).then(|| crate::matchup::Versus { enemy: foe, matchup: None, tip: None });
         View { phase: Phase::Select, mode: "ranked".into(), pick: crate::lcu::Pick { champion: 103, locked, position: "mid".into(), ..Default::default() }, position: "mid".into(), advice: Arc::new(crate::engine::Advice { versus, ..Default::default() }), ..s.base().clone() }
+    }
+
+    /// Your turn for this with Ahri (103) and Annie (1) to ban, or as yours to pick.
+    fn turned(s: &State, act: Act, change: impl Fn(&mut Board)) -> View {
+        use crate::picks::{Ban, Choice, Why};
+        let mut v = View { pick: Default::default(), ..drafting(s, false, 0) };
+        let a = Arc::get_mut(&mut v.advice).unwrap();
+        (a.board.act, a.banning) = (Some(act), act == Act::Ban);
+        change(&mut a.board);
+        let b = a.board.clone();
+        let all = [103, 1].into_iter().filter(|c| b.snag(act, *c, None).is_none_or(|n| !n.stops(act)));
+        if a.banning { a.bans = all.map(|champion| Ban { champion, why: Why::HardFor(1) }).collect() } else { a.choices = all.map(|champion| (Choice { champion, matchup: None, blind: None }, Default::default())).collect() }
+        v
+    }
+
+    fn acting(act: Act) -> rune::Runtime<State> {
+        let mut s = finding();
+        s.find = None;
+        let v = turned(&s, act, |_| {});
+        s.show(v);
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.on_key = Some(key);
+        settle(&mut rt);
+        rt
+    }
+
+    /// Long enough for a press to be meant.
+    fn settle(rt: &mut rune::Runtime<State>) { rt.state.since = Instant::now().checked_sub(Duration::from_secs(1)).unwrap(); rt.frame(0.01); }
+
+    #[test]
+    fn a_ban_or_lock_in_asks_first_and_a_double_click_ends_at_cancel() {
+        for act in [Act::Ban, Act::Lock] {
+            let mut rt = acting(act);
+            assert!(rt.find("act-yes").is_none() && rt.find("declare").is_none());
+            rt.click("act");
+            assert_eq!(rt.state.arm.map(|a| (a.act, a.champion)), Some((act, 103)));
+            rt.state.since = Instant::now();
+            rt.click("act-yes");
+            assert!(rt.state.arm.is_some(), "too soon to be meant");
+            rt.state.since = Instant::now();
+            rt.click("act");
+            assert!(rt.state.arm.is_some(), "and so is a double click");
+            settle(&mut rt);
+            rt.click("act");
+            assert!(rt.state.arm.is_none(), "Cancel stands where the first press was");
+            settle(&mut rt);
+            rt.click("act");
+            settle(&mut rt);
+            rt.click("act-yes");
+            assert!(rt.state.arm.is_none() && rt.find("act").is_some(), "answered");
+        }
+    }
+
+    #[test]
+    fn the_question_goes_when_you_turn_away_from_it() {
+        let ways: [fn(&mut State); 5] = [|s| s.back(&mut Tx::default()), |s| s.type_in("a".into()), |s| s.open_settings(), |s| s.browse(1, "mid", 0), |s| { assert!(!poll(s, 1.0, &mut Tx::default())); s.until = Instant::now(); assert!(poll(s, 6.0, &mut Tx::default())) }];
+        for (n, away) in ways.into_iter().enumerate() {
+            let mut rt = acting(Act::Lock);
+            rt.click("act");
+            assert!(rt.state.arm.is_some());
+            rt.update(|s, _| away(s));
+            assert!(rt.state.arm.is_none(), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_press_as_the_turn_begins_does_nothing() {
+        let mut rt = acting(Act::Declare);
+        assert!(rt.find("declare").is_some() && rt.find("act").is_none());
+        rt.update(|s, _| { let v = turned(s, Act::Ban, |_| {}); s.show(v) });
+        assert!(rt.state.since.elapsed() < Duration::from_millis(400), "the news starts it anew");
+        rt.state.since = Instant::now();
+        rt.click("act");
+        assert!(rt.state.arm.is_none());
+        settle(&mut rt);
+        rt.click("act");
+        assert!(rt.state.arm.is_some());
+        // A button drawn before the news says somebody else.
+        let old = rt.state.arm.unwrap();
+        rt.update(|s, tx| { s.disarm(); s.since = Instant::now().checked_sub(Duration::from_secs(1)).unwrap(); s.press_act(draft::Aim { champion: 1, ..old }, tx) });
+        assert!(rt.state.arm.is_none());
+    }
+
+    #[test]
+    fn what_happens_in_the_draft_takes_the_question_back_and_says_why() {
+        let mut s = finding();
+        s.find = None;
+        let mut on = |act: Act, armed: bool, change: &dyn Fn(&mut Board)| {
+            let v = turned(&s, act, |b| b.shown = if act == Act::Ban { 0 } else { 103 });
+            s.show(v);
+            s.arm = draft::aim(&s).filter(|_| armed);
+            let v = turned(&s, act, change);
+            s.show(v);
+            let seen = (s.arm.is_some(), draft::aim(&s).map(|a| (a.champion, a.snag)), draft::missed(&s));
+            s.show(View { phase: Phase::Idle, ..s.view.clone() });
+            assert!(s.arm.is_none() && s.wish == 0 && s.missed.is_none() && s.aim == 0);
+            seen
+        };
+        assert_eq!(on(Act::Ban, true, &|_| {}), (true, Some((103, None)), None), "the same news again");
+        assert_eq!(on(Act::Ban, true, &|b| b.banned = vec![103]), (false, Some((1, None)), Some("Ahri is banned".into())));
+        assert_eq!(on(Act::Ban, true, &|b| b.wanted = vec![103]), (false, Some((1, None)), Some("A teammate wants Ahri".into())));
+        assert_eq!(on(Act::Ban, false, &|b| b.banned = vec![103]), (false, Some((1, None)), None), "you hadn't chosen them");
+        assert_eq!(on(Act::Ban, true, &|b| b.aimed = vec![103]), (false, Some((1, None)), None), "a teammate has them already");
+        assert_eq!(on(Act::Lock, true, &|b| (b.shown, b.banned) = (103, vec![103])), (false, Some((1, None)), Some("Ahri is banned".into())), "League can go on showing them");
+        assert_eq!(on(Act::Declare, false, &|b| b.taken = vec![103]), (false, Some((1, None)), Some("Ahri is taken".into())));
+        assert_eq!(on(Act::Lock, true, &|b| b.wanted = vec![103]), (false, Some((103, Some(Snag::Wanted))), None), "asked again, with that");
+    }
+
+    #[test]
+    fn whom_you_choose_here_lasts_until_league_says_otherwise() {
+        let mut rt = acting(Act::Ban);
+        let aim = |rt: &rune::Runtime<State>| draft::aim(&rt.state).map(|a| a.champion);
+        rt.click("ban-1");
+        rt.frame(1.1);
+        assert_eq!((aim(&rt), rt.state.next.is_none()), (Some(1), true), "the first press makes it about them");
+        rt.update(|s, _| { let v = turned(s, Act::Ban, |b| b.banned = vec![9]); s.show(v) });
+        assert_eq!(aim(&rt), Some(1), "somebody else's ban");
+        rt.frame(1.2);
+        rt.click("ban-1");
+        rt.frame(1.3);
+        assert!(rt.state.next.is_some(), "the second opens them");
+        rt.update(|s, _| { let v = turned(s, Act::Lock, |_| {}); s.show(v) });
+        assert_eq!(aim(&rt), Some(103), "a new turn");
+        rt.state.aim = 103;
+        rt.update(|s, _| { let mut v = turned(s, Act::Lock, |b| b.shown = 1); v.pick.champion = 1; s.show(v) });
+        assert_eq!(aim(&rt), Some(1), "hovered in League");
+        // Yours to look at, but nothing to do: not your turn, or not a draft with bans on this screen.
+        rt.update(|s, _| { let mut v = turned(s, Act::Ban, |_| {}); Arc::get_mut(&mut v.advice).unwrap().banning = false; s.show(v) });
+        assert_eq!(aim(&rt), None);
     }
 
     #[test]

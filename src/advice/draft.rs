@@ -103,9 +103,49 @@ pub fn enemies(session: &Value) -> Vec<i64> {
     session["theirTeam"].as_array().into_iter().flatten().filter(|p| !hovering(p)).filter_map(|p| p["championId"].as_i64()).filter(|&c| c > 0).collect()
 }
 
+/// What League lets you do right now: show whom you want, which can change, or ban or lock in, which can't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act { Declare, Ban, Lock }
+
+/// What stands in the way of doing that with a champion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Snag { Banned, Taken, /** Not among those League lets you pick. */ NotOwned, /** A teammate shows they want them. */ Wanted, /** You show it yourself, and would ban them. */ Yours, /** A teammate is on the same ban. */ Twice }
+
+impl Snag {
+    /// Whether it can't be done at all. The rest only has to be known first. League refuses to ban whom a teammate shows.
+    pub fn stops(self, act: Act) -> bool { match self { Snag::Banned | Snag::Taken | Snag::NotOwned => true, Snag::Wanted => act == Act::Ban, Snag::Yours | Snag::Twice => false } }
+}
+
+fn actions(session: &Value) -> impl Iterator<Item = &Value> { session["actions"].as_array().into_iter().flatten().flat_map(|r| r.as_array().into_iter().flatten()) }
+
+/// What it's your turn for, and League's own entry for it.
+pub fn turn(session: &Value) -> Option<(Act, &Value)> {
+    let me = session["localPlayerCellId"].as_i64()?;
+    let phase = session["timer"]["phase"].as_str().unwrap_or("");
+    let open = |kind: &str, now: bool| actions(session).find(|a| a["type"] == kind && a["actorCellId"].as_i64() == Some(me) && a["completed"] != true && a["id"].is_i64() && (!now || a["isInProgress"] == true));
+    match phase {
+        "PLANNING" => open("pick", false).map(|a| (Act::Declare, a)),
+        "BAN_PICK" => open("pick", true).map(|a| (Act::Lock, a)).or_else(|| open("ban", true).map(|a| (Act::Ban, a))),
+        _ => None,
+    }
+}
+
 /// What champ select says about both teams, besides your own pick.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Board { pub banning: bool, pub banned: Vec<i64>, pub taken: Vec<i64>, pub wanted: Vec<i64>, /** Your teammates' picks, locked in. */ pub allies: Vec<i64>, /** Locked teammates with the lane League assigned them; none where it names none. Never you. */ pub roles: Vec<(i64, usize)>, /** The same for whatever a teammate picked, hovers or wants. */ pub spots: Vec<(i64, usize)>, /** ARAM: what you could swap to. */ pub bench: Vec<i64> }
+pub struct Board { pub act: Option<Act>, /** Whom you show you want, 0 for nobody. */ pub shown: i64, /** What your teammates are about to ban. */ pub aimed: Vec<i64>, /** You still have a ban to make. */ pub banning: bool, pub banned: Vec<i64>, pub taken: Vec<i64>, pub wanted: Vec<i64>, /** Your teammates' picks, locked in. */ pub allies: Vec<i64>, /** Locked teammates with the lane League assigned them; none where it names none. Never you. */ pub roles: Vec<(i64, usize)>, /** The same for whatever a teammate picked, hovers or wants. */ pub spots: Vec<(i64, usize)>, /** ARAM: what you could swap to. */ pub bench: Vec<i64> }
+
+impl Board {
+    /// What stands in the way of this. `own` is whom League lets you pick; unknown stops nobody.
+    pub fn snag(&self, act: Act, champion: i64, own: Option<&[i64]>) -> Option<Snag> {
+        let c = &champion;
+        if self.banned.contains(c) { return Some(Snag::Banned) }
+        if self.taken.contains(c) { return Some(Snag::Taken) }
+        if act != Act::Ban && own.is_some_and(|o| !o.contains(c)) { return Some(Snag::NotOwned) }
+        if self.wanted.contains(c) { return Some(Snag::Wanted) }
+        if act != Act::Ban { return None }
+        if self.shown == champion { Some(Snag::Yours) } else { self.aimed.contains(c).then_some(Snag::Twice) }
+    }
+}
 
 /// Read the session without trusting any field: missing or odd values are simply ignored.
 pub fn board(session: &Value) -> Board {
@@ -117,8 +157,9 @@ pub fn board(session: &Value) -> Board {
     let actor_mine = |a: &Value| local.is_some() && a["actorCellId"].as_i64() == local;
     let mut b = Board::default();
     let add = |list: &mut Vec<i64>, id: i64| if id > 0 && !list.contains(&id) { list.push(id) };
-    b.banning = matches!(phase, "PLANNING" | "BAN_PICK")
-        && actions.iter().copied().any(|a| a["type"] == "ban" && actor_mine(a) && a["completed"] != true);
+    b.act = turn(session).map(|t| t.0);
+    // Before the bans you show whom you want, so that's still about picking.
+    b.banning = phase == "BAN_PICK" && actions.iter().copied().any(|a| a["type"] == "ban" && actor_mine(a) && a["completed"] != true);
     for a in actions.iter().copied().filter(|a| a["type"] == "ban" && a["completed"] == true) {
         if let Some(id) = a["championId"].as_i64() { add(&mut b.banned, id) }
     }
@@ -130,8 +171,11 @@ pub fn board(session: &Value) -> Board {
     let my = session["myTeam"].as_array().map_or(empty, Vec::as_slice);
     for id in enemies(session) { add(&mut b.taken, id) }
     let picks: Vec<&Value> = actions.iter().copied().filter(|a| a["type"] == "pick").collect();
+    let hover = picks.iter().copied().filter(|a| actor_mine(a)).map(|a| &a["championId"]);
+    if let Some(me) = my.iter().find(|p| mine(p)).filter(|_| !picks.is_empty()) { b.shown = hover.chain([&me["championId"], &me["championPickIntent"]]).filter_map(Value::as_i64).find(|c| *c > 0).unwrap_or(0) }
     for p in my.iter().filter(|p| !mine(p)) {
         let cell = p["cellId"].as_i64();
+        for a in actions.iter().filter(|a| a["type"] == "ban" && a["completed"] != true && cell.is_some() && a["actorCellId"].as_i64() == cell) { if let Some(id) = a["championId"].as_i64() { add(&mut b.aimed, id) } }
         let done: Vec<&&Value> = cell.map_or_else(Vec::new, |c| picks.iter()
             .filter(|a| a["completed"] == true && a["actorCellId"].as_i64() == Some(c)).collect());
         let role = lane(crate::lcu::position(&p["assignedPosition"]));
@@ -402,10 +446,45 @@ pub mod tests {
             "bans": {"myTeamBans": [24, 0, -1], "theirTeamBans": [50, 50]},
         });
         let b = board(&s);
-        assert!(b.banning);
+        assert!(!b.banning, "the bans come after it");
+        assert_eq!((b.shown, b.act), (266, None), "no entry of your own to declare with");
         assert_eq!(b.banned, [24, 50]);
         assert_eq!(b.taken, [238]);
         assert_eq!(b.wanted, [103]);
+    }
+
+    /// You're in cell 0 with a ban and a pick to make, and Ahri as whom you want.
+    fn yours(phase: &str, ban: bool, pick: bool) -> Value {
+        json!({"localPlayerCellId": 0, "timer": {"phase": phase}, "myTeam": [{"cellId": 0, "championId": 0, "championPickIntent": AHRI}, {"cellId": 1, "championPickIntent": LEE}], "theirTeam": [],
+            "actions": [[{"id": 1, "actorCellId": 0, "type": "ban", "completed": false, "isInProgress": ban, "championId": 0}, {"id": 2, "actorCellId": 1, "type": "ban", "completed": false, "isInProgress": true, "championId": ZED}],
+                [{"id": 3, "actorCellId": 0, "type": "pick", "completed": false, "isInProgress": pick, "championId": 0}, {"id": 4, "actorCellId": 1, "type": "pick", "completed": false, "isInProgress": true, "championId": LEE}]],
+            "bans": {"myTeamBans": [SION], "theirTeamBans": []}})
+    }
+
+    #[test]
+    fn your_turn_is_only_ever_one_thing_and_never_a_teammates() {
+        let is = |phase: &str, ban, pick| turn(&yours(phase, ban, pick)).map(|(a, v)| (a, v["id"].as_i64().unwrap()));
+        assert_eq!(is("PLANNING", false, false), Some((Act::Declare, 3)));
+        assert_eq!((is("BAN_PICK", true, false), is("BAN_PICK", false, true)), (Some((Act::Ban, 1)), Some((Act::Lock, 3))));
+        assert_eq!([is("BAN_PICK", false, false), is("FINALIZATION", true, true), is("", true, true)], [None; 3]);
+        let mut s = yours("BAN_PICK", true, false);
+        s["actions"][0][0]["completed"] = json!(true);
+        assert_eq!(turn(&s), None, "you've banned");
+        assert!(board(&yours("BAN_PICK", false, false)).banning, "your ban is still to come");
+    }
+
+    #[test]
+    fn what_stands_in_the_way_of_a_ban_and_of_a_pick() {
+        use Snag::*;
+        let mut b = board(&yours("BAN_PICK", true, false));
+        b.taken.push(JINX);
+        assert_eq!((b.shown, &b.aimed[..]), (AHRI, &[ZED][..]));
+        let own = [AHRI, LEE, SION, JINX];
+        let is = |act, c| b.snag(act, c, Some(&own));
+        assert_eq!([SION, JINX, LEE, AHRI, ZED, YASUO].map(|c| is(Act::Ban, c)), [Some(Banned), Some(Taken), Some(Wanted), Some(Yours), Some(Twice), None], "you can ban whom you don't own");
+        for act in [Act::Declare, Act::Lock] { assert_eq!([SION, JINX, LEE, AHRI, ZED].map(|c| is(act, c)), [Some(Banned), Some(Taken), Some(Wanted), None, Some(NotOwned)]) }
+        assert_eq!(b.snag(Act::Lock, YASUO, None), None, "League hasn't said whom you own");
+        assert_eq!([Banned, Taken, NotOwned, Wanted, Yours, Twice].map(|s| (s.stops(Act::Ban), s.stops(Act::Lock))), [(true, true), (true, true), (true, true), (true, false), (false, false), (false, false)]);
     }
 
     #[test]
