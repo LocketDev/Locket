@@ -23,7 +23,7 @@ pub enum Bit {
     Key { champion: i64, key: char },
     /// An item's icon.
     Item(i64),
-    /// A rank's crest, a monster or the coin, by its name in `riot`.
+    /// A rank's crest or a monster, by its name in `riot`.
     Icon(&'static str),
     /// A thin line between two things.
     Rule,
@@ -51,6 +51,8 @@ pub enum Op {
     Gem { x: f32, y: f32, r: f32 },
     /// Darkens what's behind text, softly at both ends.
     Shade { x: f32, y: f32, w: f32, h: f32 },
+    /// Nothing to see, but the mouse can take hold of it: Windows lets it through where there is no colour at all.
+    Grab { x: f32, y: f32, w: f32, h: f32 },
 }
 
 /// One mark. `key` tells it from the others, and the place is from the game's own corner.
@@ -60,12 +62,25 @@ pub struct Piece { pub key: u8, pub x: i32, pub y: i32, pub w: i32, pub h: i32, 
 const CREAM: u32 = 0xFFF0E6D2;
 const STONE: u32 = 0xFFA09B8C;
 const GOLD: u32 = 0xFFF0D878;
+const WHITE: u32 = 0xFFFFFFFF;
 const BRASS: u32 = 0xFFC8AA6E;
 /// The curve where you're stronger, where they are, and even.
 const CURVE: [u32; 3] = [0xFF26B3A3, 0xFFCF4332, 0xFF6B5E42];
 /// The teams as League colours them for you: a bar from the middle out, and words.
 const US: [u32; 3] = [0xFF2C7CC0, 0xFF5DB0F5, 0xFF8CC4F7];
 const THEM: [u32; 3] = [0xFFB82E20, 0xFFEC5B49, 0xFFF28879];
+
+/// Where the player dragged a mark to, as parts of the game's size, so that it's the same place at another one: 0 is the left or the
+/// top and 1 the other end. The minions stand in your row, which is another one in another lane, so for them it's how far from there.
+pub fn spot(key: u8, usual: [i32; 4], to: (i32, i32), game: (i32, i32)) -> (f32, f32) {
+    let part = |from: i32, z: i32, to: i32, all: i32| if key == 22 { (to - from) as f32 / all.max(1) as f32 } else { (to as f32 / (all - z).max(1) as f32).clamp(0.0, 1.0) };
+    (part(usual[0], usual[2], to.0, game.0), part(usual[1], usual[3], to.1, game.1))
+}
+/// And back: where that is now. Never outside the game.
+pub fn put(key: u8, usual: [i32; 4], spot: (f32, f32), game: (i32, i32)) -> (i32, i32) {
+    let at = |from: i32, z: i32, part: f32, all: i32| { let room = (all - z).max(0); (if key == 22 { from + (part * all as f32).round() as i32 } else { (part * room as f32).round() as i32 }).clamp(0, room) };
+    (at(usual[0], usual[2], spot.0, game.0), at(usual[1], usual[3], spot.1, game.1))
+}
 
 /// Where a grid's own corner falls, and how large one step of it is.
 #[derive(Clone, Copy)]
@@ -96,6 +111,7 @@ impl Pen {
         if let Op::Row { under, .. } = &mut row { *under = Some(Under { left: left * self.u, right: right * self.u, y: self.at(0.0, top).1, h: h * self.u, lit }) }
         row
     }
+    fn grab(&self, x: f32, y: f32, w: f32, h: f32) -> Op { let (x, y) = self.at(x, y); Op::Grab { x, y, w: w * self.u, h: h * self.u } }
     fn line(&self, at: &[(f32, f32)], wide: f32, color: u32) -> Op { Op::Line { at: at.iter().map(|p| self.at(p.0, p.1)).collect(), wide: wide * self.u, color } }
     fn bar(&self, x: f32, to: f32, y: f32, h: f32, colors: [u32; 2], edge: bool) -> Op { let ((x, y), to) = (self.at(x, y), self.at(to, y).0); Op::Bar { x, to, y, h: h * self.u, colors, edge } }
 }
@@ -190,12 +206,12 @@ pub fn playing((w, h): (f32, f32), hud: impl Into<Hud>, look: &Look) -> Vec<Piec
     // `across` and `down` say what a grid hangs from: 0 is the left or the top.
     let grid = |grows: bool, across: f32, down: f32| { let u = h / 1200.0 * if grows { size } else { 1.0 }; Grid { x: (w - 1600.0 * u) * across, y: (h - 1200.0 * u) * down, u } };
     let (middle, bottom, right, left) = (grid(at.grows[0], 0.5, 0.5), grid(at.grows[1], 0.5, 1.0), grid(at.grows[2], 1.0, 0.0), grid(false, 0.0, 0.0));
-    [look.fight.as_ref().map(|f| fight(left, f)), look.cs.map(|c| minions(middle, &at, mirrored, c)), look.leads.map(|l| leads(middle, &at, l)), objectives(right, &at, &look.beasts), look.buy.map(|b| buy_card(bottom, &at, b))].into_iter().flatten().collect()
+    [look.fight.as_ref().map(|f| fight(left, f, look.free)), look.cs.map(|c| minions(middle, &at, mirrored, c)), look.leads.map(|l| leads(middle, &at, l)), objectives(right, &at, &look.beasts, look.free), look.buy.map(|b| buy_card(bottom, &at, b, look.free))].into_iter().flatten().collect()
 }
 
 /// The app's own curve at the top left: high where you're stronger. The dot is your level now, and the words say where it
 /// turns. It's under the place where League shows a unit you clicked, and far above the chat.
-fn fight(grid: Grid, f: &Fight) -> Piece {
+fn fight(grid: Grid, f: &Fight, free: bool) -> Piece {
     let k = grid.grow(14.5, 13.5);
     let (left, top, w, h, z) = (17.0, 218.0, 184.0 * k, 75.0 * k, 14.5 * k);
     // The shadow is in pixels.
@@ -209,16 +225,19 @@ fn fight(grid: Grid, f: &Fight) -> Piece {
         // On its line, which `looks::light` puts there.
         let dot = |r: f32, color| Op::Dot { x: at[0] as f32 + (level - 1.0) / 17.0 * at[2] as f32, y: at[1] as f32 + line / 2.0 + 0.5 + power::smooth(&f.light.y, level) * (at[3] as f32 - line - 1.0), r: r * s, color };
         let (word, rest) = f.say.split_once(' ').unwrap_or(("", &f.say));
-        let (middle, number) = rest.rsplit_once(' ').unwrap_or((rest, ""));
-        let bits = vec![Bit::Say(word.into(), if word == "Strong" { 0xFF78DBD0 } else { 0xFFE68576 }), Bit::Say(format!(" {middle} "), 0xFFE6DEC8), Bit::Number(number.into(), CREAM)];
+        let mut bits = vec![Bit::Say(word.into(), match word { "Strong" => 0xFF78DBD0, "Even" => CREAM, _ => 0xFFE68576 })];
+        match rest.rsplit_once(' ').filter(|r| r.1.parse::<u8>().is_ok()) {
+            Some((middle, number)) => bits.extend([Bit::Say(format!(" {middle} "), 0xFFE6DEC8), Bit::Number(number.into(), CREAM)]),
+            None => bits.push(Bit::Say(format!(" {rest}"), 0xFFE6DEC8)),
+        }
         let mut ops = vec![
-            Op::Card { x, y, w: w * p.u, h: h * p.u, lit: f.unlocked },
+            Op::Card { x, y, w: w * p.u, h: h * p.u, lit: free },
             Op::Curve { light: Box::new(f.light.clone()), at, line, colors: CURVE },
             // Like League's own level beside your portrait.
             dot(6.0, BRASS), dot(4.6, 0xFF061214), dot(3.1, CREAM),
             p.row(bits, left + w / 2.0, top + 62.5 * k, w - 10.0 * k, z, Side::Centre, Face::Label),
         ];
-        if f.unlocked {
+        if free {
             // Four arrows: it can be dragged now.
             let (cx, cy) = (left + w - 10.5 * k, top + 10.5 * k);
             for (dx, dy) in [(0.0, 1.0), (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0)] {
@@ -230,16 +249,17 @@ fn fight(grid: Grid, f: &Fight) -> Piece {
     })
 }
 
-/// Next item or component to recall for, on the upper edge of League's inventory. The edge lights up once there's gold for it.
-fn buy_card(grid: Grid, at: &Places, b: Buy) -> Piece {
+/// Next item or component to recall for, on the upper edge of League's inventory. What's missing is white and has no coin, as
+/// League's own gold right beside it is yellow. The edge lights up once there's gold for it, and while it can be dragged.
+fn buy_card(grid: Grid, at: &Places, b: Buy, free: bool) -> Piece {
     let k = grid.grow(16.5, 14.5);
     let (left, h) = (at.bag[0] + 13.0, 31.0 * k);
     let top = at.bag[1] + 7.0 - h;
     grid.piece(21, [left - 3.0 * k, top - 3.0 * k, 130.0 * k, h + 6.0 * k], |p| {
         let ready = b.need <= 0;
         let mut bits = vec![Bit::Item(b.item)];
-        bits.extend(if ready { vec![Bit::Say("READY".into(), CREAM)] } else { vec![Bit::Icon("coin"), Bit::Say(thousands(b.need), GOLD)] });
-        vec![p.plate(bits, left, if ready { 15.0 } else { 16.5 } * k, [5.0 * k, 10.0 * k, top, h], ready)]
+        bits.extend(if ready { vec![Bit::Say("READY".into(), CREAM)] } else { vec![Bit::Say(thousands(b.need), WHITE)] });
+        vec![p.plate(bits, left, if ready { 15.0 } else { 16.5 } * k, [5.0 * k, 10.0 * k, top, h], ready || free)]
     })
 }
 
@@ -248,7 +268,7 @@ fn camp(b: Beast) -> &'static str { match b { Beast::Dragon => "camp-dragon", Be
 
 /// The next two epic monsters, right under League's kills and your own score. League's frame rate starts further right, so on a
 /// small screen, where the words take more of the grid, the plate moves left.
-fn objectives(grid: Grid, at: &Places, all: &[Soon]) -> Option<Piece> {
+fn objectives(grid: Grid, at: &Places, all: &[Soon], free: bool) -> Option<Piece> {
     let k = grid.grow(15.0, 12.5);
     let under = at.bar[1] + 1.0;
     let (left, top) = ((at.bar[2] - 23.0 - 165.0 * k).min(at.bar[0] + 71.0), under + 1.5 / grid.u);
@@ -258,14 +278,14 @@ fn objectives(grid: Grid, at: &Places, all: &[Soon]) -> Option<Piece> {
         let time = match s.left { Some(n) if n > 60 => format!("{}m", n / 60), Some(n) => format!("{}:{:02}", n / 60, n % 60), None => "UP".into() };
         bits.extend([Bit::Icon(camp(s.beast)), Bit::Say(time, if s.left.is_none() { GOLD } else { 0xFFC8C3B5 })]);
     }
-    (!bits.is_empty()).then(|| grid.piece(24, [left - 3.0 * k, under, 168.0 * k, 26.0 * k + 6.0], |p| vec![p.plate(bits, left, 15.0 * k, [11.0 * k, 11.0 * k, top, 26.0 * k], false)]))
+    (!bits.is_empty()).then(|| grid.piece(24, [left - 3.0 * k, under, 168.0 * k, 26.0 * k + 6.0], |p| vec![p.plate(bits, left, 15.0 * k, [11.0 * k, 11.0 * k, top, 26.0 * k], free)]))
 }
 
 /// Under League's own number of minions, in your row of the scoreboard.
 fn minions(grid: Grid, at: &Places, mirrored: bool, c: Cs) -> Piece {
     let (x, y, z) = (at.minions[if c.right { 2 } else { mirrored as usize }] + 16.0, at.minions[3] + at.row[1] * c.row as f32 + 20.0, 14.5 * grid.grow(14.5, 13.0));
     let (sign, color) = if c.ahead > 0 { ('+', 0xFF68CCB4) } else { ('\u{2212}', 0xFFDF6C5A) };
-    grid.piece(22, [x - z * 1.5, y - 2.0, z * 3.0, z * 1.4], |p| vec![p.row(vec![Bit::Say(format!("{sign}{}", c.ahead.abs()), color)], x, y + z * 0.85, z * 2.8, z, Side::Centre, Face::League)])
+    grid.piece(22, [x - z * 1.5, y - 2.0, z * 3.0, z * 1.4], |p| vec![p.row(vec![Bit::Say(format!("{sign}{}", c.ahead.abs()), color)], x, y + z * 0.85, z * 2.8, z, Side::Centre, Face::League), p.grab(x - z * 1.5, y - 2.0, z * 3.0, z * 1.4)])
 }
 
 /// `+1.1k`, `+2k` or `+475`.
@@ -290,6 +310,8 @@ fn leads(grid: Grid, at: &Places, l: Leads) -> Piece {
                 p.bar(800.0 + 3.0 * out, 800.0 + (3.0 + w) * out, y, 2.5, [from, to], true),
                 Op::Gem { x: gx, y: gy, r: 4.2 * p.u },
                 p.row(vec![Bit::Say(compact_gold(n), words)], 800.0 + (w + 8.0) * out, y + z * 0.35, z * 3.4, z, if out < 0.0 { Side::Right } else { Side::Left }, Face::League),
+                // Only the line itself: a click on a spell beside it is League's.
+                p.grab(800.0 - half, y - z * 0.5, 2.0 * half, z),
             ]
         };
         [(l.all, top - 16.0)].into_iter().chain(l.lanes.into_iter().flatten().enumerate().map(|(i, n)| (n, top + high * (i + 1) as f32 - if i == 4 { 8.0 } else { 2.0 }))).filter(|x| x.0 != 0).flat_map(|(n, y)| one(n, y)).collect()
@@ -378,7 +400,7 @@ pub mod tests {
     pub fn full() -> Look {
         let plan = Plan { champion: 103, lane: "mid".into(), enemy: 238, edge: 0.0093, ..Default::default() };
         Look { fight: Lane::of(&plan).light.and_then(|l| Fight::of(&l, 6)), cs: Some(Cs { row: 2, right: false, ahead: 9 }), leads: Some(Leads { lanes: Some([-1100, 50, 1550, 0, -975]), all: -475, right: false }),
-            beasts: vec![Soon { beast: Beast::Grubs, left: None }, Soon { beast: Beast::Dragon, left: Some(120) }], buy: Some(Buy { item: 3118, need: 650 }) }
+            beasts: vec![Soon { beast: Beast::Grubs, left: None }, Soon { beast: Beast::Dragon, left: Some(120) }], buy: Some(Buy { item: 3118, need: 650 }), free: false }
     }
 
     pub fn ten() -> (Teams, Plan, Lane) {
@@ -416,6 +438,29 @@ pub mod tests {
         assert_eq!(says(&playing((1920.0, 1080.0), 1.0, &last)[0]), ["baron 1:00, elder 0:09"]);
         assert_eq!([size(0.0), size(1.0), size(3.0)], [0.66, 1.0, 1.0]);
         assert!(playing((1920.0, 1080.0), 1.0, &Look::default()).is_empty());
+    }
+
+    #[test]
+    fn marks_stay_where_they_were_dragged() {
+        let at = |(w, h): (i32, i32), look: &Look| playing((w as f32, h as f32), 1.0, look).into_iter().map(|p| (p.key, [p.x, p.y, p.w, p.h])).collect::<HashMap<_, _>>();
+        let (small, large) = ((1920, 1080), (2560, 1440));
+        let (a, b) = (at(small, &full()), at(large, &full()));
+        for key in 20..=24 {
+            let to = (300, 400);
+            let s = spot(key, a[&key], to, small);
+            assert_eq!(put(key, a[&key], s, small), to, "{key} is where it was let go");
+            let (x, y) = put(key, b[&key], s, large);
+            assert!((x - 400).abs() < 12 && (y - 533).abs() < 12, "{key} at another size: {x},{y}");
+            for far in [(0.0, 0.0), (1.0, 1.0), (-3.0, 7.0)] { let ((x, y), [_, _, w, h]) = (put(key, a[&key], far, small), a[&key]); assert!(x >= 0 && y >= 0 && x + w <= 1920 && y + h <= 1080, "{key} stays in the game") }
+        }
+        // Moved in one lane, the minions are as far from your row in another one.
+        let top = at(small, &Look { cs: Some(Cs { row: 0, right: false, ahead: 9 }), ..full() })[&22];
+        let s = spot(22, a[&22], (a[&22][0] + 50, a[&22][1] + 10), small);
+        assert_eq!(put(22, top, s, small), (top[0] + 50, top[1] + 10));
+        // With Tab held each has something to take hold of, and the plates light up.
+        for p in playing((1920.0, 1080.0), 1.0, &Look { free: true, ..full() }) {
+            assert!(p.ops.iter().any(|o| match o { Op::Grab { .. } | Op::Card { lit: true, .. } => true, Op::Row { under: Some(u), .. } => u.lit, _ => false }), "{}", p.key);
+        }
     }
 
     #[test]

@@ -9,7 +9,7 @@ use rune::{Color, El, LineCap, Path, Shape, Tx, col, el, row};
 const LEGAL: &str = "hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. OP.GG doesn't endorse hexlite either.";
 const RANKS: [(&str, &str); 3] = [("emerald", "Emerald+"), ("mine", "My rank"), ("all", "All ranks")];
 /// By `engine::MARKS`.
-const MARKS: [(&str, &str); 6] = [("Loading screen", "Ranks, and a tip on your opponent"), ("When to fight", "Top left, drag while holding Tab"), ("Next item", "By your items, with the gold missing"),("Minions", "Against your usual, while you hold Tab"), ("Gold leads", "While you hold Tab"), ("Objectives", "When dragon, grubs, herald and baron come")];
+const MARKS: [(&str, &str); 6] = [("Loading screen", "Ranks, and a tip on your opponent"), ("When to fight", "Top left, until the lane ends"), ("Next item", "By your items, with the gold missing"),("Minions", "Against your usual, while you hold Tab"), ("Gold leads", "While you hold Tab"), ("Objectives", "When dragon, grubs, herald and baron come")];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Part { #[default] Look, Select, Game, About }
@@ -112,7 +112,7 @@ fn select(s: &State, room: f32) -> Vec<El> {
 
 fn game(s: &State) -> Vec<El> {
     let set = &s.settings;
-    let shows = switch("show", "Show over the game", if s.covered { "Hidden while League is in full screen" } else { "Needs Borderless in League" }, (None, None), set.show, |s, _| { s.settings.show = !s.settings.show; s.push_settings() });
+    let shows = switch("show", "Show over the game", if s.covered { "Hidden while League is in full screen" } else { "Drag any while you hold Tab" }, (None, None), set.show, |s, _| { s.settings.show = !s.settings.show; s.push_settings() });
     let mut first = vec![shows];
     if s.can_uncover() && set.show { first.push(line("Borderless", "Fills the screen too").child(use_borderless())) }
     let marks = MARKS.iter().enumerate().map(|(i, &(name, about))| switch(name, name, about, (Some(looks_like(s, i, set.marks[i])), None), set.marks[i], move |s, _| if s.settings.show { s.settings.marks[i] = !s.settings.marks[i]; s.push_settings() })).collect();

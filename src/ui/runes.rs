@@ -269,6 +269,9 @@ pub fn board(s: &State, st: &Statics, b: &Build, width: f32, u: f32) -> El {
 /// How many builds there are to choose from.
 pub fn count(v: &View) -> usize { let ways = ways(v).len(); (if ways > 0 { ways } else { 1 + alt_pages(v).len() }) + v.own.is_some() as usize + v.hand.is_some() as usize }
 
+/// Green from half of the games won, red below. Grey while there are too few to go by.
+fn won_in(games: i64, wins: i64) -> Color { if games < lane::FEW { dim() } else if wins * 2 >= games { good() } else { bad() } }
+
 /// The builds to choose from, the most used first: the champion's ways to play, each named after what it is and with the
 /// items only that one has, or the rune pages played into this enemy, named after their keystone, with what they're for on hover. Last the one you made, and a page of your own you selected in League. A press picks one, and puts it into League if you're locked in. All of them take `width`, beside each other or `down` a column.
 pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool, width: f32) -> El {
@@ -290,10 +293,16 @@ pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool, width:
     let changes = v.makes();
     let one = |key: String, say: &str, means: &str, (rune, sub): (i64, i64), played: Option<(i64, i64)>, end: Vec<El>, on: bool| {
         let colour = match say { "Blue" => Color::srgb(0x5b9df0), "Red" => Color::srgb(0xf0636b), _ => tree(st.runes.get(&rune).and_then(|r| style_of(&r.1, rune)).unwrap_or(8000)) };
-        let won = played.map(|(games, wins)| if games < TOO_FEW { "Few games".into() } else if narrow || packed { percent(games, wins) } else { format!("{} of {}", percent(games, wins), thousands(games)) }).or_else(|| key.starts_with("own").then(|| name(rune).to_string()));
+        // The percentage and its colour, then of how many games.
+        let won: Option<(String, Color, String)> = played.map(|(games, wins)| if games < TOO_FEW { ("Few games".into(), dim(), String::new()) } else {
+            (percent(games, wins), won_in(games, wins), if narrow || packed { String::new() } else { format!("of {}", thousands(games)) })
+        }).or_else(|| key.starts_with("own").then(|| (name(rune).to_string(), dim(), String::new())));
         // A rune's name is long, so where there's little room it has the first line to itself.
         let (end, under) = if (small || packed) && key.starts_with("page") { (vec![], end) } else { (end, vec![]) };
-        let won = won.map(|t| label(t, low, 400.0, dim()).max_lines(1).grow(1.0).min_w(0.0));
+        let won = won.map(|(t, ink, of)| {
+            if of.is_empty() { return label(t, low, 400.0, ink).max_lines(1).grow(1.0).min_w(0.0) }
+            row().grow(1.0).min_w(0.0).gap(4.0).child(label(t, low, 400.0, ink).max_lines(1)).child(label(of, low, 400.0, dim()).max_lines(1).grow(1.0).min_w(0.0))
+        });
         let mine = key == "own";
         let first = if mine && s.sure { label("Delete?", big, 600.0, bad()).max_lines(1) } else if mine && s.edits() { name_field(s, v.own.as_ref().map_or("", |o| &o.name), big) } else { label(say, big, 600.0, ink()).max_lines(1) };
         let won = if mine && s.sure { Some(label("Press again", low, 400.0, dim()).max_lines(1).grow(1.0).min_w(0.0)) } else { won };
@@ -354,6 +363,12 @@ pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool, width:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Comet and First Strike on Lissandra, side by side.
+    #[test]
+    fn a_builds_percentage_is_green_red_or_grey() {
+        assert_eq!([(72_533, 35_686), (137, 83), (200, 100), (99, 80)].map(|(g, w)| won_in(g, w)), [bad(), good(), good(), dim()]);
+    }
 
     #[test]
     fn the_line_between_two_runes_stops_at_their_edges() {

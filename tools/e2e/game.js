@@ -5,7 +5,7 @@ const fs=require('fs'),path=require('path'),t=require('./kit.js')('data-game',tr
 const cfg=mode=>fs.writeFileSync('League/Config/game.cfg',`[General]\nWindowMode=${mode}\n[HUD]\nGlobalScale=0.6732\n`);
 const out=path.resolve('../../target/x'),back=n=>fs.existsSync(`${t.seed}/${n}.png`)?path.resolve(`${t.seed}/${n}.png`):null;
 t.run(async()=>{
-  for(const f of ['plan.json','playing.json','history.json','picks.json','borderless.txt'])fs.rmSync(t.home+'/'+f,{force:true});
+  for(const f of ['plan.json','playing.json','history.json','picks.json','borderless.txt','marks-pos.json','graph-pos.json'])fs.rmSync(t.home+'/'+f,{force:true});
   fs.writeFileSync(t.home+'/settings.json','{"show":true,"popup":true}');cfg(0);
   const mode=()=>fs.readFileSync('League/Config/game.cfg','utf8').match(/WindowMode=(\d)/)[1];
   const stage=await t.stage(),marks=l=>l.filter(w=>w.what=='hexlite-panel'&&w.lit>20);
@@ -35,7 +35,9 @@ t.run(async()=>{
   check('the objective timers sit under the score',strip(l).length==1&&strip(l)[0].y>=34&&strip(l)[0].x>1492&&strip(l)[0].x+strip(l)[0].w<=1767,strip(l));
   await stage('title','Tab');l=await see('tab',back('tab'),board);check('Tab brings the scoreboard marks',board(l),l);
   await stage('title','');l=await see('after-tab',null,hud);check('and they go with it',hud(l),l);
-  await t.stop();await until(s=>!s.clients);start();await until(s=>s.clients==1);l=await see('tray',null,hud);check('the tray alone shows them too',hud(l),l);
+  // The next item was dragged to the lower left corner, and is there from the start.
+  await t.stop();await until(s=>!s.clients);fs.writeFileSync(t.home+'/marks-pos.json','{"21":[0,1]}');start();await until(s=>s.clients==1);l=await see('tray',null,hud);check('the tray alone shows them too',hud(l),l);
+  check('a mark starts where it was dragged',l.some(w=>w.x==0&&w.y+w.h==1080),l);
   start([]);p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('opened during the game',p.length==1&&p[0].mode=='--open',p);
   l=await see('with-window',null,l=>l.length>=1);check('the marks stay while the window is open',l.length>=1,l);
   await step('over');l=await see('game-over',null,l=>!l.length,5000);check('the game is over: no marks left',!l.length,l);

@@ -243,19 +243,26 @@ impl Lane {
 
 /// The curve against your opponent, your level on it, and the next level where it turns: "Careful until level 12".
 #[derive(Clone, Debug, PartialEq)]
-pub struct Fight { pub light: power::Light, pub level: usize, pub say: String, pub unlocked: bool }
+pub struct Fight { pub light: power::Light, pub level: usize, pub say: String }
 
 impl Fight {
-    /// `None` once nothing turns any more.
+    /// `None` once nothing turns any more. A lane that never turns says so for as long as it lasts: without a word it looks broken.
     pub fn of(l: &power::Light, level: usize) -> Option<Fight> {
-        let turn = *l.turns.iter().find(|t| **t as usize > level)?;
-        let side = |level: f32| Some(power::at(&l.whose, level)).filter(|w| w.abs() > 0.5);
-        // Now, or else from the turn on. Else it starts in a moment and ends at the turn.
-        let (who, word) = side(level as f32).map(|w| (w, "until")).or_else(|| side(turn as f32 + 0.5).map(|w| (w, "from"))).or_else(|| side(turn as f32 - 1.0).map(|w| (w, "until")))?;
+        let word = |who: f32| if who > 0.0 { "Strong" } else { "Careful" };
+        let say = if l.turns.is_empty() {
+            let who: f32 = l.whose.iter().sum();
+            format!("{} all lane", if who.abs() < 1.0 { "Even" } else { word(who) })
+        } else {
+            let turn = *l.turns.iter().find(|t| **t as usize > level)?;
+            let side = |level: f32| Some(power::at(&l.whose, level)).filter(|w| w.abs() > 0.5);
+            // Now, or else from the turn on. Else it starts in a moment and ends at the turn.
+            let (who, when) = side(level as f32).map(|w| (w, "until")).or_else(|| side(turn as f32 + 0.5).map(|w| (w, "from"))).or_else(|| side(turn as f32 - 1.0).map(|w| (w, "until")))?;
+            format!("{} {when} level {turn}", word(who))
+        };
         // As small as it is here it takes all its height, however small the lead.
         let far = l.y.iter().fold(0.0_f32, |m, y| m.max((y - 0.5).abs()));
         let y = if far > 0.0 { l.y.map(|y| 0.5 + (y - 0.5) * 0.5 / far) } else { l.y };
-        Some(Fight { light: power::Light { y, ..l.clone() }, level, say: format!("{} {word} level {turn}", if who > 0.0 { "Strong" } else { "Careful" }), unlocked: false })
+        Some(Fight { light: power::Light { y, ..l.clone() }, level, say })
     }
 }
 
@@ -286,6 +293,8 @@ pub struct Look {
     /// The two epic monsters that are next, soonest first.
     pub beasts: Vec<Soon>,
     pub buy: Option<Buy>,
+    /// The scoreboard is open: every mark can be dragged.
+    pub free: bool,
 }
 
 pub fn look(plan: &Plan, lane: &Lane, now: &Now, tab: bool, ahead: Option<i64>, statics: &Statics) -> Look {
@@ -293,11 +302,12 @@ pub fn look(plan: &Plan, lane: &Lane, now: &Now, tab: bool, ahead: Option<i64>, 
     // Where League doesn't say everyone's lane, nobody knows whose row is whose.
     let row = LANES.iter().position(|l| *l == now.lane).filter(|_| leads.is_some_and(|l| l.lanes.is_some()));
     Look {
-        fight: lane.light.as_ref().filter(|_| now.time < AFTER_LANE).and_then(|l| Fight::of(l, now.level)).map(|mut f| { f.unlocked = tab; f }),
+        fight: lane.light.as_ref().filter(|_| now.time < AFTER_LANE).and_then(|l| Fight::of(l, now.level)),
         cs: row.zip(ahead.filter(|n| n.abs() >= FEW)).map(|(row, ahead)| Cs { row, right: now.right, ahead }),
         leads,
         beasts: now.beasts.iter().take(2).map(|d| Soon { beast: d.beast, left: (d.at > now.time).then(|| (d.at - now.time).ceil() as u64).map(|s| if s > 60 { s.div_ceil(60) * 60 } else { s }) }).collect(),
         buy: buy(plan, now, statics),
+        free: tab,
     }
 }
 
@@ -470,11 +480,17 @@ mod tests {
         let lane = Lane::of(&Plan { champion: 103, lane: "mid".into(), enemy: 238, edge: 0.0093, ..plan() });
         let say = |time, level| look(&p, &lane, &Now { level, ..at(time, &[]) }, false, None, &s).fight.map(|f| f.say);
         assert_eq!([say(100.0, 1), say(400.0, 11), say(400.0, 12), say(900.0, 5)], [Some("Careful from level 6".into()), Some("Careful until level 12".into()), None, None]);
-        // Whatever the pair, there's something to say up to its last turn, and nothing after.
+        // Mel into Ziggs is the same on both sides, so nothing ever turns.
+        let flat = |edge| Lane::of(&Plan { champion: 800, lane: "mid".into(), enemy: 115, edge, ..plan() });
+        let say = |lane: &Lane, time| look(&p, lane, &Now { level: 1, ..at(time, &[]) }, false, None, &s).fight.map(|f| f.say);
+        assert_eq!([say(&flat(0.0), 60.0), say(&flat(0.0), 900.0)], [Some("Even all lane".into()), None]);
+        let one = |parts: f32| power::light(&[parts; 35]);
+        assert_eq!([1.0, -1.0].map(|v| Fight::of(&one(v), 3).unwrap().say), ["Strong all lane", "Careful all lane"]);
+        // Whatever the pair, there's something to say up to its last turn, and nothing after. Without any it's said all along.
         let all = crate::duels::everyone();
         for &a in &all { for &b in &all {
             let Some(l) = Lane::of(&Plan { champion: a, enemy: b, ..plan() }).light else { continue };
-            for level in 1..=18 { assert_eq!(Fight::of(&l, level).is_some(), l.turns.iter().any(|t| *t as usize > level), "{a} into {b} at {level}: {:?}", l.turns) }
+            for level in 1..=18 { assert_eq!(Fight::of(&l, level).is_some(), l.turns.is_empty() || l.turns.iter().any(|t| *t as usize > level), "{a} into {b} at {level}: {:?}", l.turns) }
         } }
         assert_eq!(Lane::of(&Plan { lane: String::new(), ..p.clone() }), Lane::default(), "ARAM has no lane");
         assert_eq!(Lane::of(&Plan { enemy: 0, ..p.clone() }), Lane::default());

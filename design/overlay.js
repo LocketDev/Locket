@@ -11,17 +11,17 @@ const CREAM='#f0e6d2',SCORE='#fff88c',GREY='#cccccc',TEAL='#a0cecc',GOLD='#fff79
 // ---- hexlite's marks ----
 // What there is to say. Every number is an example.
 const SAY={level:6,cs:9,buy:{lane:[3118,650],tab:[3118,650],jungle:[3071,450],fight:[3157,0]},due:{lane:[['grubs','Grubs','up'],['dragon','Dragon','3m']],tab:[['grubs','Grubs','up'],['dragon','Dragon','3m']],jungle:[['dragon','Dragon','2m'],['herald','Herald','4m']],fight:[['baron','Baron','up'],['elder','Elder','0:41']]}};
-// The power curve in a Hextech plate at the top left, below League's target frame (screen y<=150 on 1080p) and well above chat (y>=780). Hold Tab in game (or drag here) to move anywhere; double/right-click resets.
+// The power curve in a Hextech plate at the top left, below League's target frame (screen y<=150 on 1080p) and well above chat (y>=780). Hold Tab in game (or drag here) to move any mark; double/right-click puts it back.
 const CV0=[-516,218],CV_W=184,CV_H=75; // grid coords in .hud.top1 (which starts at screen x=480); resets to screen (16, 196)
 const MOVE='<svg class="mv" width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="#c8aa6e" stroke-width="1.2" stroke-linecap="round"><path d="M5.5 1v9M1 5.5h9M5.5 1L4 2.5M5.5 1L7 2.5M5.5 10L4 8.5M5.5 10L7 8.5M1 5.5L2.5 4M1 5.5L2.5 7M10 5.5L8.5 4M10 5.5L8.5 7"/></svg>';
-const fight=(me=103,foe=238,lvl=SAY.level,drag=false)=>{const c=curve(me,foe),W=158,h=38,t=c.turns.find(t=>t>lvl),top=Math.max(...c.soft.map(Math.abs))||1,soft=c.soft.map(x=>x/top*1.3),most=1.3,v=soft[(lvl-1)*2],who=l=>{const p=c.parts.find(p=>l>=1+p[1]/2&&l<=1+p[2]/2);return p?p[0]?'Strong':'Careful':''},now=who(lvl),word=now||who(t)||who(t-1),svg=CURVE.light({...c,soft,turns:[]},W-68,h).replaceAll('#6fd08c','#26b3a3').replaceAll('#ff7b6b','#cf4332').replaceAll('#8b9197','#6b5e42'),at=window.CV_AT||CV0;
-  return!t?'':box(at[0],at[1],`<div class="cvg">${svg}</div>${MOVE}<i class="lv" style="left:${13+(lvl-1)/17*W}px;top:${8+h/2-(h/2-4)*Math.sign(v)*(Math.abs(v)/most)**.8}px"></i><span class="t12"><em class="${word=='Strong'?'up':'dn'}">${word}</em> ${now||!who(t)?'until':'from'} level <b>${t}</b></span>`,'hx cv'+(drag?' drag':''))};
+const fight=(me=103,foe=238,lvl=SAY.level,drag=false)=>{const c=curve(me,foe),W=158,h=38,t=c.turns.find(t=>t>lvl),top=Math.max(...c.soft.map(Math.abs))||1,soft=c.soft.map(x=>x/top*1.3),most=1.3,v=soft[(lvl-1)*2],who=l=>{const p=c.parts.find(p=>l>=1+p[1]/2&&l<=1+p[2]/2);return p?p[0]?'Strong':'Careful':''},all=c.soft.reduce((s,x)=>s+x,0),flat=!c.turns.length,now=who(lvl),word=flat?Math.abs(all)<1?'Even':all>0?'Strong':'Careful':now||who(t)||who(t-1),svg=CURVE.light({...c,soft,turns:[]},W-68,h).replaceAll('#6fd08c','#26b3a3').replaceAll('#ff7b6b','#cf4332').replaceAll('#8b9197','#6b5e42');
+  return!t&&!flat?'':box(...CV0,`<div class="cvg">${svg}</div>${MOVE}<i class="lv" style="left:${13+(lvl-1)/17*W}px;top:${8+h/2-(h/2-4)*Math.sign(v)*(Math.abs(v)/most)**.8}px"></i><span class="t12"><em class="${word=='Strong'?'up':word=='Even'?'':'dn'}">${word}</em> ${flat?'all lane':`${now||!who(t)?'until':'from'} level <b>${t}</b>`}</span>`,'hx cv'+(drag?' drag':''))};
 // Next item or component to recall for, docked flush to the inventory's top brass rail (y=1030) and aligned to League's gold bar below (x=986).
-const buy=([i,need]=SAY.buy.lane)=>box(986,1006,`${item(i)}${need<=0?'<b class="rdy">Ready</b>':`<img class="coin" alt="" src="${RIOT.coin}"><b>${many(need)}</b>`}`,'hx buy1'+(need<=0?' ready':''));
+const buy=([i,need]=SAY.buy.lane,free=false)=>box(986,1006,`${item(i)}${need<=0?'<b class="rdy">Ready</b>':`<b>${many(need)}</b>`}`,'hx buy1'+(need<=0||free?' ready':''));
 // Minions against your usual, subordinate under League's own CS number in your row (x=367..415, y=29..47). Only from 5 away.
 const cs=()=>box(367,50,`${SAY.cs>0?'+':'−'}${many(SAY.cs)}`,'hx cs '+(SAY.cs>0?'up':'dn'));
 // The next two epic monsters, docked flush under League's team kills and KDA (y=37, left of FPS at x>=1485), using pit icons and compact Beaufort timers.
-const timers=(when='lane')=>`<div class="hx due">${(SAY.due[when]||SAY.due.lane).map(([k,n,t])=>`<span class="${t=='up'?'now':''}" title="${n}"><img alt="${n}" src="${RIOT.camp[k]}"><b>${t=='up'?'UP':t}</b></span>`).join('')}</div>`;
+const timers=(when='lane')=>`<div class="hx due${when=='tab'?' free':''}">${(SAY.due[when]||SAY.due.lane).map(([k,n,t])=>`<span class="${t=='up'?'now':''}" title="${n}"><img alt="${n}" src="${RIOT.camp[k]}"><b>${t=='up'?'UP':t}</b></span>`).join('')}</div>`;
 // Gold in items along each row's divider seam (y=row+80, clear of blue trinkets y<=63 and red spells y<=70) and header band (y=331): brass center diamond + metallic bar.
 const lead=(n,y,most)=>{if(!n)return'';const w=Math.max(6,Math.round(Math.abs(n)/most*56)),l=n>0;return box(800,y,`<i class="ln ${l?'us':'them'}" style="${l?'right':'left'}:3px;width:${w}px"></i><i class="mid1"></i><b class="${l?'us':'them'}" style="${l?'right':'left'}:${w+8}px">${short(n)}</b>`,'hx ld')};
 const key=(f,k)=>`<span class="ab1"><img alt="" src="${cdn+F.patch}/img/spell/${f}"><b>${k}</b></span>`;
@@ -61,8 +61,8 @@ const league=(when,up)=>{const jg=when=='jungle',me=jg?254:103,ic=jg?[...'QWER']
  ${when=='fight'?`<div class="feed" style="left:1470px;top:180px">${face(103,34)}${art(H,[935,305,955,324],[50,12,16,16])}${face(238,34)}</div>`:''}</div>
  <div class="hud map1"><img alt="" style="left:1309px;top:907px;width:274px;height:274px;background:#05080a;filter:brightness(.8)" src="${LG}maps/info/map11/2dlevelminimap_base_baron1.png">${art(H,[35,90,345,401],[1290,889])}${jg?CAMPS.map(([x,y,t])=>txt(1309+274*x-25,907+274*y-8,50,t,11,'#fff',{ol:1})).join(''):txt(1480,1080,50,when=='fight'?'0:41':'2m+',11,'#fff',{ol:1})}${[266,jg?103:64,222,412].map((c,i)=>box(1313+71*i,815,face(c,54,'ally')+'<s></s>')).join('')}</div>
  ${when=='fight'?`<div class="call">${face(103,48)}<b>Enemy slain</b>${face(238,48)}</div>`:''}`};
-// Which marks each moment has. The curve sits at the top left below the target frame (and can be dragged anywhere with Tab); it leaves after its last turn, or at 14:00.
-const marks=when=>`<div class="hud low1">${buy(SAY.buy[when]||SAY.buy.lane)}</div><div class="hud top1">${timers(when)}${when=='jungle'?fight(254,64):when=='fight'?'':fight(103,238,SAY.level,when=='tab')}</div>`;
+// Which marks each moment has. The curve sits at the top left below the target frame (like every mark, it can be dragged anywhere with Tab); it leaves after its last turn, or at 14:00.
+const marks=when=>`<div class="hud low1">${buy(SAY.buy[when]||SAY.buy.lane,when=='tab')}</div><div class="hud top1">${timers(when)}${when=='jungle'?fight(254,64):when=='fight'?'':fight(103,238,SAY.level,when=='tab')}</div>`;
 const over=(when,ground='')=>when=='load'?`<div class="ls1" style="background-image:url(${LG}ux/loadingscreen/srbackground.png)"><div class="ls2">${US.map((x,i)=>load(x,i,14)).join('')}<p class="tip0">Wards placed in the river help you see the enemy jungler coming.</p>${THEM.map((x,i)=>load(x,i,736,i==2)).join('')}</div></div>`
 :`<div class="rift ${ground}"><i style="background-image:url(${LG}maps/info/map11/grasstint.png)"></i></div>${when=='tab'?board():''}${league(when,when=='up')}${marks(when)}`;
 return over};
@@ -83,8 +83,9 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 
 /* hexlite: indistinguishable from League's own Hextech HUD (Beaufort numerals & titles, Spiegel labels, dark teal-obsidian surfaces, 1px antique-brass rims, square icon sockets). */
 .hud .hx,.hud .hx b,.lcard .say{font-variant-numeric:tabular-nums;color:#f0e6d2;text-shadow:1px 1px 1px #000,0 0 3px #000d}
-.hud .cv{width:184px;height:75px;background:linear-gradient(180deg,#0b1b1ee8,#061114f2);border:1.5px solid #5b4a28;border-radius:2px;box-shadow:0 0 0 1px #01080ae0,inset 0 1px 0 #c8aa6e22,0 3px 8px #0009;pointer-events:auto;cursor:grab;user-select:none}
-.hud .cv:active{cursor:grabbing}
+.hud .cv{width:184px;height:75px;background:linear-gradient(180deg,#0b1b1ee8,#061114f2);border:1.5px solid #5b4a28;border-radius:2px;box-shadow:0 0 0 1px #01080ae0,inset 0 1px 0 #c8aa6e22,0 3px 8px #0009;}
+.hud .hx{pointer-events:auto;cursor:grab;user-select:none;touch-action:none}.hud .cv{translate:var(--cv,0 0)}.hud .buy1{translate:var(--buy1,0 0)}.hud .cs{translate:var(--cs,0 0)}.hud .ld{translate:var(--ld,0 0)}.hud .due{translate:var(--due,0 0)}.hud .due.free{border-color:#c8aa6e}
+.hud .hx:active{cursor:grabbing}
 .hud .cv .mv{right:5px;top:5px;opacity:0;transition:opacity .12s}
 .hud .cv.drag,.hud .cv:hover{border-color:#c8aa6e;box-shadow:0 0 0 1px #01080ae0,inset 0 0 8px #c8aa6e26,0 3px 8px #000a}
 .hud .cv.drag .mv,.hud .cv:hover .mv{opacity:.85}
@@ -93,7 +94,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 .hud .t12{left:0;right:0;bottom:7px;font:600 max(14.5px,13.5px/var(--u))/1.1 Spiegel,sans-serif;color:#e6dec8;text-align:center;letter-spacing:.15px}.hud .t12 *{position:static}.hud .t12 em{font-style:normal}.hud .t12 .up{color:#78dbd0}.hud .t12 .dn{color:#e68576}.hud .t12 b{font-family:Beaufort;color:#f0e6d2}
 .hud .buy1{height:31px;padding:0 10px 0 5px;background:linear-gradient(180deg,#0b1b1ef0,#061114f5);border:1.5px solid #5b4a28;border-radius:2px 2px 0 0;box-shadow:0 0 0 1px #01080ae0,inset 0 1px 0 #c8aa6e22;display:flex;align-items:center;gap:6px}
 .hud .buy1.ready{border-color:#c8aa6e;background:linear-gradient(180deg,#152523f2,#081517f5);box-shadow:0 0 0 1px #01080ae0,inset 0 0 8px #c8aa6e30}
-.hud .buy1 *{position:static}.hud .buy1>img:first-child{width:21px;height:21px;border-radius:0;border:1px solid #5b4a28;box-shadow:0 0 2px #000}.hud .buy1 .coin{width:14px;height:14px;margin-right:-2px}.hud .buy1 b{font:400 max(16.5px,14.5px/var(--u))/1 Beaufort,serif;color:#f0d878;letter-spacing:.3px}.hud .buy1 .rdy{color:#f0e6d2;font-size:max(15px,13.5px/var(--u));letter-spacing:.5px;text-transform:uppercase}
+.hud .buy1 *{position:static}.hud .buy1>img:first-child{width:21px;height:21px;border-radius:0;border:1px solid #5b4a28;box-shadow:0 0 2px #000}.hud .buy1 b{font:400 max(16.5px,14.5px/var(--u))/1 Beaufort,serif;color:#fff;letter-spacing:.3px}.hud .buy1 .rdy{color:#f0e6d2;font-size:max(15px,13.5px/var(--u));letter-spacing:.5px;text-transform:uppercase}
 .hud .cs{font:400 max(14.5px,13px/var(--u))/1.05 Beaufort,serif;width:48px;text-align:center}.hud .cs.up{color:#68ccb4}.hud .cs.dn{color:#df6c5a}
 .hud .ld{width:0;height:0}.hud .ld .ln{height:2.5px;top:-1px;box-shadow:0 0 0 1px #02080acc}.hud .ld .ln.us{background:linear-gradient(270deg,#2c7cc0,#5db0f5)}.hud .ld .ln.them{background:linear-gradient(90deg,#b82e20,#ec5b49)}
 .hud .ld .mid1{left:-3px;top:-3px;width:6px;height:6px;background:#8c6f39;border:1px solid #040a0c;transform:rotate(45deg)}.hud .ld b{top:-7.5px;font:400 max(14px,12.5px/var(--u))/1 Beaufort,serif}.hud .ld b.us{color:#8cc4f7}.hud .ld b.them{color:#f28879}
@@ -110,9 +111,10 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 .hud .due img{width:18px;height:18px;filter:drop-shadow(0 1px 1px #000)}.hud .due b{font:400 15px/1 Beaufort,serif;color:#c8c3b5;letter-spacing:.3px}
 .hud .due .now img{filter:drop-shadow(0 0 3px #f0d87866) brightness(1.1)}.hud .due .now b{color:#f0d878}
 </style>`);
-(()=>{let d=null;
-addEventListener('pointerdown',e=>{const el=e.target.closest('.hud .cv');if(!el||e.button)return;const hud=el.parentElement,r=hud.getBoundingClientRect(),u=r.width/1600||.9;const g=hud.closest('.game'),l=parseFloat(el.style.left),t=parseFloat(el.style.top);d={el,u,x0:e.clientX,y0:e.clientY,l0:isNaN(l)?CV0[0]:l,t0:isNaN(t)?CV0[1]:t,minX:1600-g.clientWidth/u,maxY:g.clientHeight/u-CV_H};el.setPointerCapture(e.pointerId);e.preventDefault()});
-addEventListener('pointermove',e=>{if(!d)return;const x=Math.round(Math.max(d.minX,Math.min(1600-CV_W,d.l0+(e.clientX-d.x0)/d.u))),y=Math.round(Math.max(0,Math.min(d.maxY,d.t0+(e.clientY-d.y0)/d.u)));d.el.style.left=x+'px';d.el.style.top=y+'px';window.CV_AT=[x,y]});
+// Where a mark was dragged to is a variable on the page, so it stays there on every screen. The gold leads move together.
+(()=>{let d=null;const root=document.documentElement.style,mark=e=>{const el=e.target.closest?.('.hud .hx');return el&&{el,k:'--'+['cv','buy1','cs','ld','due'].find(c=>el.classList.contains(c))}},cl=(v,a,b)=>Math.max(a,Math.min(Math.max(a,b),v));
+addEventListener('pointerdown',e=>{const m=mark(e);if(!m||e.button)return;const r=m.el.getBoundingClientRect(),g=m.el.closest('.game').getBoundingClientRect(),[x,y]=(root.getPropertyValue(m.k)||'0 0').split(' ').map(parseFloat);d={...m,x,y,x0:e.clientX,y0:e.clientY,u:m.el.closest('.hud').getBoundingClientRect().width/1600||.9,r,g};e.preventDefault()});
+addEventListener('pointermove',e=>{if(!d)return;const dx=cl(e.clientX-d.x0,d.g.left-d.r.left,d.g.right-d.r.right),dy=cl(e.clientY-d.y0,d.g.top-d.r.top,d.g.bottom-d.r.bottom);root.setProperty(d.k,`${d.x+dx/d.u}px ${d.y+dy/d.u}px`)});
 addEventListener('pointerup',()=>{d=null});
-const reset=e=>{const el=e.target.closest('.hud .cv');if(!el)return;e.preventDefault();window.CV_AT=null;for(const c of document.querySelectorAll('.hud .cv')){c.style.left=CV0[0]+'px';c.style.top=CV0[1]+'px'}};
+const reset=e=>{const m=mark(e);if(!m)return;e.preventDefault();root.removeProperty(m.k)};
 addEventListener('dblclick',reset);addEventListener('contextmenu',reset)})();

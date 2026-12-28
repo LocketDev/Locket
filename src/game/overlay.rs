@@ -146,6 +146,13 @@ fn usual(games: &[history::Game], champion: i64, lane: &str) -> Option<f64> {
     of(true).or_else(|| of(false))
 }
 
+/// Where the player dragged the marks to, by `Piece::key`. Before there was one file for all of them the curve had its own.
+fn spots(home: &Path) -> HashMap<u8, (f32, f32)> {
+    let read = |name: &str| std::fs::read_to_string(home.join(name)).ok();
+    read(SPOTS).map_or_else(|| read("graph-pos.json").and_then(|t| serde_json::from_str(&t).ok()).map(|p| HashMap::from([(20, p)])), |t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+const SPOTS: &str = "marks-pos.json";
+
 fn fonts() -> Fonts { statics::FONTS.map(statics::saved_font) }
 
 fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &Found) {
@@ -155,8 +162,8 @@ fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &F
     let mut windows: HashMap<u8, (Panel, Option<(Piece, (i32, i32))>)> = HashMap::new();
     let (mut lane, mut pace, mut ahead, mut at) = (Lane::of(&plan), Pace::default(), None, 0.0);
     let home = statics::dir();
-    let pos_file = home.join("graph-pos.json");
-    let mut graph_pos: Option<(f32, f32)> = std::fs::read_to_string(&pos_file).ok().and_then(|t| serde_json::from_str(&t).ok());
+    // Where the marks are by themselves is kept after they're gone: two of them leave with the Tab that let them be dragged.
+    let (mut moved, mut usual) = (spots(&home), HashMap::new());
     // Without any saved the ones counted beforehand have to do.
     let lanes = crate::cache::load(&home, "lanes").and_then(|s| Lanes::load(&s.text)).unwrap_or_default();
     let places = std::fs::read_to_string(places_file()).ok().and_then(|t| Places::unpack(&t)).unwrap_or_default();
@@ -195,31 +202,26 @@ fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &F
             }), (left, top))
         });
         pieces.retain(|p| on(p.key, &marks));
-        if let Some(w) = windows.get_mut(&20) {
-            w.0.set_movable(tab && pieces.iter().any(|p| p.key == 20), game);
-            let (moved, reset) = w.0.take_drag();
-            if reset {
-                graph_pos = None;
-                let _ = std::fs::remove_file(&pos_file);
-            } else if let (Some((sx, sy)), Some((l, t, r, b)), Some(p)) = (moved, game, pieces.iter().find(|p| p.key == 20)) {
-                let (mw, mh) = ((r - l - p.w).max(1) as f32, (b - t - p.h).max(1) as f32);
-                let pos = (((sx - l) as f32 / mw).clamp(0.0, 1.0), ((sy - t) as f32 / mh).clamp(0.0, 1.0));
-                graph_pos = Some(pos);
-                let _ = crate::cache::write(&pos_file, &json!(pos).to_string());
-            }
+        if let Some(game) = game { for p in &pieces { usual.insert(p.key, ([p.x, p.y, p.w, p.h], game)); } }
+        for (key, w) in windows.iter_mut().filter(|w| *w.0 >= 20) {
+            w.0.set_movable(tab && pieces.iter().any(|p| p.key == *key), game);
+            let (to, reset) = w.0.take_drag();
+            if reset { moved.remove(key); }
+            else if let (Some((x, y)), Some(&(at, (l, t, r, b)))) = (to, usual.get(key)) { moved.insert(*key, hud::spot(*key, at, (x - l, y - t), (r - l, b - t))); }
+            else { continue }
+            let _ = crate::cache::write(&home.join(SPOTS), &json!(moved).to_string());
+            // It isn't where it was last drawn.
+            if w.1.is_some() { w.1 = Some((Piece { key: *key, x: 0, y: 0, w: 0, h: 0, ops: vec![] }, from)) }
         }
-        if let (Some((fx, fy)), Some((l, t, r, b)), Some(p)) = (graph_pos, game, pieces.iter_mut().find(|p| p.key == 20)) {
-            p.x = ((r - l - p.w).max(0) as f32 * fx).round() as i32;
-            p.y = ((b - t - p.h).max(0) as f32 * fy).round() as i32;
-        }
-        for (key, w) in &mut windows { if !pieces.iter().any(|p| p.key == *key) && w.1.take().is_some() { if *key == 20 { w.0.set_movable(false, None); } w.0.hide() } }
+        if let Some((l, t, r, b)) = game { for p in &mut pieces { if let Some(s) = moved.get(&p.key) { (p.x, p.y) = hud::put(p.key, [p.x, p.y, p.w, p.h], *s, (r - l, b - t)) } } }
+        for (key, w) in &mut windows { if !pieces.iter().any(|p| p.key == *key) && w.1.take().is_some() { w.0.hide() } }
         let mut dragging = false;
         for p in pieces {
             let Some(w) = (match windows.entry(p.key) {
                 std::collections::hash_map::Entry::Occupied(e) => Some(e.into_mut()),
                 std::collections::hash_map::Entry::Vacant(e) => Panel::new().map(|w| e.insert((w, None))),
             }) else { continue };
-            if p.key == 20 {
+            if p.key >= 20 {
                 w.0.set_movable(tab, game);
                 if w.0.dragging() { dragging = true; continue; }
             }
@@ -378,6 +380,21 @@ mod tests {
         assert_eq!(new, "[General]\r\nWidth=1920\r\nWindowMode=2\r\n[HUD]\nGlobalScale=0.0000");
         assert!(Screen::read(&new, "", "", [false; 2]).shows);
         assert_eq!([borderless(&new), borderless("")], [None, None], "nothing to change");
+    }
+
+    #[test]
+    fn dragged_marks_are_there_in_the_next_game() {
+        let d = crate::cache::tests::home("spots");
+        std::fs::create_dir_all(&d).unwrap();
+        assert!(spots(&d).is_empty());
+        std::fs::write(d.join("graph-pos.json"), "[0.0,1.0]").unwrap();
+        assert_eq!(spots(&d), HashMap::from([(20, (0.0, 1.0))]), "a curve moved before the others could be");
+        let all = HashMap::from([(21, (0.25, 0.5)), (22, (-0.125, 0.0))]);
+        crate::cache::write(&d.join(SPOTS), &json!(all).to_string()).unwrap();
+        assert_eq!(spots(&d), all, "and it stays put back once it is");
+        std::fs::write(d.join(SPOTS), "broken").unwrap();
+        assert!(spots(&d).is_empty());
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
