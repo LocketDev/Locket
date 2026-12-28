@@ -114,13 +114,19 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 
 - Write the new page first and remove the old one only after that. With every slot used, write over our page.
 - Never touch the player's own pages. If they fill every slot, say so.
-- If the player changed our page, an automatic import for the same champion and lane keeps their version. "Import again" replaces it.
+- If the player changed our page, an automatic import for the same champion and lane keeps their version, also when it was changed while hexlite wasn't open. "Import again" replaces it.
 - "Imported" only once League itself lists the page as selected and valid. A page it won't delete gets another name first, which is a bug of League's.
 - League takes 64 KB of item sets. If the player's own leave little room, the build you play goes in and the others stay out.
 - A failed import is retried until it's in. A refresh never resets spells the player picked after the import. Flash keeps its key.
 - Say what worked and what didn't: "Items and spells imported. Couldn't import runes: …". When all went well that's a hexagon that closes and "Imported", with the rest on hover.
 - No Undo: the player's own pages are never changed, so going back is one click in the client.
 - Every build the window offers goes into League, not only the chosen one: a rune page for each while there's room, and an item set for each that buys something else. The chosen one stays selected. The last champion's are removed. In ARAM there is one build.
+- **What you do in League's rune menu counts here too,** in ranked and draft, once your build is in:
+  - Select another of our pages, and the window, the item set and the plan for the game follow. It's remembered as if you'd chosen it here.
+  - Change runes on one, and that's **your own build** for this champion and lane: its card stands last, under its name or "Yours", and the next game starts with it. The build it was made from gets a page again. There's one for each champion and lane; once it has a name, runes changed on another page don't replace it.
+  - Rename one, and the build has that name. Without "Hexlite" in it, it's your page: hexlite selects it and never writes to it.
+  - Delete one, and it stays away for this champ select. Your own build is deleted here as well.
+  - Select a page you made yourself, and it stays selected: the window shows its name and runes beside the items of the build.
 - The item set has Blitz's five blocks and titles: "Starting Items", "Core Build Order" (the first three items, each after what it's made of), "Core Final Build" (six), "Situational items that are also good" and "Boots Options".
 
 ### F3. Trust labels

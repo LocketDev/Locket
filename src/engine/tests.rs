@@ -18,6 +18,7 @@ mod flow;
 mod import;
 mod ready;
 mod swiftplay;
+mod sync;
 
 /// An OP.GG on this PC: `answer` gets the number of the request, from 0, and gives status, extra header and text.
 fn fake(answer: impl Fn(usize) -> (u16, &'static str, String) + Send + 'static) -> (String, Arc<AtomicUsize>) {

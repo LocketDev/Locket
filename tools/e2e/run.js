@@ -27,9 +27,31 @@ const act=async()=>{
   await step('lobby');await step('select');await step('hover?c=266');await step('turn?for=lock');await sleep(2500);await press(60,375);await press(200,375);a=await acts();check('asked and answered: locked in',a.length==3&&String(a[2])=='pick,266,true',a);
   const s=await until(s=>s.pages.some(p=>p.name=='Hexlite: Aatrox Top'));check('and the build goes in as if you had done it in League',s.pages.some(p=>p.name=='Hexlite: Aatrox Top'),s.pages);stop();
 };
+// What the player does in League's own rune menu, followed by the real app.
+const menu=async()=>{
+  stop();await until(s=>!s.clients);
+  const read=f=>{try{return JSON.parse(fs.readFileSync('data/hexlite/'+f))}catch{return{}}},want=async f=>{for(let i=0;i<30&&!f();i++)await sleep(200);return f()};
+  for(const f of ['yours.json','chosen.json','page.json'])fs.rmSync('data/hexlite/'+f,{force:true});
+  fs.writeFileSync('data/hexlite/settings.json','{"runes":true,"items":true,"spells":false,"popup":false}');
+  await step('room');await step('lobby');for(const p of mine(await step('state')))await step('drop?id='+p.id);start();await until(s=>s.clients==1);
+  const pick=async()=>{await step('select');await step('hover?c=266');await step('lock');await step('foe?c=122');await until(s=>mine(s).length==2,12000);await sleep(700);return mine(await step('state'))};
+  let [a,b]=await pick();const usual=String(a.selectedPerkIds);
+  await step('use?id='+b.id);check('another build selected in League is remembered',await want(()=>read('chosen.json')['266-top']&&read('page.json').title==b.name),read('chosen.json'));
+  let s=await step('state');check('and its page is left as it was',mine(s).length==2&&mine(s).find(p=>p.current)?.id==b.id,s.pages);
+  await step('use?id='+a.id);await want(()=>!read('chosen.json')['266-top']);await step('drop?id='+b.id);await sleep(600);
+  await step('tune?id='+a.id+'&at=1&to=9101');check('runes changed in League are your own build',await want(()=>read('yours.json')['266-top']?.runes?.[1]==9101&&read('chosen.json')['266-top']===true),read('yours.json'));
+  await step('name?id='+a.id+'&to=Hexlite:%20Zed%20killer');check('a name given in League is its name',await want(()=>read('yours.json')['266-top']?.name=='Zed killer'),read('yours.json'));
+  // The next game has it again, under its name.
+  await step('lobby');for(const p of mine(await step('state')))await step('drop?id='+p.id);[a]=await pick();
+  check('it is back in the next game',a&&a.name=='Hexlite: Zed killer'&&a.selectedPerkIds[1]==9101&&a.current,a);
+  s=await step('state');check('and the usual build stands beside it',mine(s).some(p=>String(p.selectedPerkIds)==usual),s.pages);
+  await step('drop?id='+a.id);check('deleted in League, deleted here',await want(()=>!read('yours.json')['266-top']&&!read('chosen.json')['266-top']),read('yours.json'));
+  await step('lobby');stop();
+};
 t.run(async()=>{
-  // ONLY=act skips the rest.
+  // ONLY=act or ONLY=menu skips the rest.
   if(process.env.ONLY=='act')return act();
+  if(process.env.ONLY=='menu')return menu();
   // SIZE=640,720 opens the window that large.
   if(process.env.SIZE)fs.writeFileSync('data/hexlite/window.json',`[${process.env.SIZE}]`);
   fs.writeFileSync('data/hexlite/settings.json','{"show":true}');if(fast)clock=await t.clock();start();
@@ -52,7 +74,7 @@ t.run(async()=>{
   check('flash stays on D',s.spells[0]==4,s.spells);
   await mark('import');
   await step('foe?c=122');s=await until(s=>{const x=s.sets.itemSets.find(x=>x.title=='Hexlite: Aatrox Top');return x&&flat(x).some(id=>!before.includes(id))},12000);
-  s=await until(s=>mine(s).length==2&&s.log.at(-1)=='PUT /lol-perks/v1/currentpage',4000);
+  s=await until(s=>mine(s).length==2&&mine(s)[0].current,4000);await sleep(800);s=await step('state');
   {const [a,b]=mine(s);
    check('the enemy laner adds items to the set, runes untouched',s.sets.itemSets.some(x=>x.title=='Hexlite: Aatrox Top'&&flat(x).some(id=>!before.includes(id)))&&a.name=='Hexlite: Aatrox Top'&&a.current&&String(a.selectedPerkIds)==runes0,{sets:s.sets,log:s.log});
    check('another build of the champion stands beside it',b&&b.name.startsWith('Hexlite: Aatrox ')&&b.selectedPerkIds.length==9&&String(b.selectedPerkIds)!=runes0&&!b.current&&s.pages.some(p=>p.id==1),s.pages)}
@@ -138,5 +160,5 @@ t.run(async()=>{
    await tray(true);await step('found?said=Declined');await sleep(4500);s=await step('state');check('F: declined stays declined',!took(s),s.log);
    await step('lobby');await step('found');await sleep(1000);s=await step('state');check('F: the player has a moment to answer',!took(s),s.log);
    s=await until(took,5000);check('F: then it is accepted, once',took(s)==1,s.log)}
-  await act();
+  await menu();await act();
 });
