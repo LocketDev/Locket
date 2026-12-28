@@ -135,7 +135,7 @@ fn mids(home: &std::path::Path, url: &str) -> Arc<Engine> {
 fn at_mid(champion: i64) -> Pick { Pick { position: "mid".into(), ..pick(champion) } }
 fn advice(e: &Engine) -> Arc<Advice> { settled(e).advice }
 
-const TITLE: &str = "Hexlite: Champ 266 Top";
+const TITLE: &str = "Locket: Champ 266 Top";
 const AATROX_RUNES: [i64; 9] = [8010, 9111, 9105, 8299, 8453, 8473, 5008, 5008, 5001];
 
 fn until(what: &str, ok: impl Fn() -> bool) {

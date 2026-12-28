@@ -161,19 +161,19 @@ pub mod tests {
     }
 
     /// Made by tools/release.js's own code with a key that was thrown away.
-    pub const PEM: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAr4cSbKSkaZFi4pqrloD0axkurD2mM808n+DrtUOjGMw=\n-----END PUBLIC KEY-----";
-    pub const SUMS: &str = "aa7f850453441732d6198e485d46f2f2d4dfdbe9804663fb76a8fa368ebb97d0  hexlite.exe\n";
-    pub const SIG: &str = "eXcaSkr35Zy4AYFz9pLz2v+THNw0hre+F6kt1IC89L+UAbaeRmiLniJeeCnMraoFHAKdf8/HEbS8IYT4aJKpAw==";
+    pub const PEM: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAedt++FO0vz9QMMgjJVVtGqSGr5Z5qDfg/NvG+wcFS6s=\n-----END PUBLIC KEY-----";
+    pub const SUMS: &str = "aa7f850453441732d6198e485d46f2f2d4dfdbe9804663fb76a8fa368ebb97d0  locket.exe\n";
+    pub const SIG: &str = "t49J8jpfZjq3bV3QvLHPJc5Aifs7S3VqubSJ9AaZqtQbcUOTWJGsC9DWZSg6e6ABkUgAAe/VFwiOLAI1fbJ/AA==";
 
     pub fn theirs(name: &str, bytes: &[u8], sums: &str, sig: &str) -> bool { check(PEM, name, bytes, sums, sig) }
 
     #[test]
     fn only_the_file_that_was_signed_is_ours() {
         let f = |name, bytes: &[u8], sums, sig| check(PEM, name, bytes, sums, sig);
-        assert!(f("hexlite.exe", b"MZ a program", SUMS, SIG));
-        assert!(!f("hexlite.exe", b"MZ another", SUMS, SIG) && !f("other.exe", b"MZ a program", SUMS, SIG));
-        assert!(!f("hexlite.exe", b"MZ a program", SUMS.trim(), SIG) &&!f("hexlite.exe", b"MZ a program", SUMS, "") && !f("hexlite.exe", b"MZ a program", SUMS, "<html>"));
-        assert!(!ours("hexlite.exe", b"MZ a program", SUMS, SIG), "signed, but not with our key");
+        assert!(f("locket.exe", b"MZ a program", SUMS, SIG));
+        assert!(!f("locket.exe", b"MZ another", SUMS, SIG) && !f("other.exe", b"MZ a program", SUMS, SIG));
+        assert!(!f("locket.exe", b"MZ a program", SUMS.trim(), SIG) &&!f("locket.exe", b"MZ a program", SUMS, "") && !f("locket.exe", b"MZ a program", SUMS, "<html>"));
+        assert!(!ours("locket.exe", b"MZ a program", SUMS, SIG), "signed, but not with our key");
         let key = decode(KEY.lines().nth(1).unwrap()).unwrap();
         assert!(key.len() == 44 && unsqueeze(key[12..].try_into().unwrap()).is_some(), "the key we ship is a key");
     }

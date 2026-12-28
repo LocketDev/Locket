@@ -18,11 +18,11 @@ public class Hidden {
   [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
   [DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr h, int mask, int flags);
   public static int Run(string line, string dir) {
-    if (CreateDesktopW("hexlite-test", IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero) == IntPtr.Zero) return 90;
+    if (CreateDesktopW("locket-test", IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero) == IntPtr.Zero) return 90;
     var job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero); var limits = new byte[IntPtr.Size == 8 ? 144 : 112];
     BitConverter.GetBytes(0x2000).CopyTo(limits, 16); // End with the job.
     if (!SetInformationJobObject(job, 9, limits, limits.Length)) return 91;
-    var s = new Start { desktop = "winsta0\\hexlite-test", flags = 0x100, stdin = GetStdHandle(-10), stdout = GetStdHandle(-11), stderr = GetStdHandle(-12) };
+    var s = new Start { desktop = "winsta0\\locket-test", flags = 0x100, stdin = GetStdHandle(-10), stdout = GetStdHandle(-11), stderr = GetStdHandle(-12) };
     s.cb = Marshal.SizeOf(s); foreach (var h in new[] { s.stdin, s.stdout, s.stderr }) SetHandleInformation(h, 1, 1);
     Info i; if (!CreateProcessW(null, new System.Text.StringBuilder(line), IntPtr.Zero, IntPtr.Zero, true, 0x08000004, IntPtr.Zero, dir, ref s, out i)) return 92;
     if (!AssignProcessToJobObject(job, i.process)) { TerminateJobObject(job, 1); return 93; }

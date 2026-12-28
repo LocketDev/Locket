@@ -1,15 +1,15 @@
-// Packs the installer and really installs, updates and uninstalls with it, silently and as "hexlite-test", so the
-// player's own hexlite, its settings and its startup entry are never touched. About 20 s.
-//   node tools/installer-test.js target/debug/installer.exe                                with a stand-in for hexlite
-//   node tools/installer-test.js target/release/installer.exe target/release/hexlite.exe  with the real one, in the tray, which has to quit when asked
+// Packs the installer and really installs, updates and uninstalls with it, silently and as "locket-test", so the
+// player's own Locket, its settings and its startup entry are never touched. About 20 s.
+//   node tools/installer-test.js target/debug/installer.exe                                with a stand-in for Locket
+//   node tools/installer-test.js target/release/installer.exe target/release/locket.exe  with the real one, in the tray, which has to quit when asked
 // The real one also takes what's ours out of a fake League. Add --open and it has its window up as well, and updates as the app does. Do that on the hidden desktop:
-//   powershell -File tools/e2e/hidden.ps1 node tools/installer-test.js <installer> <hexlite> --open
+//   powershell -File tools/e2e/hidden.ps1 node tools/installer-test.js <installer> <locket> --open
 const fs = require('fs'), os = require('os'), path = require('path'), https = require('https'), { spawn, spawnSync, execFile, execFileSync } = require('child_process');
 const [stub, real, mode] = process.argv.slice(2).map((a, i) => i < 2 ? path.resolve(a) : a);
 if (!stub) { console.error('name the installer'); process.exit(1) }
 process.chdir(path.join(__dirname, '..'));
-const APP = 'hexlite-test', out = path.resolve('target/x/installer'), dir = path.join(out, 'a folder'), home = path.join(out, 'home'), data = path.join(home, APP);
-const env = { ...process.env, HEXLITE_TEST: '1', LOCALAPPDATA: home, HEXLITE_LEAGUE_DIR: path.join(out, 'League') };
+const APP = 'locket-test', out = path.resolve('target/x/installer'), dir = path.join(out, 'a folder'), home = path.join(out, 'home'), data = path.join(home, APP);
+const env = { ...process.env, LOCKET_TEST: '1', LOCALAPPDATA: home, LOCKET_LEAGUE_DIR: path.join(out, 'League') };
 
 const LIST = `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${APP}`, RUN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', APPS = `HKCU\\Software\\${APP}`;
 const reg = (...a) => spawnSync('reg', a, { encoding: 'utf8' });
@@ -21,7 +21,7 @@ let bad = 0;
 const check = (name, ok, got) => { console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : JSON.stringify(got) ?? ''); if (!ok) bad++ };
 
 const payload = real || path.join(process.env.SystemRoot, 'System32/whoami.exe');
-const pack = (v, to = path.join(out, v, 'hexlite.exe')) => new Promise((ok, no) => execFile('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tools/pack.ps1', stub, payload, v, to], (e, said, err) => e ? no(Error(said + err)) : ok(to)));
+const pack = (v, to = path.join(out, v, 'locket.exe')) => new Promise((ok, no) => execFile('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tools/pack.ps1', stub, payload, v, to], (e, said, err) => e ? no(Error(said + err)) : ok(to)));
 const run = (exe, to, ...more) => spawnSync(exe, ['/S', ...more, ...(to ? [`/D=${to}`] : [])], { env, timeout: 60000 }).status;
 // The uninstaller goes on from a copy in Temp, so its end is when its entry is gone.
 const remove = async from => { spawnSync(path.join(from, 'Uninstall.exe'), ['/S'], { env }); return until(() => reg('query', LIST).status != 0 && !fs.existsSync(path.join(from, 'Uninstall.exe'))) };
@@ -36,13 +36,13 @@ const league = async () => {
   await until(() => fs.existsSync(at));
   const [, , port, pass] = fs.readFileSync(at, 'utf8').split(':');
   const ask = (method, url, body) => new Promise((ok, no) => https.request({ host: '127.0.0.1', port, path: url, method, rejectUnauthorized: false, auth: `riot:${pass}` }, r => { let b = ''; r.on('data', d => b += d).on('end', () => ok(b && JSON.parse(b))) }).on('error', no).end(body && JSON.stringify(body)));
-  await ask('POST', '/lol-perks/v1/pages', { name: 'Hexlite: Ahri Mid', selectedPerkIds: [] });
-  await ask('PUT', '/lol-item-sets/v1/item-sets/42/sets', { itemSets: [{ title: 'My own set' }, { title: 'Hexlite: Ahri Mid' }] });
+  await ask('POST', '/lol-perks/v1/pages', { name: 'Locket: Ahri Mid', selectedPerkIds: [] });
+  await ask('PUT', '/lol-item-sets/v1/item-sets/42/sets', { itemSets: [{ title: 'My own set' }, { title: 'Locket: Ahri Mid' }] });
   return { p, holds: async () => { const s = await ask('GET', '/_do/state'); return [...s.pages.map(p => p.name), ...s.sets.itemSets.map(s => s.title)].join() } };
 };
 
 const signal = `Local\\${APP}-quit`;
-/** hexlite, or something that waits for the same event. Comes back once it's there. */
+/** Locket, or something that waits for the same event. Comes back once it's there. */
 const start = async (exe, how = '--tray') => {
   const p = real ? spawn(exe, [how], { env, stdio: 'ignore' })
     : spawn('powershell', ['-NoProfile', '-Command', `$e=New-Object Threading.EventWaitHandle($false,'ManualReset','${signal}');[void]$e.WaitOne(60000)`], { stdio: 'ignore' });
@@ -54,7 +54,7 @@ const start = async (exe, how = '--tray') => {
 const clean = () => { for (const k of [LIST, APPS]) reg('delete', k, '/f'); reg('delete', RUN, '/v', APP, '/f'); fs.rmSync(shortcut, { force: true }); fs.rmSync(out, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) };
 (async () => {
   clean(); fs.mkdirSync(home, { recursive: true });
-  const [now, old] = await Promise.all([pack('0.10.0'), pack('0.9.0')]), exe = path.join(dir, 'hexlite.exe'), running = [];
+  const [now, old] = await Promise.all([pack('0.10.0'), pack('0.9.0')]), exe = path.join(dir, 'locket.exe'), running = [];
   console.log(`installer ${fs.statSync(now).size} bytes, from ${fs.statSync(payload).size}`);
   try {
     let code = run(now, dir);
@@ -66,7 +66,7 @@ const clean = () => { for (const k of [LIST, APPS]) reg('delete', k, '/f'); reg(
     reg('add', RUN, '/v', APP, '/d', 'kept', '/f');
     let app = await start(exe); running.push(app);
     code = run(now);
-    check('an update closes hexlite and lands in the same folder', code === 0 && await until(() => app.gone, 3000) && value(APPS, 'InstallDir') == dir && !fs.existsSync(path.join(dir, 'hexlite.new')), [code, app.gone, value(APPS, 'InstallDir')]);
+    check('an update closes Locket and lands in the same folder', code === 0 && await until(() => app.gone, 3000) && value(APPS, 'InstallDir') == dir && !fs.existsSync(path.join(dir, 'locket.new')), [code, app.gone, value(APPS, 'InstallDir')]);
     check('and keeps starting with Windows', value(RUN, APP) == `"${exe}" --tray`, value(RUN, APP));
 
     code = run(old);
@@ -82,21 +82,21 @@ const clean = () => { for (const k of [LIST, APPS]) reg('delete', k, '/f'); reg(
       await sleep(1500);
       code = run(now, '', '/OPEN');
       await until(() => app.gone, 3000); // Node only hears of it now.
-      const pid = () => +/"hexlite\.exe","(\d+)"/.exec(spawnSync('powershell', ['-NoProfile', '-Command', `Get-Process hexlite -ErrorAction SilentlyContinue | ? Path -eq '${exe}' | % { '"hexlite.exe","' + $_.Id + '"' }`], { encoding: 'utf8' }).stdout)?.[1];
+      const pid = () => +/"locket\.exe","(\d+)"/.exec(spawnSync('powershell', ['-NoProfile', '-Command', `Get-Process locket -ErrorAction SilentlyContinue | ? Path -eq '${exe}' | % { '"locket.exe","' + $_.Id + '"' }`], { encoding: 'utf8' }).stdout)?.[1];
       const again = pid();
       check('an update from the app closes it and opens the new one', code === 0 && app.gone && again && again != app.pid, [code, app.gone, again]);
       if (again) { app = { get gone() { try { process.kill(again, 0); return false } catch { return true } }, kill: () => process.kill(again) }; running.push(app) }
     } else { app = await start(exe); running.push(app) }
     const lol = real && await league(); if (lol) running.push(lol.p);
-    if (lol) check('League has something of ours', await lol.holds() == 'My own page,Hexlite: Ahri Mid,My own set,Hexlite: Ahri Mid', await lol.holds());
+    if (lol) check('League has something of ours', await lol.holds() == 'My own page,Locket: Ahri Mid,My own set,Locket: Ahri Mid', await lol.holds());
     if (mode) await sleep(2000); // Its window is up by then.
-    check('uninstalling closes hexlite and takes everything back', await remove(dir) && await until(() => app.gone && !fs.existsSync(dir), 3000) && !value(RUN, APP) && !fs.existsSync(shortcut) && reg('query', APPS).status != 0, [app.gone, fs.existsSync(dir), value(RUN, APP)]);
+    check('uninstalling closes Locket and takes everything back', await remove(dir) && await until(() => app.gone && !fs.existsSync(dir), 3000) && !value(RUN, APP) && !fs.existsSync(shortcut) && reg('query', APPS).status != 0, [app.gone, fs.existsSync(dir), value(RUN, APP)]);
     if (lol) { check("and takes ours, and only ours, out of League", await lol.holds() == 'My own page,My own set', await lol.holds()); lol.p.kill() }
 
     // The usual folder is also where the settings are.
     fs.rmSync(data, { recursive: true, force: true }); fs.mkdirSync(data, { recursive: true }); fs.writeFileSync(path.join(data, 'settings.txt'), 'mine');
     code = run(now);
-    check('installs beside the settings', code === 0 && fs.existsSync(path.join(data, 'hexlite.exe')), code);
+    check('installs beside the settings', code === 0 && fs.existsSync(path.join(data, 'locket.exe')), code);
     await remove(data);
     check('uninstalling leaves the settings, and only those', await until(() => fs.existsSync(data) && fs.readdirSync(data).join() == 'settings.txt', 3000), fs.existsSync(data) && fs.readdirSync(data));
     check('no copy of the uninstaller stays behind', await until(() => !copies().length, 8000), copies());

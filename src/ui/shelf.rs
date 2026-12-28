@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// Changes when the file does.
-const START: &[u8] = b"hexlite icons 1\n";
+const START: &[u8] = b"locket icons 1\n";
 /// About 300 icons. What wasn't on screen this time goes first.
 const MOST: usize = 3 << 20;
 

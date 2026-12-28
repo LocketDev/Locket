@@ -3,10 +3,10 @@
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
 use windows_sys::Win32::System::Threading::*;
 
-/// Run by tools/e2e: a hexlite of its own on a hidden desktop, which leaves the player's alone.
-pub fn test() -> bool { std::env::var_os("HEXLITE_TEST").is_some() }
-/// What Windows knows the one running hexlite by.
-pub fn id() -> &'static str { if test() { "hexlite-test" } else { "hexlite" } }
+/// Run by tools/e2e: a Locket of its own on a hidden desktop, which leaves the player's alone.
+pub fn test() -> bool { std::env::var_os("LOCKET_TEST").is_some() }
+/// What Windows knows the one running Locket by.
+pub fn id() -> &'static str { if test() { "locket-test" } else { "locket" } }
 
 fn name() -> Vec<u16> { wide(&format!("Local\\{}-show", id())) }
 
@@ -30,7 +30,7 @@ impl ShowSignal {
         }
     }
     pub fn set(&self) { unsafe { SetEvent(self.0); } }
-    /// Until the window is wanted, or the installer wants hexlite gone: then false.
+    /// Until the window is wanted, or the installer wants Locket gone: then false.
     pub fn wait(&self) -> bool {
         let quit = quit_event();
         // SAFETY: without the second event only the first is waited for.
@@ -38,7 +38,7 @@ impl ShowSignal {
     }
 }
 
-/// The installer sets this to have hexlite quit, and sees by it whether one runs, so every hexlite keeps
+/// The installer sets this to have Locket quit, and sees by it whether one runs, so every Locket keeps
 /// it open for as long as it lives. Once set it stays set: the window and the tray may be changing places.
 fn quit_event() -> HANDLE {
     let name = wide(&format!("Local\\{}-quit", id()));
@@ -46,7 +46,7 @@ fn quit_event() -> HANDLE {
     unsafe { CreateEventW(std::ptr::null(), 1, 0, name.as_ptr()) }
 }
 
-/// Run this when the installer asks hexlite to quit.
+/// Run this when the installer asks Locket to quit.
 pub fn on_quit(f: impl FnOnce() + Send + 'static) {
     let quit = quit_event() as usize;
     // SAFETY: an event handle may be used from any thread, and this one is never closed.
@@ -120,13 +120,13 @@ const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
 /// Whether Windows starts this exe, and not one that has since moved.
-pub fn starts_with_windows() -> bool { command().is_some_and(|c| started(RUN, "hexlite").as_deref() == Some(c.as_str())) }
+pub fn starts_with_windows() -> bool { command().is_some_and(|c| started(RUN, "locket").as_deref() == Some(c.as_str())) }
 
 /// Start in the tray when the user logs in, or no longer.
-pub fn start_with_windows(on: bool) -> bool { let c = command(); if on { c.is_some_and(|c| start(RUN, "hexlite", Some(&c))) } else { start(RUN, "hexlite", None) } }
+pub fn start_with_windows(on: bool) -> bool { let c = command(); if on { c.is_some_and(|c| start(RUN, "locket", Some(&c))) } else { start(RUN, "locket", None) } }
 
 /// After an update the new file is often somewhere else. Windows then starts the one opened last, not the old one.
-pub fn keep_starting() { if !test() && !cfg!(debug_assertions) && started(RUN, "hexlite").is_some() && !starts_with_windows() { start_with_windows(true); } }
+pub fn keep_starting() { if !test() && !cfg!(debug_assertions) && started(RUN, "locket").is_some() && !starts_with_windows() { start_with_windows(true); } }
 
 fn command() -> Option<String> { Some(format!("\"{}\" --tray", std::env::current_exe().ok()?.display())) }
 
@@ -180,9 +180,9 @@ mod tests {
     #[test]
     fn starting_with_windows_can_be_switched_on_and_off() {
         // A key of its own, so the test never changes what this PC starts.
-        let (key, name) = ("Software\\hexlite-test", "run");
-        assert!(start(key, name, Some("\"C:\\Program Files\\hexlite.exe\" --tray")));
-        assert_eq!(started(key, name).as_deref(), Some("\"C:\\Program Files\\hexlite.exe\" --tray"));
+        let (key, name) = ("Software\\locket-test", "run");
+        assert!(start(key, name, Some("\"C:\\Program Files\\locket.exe\" --tray")));
+        assert_eq!(started(key, name).as_deref(), Some("\"C:\\Program Files\\locket.exe\" --tray"));
         assert!(start(key, name, None) && start(key, name, None), "off twice is fine");
         assert_eq!(started(key, name), None);
         assert!(version().starts_with("10.0."), "{}", version());

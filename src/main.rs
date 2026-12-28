@@ -1,4 +1,4 @@
-//! hexlite: imports OP.GG runes, items and spells into League, and stays out of the game's way.
+//! Locket: imports OP.GG runes, items and spells into League, and stays out of the game's way.
 //!
 //! One exe, two modes, one running at a time. The window (Rune, GPU) opens with League and for champ select, and stays for the
 //! game, behind it and at low priority. The tray watcher has no window, renderer or timers: it sleeps on the
@@ -48,11 +48,11 @@ fn main() {
 }
 
 /// The tray after a crash, and after one of a window that had only just opened: champ select doesn't open that again, and the tray
-/// imports by itself. Until the player opens hexlite.
+/// imports by itself. Until the player opens Locket.
 const CRASHED: &str = "--crashed";
 const ALONE: &str = "--alone";
 
-/// How hexlite comes back after a crash, if it does: a tray that can't stay up isn't started over and over.
+/// How Locket comes back after a crash, if it does: a tray that can't stay up isn't started over and over.
 fn back(window: bool, soon: bool) -> Option<&'static str> {
     match (window, soon) { (_, false) => Some(CRASHED), (true, true) => Some(ALONE), (false, true) => None }
 }
@@ -75,8 +75,8 @@ fn start(mode: &str) {
 }
 
 fn tray(open: impl Fn() + Send + Sync + 'static, quit: impl Fn() + Send + Sync + 'static) -> Option<Tray> {
-    let spec = TraySpec::new("hexlite", "hexlite", TrayIcon::from_png(LOGO).ok()?).tooltip("hexlite")
-        .menu(vec![TrayItem::action("open", "Open hexlite"), TrayItem::action("quit", "Quit")]);
+    let spec = TraySpec::new("locket", "Locket", TrayIcon::from_png(LOGO).ok()?).tooltip("Locket")
+        .menu(vec![TrayItem::action("open", "Open Locket"), TrayItem::action("quit", "Quit")]);
     Tray::new(spec, move |e| match e {
         TrayEvent::Activate { .. } => open(),
         TrayEvent::Menu(id) if id == "open" => open(),
@@ -166,7 +166,7 @@ fn window() {
 }
 
 /// Every screen with a random but usual matchup, without League. It imports nothing, keeps its files
-/// apart and doesn't mind the real hexlite running beside it.
+/// apart and doesn't mind the real Locket running beside it.
 fn demo() {
     rune::set_app_icon_resource(1);
     let app = ui::app();
@@ -182,7 +182,7 @@ fn demo() {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn after_a_crash_hexlite_comes_back_but_not_forever() {
+    fn after_a_crash_locket_comes_back_but_not_forever() {
         use super::{ALONE, CRASHED, back};
         assert_eq!([back(true, false), back(false, false)], [Some(CRASHED); 2]);
         assert_eq!((back(true, true), back(false, true)), (Some(ALONE), None));
@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn the_exes_details_name_this_version() {
         let wide: Vec<u8> = env!("CARGO_PKG_VERSION").encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-        assert!(include_bytes!("../assets/logo/hexlite.res").windows(wide.len()).any(|w| w == wide), "run node tools/logo.js");
+        assert!(include_bytes!("../assets/logo/locket.res").windows(wide.len()).any(|w| w == wide), "run node tools/logo.js");
         assert!(rune::TrayIcon::from_png(super::LOGO).is_ok());
     }
 }

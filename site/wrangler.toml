@@ -1,4 +1,4 @@
-name = "hexlite-site"
+name = "locket-site"
 # The two programs players download are too big for this bundle: Cloudflare takes 25 MiB for one file
 # in ./public. download.js hands them out of R2 instead, and leaves the rest of the site alone.
 main = "./download.js"
@@ -7,12 +7,12 @@ workers_dev = true
 
 routes = [
   # The website. Everything else on gspil.dev is the personal site on GitHub Pages: never route more than this.
-  { pattern = "gspil.dev/hexlite*", zone_id = "f051689931581d646536131a4d062b9b" },
-  # The old address: sends visitors on (`_redirects`) and keeps riot.txt, which Riot checks there.
-  # The custom domain (and its DNS record) shares a zone with a wildcard route for personal-website.
-  # The explicit route is what sends this hostname to hexlite-site instead of that wildcard.
-  { pattern = "hexlite.gspil.dev", custom_domain = true },
-  { pattern = "hexlite.gspil.dev/*", zone_id = "f051689931581d646536131a4d062b9b" }
+  { pattern = "gspil.dev/locket*", zone_id = "f051689931581d646536131a4d062b9b" },
+  # The custom domain: `_redirects` sends visitors to gspil.dev/locket/ and riot.txt stays here, where Riot checks it.
+  # Its DNS record shares a zone with a wildcard route for personal-website.
+  # The explicit route is what sends this hostname to locket-site instead of that wildcard.
+  { pattern = "locket.gspil.dev", custom_domain = true },
+  { pattern = "locket.gspil.dev/*", zone_id = "f051689931581d646536131a4d062b9b" }
 ]
 
 [assets]
@@ -24,4 +24,4 @@ not_found_handling = "404-page"
 # deployment: for the newest release's two programs, which deploy-site.yml puts there.
 [[r2_buckets]]
 binding = "DOWNLOADS"
-bucket_name = "hexlite-downloads"
+bucket_name = "locket-downloads"

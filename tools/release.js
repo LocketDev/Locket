@@ -6,9 +6,9 @@
 //   node tools/release.js site         puts the newest published release on the website, if it's the file we signed
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), { execFileSync } = require('child_process');
 process.chdir(path.join(__dirname, '..'));
-const PUBLIC = 'tools/release.pem', SITE = 'site/public/hexlite', STAGED = 'site/staged';
-// One file, and the plain name players expect: run it, and hexlite is on the PC.
-const EXE = 'hexlite.exe';
+const PUBLIC = 'tools/release.pem', SITE = 'site/public/locket', STAGED = 'site/staged';
+// One file, and the plain name players expect: run it, and Locket is on the PC.
+const EXE = 'locket.exe';
 // It goes to R2, which takes 5 TB in one object: this only catches a build that went wrong.
 const MAX = 200 * 1024 * 1024;
 const NONE = '<span class="download none">Not out yet</span>';
@@ -25,8 +25,8 @@ const wrong = (name, bytes, sums, sig, key) => bytes.length > MAX ? `${bytes.len
   : !crypto.verify(null, Buffer.from(sums), key, Buffer.from(sig, 'base64')) ? `the checksum isn't signed with our key` : '';
 
 /** The page with the download in place of "Not out yet". */
-const page = (html, v, bytes) => html.includes(NONE) ? html.replace(NONE, `<a class="download" href="/hexlite/${EXE}" download>Download for Windows</a>
-    <p class="small">Version ${v}, ${Math.round(bytes / 1e6)} MB. No admin rights. Shows in your apps list. <a href="/hexlite/${EXE}.sha256">Checksum</a></p>
+const page = (html, v, bytes) => html.includes(NONE) ? html.replace(NONE, `<a class="download" href="/locket/${EXE}" download>Download for Windows</a>
+    <p class="small">Version ${v}, ${Math.round(bytes / 1e6)} MB. No admin rights. Shows in your apps list. <a href="/locket/${EXE}.sha256">Checksum</a></p>
     <p class="small">It sets itself up. To remove it, use Windows' own list of apps.</p>
     <p class="small">If Windows warns you, press More info, then Run anyway.</p>`) : fail(`index.html no longer has: ${NONE}`);
 
@@ -72,7 +72,7 @@ if (what == 'key') {
   if (why) fail(`${tag}: ${why}`);
   fs.copyFileSync(staged(`${EXE}.sha256`), at(`${EXE}.sha256`));
   fs.copyFileSync(staged(`${EXE}.sha256.sig`), at(`${EXE}.sha256.sig`));
-  // version.json is what the app asks for a newer hexlite.
+  // version.json is what the app asks for a newer Locket.
   fs.writeFileSync(at('version.json'), JSON.stringify({ version: v }) + '\n');
   fs.writeFileSync(at('index.html'), page(fs.readFileSync(at('index.html'), 'utf8'), v, bytes.length));
   console.log(`${tag} is on the site`);
@@ -81,7 +81,7 @@ if (what == 'key') {
   const sign = k => crypto.sign(null, Buffer.from(sums), k.privateKey).toString('base64');
   assert.equal(wrong(EXE, bytes, sums, sign(a), a.publicKey), '');
   assert.match(wrong(EXE, Buffer.from('MZ another'), sums, sign(a), a.publicKey), /match/);
-  assert.match(wrong('hexlite-other.exe', bytes, sums, sign(a), a.publicKey), /match/, "a checksum that names another file is not this one");
+  assert.match(wrong('locket-other.exe', bytes, sums, sign(a), a.publicKey), /match/, "a checksum that names another file is not this one");
   assert.match(wrong(EXE, bytes, sums, sign(pair()), a.publicKey), /our key/);
   assert.match(wrong(EXE, Buffer.from('<html>'), sums, sign(a), a.publicKey), /Windows program/);
   assert.match(wrong(EXE, Buffer.alloc(MAX + 1), sums, sign(a), a.publicKey), /more than/);

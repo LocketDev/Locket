@@ -9,7 +9,7 @@ const env = {
   ASSETS: { fetch: () => new Response("page") },
   DOWNLOADS: {
     async get(key, { range, onlyIf } = {}) {
-      if (key != "hexlite.exe") return null;
+      if (key != "locket.exe") return null;
       const object = { size: file.length, httpEtag: etag, writeHttpMetadata() {} };
       if (onlyIf?.get("if-none-match") == etag) return object;
       const [, from, to] = /bytes=(\d*)-(\d*)/.exec(range?.get("range") ?? "bytes=0-");
@@ -20,8 +20,8 @@ const env = {
     },
   },
 };
-const ask = async (headers = {}, method = "GET", path = "hexlite.exe") => {
-  const r = await worker.fetch(new Request(`https://gspil.dev/hexlite/${path}`, { headers, method }), env);
+const ask = async (headers = {}, method = "GET", path = "locket.exe") => {
+  const r = await worker.fetch(new Request(`https://gspil.dev/locket/${path}`, { headers, method }), env);
   return [r.status, await r.text(), r.headers.get("content-range"), r.headers.get("content-length")];
 };
 

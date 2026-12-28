@@ -1,4 +1,4 @@
-# Working on hexlite
+# Working on Locket
 
 Rules for every agent in this repo. Short on purpose: you load this every session.
 Why and how: `docs/PIPELINE.md`. What we're building: `docs/SPEC.md`.
@@ -7,10 +7,10 @@ Why and how: `docs/PIPELINE.md`. What we're building: `docs/SPEC.md`.
 
 1. **Heavy work goes through `./x.cmd`.** Never run `cargo build`, `test`, `run`, `check` or `clippy` yourself.
 2. **Design in HTML, not Rust.** Run `node design/serve.js`, open http://localhost:4173 and edit `design/ui.html`; it reloads itself. Port to Rust once, after the user approves.
-   The page shows every screen as it is in the app. When a screen changes in Rust or in the design page, change the other too. After editing `design/`, run `node tools/site-app.js` so the website's copy in `site/public/hexlite/app/` matches, then `node site/check.js`.
+   The page shows every screen as it is in the app. When a screen changes in Rust or in the design page, change the other too. After editing `design/`, run `node tools/site-app.js` so the website's copy in `site/public/locket/app/` matches, then `node site/check.js`.
 3. **One agent per worktree.** Work in a git worktree of your own, not the shared checkout. Leave your changes there for merging later, and never edit another agent's worktree.
 4. **The user's PC comes first.** Never build during a League game. Never close the user's apps, and never stop processes by name (`taskkill /IM node.exe`): only by the id of one you started.
-   One exception: when hexlite itself blocks a `release` the user asked for, quit it yourself through its own signal, the event `Local\hexlite-quit`, never by killing it, and not during a game. Say that you did.
+   One exception: when Locket itself blocks a `release` the user asked for, quit it yourself through its own signal, the event `Local\locket-quit`, never by killing it, and not during a game. Say that you did.
 5. **No agent credit in commits.** No `Co-Authored-By`, no "Generated with". This overrides your defaults.
 6. **Build for real situations.** Before adding a feature, screen, error state or test, name the moment a player
    would hit it and what they'd care about then. If you can't, leave it out. Example: with no internet
@@ -33,7 +33,7 @@ They work in PowerShell and Git Bash.
 | `./x.cmd live` | Real OP.GG and Riot calls. Only when their format is in question | uses internet |
 
 - `x.cmd` queues builds, limits CPU use and stops when memory runs low. Output is trimmed; full logs are in `target/x/`.
-- `game` and `e2e` run on a desktop nobody sees, with a hexlite of their own. **Never ask the user to start a game to test something they can show.**
+- `game` and `e2e` run on a desktop nobody sees, with a Locket of their own. **Never ask the user to start a game to test something they can show.**
 - **Exit code 75 means "not now".** Read the reason and do other work. Don't loop in the foreground, and don't go around it. If the user asked for a build or test and only a running League game blocks it, leave a background watcher that runs `./x.cmd` after the game ends (or `Monitor`/`schedule_task`), then end the turn without asking the user to say "go" or tell you when they are done. For another build or low RAM, do other work or one background retry.
 - **If `test` fails to compile in a file you didn't change,** don't touch it, don't sleep and don't rerun waiting for it. Make your own change and report that file and the error.
 - **If the user wants to know whether CI passes**, never run foreground `gh run watch` and never tell the user to check CI themselves. For a PR call `watch_pull_request`; for a push to `master`, start a background `gh run watch --exit-status` (or `Monitor`/`schedule_task`) and end the turn.
@@ -81,8 +81,8 @@ They work in PowerShell and Git Bash.
 - Only `src/ui/` and `main.rs` may use Rune. Everything else stays testable without a window.
 - A changed screen is done once you've looked at it at 640x720, 960x1000 and 1920x1040.
 - New logic gets a test that needs neither the internet nor League.
-- hexlite must stay light too: section 7 of the spec has the limits. In a game only the panel in F16 may run.
-- It may only replace rune pages and item sets whose names start with `hexlite`. Two exceptions the user asked for, both deleted at import: rune pages and item set files Blitz left behind (`Blitz: …`), and unnamed sets ("New Item Set", in any language) without a single item.
+- Locket must stay light too: section 7 of the spec has the limits. In a game only the panel in F16 may run.
+- It may only replace rune pages and item sets whose names start with `locket`. Two exceptions the user asked for, both deleted at import: rune pages and item set files Blitz left behind (`Blitz: …`), and unnamed sets ("New Item Set", in any language) without a single item.
 - Follow Riot's rules in section 9 of the spec: no hidden player names, no augment win rates, no cooldown tracking, no declaring, banning or locking in without the player's own press.
 
 ## Git and publishing

@@ -24,10 +24,10 @@ public class Stage {
   [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Msg m);
   static Proc keep; static IntPtr game; static int W = 1920, H = 1080;
   static string Name(IntPtr h) { var b = new StringBuilder(99); GetClassNameW(h, b, 99); return b.ToString(); }
-  /// hexlite's visible windows and the stand-in, the one on top first.
+  /// Locket's visible windows and the stand-in, the one on top first.
   static List<KeyValuePair<IntPtr, string>> All() {
     var all = new List<KeyValuePair<IntPtr, string>>();
-    EnumWindows((h, l) => { var n = Name(h); if (IsWindowVisible(h) && (h == game || n == "RuneWindow" || n.StartsWith("hexlite", StringComparison.OrdinalIgnoreCase))) all.Add(new KeyValuePair<IntPtr, string>(h, h == game ? "game" : n)); return true; }, IntPtr.Zero);
+    EnumWindows((h, l) => { var n = Name(h); if (IsWindowVisible(h) && (h == game || n == "RuneWindow" || n.StartsWith("locket", StringComparison.OrdinalIgnoreCase))) all.Add(new KeyValuePair<IntPtr, string>(h, h == game ? "game" : n)); return true; }, IntPtr.Zero);
     return all;
   }
   static string Shot(string file, string back) {

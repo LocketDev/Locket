@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>hexlite installer</title><style>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Locket installer</title><style>
 @font-face{font-family:Barlow;font-weight:400;src:url(barlow-400.woff2)}@font-face{font-family:Barlow;font-weight:500;src:url(barlow-500.woff2)}@font-face{font-family:Barlow;font-weight:600;src:url(barlow-600.woff2)}
 /* the app's own colours, from ui.html */
 :root{--page:#101214;--card:#1b1d21;--up:#272a2f;--ink:#f3f4f5;--dim:#a0a5ab;--bad:#ff7b6b;--light:#dfe2e5;--hi:#34383f}
@@ -20,10 +20,10 @@ const league = on => ['Start with League', 'Waits in the tray once Windows start
 // The app shows another one each time.
 const art = 'ahri akali caitlyn ekko jinx katarina leesin lux thresh vi yasuo zed'.split(' ').sort(() => Math.random() - .5);
 const screens = [
-  ['The first second', 'hexlite', 'Builds that import themselves', league(0), ['Installing', 'wait']],
-  ['Done, before you finish reading', 'hexlite', 'Builds that import themselves', league(0), ['Open hexlite', '']],
-  ['Updating while hexlite is open', 'Update to 0.2.0', 'hexlite closes and opens again', null, ['Update', '']],
-  ['Uninstalling', 'Remove hexlite?', '', ['Keep my settings', 'Champions and last games too', 1], ['Remove', 'no']],
+  ['The first second', 'Locket', 'Builds that import themselves', league(0), ['Installing', 'wait']],
+  ['Done, before you finish reading', 'Locket', 'Builds that import themselves', league(0), ['Open Locket', '']],
+  ['Updating while Locket is open', 'Update to 0.2.0', 'Locket closes and opens again', null, ['Update', '']],
+  ['Uninstalling', 'Remove Locket?', '', ['Keep my settings', 'Champions and last games too', 1], ['Remove', 'no']],
 ];
 document.getElementById('all').innerHTML = screens.map(([when, h, sub, sw, [go, kind]], n) => `<div><p class="when">${when}</p><div class="win">
   <img class="art" alt="" src="../assets/riot/art-${art[n % art.length]}.jpg"><button class="x" aria-label="Close"><svg width="11" height="11"><path d="M.5.5l10 10M10.5.5l-10 10"/></svg></button>

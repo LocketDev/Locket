@@ -62,7 +62,7 @@ pub mod tests {
 
     /// An empty folder of its own for one test.
     pub fn home(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("hexlite-test-{}-{name}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("locket-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

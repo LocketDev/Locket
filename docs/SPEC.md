@@ -1,11 +1,11 @@
-# hexlite spec
+# Locket spec
 
-What hexlite does and why, as of 26 December 2026. Everything here is built unless it says otherwise. Section 2 lists what isn't.
+What Locket does and why, as of 26 December 2026. Everything here is built unless it says otherwise. Section 2 lists what isn't.
 How a screen looks: `./x.cmd snap <scene>` (names in `src/ui/demo.rs`) or `design/ui.html`. What was done when: `git log`.
 
 ## 1. What it is
 
-**hexlite answers three questions in champ select, on a weak laptop with slow internet:**
+**Locket answers three questions in champ select, on a weak laptop with slow internet:**
 
 1. Who should I pick into this?
 2. How do I build and play it into this enemy?
@@ -20,8 +20,8 @@ It's for a player with a small champion pool, on a low-end machine, in any lane.
 - **Every win rate shows its game count.** Too few games means no verdict, not a confident wrong one.
 - **Yours first.** Suggestions start from your champions and your games. Two players in the same draft should see different ones.
 - **Highlight, don't dictate.** Show the choices around a decision; never pick, ban or act without the player's press (section 9). The one exception is accepting a match, for players who turn that on (F11).
-- **Never touch what's yours.** Only pages and item sets that start with `hexlite` are replaced, and not if you edited them. What Blitz left behind, rune pages and item sets named `Blitz: …`, is deleted at import: it's for another champion. A Blitz page you select in champ select stays. A set without a single item that still has League's own name for a new one, in any language, is deleted too: it shows for every champion, and the shop can open on it.
-- **Instant.** Champ select never waits for OP.GG if hexlite has seen the champion before.
+- **Never touch what's yours.** Only pages and item sets that start with `locket` are replaced, and not if you edited them. What Blitz left behind, rune pages and item sets named `Blitz: …`, is deleted at import: it's for another champion. A Blitz page you select in champ select stays. A set without a single item that still has League's own name for a new one, in any language, is deleted too: it shows for every champion, and the shop can open on it.
+- **Instant.** Champ select never waits for OP.GG if Locket has seen the champion before.
 - **Over the game it's quiet:** a few thin marks in the gaps League leaves, and nothing in a fight (F16).
 
 ## 2. Not built, and turned down
@@ -96,10 +96,10 @@ The window stays behind the game with the build and the lane, for a second scree
 - **Left out:** runes, which skill to level (League lights it itself), the verdict and win rates. Nothing is left to decide with them.
 - **Never over the game:** enemy cooldowns or ultimates, "buy now" or "fight now", power-spike alerts, guesses about waves or the jungler, names, ads, sounds.
 - **The enemy laner comes from the running game** when champ select didn't show one, as in a custom game or against bots: the one in your lane, or the only enemy there is. The window and the marks then get the matchup, and the runes stay as they are.
-- **Opened or restarted during a game,** hexlite shows that game's plan. Without one it asks League which champion and lane you play and makes it. It keeps the game while League's client restarts, for as long as the game's own window is open.
+- **Opened or restarted during a game,** Locket shows that game's plan. Without one it asks League which champion and lane you play and makes it. It keeps the game while League's client restarts, for as long as the game's own window is open.
 - **Settings** open from the build too, in a draft and in a game.
 - **The window opens by itself** when League starts and in champ select, unless that's off in Settings. Closed while League is open, it stays in the tray until champ select or the next time League starts.
-- hexlite opened again comes to the front; the one that opens by itself in champ select leaves the keyboard to League.
+- Locket opened again comes to the front; the one that opens by itself in champ select leaves the keyboard to League.
 
 ## 4. Features
 
@@ -115,7 +115,7 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 
 - Write the new page first and remove the old one only after that. With every slot used, write over our page.
 - Never touch the player's own pages. If they fill every slot, say so.
-- If the player changed our page, an automatic import for the same champion and lane keeps their version, also when it was changed while hexlite wasn't open. "Import again" replaces it.
+- If the player changed our page, an automatic import for the same champion and lane keeps their version, also when it was changed while Locket wasn't open. "Import again" replaces it.
 - "Imported" only once League itself lists the page as selected and valid. A page it won't delete gets another name first, which is a bug of League's.
 - League takes 64 KB of item sets. If the player's own leave little room, the build you play goes in and the others stay out.
 - A failed import is retried until it's in. A refresh never resets spells the player picked after the import. Flash keeps its key.
@@ -125,7 +125,7 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 - **What you do in League's rune menu counts here too,** in ranked and draft, once your build is in:
   - Select another of our pages, and the window, the item set and the plan for the game follow. It's remembered as if you'd chosen it here.
   - Change runes on one, and that's **your own build** for this champion and lane: its card stands last, under its name or "Yours", and the next game starts with it. The build it was made from gets a page again. There's one for each champion and lane; once it has a name, runes changed on another page don't replace it.
-  - Rename one, and the build has that name. Without "Hexlite" in it, it's your page: hexlite selects it and never writes to it.
+  - Rename one, and the build has that name. Without "Locket" in it, it's your page: Locket selects it and never writes to it.
   - Delete one, and it stays away for this champ select. Your own build is deleted here as well.
   - Select a page you made yourself, and it stays selected: the window shows its name and runes beside the items of the build.
 - **Your own build can be made here too,** in ranked and draft until the game starts. The moment: you want one rune different and there's time on the clock.
@@ -236,8 +236,8 @@ The moment: the ban timer is running and you're hovering the champion you want t
 ### F10. Personal record
 
 - Saved per game, on this PC only: champion, lane, enemies in it, result, keystone, items, score, minions a minute, length, early deaths, when the first big item was there, patch. No names of other players.
-- Games from before hexlite, or while it was closed, come from the client's own list of your last 20, without early deaths and the first item's time. The list doesn't name the enemy laner, but the whole game lists both teams from top to support, which shows as the only Smite is second in each. Listed otherwise, it's worked out as in a draft, with the jungler known by Smite. Games from before you deleted your results stay away.
-- **Last games** on the first screen. Hovering says what each number is compared with. What an older hexlite didn't save stays empty.
+- Games from before Locket, or while it was closed, come from the client's own list of your last 20, without early deaths and the first item's time. The list doesn't name the enemy laner, but the whole game lists both teams from top to support, which shows as the only Smite is second in each. Listed otherwise, it's worked out as in a draft, with the jungler known by Smite. Games from before you deleted your results stay away.
+- **Last games** on the first screen. Hovering says what each number is compared with. What an older Locket didn't save stays empty.
   - CS/min is green from 85% of what the champion's best players get, red under 70%, yellow between (`assets/farm.json`, Master and up, made by `tools/farm.js`). A champion with under 4 a minute, or in a lane
     where less than half of its counted games are played (80% for one that's farmed differently from lane to lane, as Ekko), is measured by the lane instead: the middle one of the champions that count there. No colour for supports.
   - The first item is anything with parts that costs 2,000 gold or more. Green a minute sooner than your average in that lane, red a minute later, from three games.
@@ -246,7 +246,7 @@ The moment: the ban timer is running and you're hovering the champion you want t
 
 ### F11. Settings
 
-The download is an installer, `hexlite.exe`: one small window in the app's look with another champion each time (`design/installer.html`). It installs as the window shows, without admin rights, to `%LOCALAPPDATA%\hexlite`, with a switch for starting with Windows (off at first) and a button that opens hexlite. It adds the Start menu entry, the entry in Windows' list of apps and an uninstaller. An update only asks when hexlite is open, and an older version only goes in if the player says so. Uninstalling keeps settings, champions and last games unless the player switches that off, and takes hexlite's rune page and item sets out of League; when League isn't open they stay, and the window says so. All of it works with Tab, Space, Enter, Esc and a screen reader. See `src/installer/`.
+The download is an installer, `locket.exe`: one small window in the app's look with another champion each time (`design/installer.html`). It installs as the window shows, without admin rights, to `%LOCALAPPDATA%\locket`, with a switch for starting with Windows (off at first) and a button that opens Locket. It adds the Start menu entry, the entry in Windows' list of apps and an uninstaller. An update only asks when Locket is open, and an older version only goes in if the player says so. Uninstalling keeps settings, champions and last games unless the player switches that off, and takes Locket's rune page and item sets out of League; when League isn't open they stay, and the window says so. All of it works with Tab, Space, Enter, Esc and a screen reader. See `src/installer/`.
 
 Your own champion is at the top. Four parts: **Look** (theme, each shown on a very small first screen), **Champ select** (runes, items, spells, with the icons of what they put in; whose builds: F13; open by itself, start with League, accept matches), **In game** (marks at all, each one with a small picture of what it looks like, their size) and **About** (report a problem, how many games are kept and deleting them, legal). Quit is always at the bottom left.
 
@@ -255,8 +255,8 @@ Your own champion is at the top. Four parts: **Look** (theme, each shown on a ve
 - **Accept matches for me** is off until the player turns it on, and says that Riot may not allow it. The moment: they're at the desk on their phone when a match is found. It waits 3 seconds, then accepts once, in every queue, from the window or the tray. If they accepted or declined themselves, nothing happens.
 
 - **Report a problem** copies the version, the settings and a small log, without your Windows name or long ids, and opens a form on GitHub. Nothing is sent by itself.
-- **"hexlite X is out"** shows on the first screen, the build and Settings, never while banning or picking, and beside a failed import that an update could fix. "Update" downloads the installer, checks that it's signed with our key (`src/signed.rs`), runs it silently and opens the new hexlite. Nothing is downloaded before that press. If the download ends during champ select or a game it waits, unless it was asked for in that champ select. When it fails, hexlite stays as it is and a button opens the website.
-- **Borderless.** No marks can show over full-screen League. The first time hexlite's window opens it sets League to Borderless by itself and says so; Windows asks nothing. Only that once: someone who goes back to full screen keeps it, and is offered **Use Borderless**. It changes `WindowMode` in League's `game.cfg`, never during a game, and not with "Show over the game" off. Changed in League instead, the line goes within a few seconds.
+- **"Locket X is out"** shows on the first screen, the build and Settings, never while banning or picking, and beside a failed import that an update could fix. "Update" downloads the installer, checks that it's signed with our key (`src/signed.rs`), runs it silently and opens the new Locket. Nothing is downloaded before that press. If the download ends during champ select or a game it waits, unless it was asked for in that champ select. When it fails, Locket stays as it is and a button opens the website.
+- **Borderless.** No marks can show over full-screen League. The first time Locket's window opens it sets League to Borderless by itself and says so; Windows asks nothing. Only that once: someone who goes back to full screen keeps it, and is offered **Use Borderless**. It changes `WindowMode` in League's `game.cfg`, never during a game, and not with "Show over the game" off. Changed in League instead, the line goes within a few seconds.
 
 ### F12. Whole-team view
 
@@ -306,10 +306,10 @@ League client on this PC gives each player's rank and last 20 games. No memory r
 
 **The look** is League's own, as the user decided on 28 December: Beaufort and Spiegel, dark teal plates with a thin brass edge, square icons, cream and gold. No name, nothing that moves, and while playing never under 12.5 pixels. Teal and red mean good and bad, blue and red the teams, as League colours them for you. Riot asks that products don't closely resemble theirs, so this has to come up when registering.
 
-**The fonts** (0.3 MB) come from CommunityDragon the first time hexlite runs and are kept in `hud/`. They're Riot's, so they're never in the exe or in git. Until they're there Barlow stands in.
+**The fonts** (0.3 MB) come from CommunityDragon the first time Locket runs and are kept in `hud/`. They're Riot's, so they're never in the exe or in git. Until they're there Barlow stands in.
 
 **Places** are on League's own grid (1600 by 1200, anchored like its HUD; 1920 by 1440 for the loading screen), taken from its layout files. `GlobalScale` is how far along League's size slider is: 0 draws at 66% (measured in a real game), 1 at 100%, and between them it's taken as a straight line (not measured). Only the next item follows it: League's own files say the scoreboard and the score bar don't. The blue side stands on the left of the scoreboard for everyone.
-**They keep up by themselves.** Once per patch, outside a game, hexlite reads four of League's layout files from CommunityDragon and keeps where the scoreboard's rows, the minions, the inventory and the score bar are in `hud/places.json`. If they're late, missing or make no sense, the last ones count, else those in `hud.rs`. The curve and the loading screen aren't in there.
+**They keep up by themselves.** Once per patch, outside a game, Locket reads four of League's layout files from CommunityDragon and keeps where the scoreboard's rows, the minions, the inventory and the score bar are in `hud/places.json`. If they're late, missing or make no sense, the last ones count, else those in `hud.rs`. The curve and the loading screen aren't in there.
 League's settings are read every 3 seconds during a game, the newer of `game.cfg` or `input.ini` and `PersistedSettings.json` first: the size, a mirrored scoreboard, full screen, and the key that holds the scoreboard open, which this document calls Tab.
 Borderless at another shape than the screen's (1920 by 1080 on 1920 by 1200): if League's window fills the screen, its picture is taken to be stretched over it, and the marks move along. Not seen in a real game.
 **Size** in Settings sets it by hand, and changes during a game too. Each mark has a switch there.
@@ -342,7 +342,7 @@ drawing from inside League is what cheats do. The one other way is Windows' `uiA
 **Swiftplay** has no champ select to speak of, so everything happens in the lobby, where you choose two champions with a lane each.
 
 - Choosing one puts its runes and spells into its place in the lobby, and both item sets into the shop. No rune page of yours is touched. Nothing can be changed once the queue has started.
-- What you change there yourself stays; choosing other runes in hexlite puts those in. "Imported" shows only while League says the runes are really there.
+- What you change there yourself stays; choosing other runes in Locket puts those in. "Imported" shows only while League says the runes are really there.
 - The window shows either build, and a press goes to the other. Each has its champion and League's icon for the lane. Both are on the first screen too while you're in the lobby. The tray does all this without a window.
 - When the game starts, League says which champion and lane you got. The marks (F16) use that one.
 - Starting items are Swiftplay's own (Guardian's instead of Doran's).
@@ -376,11 +376,11 @@ drawing from inside League is what cheats do. The one other way is Windows' `uiA
 - Without a `tier`, ranked results match `emerald_plus`. `all` has about four times the games. The matchup guide has no `tier` option.
 - Items per slot in the guide have far more games than whole three-item builds. Use the slots.
 - Asking for `data.counters_meta` causes a warning. It arrives by itself when samples are too small.
-- It states no rate limit or uptime. Send `client_app: "hexlite/<version>"`, one request at a time, and back off on errors.
+- It states no rate limit or uptime. Send `client_app: "locket/<version>"`, one request at a time, and back off on errors.
 
 ### What's saved
 
-In `%LOCALAPPDATA%\hexlite`:
+In `%LOCALAPPDATA%\locket`:
 
 | Data | Fresh for | Limit |
 |---|---|---|
@@ -441,7 +441,7 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=new ./x.cm
 ## 8. Design
 
 - **It's a build companion, not a wiki,** and a desktop app at every size. Opens as large as it was left; the first time at 980 × 860, or what the screen has room for. Goes down to 600 × 440 with scrolling; 640 × 720 fits beside the League client on a 1080p screen. Two columns from the start, three from 1,180 wide. **A full screen shows more, not just bigger:** there the text grows only once 1,480 × 860 of content fits (about 1.2 times on a 1920 × 1080 screen). The text gets smaller in a wider window only where the third column appears.
-- **One screen per moment:** between games, ban, pick, build, in game. hexlite moves between them by itself. A new screen needs a moment these can't serve.
+- **One screen per moment:** between games, ban, pick, build, in game. Locket moves between them by itself. A new screen needs a moment these can't serve.
 - **Every group has its own shape** (curve, board, list, tiles), so you can find it mid-game without reading. More information means more to see, not more sentences.
 - **Items are one thing, like Blitz:** one list in buying order.
 - **No screen is ever just empty.** While something loads or is missing, it shows what is known and says what's coming.
@@ -460,7 +460,7 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=new ./x.cm
 
 From Riot's developer policies, read 23 December 2026. Riot says it will rewrite them in 2027, so check again before release.
 
-| Rule | What hexlite does |
+| Rule | What Locket does |
 |---|---|
 | Don't dictate decisions; offer several choices | Always shows alternatives; never picks or bans without the player's press |
 | No "taking actions on your behalf" (Riot support) | "Accept matches for me" does, for those who turn it on. The user decided to have it; Riot names no such feature, so say so when registering |
@@ -477,7 +477,7 @@ From Riot's developer policies, read 23 December 2026. Riot says it will rewrite
 
 Two processes, one exe: the window, and a tray without a window or the GPU. JSON files, no database, no async runtime.
 
-**When something breaks:** after a crash hexlite comes back in the tray by itself. A window that crashes within a minute of opening isn't opened again by League or champ select: the tray imports without it, and the saved builds, drawn icons and window size are thrown away, as a damaged file would crash it every time. A tray that crashes within a minute stays closed. League's client can hang up while it runs on; hexlite listens again within a second and the draft stays as it is.
+**When something breaks:** after a crash Locket comes back in the tray by itself. A window that crashes within a minute of opening isn't opened again by League or champ select: the tray imports without it, and the saved builds, drawn icons and window size are thrown away, as a damaged file would crash it every time. A tray that crashes within a minute stays closed. League's client can hang up while it runs on; Locket listens again within a second and the draft stays as it is.
 
 | File | Job |
 |---|---|

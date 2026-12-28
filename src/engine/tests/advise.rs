@@ -186,7 +186,7 @@ fn a_guess_shows_the_chances_and_changes_nothing_in_the_build() {
     assert!(a.versus.is_none() && a.chances.is_empty() && a.pages == before.advice.pages);
 }
 
-/// Zed locks in while hexlite is still putting together what it knew without him.
+/// Zed locks in while Locket is still putting together what it knew without him.
 #[test]
 fn what_was_known_before_the_enemy_never_replaces_what_is_known_after() {
     let e = mids(&home("overtaken"), &real(Arc::new(Mutex::new(vec![]))));

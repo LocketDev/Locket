@@ -1,7 +1,7 @@
-hexlite is made with the work of others. These are their licences.
+Locket is made with the work of others. These are their licences.
 Made by tools/notices.js from Cargo.lock.
 
-hexlite itself:
+Locket itself:
 
 MIT License
 

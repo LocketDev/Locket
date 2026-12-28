@@ -2,7 +2,7 @@
 // for a file in ./public, and R2 stops at 5 TB for an object. Everything else on this host is still the
 // site's own files, which the assets binding hands out without coming here.
 const FILES = {
-  "/hexlite/hexlite.exe": "hexlite.exe",
+  "/locket/locket.exe": "locket.exe",
 };
 
 export default {

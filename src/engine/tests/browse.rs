@@ -182,7 +182,7 @@ fn a_client_that_closes_or_starts_again_during_a_game_changes_nothing() {
     e.phase(&lcu, "None");
     THERE.store(false, SeqCst);
     until("the game's window closed", || now() == (Phase::Idle, Look::No, 0));
-    // hexlite itself started again, with the client closed.
+    // Locket itself started again, with the client closed.
     { let mut i = e.lock(); (i.view.phase, i.lcu) = (Phase::NoClient, None) }
     e.without_client();
     assert_eq!(now().0, Phase::NoClient, "no game");

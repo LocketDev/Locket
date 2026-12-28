@@ -250,7 +250,7 @@ fn remember(home: &Path, now: &Now, first: Option<(i64, i64)>) -> bool {
     let Some(mut v) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return false };
     if v["champion"] != now.champion { return true } // Another game than the one we know.
     v["early"] = json!(now.early);
-    // hexlite can start again in the middle of a game; what it saw before that still counts.
+    // Locket can start again in the middle of a game; what it saw before that still counts.
     if history::first(&v["first"]).is_none_or(|f| f.1 > now.time as i64) { v["first"] = json!(first) }
     crate::cache::write(&file, &v.to_string()).is_ok()
 }
@@ -259,7 +259,7 @@ fn remember(home: &Path, now: &Now, first: Option<(i64, i64)>) -> bool {
 /// monitor then, and drawing from inside League is what cheats do.
 pub fn covered() -> bool { !Screen::now().shows }
 
-/// The first time hexlite opens beside an installed League it sees to that by itself, and never again: full screen after that is
+/// The first time Locket opens beside an installed League it sees to that by itself, and never again: full screen after that is
 /// what the player chose, and then there's a button. Says whether it switched.
 pub fn uncover_once() -> bool {
     static DONE: AtomicBool = AtomicBool::new(false);

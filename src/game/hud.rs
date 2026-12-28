@@ -1,4 +1,4 @@
-//! Where hexlite's marks go on League's HUD, and what they're made of (F16). League lays its HUD out on
+//! Where Locket's marks go on League's HUD, and what they're made of (F16). League lays its HUD out on
 //! a grid 1600 by 1200, and the loading screen on one 1920 by 1440; so do we. The look is League's own: its fonts, dark
 //! teal plates with a thin brass edge, square icons. Each mark is a small `Piece`, and only one that changed is drawn again. No window here.
 

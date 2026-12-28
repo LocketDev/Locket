@@ -80,8 +80,8 @@ fn blitzs_leftover_item_sets_go_and_nobody_elses() {
 /// Locked in on Lissandra, with Electrocute and Comet to choose from: League's own menus have both, and nothing of the last champion.
 #[test]
 fn every_build_of_your_champion_goes_into_league() {
-    let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "Hexlite: Mel Mid", &[8])], 5);
-    c.lock().unwrap().sets = json!({"itemSets": [{"title": "My set"}, {"title": "Hexlite: Mel Mid"}]});
+    let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "Locket: Mel Mid", &[8])], 5);
+    c.lock().unwrap().sets = json!({"itemSets": [{"title": "My set"}, {"title": "Locket: Mel Mid"}]});
     let (e, _) = lock_in(&home("all-builds"), &lcu);
     let titles = || c.lock().unwrap().sets["itemSets"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     assert_eq!(c.lock().unwrap().names(), ["Mine", TITLE]);
@@ -93,15 +93,15 @@ fn every_build_of_your_champion_goes_into_league() {
       i.view.statics = Some(Arc::new(st));
       i.view.advice = Arc::new(Advice { pages: vec![p(8229)], ..Default::default() }); }
     e.import(Import::Items);
-    assert_eq!(c.lock().unwrap().names(), ["Mine", TITLE, "Hexlite: Champ 266 Arcane Comet"]);
+    assert_eq!(c.lock().unwrap().names(), ["Mine", TITLE, "Locket: Champ 266 Arcane Comet"]);
     assert_eq!(titles(), ["My set", TITLE], "they buy the same, so one set is enough");
-    // Choosing it in hexlite: the first page has it now, and the other is there to go back to.
+    // Choosing it in Locket: the first page has it now, and the other is there to go back to.
     e.set_page(Some(p(8229)));
     until("they changed places", || {
         let c = c.lock().unwrap();
         let mut now: Vec<_> = c.pages[1..].iter().map(|p| (p["name"].as_str().unwrap(), p["selectedPerkIds"][0].as_i64().unwrap())).collect();
         now.sort();
-        now == [("Hexlite: Champ 266 Conqueror", 8010), (TITLE, 8229)]
+        now == [("Locket: Champ 266 Conqueror", 8010), (TITLE, 8229)]
     });
 }
 
@@ -118,7 +118,7 @@ fn pages_that_come_during_the_import_go_in_after_it() {
     std::thread::sleep(Duration::from_millis(80));
     e.lock().view.advice = Arc::new(Advice { pages: vec![p], ..Default::default() });
     drop(going_on);
-    until("the other page is there too", || c.lock().unwrap().names() == [TITLE, "Hexlite: Champ 266 Arcane Comet"]);
+    until("the other page is there too", || c.lock().unwrap().names() == [TITLE, "Locket: Champ 266 Arcane Comet"]);
 }
 
 /// Locked in on Aatrox with a fresh saved build, so no OP.GG is needed.
@@ -141,7 +141,7 @@ fn a_rune_page_the_player_changed_is_kept_until_they_ask() {
     let (e, v) = lock_in(&d, &lcu);
     assert_eq!(v.note, Some((true, "Items and spells imported. Kept your changes to the rune page".into())));
     assert_eq!(c.lock().unwrap().pages[1]["selectedPerkIds"][1], 9999);
-    // Choosing a rune page in hexlite means it.
+    // Choosing a rune page in Locket means it.
     e.import(Import::Runes);
     assert_eq!(c.lock().unwrap().pages.last().unwrap()["selectedPerkIds"], json!(AATROX_RUNES));
     assert_eq!(c.lock().unwrap().names(), ["Mine", TITLE]);
@@ -213,7 +213,7 @@ fn a_swap_while_an_import_is_retried_gets_its_runes_too() {
     until("the new champion has no room either", || e.lock().view.note.as_ref().is_some_and(|n| !n.0));
     std::thread::sleep(RETRY * 3);
     c.lock().unwrap().slots = 2;
-    until("the new champion's page is there", || c.lock().unwrap().names() == ["Mine", "Hexlite: Champ 267 Top"]);
+    until("the new champion's page is there", || c.lock().unwrap().names() == ["Mine", "Locket: Champ 267 Top"]);
 }
 
 #[test]
@@ -232,6 +232,6 @@ fn a_background_refresh_leaves_spells_the_player_picked_alone() {
 
 #[test]
 fn names_and_messages_read_like_english() {
-    for (c, lane, t) in [("Ahri", "mid", "Hexlite: Ahri Mid"), ("Kai'Sa", "adc", "Hexlite: Kai'Sa Bot"), ("Ashe", "aram", "Hexlite: Ashe ARAM")] { assert_eq!(title(c, lane), t) }
+    for (c, lane, t) in [("Ahri", "mid", "Locket: Ahri Mid"), ("Kai'Sa", "adc", "Locket: Kai'Sa Bot"), ("Ashe", "aram", "Locket: Ashe ARAM")] { assert_eq!(title(c, lane), t) }
     assert_eq!((list(&["runes"]), list(&["runes", "items"]), list(&["runes", "items", "spells"])), ("runes".into(), "runes and items".into(), "runes, items and spells".into()));
 }

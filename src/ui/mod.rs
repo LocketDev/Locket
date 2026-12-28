@@ -455,10 +455,10 @@ impl State {
         });
     }
 
-    /// Whether what was downloaded waits: hexlite never closes by itself while you pick or as a game starts.
+    /// Whether what was downloaded waits: Locket never closes by itself while you pick or as a game starts.
     fn holds(&self) -> bool { !self.hurry && matches!(self.base().phase, Phase::Select | Phase::Game) }
 
-    /// Put the new hexlite in this one's place, which closes this one.
+    /// Put the new Locket in this one's place, which closes this one.
     fn install(&mut self) {
         if !matches!(self.updating, Update::Ready(_)) || self.holds() { return }
         let (Update::Ready(new), Some(waker)) = (std::mem::replace(&mut self.updating, Update::Installing), self.waker.clone()) else { return };
@@ -1030,7 +1030,7 @@ pub fn app() -> App<State> {
         families: ("Barlow", "ui-monospace"),
         #[cfg(feature = "dev")]
         scenes: demo::SCENES,
-        ..AppSpec::new("hexlite", size, State::new, view)
+        ..AppSpec::new("Locket", size, State::new, view)
     })
     .on_key_capture(runes::typing)
     // Without the graphics driver the window takes 40 MB instead of 104, for the same CPU.
@@ -1103,8 +1103,8 @@ const SLIDE: f32 = 0.22;
 /// How high the fade at the bottom is.
 const FADE: f32 = 36.0;
 
-const COVERED: &str = "Set League to Borderless window mode so hexlite can show in game";
-const SWITCH: &str = "hexlite can't show over full-screen League";
+const COVERED: &str = "Set League to Borderless window mode so Locket can show in game";
+const SWITCH: &str = "Locket can't show over full-screen League";
 const SWITCHED: &str = "League will use Borderless from your next game";
 
 /// A page of our website, in the browser.
@@ -1122,10 +1122,10 @@ fn notice(s: &State, width: f32) -> Option<El> {
     // Pressed, so it comes before everything else there is to say.
     let going = newer.and(match &s.updating {
         Update::No => None,
-        Update::Getting(n) => Some(format!("Updating hexlite, {n}%")),
-        Update::Ready(_) if s.holds() => Some("The new hexlite is ready".into()),
-        Update::Ready(_) | Update::Installing => Some("Updating hexlite".into()),
-        Update::Failed => Some("Couldn't update hexlite".into()),
+        Update::Getting(n) => Some(format!("Updating Locket, {n}%")),
+        Update::Ready(_) if s.holds() => Some("The new Locket is ready".into()),
+        Update::Ready(_) | Update::Installing => Some("Updating Locket".into()),
+        Update::Failed => Some("Couldn't update Locket".into()),
     });
     let missed = draft::missed(s);
     let words = match &v.note {
@@ -1137,13 +1137,13 @@ fn notice(s: &State, width: f32) -> Option<El> {
         Some((true, n)) if kept(s) && n.contains(KEPT) => KEPT.into(),
         _ if v.phase == Phase::Select && v.mode.is_empty() => "No builds for this game mode".into(),
         _ if here && s.uncovered == Some(true) => SWITCHED.into(),
-        _ if let Some(n) = newer => format!("hexlite {n} is out"),
+        _ if let Some(n) = newer => format!("Locket {n} is out"),
         _ if here && s.covered && v.phase != Phase::Select => if ask { SWITCH } else { COVERED }.into(),
         _ => return None,
     };
     let ours = words == SWITCH;
     let failed = going.is_some() && s.updating == Update::Failed;
-    let fine = words == KEPT || going.is_some() && !failed || newer.is_some_and(|n| words == format!("hexlite {n} is out"));
+    let fine = words == KEPT || going.is_some() && !failed || newer.is_some_and(|n| words == format!("Locket {n} is out"));
     // Also beside a failed import: after a patch, an old copy is the likeliest reason.
     let update = matches!(s.updating, Update::Ready(_)) && s.holds() || newer.is_some() && going.is_none() && (fine && words != KEPT || matches!(&v.note, Some((false, n)) if may_be_old(n)));
     // Also beside something that went wrong: the runes don't have to wait for that.
@@ -1158,7 +1158,7 @@ fn notice(s: &State, width: f32) -> Option<El> {
         .children((ask && ours).then(use_borderless)).children(update.then(|| text_button("update", "Update", |s, _| s.get_update()))).children(failed.then(|| text_button("website", "Open website", |_, tx| open(tx, "")))).children(again.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
 }
 
-/// Whether a newer hexlite could help with what went wrong. Full rune pages are for the player to sort out.
+/// Whether a newer Locket could help with what went wrong. Full rune pages are for the player to sort out.
 fn may_be_old(note: &str) -> bool { !note.contains("rune pages are in use") }
 
 /// Whether an import could have left the player's own runes alone just now.
@@ -1438,7 +1438,7 @@ mod tests {
     #[test]
     fn an_update_is_offered_only_where_it_could_help() {
         assert!(may_be_old("Couldn't import runes: League client: Perks service down"));
-        assert!(!may_be_old("Couldn't import runes: all your rune pages are in use. Delete one and hexlite will use that slot from then on"));
+        assert!(!may_be_old("Couldn't import runes: all your rune pages are in use. Delete one and Locket will use that slot from then on"));
     }
 
     #[test]

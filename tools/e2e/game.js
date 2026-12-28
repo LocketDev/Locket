@@ -1,4 +1,4 @@
-// The marks over the game (F16) without League: a stand-in game on a hidden desktop, and pictures of what hexlite
+// The marks over the game (F16) without League: a stand-in game on a hidden desktop, and pictures of what Locket
 // shows over it in target/x/. Run it with `./x.cmd game`. Pictures saved as seed/loading.png and seed/tab.png
 // (1920x1080, HUD size 0.6732, which draws at 0.8889) go behind them. What it can't tell: whether real League looks like that picture.
 const fs=require('fs'),path=require('path'),t=require('./kit.js')('data-game',true),{step,sleep,until,untilPs,check,ps,start}=t;
@@ -8,7 +8,7 @@ t.run(async()=>{
   for(const f of ['plan.json','playing.json','history.json','picks.json','borderless.txt','marks-pos.json','graph-pos.json'])fs.rmSync(t.home+'/'+f,{force:true});
   fs.writeFileSync(t.home+'/settings.json','{"show":true,"popup":true}');cfg(0);
   const mode=()=>fs.readFileSync('League/Config/game.cfg','utf8').match(/WindowMode=(\d)/)[1];
-  const stage=await t.stage(),marks=l=>l.filter(w=>w.what=='hexlite-panel'&&w.lit>20);
+  const stage=await t.stage(),marks=l=>l.filter(w=>w.what=='locket-panel'&&w.lit>20);
   const see=async(name,bg,f,ms=8000)=>{const file=path.join(out,`game-${name}.png`),from=Date.now();let l;do{await sleep(300);l=marks(await stage('shot',file,...(bg?[bg]:[])))}while(!f(l)&&Date.now()-from<ms);console.log('picture:',file,l.length,'marks');return l};
   // Before any game: the first start takes League out of full screen by itself, and the second leaves what the player chose.
   start([]);await until(s=>s.clients==1);for(let i=0;i<60&&mode()!='2';i++)await sleep(50);check('the first start sets League to Borderless',mode()=='2',mode());
@@ -43,5 +43,5 @@ t.run(async()=>{
   await step('over');l=await see('game-over',null,l=>!l.length,5000);check('the game is over: no marks left',!l.length,l);
   // The sliders at the top, then the red button at the bottom left of Settings.
   await step('lobby');await sleep(1500);await stage('click',820,26);await sleep(1500);await stage('shot',path.join(out,'game-settings.png'));
-  p=await ps();check('Settings is open, hexlite runs',p.length==1,p);await stage('click',110,821);p=await untilPs(p=>!p.length);check('Quit ends it, tray and all',!p.length,p);
+  p=await ps();check('Settings is open, Locket runs',p.length==1,p);await stage('click',110,821);p=await untilPs(p=>!p.length);check('Quit ends it, tray and all',!p.length,p);
 });

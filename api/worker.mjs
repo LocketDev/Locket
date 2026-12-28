@@ -1,4 +1,4 @@
-// OP.GG's answers, shared between everyone who uses hexlite. Only fixed lookups, so it is no open proxy.
+// OP.GG's answers, shared between everyone who uses Locket. Only fixed lookups, so it is no open proxy.
 // Players are never recorded: a saved answer holds OP.GG's text, the time and the patch.
 //
 //   /v1/build/<ranked|aram>/<lane>/<CHAMPION>   /v1/lane/<CHAMPION>
@@ -55,7 +55,7 @@ export function make(io) {
   let facts = null, tried = 0; // { at, patch, champions }, from Riot.
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // Only a name for the saved answer, the same for both addresses.
-  const at = (path) => `https://hexlite.gspil.dev${path}?saved`;
+  const at = (path) => `https://locket.gspil.dev${path}?saved`;
 
   async function load(path) {
     const r = await io.cache().match(at(path));
@@ -88,7 +88,7 @@ export function make(io) {
       const r = await io.fetch(OPGG, {
         method: "POST", signal: AbortSignal.timeout(io.giveUp),
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { ...args, client_app: "hexlite-cache/1" } } }),
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { ...args, client_app: "locket-cache/1" } } }),
       });
       if (r.status === 429 || r.status === 503) quiet = io.now() + Math.min(Math.max(Number(r.headers.get("retry-after")) || 10, 1), 300) * 1000;
       if (!r.ok) return { later: true };
@@ -115,12 +115,12 @@ export function make(io) {
 
   const say = (status, text, headers = {}) => new Response(text, { status, headers: {
     "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers } });
-  const give = (s, source) => say(200, s.text, { "x-hexlite-source": source, "x-hexlite-age": String(Math.max(0, Math.round((io.now() - s.at) / 1000))), "x-hexlite-patch": s.patch });
+  const give = (s, source) => say(200, s.text, { "x-locket-source": source, "x-locket-age": String(Math.max(0, Math.round((io.now() - s.at) / 1000))), "x-locket-patch": s.patch });
   const nothing = () => say(404, "OP.GG has nothing for this\n");
 
   return async function answer(request, later) {
     if (request.method !== "GET") return say(405, "GET only\n", { allow: "GET" });
-    const path = new URL(request.url).pathname.replace(/^\/hexlite(?=\/)/, ""); // gspil.dev/hexlite/v1/… and the old hexlite.gspil.dev/v1/… are the same.
+    const path = new URL(request.url).pathname.replace(/^\/locket(?=\/)/, ""); // gspil.dev/locket/v1/… and locket.gspil.dev/v1/… are the same.
     const want = route(path);
     if (!want) return say(404, "No such lookup\n");
     if (!facts) try { facts = JSON.parse((await load("/facts")).text) } catch {}

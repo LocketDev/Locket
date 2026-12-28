@@ -234,7 +234,7 @@ impl Engine {
     }
 }
 
-/// What a rune page and item set are called in League: `Hexlite: Ahri Mid`.
+/// What a rune page and item set are called in League: `Locket: Ahri Mid`.
 pub(super) fn title(champion: &str, lane: &str) -> String {
     let lane = match lane { "adc" => "Bot".into(), "aram" => "ARAM".into(), l => capital(l) };
     format!("{TAG}: {champion} {lane}")

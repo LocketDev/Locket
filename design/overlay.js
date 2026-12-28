@@ -1,5 +1,5 @@
-// What hexlite shows over the game, on a copy of League's HUD: Riot's own layout data and art, and for what that lacks (teammates, buffs, stats, the quest slot, announcements) places measured on frames of real 2026 games.
-// Everything with class "hx" is hexlite, styled in League's own Hextech HUD language (Beaufort, Spiegel, dark teal-obsidian plates and antique-brass frames) and placed in the gaps League leaves.
+// What Locket shows over the game, on a copy of League's HUD: Riot's own layout data and art, and for what that lacks (teammates, buffs, stats, the quest slot, announcements) places measured on frames of real 2026 games.
+// Everything with class "hx" is Locket, styled in League's own Hextech HUD language (Beaufort, Spiegel, dark teal-obsidian plates and antique-brass frames) and placed in the gaps League leaves.
 window.OVER=({F,cdn,name,tall,item,crest,curve})=>{
 const LG='https://raw.communitydragon.org/latest/game/assets/',H='ux/lol/clarity_hudatlas.png',pic=(f,z)=>`<img alt="" style="width:${z}px;height:${z}px" src="${cdn+F.patch}/img/${f}">`;
 // A piece of League's art: source rectangle [x,y,x2,y2] drawn at [x,y,w,h]. Text takes League's point sizes.
@@ -8,7 +8,7 @@ const box=(x,y,inner,cls='',st='')=>`<div class="${cls}" style="left:${x}px;top:
 const txt=(x,y,w,t,pt,col,o={})=>`<b class="${o.cls||''}" style="left:${x}px;top:${y}px;width:${w}px;font-size:${(pt*4/3).toFixed(1)}px;color:${col};text-align:${o.a||'center'};${o.ol?'text-shadow:0 0 1px #000,1px 0 1px #000,-1px 0 1px #000,0 1px 1px #000,0 -1px 1px #000,1px 1px 1px #000':''};${o.st||''}">${t}</b>`;
 const CREAM='#f0e6d2',SCORE='#fff88c',GREY='#cccccc',TEAL='#a0cecc',GOLD='#fff799',BLUE='#4fa1ea',RED='#e73f2c',many=n=>Math.abs(n).toLocaleString('en-US'),short=n=>{const a=Math.abs(n);return a>=1000?'+'+(a/1000).toFixed(1).replace(/\.0$/,'')+'k':'+'+a};
 
-// ---- hexlite's marks ----
+// ---- Locket's marks ----
 // What there is to say. Every number is an example.
 const SAY={level:6,cs:9,buy:{lane:[3118,650],tab:[3118,650],jungle:[3071,450],fight:[3157,0]},due:{lane:[['grubs','Grubs','up'],['dragon','Dragon','3m']],tab:[['grubs','Grubs','up'],['dragon','Dragon','3m']],jungle:[['dragon','Dragon','2m'],['herald','Herald','4m']],fight:[['baron','Baron','up'],['elder','Elder','0:41']]}};
 // The power curve in a Hextech plate at the top left, below League's target frame (screen y<=150 on 1080p) and well above chat (y>=780). Hold Tab in game (or drag here) to move any mark; double/right-click puts it back.
@@ -81,7 +81,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 .tip0{position:absolute;left:0;right:0;top:701px;margin:0;text-align:center;color:#a09b8c;font:20px Spiegel}
 .rift i{filter:blur(26px) brightness(.72) saturate(.9)}.rift.bright i{filter:blur(26px) brightness(1.7) saturate(.8)}.rift.dark i{filter:blur(26px) brightness(.28) saturate(.8)}
 
-/* hexlite: indistinguishable from League's own Hextech HUD (Beaufort numerals & titles, Spiegel labels, dark teal-obsidian surfaces, 1px antique-brass rims, square icon sockets). */
+/* Locket: indistinguishable from League's own Hextech HUD (Beaufort numerals & titles, Spiegel labels, dark teal-obsidian surfaces, 1px antique-brass rims, square icon sockets). */
 .hud .hx,.hud .hx b,.lcard .say{font-variant-numeric:tabular-nums;color:#f0e6d2;text-shadow:1px 1px 1px #000,0 0 3px #000d}
 .hud .cv{width:184px;height:75px;background:linear-gradient(180deg,#0b1b1ee8,#061114f2);border:1.5px solid #5b4a28;border-radius:2px;box-shadow:0 0 0 1px #01080ae0,inset 0 1px 0 #c8aa6e22,0 3px 8px #0009;}
 .hud .hx{pointer-events:auto;cursor:grab;user-select:none;touch-action:none}.hud .cv{translate:var(--cv,0 0)}.hud .buy1{translate:var(--buy1,0 0)}.hud .cs{translate:var(--cs,0 0)}.hud .ld{translate:var(--ld,0 0)}.hud .due{translate:var(--due,0 0)}.hud .due.free{border-color:#c8aa6e}

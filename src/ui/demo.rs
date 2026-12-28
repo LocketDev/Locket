@@ -130,8 +130,8 @@ const VEX: i64 = 711;
 const VEIGAR: i64 = 45;
 const XERATH: i64 = 101;
 
-/// `HEXLITE_THEME=2` draws any scene in that theme.
-fn defaults() -> Settings { Settings { theme: std::env::var("HEXLITE_THEME").ok().and_then(|t| t.parse().ok()).unwrap_or(0), ..Settings::default() } }
+/// `LOCKET_THEME=2` draws any scene in that theme.
+fn defaults() -> Settings { Settings { theme: std::env::var("LOCKET_THEME").ok().and_then(|t| t.parse().ok()).unwrap_or(0), ..Settings::default() } }
 /// With the usual settings, not the ones on this PC.
 fn show(s: &mut State, v: View) { s.settings = defaults(); s.show(v) }
 /// A ranked draft in mid, without your own games.
@@ -253,7 +253,7 @@ fn blind(chance: f64, spread: f64, fears: Vec<i64>) -> Option<Blind> { Some(Blin
 
 fn played(champion: i64, enemy: i64, won: bool, hours: u64) -> Game { Game { id: hours as i64, at: crate::cache::now() - hours * 3600, champion, lane: "mid".into(), enemy, won, score: Some(if won { [8, 3, 7] } else { [2, 6, 4] }), cs: Some(if won { 7.4 } else { 6.1 }), ..Game::default() } }
 
-/// The same with what a newer hexlite keeps: the build, the first item's second and who killed you early.
+/// The same with what a newer Locket keeps: the build, the first item's second and who killed you early.
 fn kept(items: &[i64], first: i64, minutes: i64, early: usize, g: Game) -> Game { Game { keystone: 8112, first: Some((items[0], first)), items: items.to_vec(), minutes: Some(minutes), early: Some(vec![g.enemy; early]), ..g } }
 
 fn update(s: &mut State, far: Update) { ready(s); (s.update, s.updating) = (Some("0.2.0".into()), far) }
@@ -273,7 +273,7 @@ fn ready(s: &mut State) {
         kept(&[3118, 3020, 3157, 1058], 730, 24, 3, Game { cs: Some(5.3), ..played(AHRI, YASUO, false, 3) }),
         kept(&[6655, 3020, 3157, 4645], 610, 27, 1, played(LISSANDRA, AHRI, true, 26)),
         kept(&[6655, 3020, 4645, 3157, 3089], 650, 34, 0, Game { cs: Some(5.9), score: Some([12, 10, 14]), ..played(VEX, 4, true, 27) }),
-        // Kept by an older hexlite. Ekko is measured by the lane.
+        // Kept by an older Locket. Ekko is measured by the lane.
         Game { cs: Some(6.0), minutes: Some(15), ..played(245, 136, false, 50) },
         // From League's own list, which doesn't know when the first item was there.
         Game { items: vec![3118, 3020, 3157, 4645], keystone: 8112, minutes: Some(29), ..played(AHRI, KATARINA, true, 51) },
@@ -291,7 +291,7 @@ fn typed(s: &mut State) { ready(s); s.find = Some("ka".into()) }
 /// League is closed, with everything known from before.
 fn closed(s: &mut State) { ready(s); s.view.phase = Phase::NoClient }
 
-/// The first days with hexlite: League knows you, and there's nothing kept yet.
+/// The first days with Locket: League knows you, and there's nothing kept yet.
 fn no_games(s: &mut State) {
     ready(s);
     let mut pool = (*s.view.ready).clone();
@@ -410,10 +410,10 @@ fn pick_maybe(s: &mut State) {
     show(s, View { build: Some(Arc::new(ahri_build())), ..mid(p(AHRI, false, "mid"), ranked(advice, 0)) });
 }
 
-/// Zed locks in after Darius, Vi, Caitlyn and Nami. How far into it: `HEXLITE_BEAT=0.15`.
+/// Zed locks in after Darius, Vi, Caitlyn and Nami. How far into it: `LOCKET_BEAT=0.15`.
 fn picking(s: &mut State) {
     pick(s);
-    let at = std::env::var("HEXLITE_BEAT").ok().and_then(|t| t.parse().ok()).unwrap_or(0.15);
+    let at = std::env::var("LOCKET_BEAT").ok().and_then(|t| t.parse().ok()).unwrap_or(0.15);
     s.was = Rows { theirs: [DARIUS, 254, 0, 51, 267], ours: [266, 64, AHRI, 222, 412], ring: 0, fresh: vec![ZED] };
     s.beat = Some((Moment::Pick, at));
 }
@@ -448,9 +448,9 @@ fn own(s: &mut State, hand: bool) {
     show(s, v);
 }
 
-/// Any lane at any moment of it: `HEXLITE_DUEL=114-412-0-0.3` is Fiora into Thresh, the first answer, at 30% of the loop.
+/// Any lane at any moment of it: `LOCKET_DUEL=114-412-0-0.3` is Fiora into Thresh, the first answer, at 30% of the loop.
 fn duel(s: &mut State) {
-    let all = std::env::var("HEXLITE_DUEL").unwrap_or_else(|_| "114-412".into());
+    let all = std::env::var("LOCKET_DUEL").unwrap_or_else(|_| "114-412".into());
     let mut want = all.split('-');
     let mut id = || want.next().and_then(|w| w.parse::<i64>().ok());
     let (me, foe, answer) = (id().unwrap_or(114), id().unwrap_or(412), id().unwrap_or(0));
@@ -616,7 +616,7 @@ fn build_loading(s: &mut State) {
 }
 
 fn build_failed(s: &mut State) {
-    show(s, View { note: Some((false, "All your rune pages are in use. Delete one and hexlite will use that slot from then on.".into())), ..select(p(AHRI, true, "mid"), ahri_build(), against_zed()) });
+    show(s, View { note: Some((false, "All your rune pages are in use. Delete one and Locket will use that slot from then on.".into())), ..select(p(AHRI, true, "mid"), ahri_build(), against_zed()) });
 }
 
 fn build_old(s: &mut State) {

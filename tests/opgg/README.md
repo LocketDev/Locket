@@ -3,7 +3,7 @@
 Real answers from OP.GG's MCP endpoint (`https://mcp-api.op.gg/mcp`), saved so the tests in
 `src/league/opgg.rs` catch a format change before a player does. OP.GG answers in a compact
 constructor notation (`Runes(8010,8000,[..],..)` after a `class Runes: id,..` header); if that
-notation changes, `parse` breaks and every build hexlite shows breaks with it.
+notation changes, `parse` breaks and every build Locket shows breaks with it.
 
 ## Files
 
@@ -28,7 +28,7 @@ When OP.GG's format is in question, or on patch day:
 node tools/e2e/record-opgg.js
 ```
 
-The script asks OP.GG for the same builds hexlite asks for, and overwrites the files here.
+The script asks OP.GG for the same builds Locket asks for, and overwrites the files here.
 Then run `./x.cmd test`: the tests check that each fixture still parses and has the right
 shape (4 primary runes, 2 secondary, 3 shards, items, spells, skills). They do not check
 specific ids — those change every patch. If a fixture no longer parses, OP.GG changed its

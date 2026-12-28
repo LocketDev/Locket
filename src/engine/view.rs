@@ -49,7 +49,7 @@ impl Settings {
         s
     }
 
-    /// Marks a file from an older hexlite doesn't name start on, so a newer one only ever adds.
+    /// Marks a file from an older Locket doesn't name start on, so a newer one only ever adds.
     pub(super) fn read(text: &str) -> Settings {
         let v: Value = serde_json::from_str(text).unwrap_or_default();
         let on = |k: &str| v[k].as_bool().unwrap_or(true);

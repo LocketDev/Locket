@@ -1,4 +1,4 @@
-//! Whether a newer hexlite is out, and getting it. Nothing is downloaded until the player presses the button, and
+//! Whether a newer Locket is out, and getting it. Nothing is downloaded until the player presses the button, and
 //! nothing runs that isn't signed with our key. The rest is up to the download, which is our installer.
 
 use crate::{cache, signed};
@@ -6,9 +6,9 @@ use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
-pub const SITE: &str = "https://gspil.dev/hexlite/";
+pub const SITE: &str = "https://gspil.dev/locket/";
 /// Written by tools/release.js when the website is deployed: `{"version": "0.2.0"}`.
-const URL: &str = "https://gspil.dev/hexlite/version.json";
+const URL: &str = "https://gspil.dev/locket/version.json";
 /// Seconds an answer is good for.
 const FRESH: u64 = 6 * 3600;
 
@@ -28,7 +28,7 @@ pub fn check(web: &ureq::Agent, home: &Path) -> Option<String> { ask(web, home, 
 
 fn ask(web: &ureq::Agent, home: &Path, url: &str) -> Option<String> {
     if cache::load(home, "update").is_none_or(|s| s.age >= FRESH) {
-        let text = web.get(url).config().timeout_global(Some(Duration::from_secs(10))).build().header("user-agent", concat!("hexlite/", env!("CARGO_PKG_VERSION")))
+        let text = web.get(url).config().timeout_global(Some(Duration::from_secs(10))).build().header("user-agent", concat!("locket/", env!("CARGO_PKG_VERSION")))
             .call().ok().and_then(|mut r| r.body_mut().with_config().limit(1024).read_to_string().ok());
         let v: serde_json::Value = text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         if let Some(v) = v["version"].as_str().filter(|v| parts(v).is_some()) { cache::save(home, "update", "", v) }
@@ -40,8 +40,8 @@ fn ask(web: &ureq::Agent, home: &Path, url: &str) -> Option<String> {
 #[derive(Clone, Default, PartialEq)]
 pub enum Update { #[default] No, /** Percent, in steps of 5. */ Getting(u64), Ready(Vec<u8>), Installing, Failed }
 
-const EXE: &str = "hexlite.exe";
-/// Ours are about 10 MB. A site that sends more than this isn't sending hexlite.
+const EXE: &str = "locket.exe";
+/// Ours are about 10 MB. A site that sends more than this isn't sending Locket.
 const MOST: u64 = 100 << 20;
 
 /// The new installer, once it's checked. `None` when it can't be had or isn't ours.
@@ -49,9 +49,9 @@ pub fn get(web: &ureq::Agent, far: impl FnMut(u64)) -> Option<Vec<u8>> { fetch(w
 
 fn fetch(web: &ureq::Agent, site: &str, ours: impl Fn(&str, &[u8], &str, &str) -> bool, mut far: impl FnMut(u64)) -> Option<Vec<u8>> {
     // Ten minutes is 10 MB on a line so slow that League hardly runs on it.
-    let ask = |name: &str, secs| web.get(format!("{site}{name}")).config().timeout_global(Some(Duration::from_secs(secs))).build().header("user-agent", concat!("hexlite/", env!("CARGO_PKG_VERSION"))).call().ok();
+    let ask = |name: &str, secs| web.get(format!("{site}{name}")).config().timeout_global(Some(Duration::from_secs(secs))).build().header("user-agent", concat!("locket/", env!("CARGO_PKG_VERSION"))).call().ok();
     let text = |name: &str| ask(name, 20)?.body_mut().with_config().limit(1024).read_to_string().ok();
-    let (sums, sig) = (text("hexlite.exe.sha256")?, text("hexlite.exe.sha256.sig")?);
+    let (sums, sig) = (text("locket.exe.sha256")?, text("locket.exe.sha256.sig")?);
     let mut res = ask(EXE, 600)?;
     let size = res.body().content_length();
     let (mut from, mut all, mut part, mut said) = (res.body_mut().with_config().limit(MOST).reader(), vec![], vec![0; 64 << 10], 0);
@@ -63,9 +63,9 @@ fn fetch(web: &ureq::Agent, site: &str, ours: impl Fn(&str, &[u8], &str, &str) -
     ours(EXE, &all, &sums, &sig).then_some(all)
 }
 
-const FILE: &str = "hexlite-update.exe";
+const FILE: &str = "locket-update.exe";
 
-/// Run it. It closes hexlite, takes its place and opens it again, so this only comes back when that failed.
+/// Run it. It closes Locket, takes its place and opens it again, so this only comes back when that failed.
 pub fn install(home: &Path, installer: &[u8]) {
     let file = home.join(FILE);
     if cache::write(&file, installer).is_err() { return }
@@ -111,8 +111,8 @@ mod tests {
     fn an_update_is_only_taken_when_it_is_the_signed_one() {
         use crate::signed::tests::{SIG, SUMS, theirs};
         let site = |exe: &'static str, sig: &'static str| serve(move |what, _| match what.rsplit('/').next().unwrap() {
-            "hexlite.exe" if exe.is_empty() => (0, "", String::new()),
-            "hexlite.exe" => (200, "", exe.into()), "hexlite.exe.sha256" => (200, "", SUMS.into()), "hexlite.exe.sha256.sig" => (200, "", sig.into()), _ => (404, "", String::new()),
+            "locket.exe" if exe.is_empty() => (0, "", String::new()),
+            "locket.exe" => (200, "", exe.into()), "locket.exe.sha256" => (200, "", SUMS.into()), "locket.exe.sha256.sig" => (200, "", sig.into()), _ => (404, "", String::new()),
         }) + "/";
         let mut far = vec![];
         assert_eq!(fetch(&web(), &site("MZ a program", SIG), theirs, |n| far.push(n)).as_deref(), Some(&b"MZ a program"[..]));

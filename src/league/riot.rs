@@ -1,4 +1,4 @@
-//! Riot's own small icons that Data Dragon doesn't have: ranks, mastery, lanes, stats and monsters, and hexlite's logo. They come inside the exe.
+//! Riot's own small icons that Data Dragon doesn't have: ranks, mastery, lanes, stats and monsters, and Locket's logo. They come inside the exe.
 
 macro_rules! icons { ($($name:literal)*) => { &[$(($name, include_bytes!(concat!("../../assets/riot/", $name, ".png")))),*] } }
 

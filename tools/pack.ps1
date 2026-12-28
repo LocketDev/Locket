@@ -1,7 +1,7 @@
-# Makes what players download: the installer (src/installer) with hexlite packed behind it. LZMS is in every Windows
+# Makes what players download: the installer (src/installer) with Locket packed behind it. LZMS is in every Windows
 # since 8: as small as LZMA and three times as fast to unpack.
-#   powershell -File tools/pack.ps1 <installer.exe> <hexlite.exe> <version> <to>
-param([Parameter(Mandatory)][string]$installer, [Parameter(Mandatory)][string]$hexlite, [Parameter(Mandatory)][string]$version, [Parameter(Mandatory)][string]$to)
+#   powershell -File tools/pack.ps1 <installer.exe> <locket.exe> <version> <to>
+param([Parameter(Mandatory)][string]$installer, [Parameter(Mandatory)][string]$locket, [Parameter(Mandatory)][string]$version, [Parameter(Mandatory)][string]$to)
 $ErrorActionPreference = 'Stop'
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or $version.Length -gt 16) { throw "$version isn't a version such as 0.2.0" }
 Add-Type -TypeDefinition @'
@@ -16,12 +16,12 @@ public static class Pack {
     if (!CreateCompressor(5, IntPtr.Zero, out h) || !SetCompressorInformation(h, 1, ref block, (IntPtr)4) || !Compress(h, raw, (IntPtr)raw.Length, packed, (IntPtr)packed.Length, out got)) throw new Win32Exception();
     using (var f = new BinaryWriter(File.Create(to))) {
       f.Write(File.ReadAllBytes(installer)); f.Write(packed, 0, (int)got);
-      f.Write((ulong)got); f.Write((ulong)raw.Length); f.Write(Encoding.ASCII.GetBytes(version.PadRight(16, '\0'))); f.Write(Encoding.ASCII.GetBytes("HEXLITE1")); // Read in src/installer/main.rs.
+      f.Write((ulong)got); f.Write((ulong)raw.Length); f.Write(Encoding.ASCII.GetBytes(version.PadRight(16, '\0'))); f.Write(Encoding.ASCII.GetBytes("LOCKET01")); // Read in src/installer/main.rs.
     }
   }
 }
 '@
 $to = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($to)
 New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
-[Pack]::Run((Resolve-Path $installer).Path, (Resolve-Path $hexlite).Path, $version, $to)
-"version $version, $((Get-Item $to).Length) bytes, from $((Get-Item $hexlite).Length) of exe"
+[Pack]::Run((Resolve-Path $installer).Path, (Resolve-Path $locket).Path, $version, $to)
+"version $version, $((Get-Item $to).Length) bytes, from $((Get-Item $locket).Length) of exe"

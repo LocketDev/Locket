@@ -7,7 +7,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function top(champion) {
   const r = await fetch("https://mcp-api.op.gg/mcp", { method: "POST", signal: AbortSignal.timeout(20000), headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lol_list_champion_leaderboard", arguments: { region: "EUW", champion, desired_output_fields: FIELDS, client_app: "hexlite/tools" } } }) });
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lol_list_champion_leaderboard", arguments: { region: "EUW", champion, desired_output_fields: FIELDS, client_app: "locket/tools" } } }) });
   if (!r.ok) throw new Error(`${r.status}`);
   const t = await r.text(), text = JSON.parse(t.slice(t.indexOf("{"))).result.content[0].text;
   // The order of the numbers is in the answer's own first lines.

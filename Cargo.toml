@@ -1,10 +1,10 @@
 [package]
-name = "hexlite"
+name = "locket"
 version = "0.1.0"
 edition = "2024"
-default-run = "hexlite"
+default-run = "locket"
 
-# What players download, with hexlite packed behind it: tools/pack.ps1. It uses none of the libraries below.
+# What players download, with Locket packed behind it: tools/pack.ps1. It uses none of the libraries below.
 [[bin]]
 name = "installer"
 path = "src/installer/main.rs"

@@ -50,7 +50,7 @@ fn the_players_champions_are_ready_before_the_first_pick() {
     assert!(e.lock().view.build.is_some());
 }
 
-/// Your last game was a custom one before hexlite stopped counting them: the lane list decides, not that pick.
+/// Your last game was a custom one before Locket stopped counting them: the lane list decides, not that pick.
 #[test]
 fn lanes_are_asked_for_before_your_champions_are_lined_up() {
     let d = home("lanes-first");
@@ -75,7 +75,7 @@ fn lanes_are_asked_for_before_your_champions_are_lined_up() {
     assert!(e.saved(266, "ranked", "mid").is_some());
 }
 
-/// Hexlite starts with Windows and League right after it: the client answers, but doesn't know who you are yet.
+/// Locket starts with Windows and League right after it: the client answers, but doesn't know who you are yet.
 #[test]
 fn a_client_that_is_still_starting_is_waited_for() {
     let (url, _) = fake(|_| (200, "", AATROX.into()));
@@ -108,7 +108,7 @@ fn a_champion_you_add_is_ready_too_and_one_you_take_off_is_not() {
     assert_eq!(list(), (vec![266, 267], 0));
 }
 
-/// Hexlite is new, or was closed for a week: what was played meanwhile is on the first screen all the same.
+/// Locket is new, or was closed for a week: what was played meanwhile is on the first screen all the same.
 #[test]
 fn your_last_games_are_there_from_the_first_day() {
     let d = home("last-games");

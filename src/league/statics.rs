@@ -30,7 +30,7 @@ pub struct Statics {
 }
 
 pub fn dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("hexlite")
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("locket")
 }
 
 fn text(agent: &ureq::Agent, url: &str, secs: u64) -> Result<String, String> {
@@ -296,7 +296,7 @@ pub fn web() -> ureq::Agent {
         .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
         .max_idle_age(std::time::Duration::from_secs(180)) // All of champ select, with its pauses. Our cache keeps one open that long too.
         .max_idle_connections_per_host(AT_ONCE).max_idle_connections(2 * AT_ONCE) // Making a new one costs more than an icon.
-        .timeout_global(Some(std::time::Duration::from_secs(20))).user_agent("hexlite").build().new_agent()
+        .timeout_global(Some(std::time::Duration::from_secs(20))).user_agent("locket").build().new_agent()
 }
 
 #[cfg(test)]
