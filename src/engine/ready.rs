@@ -161,10 +161,13 @@ impl Engine {
             std::thread::sleep(STAY);
             let wanted = || { let i = me.lock(); (i.asked == asked && i.view.phase == Phase::Select && i.view.mode == "ranked" && !i.view.pick.locked).then(|| i.view.clone()) };
             let Some((v, st, b)) = wanted().and_then(|v| Some((v.clone(), v.statics.clone()?, v.build.clone()?))) else { return };
-            let left = Mutex::new(drawn_with(&st, v.pick.champion, v.pick.skin, &b).into_iter().filter(|p| !statics::has_icon(p)).collect::<Vec<_>>());
-            let next = || left.lock().unwrap_or_else(|p| p.into_inner()).pop();
+            let left: Vec<String> = drawn_with(&st, v.pick.champion, v.pick.skin, &b).into_iter().filter(|p| !statics::has_icon(p)).collect();
+            if left.is_empty() { return }
             // Half of what the window may take: the matchup is being asked for too.
-            std::thread::scope(|t| for _ in 0..statics::AT_ONCE / 2 { t.spawn(|| while wanted().is_some() && let Some(p) = next() { if statics::get_icon(&me.web, &p).is_err() { return } }); });
+            let many = left.len().min(statics::AT_ONCE / 2);
+            let left = Mutex::new(left);
+            let next = || left.lock().unwrap_or_else(|p| p.into_inner()).pop();
+            std::thread::scope(|t| for _ in 0..many { t.spawn(|| while wanted().is_some() && let Some(p) = next() { if statics::get_icon(&me.web, &p).is_err() { return } }); });
         });
     }
 
@@ -181,10 +184,11 @@ impl Engine {
             let mut seen = HashSet::new();
             let paths: Vec<String> = all.filter(|p| !statics::has_icon(p)).filter(|p| seen.insert(p.clone())).collect();
             if paths.is_empty() { return true }
+            let many = paths.len().min(statics::AT_ONCE / 2);
             let next = Mutex::new(paths.into_iter());
             let ok = AtomicBool::new(true);
             let web = &self.web;
-            std::thread::scope(|t| for _ in 0..statics::AT_ONCE / 2 {
+            std::thread::scope(|t| for _ in 0..many {
                 let (next, ok) = (&next, &ok);
                 t.spawn(move || loop {
                     if !ok.load(SeqCst) { return }
