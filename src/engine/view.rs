@@ -22,7 +22,7 @@ pub enum Timers { Off, On, Stuck }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Rank { #[default] Emerald, Mine, All }
 
-/// What to import, whether champ select opens the window (`popup`), and whose builds.
+/// What to import, whether League and champ select open the window (`popup`), and whose builds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings { pub runes: bool, pub items: bool, pub spells: bool, pub popup: bool, /** Accept matches for the player: off until they turn it on. */ pub accept: bool, pub rank: Rank, /** The marks over the game. */ pub show: bool, /** How large League's HUD is; 0 goes by League's settings. */ pub hud: f32, /** Which of the marks show, by `MARKS`. */ pub marks: [bool; 6], /** A place in `THEMES`. */ pub theme: usize }
 

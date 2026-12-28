@@ -103,7 +103,7 @@ fn select(s: &State, room: f32) -> Vec<El> {
         switch("items", "Items", "Adds an item set to the shop", (None, gets(s, set.items, |st| items.iter().map(|&i| Some(st.item_icon(i))).collect())), set.items, |s, _| { s.settings.items = !s.settings.items; s.push_settings() }),
         switch("spells", "Spells", "Keeps Flash on your key", (None, gets(s, set.spells, |st| vec![st.spell_icon(4), st.spell_icon(14)])), set.spells, |s, _| { s.settings.spells = !s.settings.spells; s.push_settings() }),
     ])).w_full(), section("Builds from", columns(ranks, 3, gap)).w_full(), section("hexlite opens", rows(vec![
-        switch("popup", "Open in champ select", "Off: imports from the tray", (None, None), set.popup, |s, _| { s.settings.popup = !s.settings.popup; s.push_settings() }),
+        switch("popup", "Open by itself", "With League and in champ select", (None, None), set.popup, |s, _| { s.settings.popup = !s.settings.popup; s.push_settings() }),
         switch("windows", "Start with League", "Waits in the tray once Windows starts", (None, None), s.boot, |s, _| { let want = !s.boot; if crate::win::start_with_windows(want) { s.boot = want } }),
     ])).w_full(), rows(vec![
         switch("accept", "Accept matches for me", "Riot may not allow it. Your risk", (None, None), set.accept, |s, _| { s.settings.accept = !s.settings.accept; s.push_settings() }),

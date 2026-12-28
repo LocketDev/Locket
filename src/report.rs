@@ -110,7 +110,7 @@ fn about(home: &Path, league: &Path, v: &View, s: &Settings, newer: Option<&str>
     let yes = |b: bool| if b { "yes" } else { "no" };
     let all = std::fs::read_to_string(home.join("log.txt")).unwrap_or_default();
     let lines: Vec<&str> = all.lines().collect();
-    format!("hexlite {}{}\nWindows {}\nLeague found: {}, running: {}, connected: {}\nPatch: {}\nImports runes: {}, items: {}, spells: {}. Opens in champ select: {}. Accepts matches: {}. Marks in game: {}. Builds from: {:?}\n\n{}\n",
+    format!("hexlite {}{}\nWindows {}\nLeague found: {}, running: {}, connected: {}\nPatch: {}\nImports runes: {}, items: {}, spells: {}. Opens by itself: {}. Accepts matches: {}. Marks in game: {}. Builds from: {:?}\n\n{}\n",
         env!("CARGO_PKG_VERSION"), newer.map_or(String::new(), |n| format!(" ({n} is out)")), crate::win::version(),
         yes(league.is_dir()), yes(league.join("lockfile").is_file()), yes(v.phase != Phase::NoClient), v.statics.as_ref().map_or("not loaded", |s| &s.version),
         yes(s.runes), yes(s.items), yes(s.spells), yes(s.popup), yes(s.accept), yes(s.show), s.rank, lines[lines.len().saturating_sub(LINES)..].join("\n"))

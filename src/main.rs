@@ -1,6 +1,6 @@
 //! hexlite: imports OP.GG runes, items and spells into League, and stays out of the game's way.
 //!
-//! One exe, two modes, one running at a time. The window (Rune, GPU) opens for champ select and stays for its
+//! One exe, two modes, one running at a time. The window (Rune, GPU) opens with League and for champ select, and stays for the
 //! game, behind it and at low priority. The tray watcher has no window, renderer or timers: it sleeps on the
 //! League client's socket. Each starts the other and exits, so a window that's closed leaves nothing in memory.
 
@@ -85,6 +85,14 @@ fn tray(open: impl Fn() + Send + Sync + 'static, quit: impl Fn() + Send + Sync +
     }).ok()
 }
 
+/// Whether League was started just now. Not when it was open before the tray was, as after closing the window, and not during a game.
+/// `last`: the phase before this one, and the client that was seen last.
+fn launched(last: &mut (Phase, Option<String>), now: Phase, client: impl Fn() -> Option<String>) -> bool {
+    if std::mem::replace(&mut last.0, now) != Phase::NoClient || now == Phase::NoClient { return false }
+    let before = std::mem::replace(&mut last.1, client());
+    now == Phase::Idle && before != last.1
+}
+
 fn watcher(mode: &str) {
     // The one that crashed can take Windows a few seconds to clear away.
     let tries = if mode == "--tray" { 1 } else { 50 };
@@ -96,8 +104,11 @@ fn watcher(mode: &str) {
     let icon = tray(move || show.set(), move || { QUIT.store(true, SeqCst); show.set() });
     // With the popup on, the window it opens does the importing.
     let mine = if settings.popup { Settings { runes: false, items: false, spells: false, popup: true, ..settings } } else { settings };
+    let client = || lcu::lockfile(&lcu::install_dir());
+    let last = std::sync::Mutex::new((Phase::NoClient, client()));
     Engine::start(mine, false, move |v| {
         report::seen(&v);
+        if launched(&mut last.lock().unwrap_or_else(|p| p.into_inner()), v.phase, client) && settings.popup { show.set() }
         overlay::follow(settings.show && v.phase == Phase::Game, v.statics.as_ref(), ui::over(&settings));
         if settings.popup && v.phase == Phase::Select { show.set() }
     });
@@ -175,6 +186,26 @@ mod tests {
         use super::{ALONE, CRASHED, back};
         assert_eq!([back(true, false), back(false, false)], [Some(CRASHED); 2]);
         assert_eq!((back(true, true), back(false, true)), (Some(ALONE), None));
+    }
+
+    #[test]
+    fn the_window_opens_when_league_starts_and_not_when_it_was_open_already() {
+        use super::{Phase::*, launched};
+        let one = || Some("LeagueClient:1:1:a:https".to_string());
+        let two = || Some("LeagueClient:2:2:b:https".to_string());
+        let mut last = (NoClient, None);
+        assert!(!launched(&mut last, NoClient, || None));
+        assert!(launched(&mut last, Idle, one));
+        assert!(!launched(&mut last, Idle, one));
+        // Closed and started again.
+        assert!(!launched(&mut last, NoClient, || None) && launched(&mut last, Idle, two));
+        // The player closed the window, and League is still open.
+        assert!(!launched(&mut (NoClient, one()), Idle, one));
+        // League crashed and left its file behind.
+        assert!(launched(&mut (NoClient, one()), Idle, two));
+        // Back in the middle of a game, and after it.
+        let mut last = (NoClient, None);
+        assert!(!launched(&mut last, Game, one) && !launched(&mut last, Idle, one));
     }
 
     #[test]
