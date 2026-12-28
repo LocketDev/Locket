@@ -15,12 +15,12 @@ What each mark is for, what to leave out, and why it looks as it does. The desig
 |---|---|---|---|---|
 | Loading | Who are they? | **Show** | On each card: rank with its crest, and one fact. How much they win only when there's no better fact. League shows the rank only as a border, and only from Silver ([wiki](https://wiki.leagueoflegends.com/en-us/Loading_Screen)) | When the game starts |
 | Loading | What does my opponent do to me? | **Show** | One line with the two ability icons and their keys: Hold (E) until (W) is used | Same |
-| In lane | Can I fight? | **Show** | The app's own curve, drawn as in the window, with a dot at your level, and "Careful until level 12" | At the last turn, or 14:00 |
+| In lane | Can I fight? | **Show** | The app's own curve on a plate at the top left, with a dot at your level, and "Careful until level 12" | At the last turn, or 14:00 |
 | Level up | Which one? | **Nothing** | League shows the order itself | – |
-| Any time | How much until I go back? | **Show** | The next item or part of it above the inventory, with the gold missing, then "Ready" | With the build done |
+| Any time | How much until I go back? | **Show** | The next item or part of it on the inventory's upper edge, with the gold missing, then "READY" | With the build done |
 | Farming | Am I behind? | **Only with Tab** | "+9" under your own minion number, only from 5 away. You look this up, you don't need it told. There's also no room for "+12" before League's clock | On letting go of Tab |
 | Holding Tab | Who's ahead, and where? | **Show** | A line from the middle towards whoever is ahead, as long as the lead, with the gold | On letting go of Tab |
-| Any time | What's next to take? | **Show** | The next two epic monsters under the kills and your own score, a block of four with them: "Dragon 3 min", seconds in the last minute, then "up" on a thin line | When both are gone |
+| Any time | What's next to take? | **Show** | The next two epic monsters on a plate under the kills and your own score, by their pictures: "3m", seconds in the last minute, then "UP" | When both are gone |
 | Shop | What next? | **Nothing** | Our item set is in League's shop | – |
 | Fighting | Nothing | **Nothing new** | After 14:00 the curve is gone | – |
 
@@ -46,26 +46,26 @@ Why we don't time them ourselves:
 Measured on frames of player-view videos from 2026 ([1](https://www.youtube.com/watch?v=-e4TdHx_Tlk), [2](https://www.youtube.com/watch?v=RhN2NbRQnz0), [3](https://www.youtube.com/watch?v=NEN2gVQcYCg), [4](https://www.youtube.com/watch?v=MYKz9DYHWq8), the last on patch 16.11). Our grid for the lower HUD fits them to a few pixels.
 
 - **Taken:** score, minions and clock at the top right, with frame rate and ping under them; kill feed below that at the right edge; the vote on an objective in the middle of the right edge; teammates above the minimap, and dead enemies above them; announcements at the top middle; the enemy you clicked at the top left; chat at the lower left; buffs right above the abilities, which move up when a level button shows; the role quest right of the inventory.
-- **Free:** above your portrait, left of the buffs, whether the stats panel is open or not. Left of the score, and under it as far as the frame rate. Between the rows of the scoreboard.
+- **Free:** the left edge between the enemy you clicked and the chat, where the curve is. Above your portrait, left of the buffs, whether the stats panel is open or not. Left of the score, and under it as far as the frame rate. Between the rows of the scoreboard.
 - **Settings:** HUD, minimap, chat and shop each have their own size; the minimap and teammates can be on the left ([wiki, Settings](https://wiki.leagueoflegends.com/en-us/Settings)).
-- **The score bar** doesn't follow the HUD size: two players with different sizes have it in the same place.
+- **The score bar and the scoreboard** don't follow the HUD size: League's layout files say so, and two players with different sizes have the score bar in the same place.
 - **Sides and colours:** the blue side is on the left for everyone, and your own team is blue for you. A player on the red side has a red number on the left and a blue one on the right ([1](https://www.youtube.com/watch?v=-e4TdHx_Tlk), [2](https://www.youtube.com/watch?v=RhN2NbRQnz0)).
 
-## The look: one thin line
+## The look: League's own
 
-White Barlow and one thin line that touches what it speaks about, as in the app's curve and rune paths. No logo or name, and a dark card only behind the curve and the next item.
+The marks should look as if they came with the game. No logo or name.
 
 | | |
 |---|---|
-| Text | Barlow SemiBold, white (the objective timers grey, like the score above them), while playing never under 15 px on screen at any HUD size: with its line that's the 18 px Microsoft asks for on a PC ([XAG 101](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/101)) |
-| On any background | A dark edge around every line and letter: outlines and shadows are the advice where a plain background isn't possible ([Game Accessibility Guidelines](https://gameaccessibilityguidelines.com/provide-high-contrast-between-text-ui-and-background/)) |
-| Colour | Green and red only for good and bad, blue and red only for the teams. Never alone: the curve goes up or down, a lead grows left or right, numbers have a sign |
-| Theme | Changes only the light colour: the key badges and "up". Text, green, red and dark edges stay |
+| Text | Beaufort for numbers and ranks, Spiegel for words, in League's cream, stone and gold. While playing never under 12.5 px on screen at any HUD size |
+| Plates | Dark teal, one pixel of brass around it, corners cut. Brighter brass when the item can be bought, and on the curve while it can be dragged. On the scoreboard and the loading screen there are none: League is dark there already |
+| Icons | Square, in a thin brass frame; the ability's key at the lower left, as on League's bar |
+| Colour | Teal and red only for good and bad, blue and red only for the teams. Never alone: the curve goes up or down, a lead grows left or right, numbers have a sign |
 | Motion | None. Marks come and go at once |
-| Size | Follows League's HUD, but words and the curve never get smaller than on a full-size HUD at 1080p |
+| Size | The next item follows League's HUD, but not under the smallest text. The others keep their size, as League's score bar and scoreboard do |
 | Cost | Lines, text and icons, drawn once per change. No blur. A timer is drawn once a minute until its last one |
 
-**Why not League's look:** Riot's rules say products can't "closely resemble Riot's games or products in style or function" ([general policies](https://developer.riotgames.com/policies/general)). A mark that passes for League's own argues against us when registering.
+**The risk:** Riot's rules say products can't "closely resemble Riot's games or products in style or function" ([general policies](https://developer.riotgames.com/policies/general)). The user chose this look knowing that, on 28 December. It can count against us when registering.
 
 **Turned down:** *small cards* put a dark box over the scoreboard's spell icons and hide the art on the loading screen; *words only* looks like any app.
 
@@ -83,5 +83,5 @@ From [League's developer page](https://developer.riotgames.com/docs/lol): overla
 
 ## Not verified
 
-- The size of the HUD is measured in a real game at the left end of League's slider only; between the ends it's a straight line by guess. The loading screen, playing and levelling up were checked against real frames; the scoreboard only against Blitz's picture, so its size at another HUD setting is open, and that the blue side is on the left there too is taken from the score.
+- The size of the HUD is measured in a real game at the left end of League's slider only; between the ends it's a straight line by guess. The loading screen, playing and levelling up were checked against real frames; the scoreboard only against Blitz's picture and League's layout files, and that the blue side is on the left there too is taken from the score.
 - Minimap or teammates on the left, 16:10 and 21:9.

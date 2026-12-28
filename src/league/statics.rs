@@ -268,6 +268,27 @@ pub fn renew_icons(agent: &ureq::Agent, version: &str, idle: &dyn Fn() -> bool) 
 /// How many icons are fetched at a time: 28 took 2.6 s with 4 and 1.4 s with 8.
 pub const AT_ONCE: usize = 8;
 
+/// League's own fonts, for the marks over the game. They're Riot's, so they're fetched once and never shipped.
+pub const FONTS: [&str; 3] = ["beaufortforlol-bold.otf", "spiegel-semibold.otf", "spiegel-regular.otf"];
+
+pub fn saved_font(name: &str) -> Option<Vec<u8>> { std::fs::read(dir().join("hud").join(name)).ok() }
+
+/// One of those, from disk or else CommunityDragon, which publishes the game's files.
+pub fn font(agent: &ureq::Agent, name: &str) -> Option<Vec<u8>> {
+    if let Some(b) = saved_font(name) { return Some(b) }
+    let b = agent.get(format!("https://raw.communitydragon.org/latest/game/assets/ux/fonts/{name}")).call().ok()?.body_mut().with_config().limit(1 << 20).read_to_vec().ok()?;
+    // An error page isn't a font, and would stay.
+    if !b.starts_with(b"OTTO") { return None }
+    cache::write(&dir().join("hud").join(name), &b).ok()?;
+    Some(b)
+}
+
+/// One of League's own layout files in this patch, from the same place: 10 to 20 KB each on the line.
+pub fn layout(agent: &ureq::Agent, patch: &str, name: &str) -> Option<Value> {
+    if !is_patch(patch) { return None }
+    serde_json::from_str(&text(agent, &format!("https://raw.communitydragon.org/{patch}/game/clientstates/gameplay/ux/{name}.cdtb.bin.json"), 20).ok()?).ok()
+}
+
 /// The client for everything but League itself: Windows' own TLS and certificate store.
 pub fn web() -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};

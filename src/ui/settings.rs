@@ -9,7 +9,7 @@ use rune::{Color, El, LineCap, Path, Shape, Tx, col, el, row};
 const LEGAL: &str = "hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. OP.GG doesn't endorse hexlite either.";
 const RANKS: [(&str, &str); 3] = [("emerald", "Emerald+"), ("mine", "My rank"), ("all", "All ranks")];
 /// By `engine::MARKS`.
-const MARKS: [(&str, &str); 6] = [("Loading screen", "Ranks, and a tip on your opponent"), ("When to fight", "Above your portrait, against your opponent"), ("Next item", "By your items, with the gold missing"),("Minions", "Against your usual, while you hold Tab"), ("Gold leads", "While you hold Tab"), ("Objectives", "When dragon, grubs, herald and baron come")];
+const MARKS: [(&str, &str); 6] = [("Loading screen", "Ranks, and a tip on your opponent"), ("When to fight", "Top left, drag while holding Tab"), ("Next item", "By your items, with the gold missing"),("Minions", "Against your usual, while you hold Tab"), ("Gold leads", "While you hold Tab"), ("Objectives", "When dragon, grubs, herald and baron come")];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Part { #[default] Look, Select, Game, About }
@@ -118,32 +118,34 @@ fn game(s: &State) -> Vec<El> {
     let marks = MARKS.iter().enumerate().map(|(i, &(name, about))| switch(name, name, about, (Some(looks_like(s, i, set.marks[i])), None), set.marks[i], move |s, _| if s.settings.show { s.settings.marks[i] = !s.settings.marks[i]; s.push_settings() })).collect();
     let step = |key: &'static str, sign: &'static str, by: f32| button(row(), key, key).size(30.0, 28.0).radius(10.0).center().fill(theme().control_off).hover_fill(theme().indicator).on_press(move |s: &mut State| s.resize_marks(by)).child(label(sign, 17.0, 500.0, ink()));
     let now = if set.hud > 0.0 { format!("{:.0}%", set.hud * 100.0) } else { "Auto".into() };
-    let size = line("Size", "If marks don't line up").child(row().gap(4.0).items_center().child(step("Smaller", "-", -0.05)).child(row().w(56.0).center().child(label(now, 14.0, 500.0, ink()))).child(step("Larger", "+", 0.05)));
+    let size = line("Size", "If your next item doesn't line up").child(row().gap(4.0).items_center().child(step("Smaller", "-", -0.05)).child(row().w(56.0).center().child(label(now, 14.0, 500.0, ink()))).child(step("Larger", "+", 0.05)));
     let rest = |e: El| e.w_full().opacity(if set.show { 1.0 } else { 0.4 });
     vec![rows(first), rest(section("What shows", rows(marks))), rest(rows(vec![size]))]
 }
 
 /// What a mark looks like over the game, with your own rank and item: faint while it's off. By `MARKS`.
 fn looks_like(s: &State, mark_: usize, on: bool) -> El {
-    let bar = |x: f32, y: f32, w: f32, h: f32, c: Color| el().absolute(x, y).size(w, h).radius(h / 2.0).fill(c);
+    let bar = |x: f32, y: f32, w: f32, h: f32, c: Color| el().absolute(x, y).size(w, h).fill(c);
+    let brass = Color::srgb(0xC8AA6E);
+    let plate = |e: El| e.radius(2.0).fill(Color::srgb(0x081619)).border(1.0, Color::srgb(0x5B4A28));
     let all = match mark_ {
-        0 => vec![mark(s, &format!("rank-{}", s.view.you.me.rank.as_ref().map_or("emerald", |r| r.tier)), 32.0).absolute(16.0, 2.0)],
+        0 => vec![mark(s, &format!("rank-{}", s.view.you.me.rank.as_ref().map_or("emerald", |r| r.tier)), 28.0).absolute(18.0, 4.0)],
         1 => {
-            let half = |shape: Shape, d: &str, c| shape.stroke_path(&Path::from_svg(d), 2.5, LineCap::Round, c);
-            let curve = half(half(Shape::new(), "M8 11C18 9 26 11 33 18", good()), "M33 18C40 25 48 27 56 26", bad()).fill_path(&circle(21.6, 11.1, 4.5), theme().bg).fill_path(&circle(21.6, 11.1, 3.2), ink());
-            vec![el().absolute(0.0, 0.0).size(64.0, 36.0).shape(curve)]
+            let half = |shape: Shape, d: &str, c| shape.stroke_path(&Path::from_svg(d), 2.2, LineCap::Round, c);
+            let curve = half(half(Shape::new(), "M10 13C19 11 26 13 33 19", Color::srgb(0x26B3A3)), "M33 19C40 25 47 26 54 25", Color::srgb(0xCF4332)).fill_path(&circle(22.0, 13.0, 4.0), brass).fill_path(&circle(22.0, 13.0, 2.8), Color::srgb(0xF0E6D2));
+            vec![plate(el().absolute(4.0, 4.0)).size(56.0, 28.0), el().absolute(0.0, 0.0).size(64.0, 36.0).shape(curve)]
         }
         2 => {
             let item = s.view.recent.iter().find(|g| g.items.len() > 2).map_or(3118, |g| g.items[0]);
-            vec![row().absolute(0.0, 0.0).size(64.0, 36.0).center().gap(4.0).child(pic(s, s.view.statics.as_ref().map(|st| st.item_icon(item)), 20.0, 4.0)).child(label("650g", 13.0, 600.0, ink()))]
+            vec![row().absolute(0.0, 0.0).size(64.0, 36.0).center().child(plate(row()).px(5.0).py(3.0).gap(5.0).items_center().child(pic(s, s.view.statics.as_ref().map(|st| st.item_icon(item)), 18.0, 0.0)).child(label("650", 13.0, 600.0, Color::srgb(0xF0D878))))]
         }
-        3 => vec![row().absolute(0.0, 0.0).size(64.0, 36.0).center().child(label("+9", 18.0, 600.0, good()))],
+        3 => vec![row().absolute(0.0, 0.0).size(64.0, 36.0).center().child(label("+9", 17.0, 600.0, Color::srgb(0x68CCB4)))],
         4 => {
             // The teams as League colours them, as over the game.
-            let (us, them) = (Color::srgb(0x4FA1EA), Color::srgb(0xE73F2C));
-            [(8.0, 14.0, us), (18.0, 22.0, them), (28.0, 9.0, us)].into_iter().flat_map(|(y, w, c)| [bar(if c == us { 31.0 - w } else { 33.0 }, y - 1.5, w, 3.0, c), bar(31.0, y - 4.0, 2.0, 8.0, ink())]).collect()
+            let (us, them) = (Color::srgb(0x3C99E6), Color::srgb(0xD93B2B));
+            [(8.0, 14.0, us), (18.0, 22.0, them), (28.0, 9.0, us)].into_iter().flat_map(|(y, w, c)| [bar(if c == us { 30.0 - w } else { 34.0 }, y - 1.2, w, 2.4, c), el().absolute(0.0, 0.0).size(64.0, 36.0).shape(Shape::new().fill_path(&Path::from_svg(&format!("M32 {}L34.5 {y}L32 {}L29.5 {y}Z", y - 2.5, y + 2.5)), Color::srgb(0x8C6F39)))]).collect()
         }
-        _ => vec![mark(s, "camp-dragon", 30.0).absolute(3.0, 3.0), mark(s, "camp-baron", 30.0).absolute(31.0, 3.0)],
+        _ => vec![mark(s, "camp-grubs", 24.0).absolute(6.0, 6.0), mark(s, "camp-dragon", 24.0).absolute(34.0, 6.0)],
     };
     el().size(64.0, 36.0).radius(9.0).fill(theme().bg).child(el().absolute(0.0, 0.0).size(64.0, 36.0).opacity(if on { 1.0 } else { 0.3 }).children(all))
 }
