@@ -4,7 +4,8 @@
 use crate::engine::{Phase, Settings, View};
 use crate::{cache, statics};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, atomic::{AtomicBool, Ordering::SeqCst}};
+use std::time::{Duration, Instant};
 
 /// Bytes at most; when it's over that, the older half goes.
 const KEEP: usize = 64 * 1024;
@@ -17,12 +18,24 @@ struct Seen { phase: Phase, mode: String, patch: String, locked: Option<(i64, St
 
 static LAST: Mutex<Option<Seen>> = Mutex::new(None);
 
-/// A process begins. From here on a crash leaves a line too.
-pub fn start(mode: &str) {
+/// A process that crashes sooner than this would most likely do so again.
+const SOON: Duration = Duration::from_secs(60);
+
+/// A process begins. From here on a crash leaves a line too, and calls `after` with whether it came soon.
+pub fn start(mode: &str, after: impl Fn(bool) + Send + Sync + 'static) {
     trim(&statics::dir());
     log(&format!("hexlite {} {mode}", env!("CARGO_PKG_VERSION")));
-    let usual = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |p| { log(&format!("crashed: {p}")); usual(p) }));
+    let (usual, began, once) = (std::panic::take_hook(), Instant::now(), AtomicBool::new(false));
+    std::panic::set_hook(Box::new(move |p| {
+        log(&format!("crashed: {p}"));
+        usual(p);
+        // In a debug build only the thread ends and the process goes on, except in tools/e2e, where it's as in the real one.
+        if !cfg!(panic = "abort") && !crate::win::test() { return }
+        if !once.swap(true, SeqCst) { after(began.elapsed() < SOON) }
+        std::process::abort()
+    }));
+    // For tools/e2e, which can't break anything in here from outside.
+    if crate::win::test() && std::env::var("HEXLITE_CRASH").is_ok_and(|m| m == mode) { std::thread::spawn(|| { std::thread::sleep(Duration::from_secs(3)); panic!("asked to") }); }
 }
 
 pub fn log(line: &str) { write(&statics::dir(), line) }
