@@ -241,6 +241,11 @@ fn a_whole_draft_from_bans_to_items_for_this_enemy() {
     assert!(!e.lock().view.recent.is_empty());
     let you = e.lock().view.you.clone();
     assert_eq!((you.form.len(), you.hard.len(), you.me.name.as_str()), (3, 0, "Me"));
+    // Nobody has beaten you twice yet: the usual hard ones stand in, beside your games.
+    let kept = std::fs::read_to_string(d.join("history.json")).unwrap();
+    std::fs::write(d.join("history.json"), kept.replacen("\"won\":false", "\"won\":true", 1)).unwrap();
+    e.list_ready();
+    { let i = e.lock(); assert!(i.view.recent.len() == 3 && i.view.you.beats.is_empty() && !i.view.you.hard.is_empty()) }
     assert!(e.forget());
     assert!(e.lock().view.recent.is_empty() && e.lock().view.you.records.is_empty() && e.lock().view.you.me == Me::default(), "gone from the first screen too");
     assert!(!d.join(me::FILE).exists());
