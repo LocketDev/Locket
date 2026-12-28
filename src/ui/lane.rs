@@ -109,9 +109,9 @@ fn graph(s: &State, st: &Statics, c: &Curve, (me, foe): (i64, i64), w: f32, high
     e
 }
 
-/// How high a lane is: it takes some of what a high window has to spare.
+/// How high a lane is: it takes some of what a high window has to spare. In a full screen that's what the page under it leaves.
 pub fn tall(room: Room, high: f32) -> f32 {
-    match room { Room::Small => (high * 0.41).clamp(240.0, 310.0), Room::Half => (high * 0.38).clamp(280.0, 340.0), Room::Full => (high * 0.42).clamp(280.0, 340.0) }
+    match room { Room::Small => (high * 0.41).clamp(240.0, 310.0), Room::Half => (high * 0.38).clamp(280.0, 340.0), Room::Full => (high - 590.0).clamp(270.0, 340.0) }
 }
 
 /// How far down the light from the art reaches.
@@ -215,8 +215,8 @@ pub fn halo(s: &State, z: f32, colour: Color) -> Option<El> {
 }
 pub const RIM: f32 = 20.0;
 
-/// Darkens the art behind the window's buttons.
-fn corner(s: &State, width: f32) -> Option<El> {
+/// Darkens what's behind the window's buttons.
+pub fn corner(s: &State, width: f32) -> Option<El> {
     let (px, page) = (s.px.get(), bytes(theme().bg));
     let (w, h) = ((210.0 * px).round() as u32, (super::BAR * px).round() as u32);
     let p = s.looks.borrow_mut().get(Pic::Corner { w, h, page }, || Some(looks::corner(w, h, page)))?;
@@ -398,7 +398,7 @@ fn laid(s: &State, p: &Pixels, [x, y, w, h]: [f32; 4], a: f32) -> Option<El> {
     Some(el().absolute(x / px, y / px).size(w / px, h / px).pixels(&p))
 }
 
-/// Over the words: abilities on the move, what each side still has, and their life.
+/// Over the words: abilities on the move, and what each side still has.
 fn before(s: &State, st: &Statics, at: &Place, me: i64, foe: i64, marks: &[Mark], p: f32) -> El {
     let champion = |who: Who| if who == Who::Me { me } else { foe };
     let square = |x: f32, y: f32, z: f32| el().absolute(x - z / 2.0, y - z / 2.0).size(z, z);
@@ -445,11 +445,6 @@ fn before(s: &State, st: &Statics, at: &Place, me: i64, foe: i64, marks: &[Mark]
                 else if !named { e = e.children(letter(key, Z * 0.86, Z * 0.86, 14.0)) }
                 let place = match (who, second) { (Who::Foe, _) => "theirs", (_, false) => "yours", _ => "yours too" };
                 out.child(about(e, What::Ability(c, key), place, "").absolute(at.outer(who, Z, if second { 38.0 } else { 0.0 }), base - if at.roomy { 83.0 } else { 77.0 }))
-            }
-            Mark::Life { who, full, lag } => {
-                let (w, y) = (if at.roomy { 132.0 } else { 106.0 }, base + 2.0);
-                let bar = |v: f32, c: Color| el().absolute(at.outer(who, w * v, 0.0), y).size(w * v, 4.0).radius(2.0).fill(c);
-                out.child(bar(1.0, Color::WHITE.alpha(0.13))).child(bar(lag, Color::WHITE)).child(bar(full, if who == Who::Me { good() } else { bad() }))
             }
             Mark::Casting { full } => {
                 let w = if at.roomy { 56.0 } else { 44.0 } * full;

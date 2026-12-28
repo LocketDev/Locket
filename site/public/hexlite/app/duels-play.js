@@ -117,8 +117,7 @@ const PLAY=(()=>{
 
  function play(o,p,W,edge=EDGE){
   const s=stage(o,p,W,edge),{L,R}=s;(o.plain?plain(o):F[o.scene])(s,o);
-  const life=ts=>{let v=1,lag=1;for(const t of ts){v-=.21*cl((p-t)*60);lag-=.21*ease(cl((p-t-.05)*12))}const r=ease(cl((p-.92)*14));return[mix(v,1,r),mix(lag,1,r)]};
-  const feel=(c,ts,d)=>{c.a??=1;for(const t of ts){const q=span(p,t,t+.09);if(q!=null){c.flash=Math.max(c.flash??0,1-q);c.x+=d*6*Math.sin(q*Math.PI)}}[c.hp,c.lag]=life(ts)};
+  const feel=(c,ts,d)=>{c.a??=1;for(const t of ts){const q=span(p,t,t+.09);if(q!=null){c.flash=Math.max(c.flash??0,1-q);c.x+=d*6*Math.sin(q*Math.PI)}}};
   feel(s.me,s.hurts,-1);feel(s.foe,s.hits,1);
   const m=[];if(s.zone&&s.zone[3]>0)m.push({k:'zone',x0:s.zone[0],x1:s.zone[1],c:s.zone[2],a:s.zone[3]});
   m.push(...s.under,{k:'card',who:'foe',...s.foe},{k:'card',who:'me',...s.me});

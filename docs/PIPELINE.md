@@ -48,7 +48,7 @@ Put strong models on design decisions and tricky code, and cheap fast ones on se
 
 ## Worktrees
 
-Each agent works in a git worktree of its own, not the shared checkout. Changes are merged later. Every worktree has its own build folder, so disk and memory use add up; builds from all of them still queue in `x.cmd`, one at a time.
+Each agent works in a git worktree of its own, not the shared checkout. Changes are merged later. Every worktree has its own build folder. A new one takes Rune, already built, from another worktree with the same `Cargo.lock`, `Cargo.toml` and `tools/light.toml`, as links that need no room on the disk, so only the very first build takes 13 minutes. Builds from all of them still queue in `x.cmd`, one at a time.
 
 ## Open work
 

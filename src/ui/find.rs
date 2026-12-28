@@ -8,7 +8,7 @@ use rune::{El, col, row};
 
 pub fn view(s: &State, st: &Statics, room: Room, width: f32) -> El {
     let typed = s.find.as_deref().unwrap_or("");
-    col().w_full().gap(14.0).child(row().w_full().pr(s.buttons.get()).gap(10.0).items_center().child(back_button()).child(row().grow(1.0).min_w(0.0).child(search(Some(typed))))).child(champions(s, st, room, width))
+    col().w_full().gap(14.0).child(row().w_full().pr(s.buttons.get()).gap(10.0).items_center().child(back_button()).child(row().grow(1.0).min_w(0.0).child(search(Some(typed))))).child(champions(s, st, room, width, None))
 }
 
 /// The common champion that wins most in the lane listed here, to stand at the top while nobody's known.
@@ -17,12 +17,16 @@ pub fn strongest(s: &State) -> i64 {
     list(st, Some(lanes), s.find_lane, "").into_iter().find(|&c| lanes.share(c, lane) > 0.025).unwrap_or(0)
 }
 
-/// A lane's champions, or those that fit what's typed.
-pub fn champions(s: &State, st: &Statics, room: Room, width: f32) -> El {
+/// How high a line of them is, with what's under it.
+pub const CELL: f32 = 114.0;
+
+/// A lane's champions, or those that fit what's typed. On the first screen only the best few `lines`, as yours are there already.
+pub fn champions(s: &State, st: &Statics, room: Room, width: f32, lines: Option<usize>) -> El {
     let typed = s.find.as_deref().unwrap_or("");
     let lanes = s.view.lanes.as_deref();
-    let list = list(st, lanes, s.find_lane, typed);
+    let mut list = list(st, lanes, s.find_lane, typed);
     let across = ((width + 8.0) / 92.0).floor().max(4.0) as usize;
+    if let Some(n) = lines { list.truncate(n * across) }
     let win = |c: i64| lanes.zip(draft::lane(s.find_lane)).filter(|_| typed.is_empty()).and_then(|(l, lane)| Some((l.win_rate(c, lane)?, l.0.get(&c)?[lane].0)));
     let cells = list.iter().map(|&c| {
         let won = win(c);
@@ -34,7 +38,7 @@ pub fn champions(s: &State, st: &Statics, room: Room, width: f32) -> El {
     let mut page = col().w_full().gap(14.0);
     if typed.is_empty() {
         page = page.child(lane_tabs(s, s.find_lane, |s, l| (s.find_lane, s.news) = (l, s.news + 1)));
-        if !s.view.ready.is_empty() {
+        if lines.is_none() && !s.view.ready.is_empty() {
             let mut yours: Vec<i64> = vec![];
             for r in s.view.ready.iter() { if !yours.contains(&r.0) { yours.push(r.0) } }
             page = page.child(row().w_full().items_center().gap(8.0).child(title("You play").mr(4.0)).children(yours.into_iter().take(if room == Room::Small { 8 } else { 10 }).map(|c| button(row(), format!("mine-{c}"), st.champion(c)).radius(9.0).hover_brightness(1.2).on_press(move |s: &mut State| s.open(c)).child(face(s, c, 38.0))).collect::<Vec<_>>()));
