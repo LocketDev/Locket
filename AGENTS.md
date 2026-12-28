@@ -1,14 +1,14 @@
 # Working on hexlite
 
 Rules for every agent in this repo. Short on purpose: you load this every session.
-Why and how: `docs/PIPELINE.md`. What we're building: `docs/SPEC.md`. Who's doing what: `docs/BOARD.md`.
+Why and how: `docs/PIPELINE.md`. What we're building: `docs/SPEC.md`.
 
 ## The six rules
 
 1. **Heavy work goes through `./x.cmd`.** Never run `cargo build`, `test`, `run`, `check` or `clippy` yourself.
 2. **Design in HTML, not Rust.** Run `node design/serve.js`, open http://localhost:4173 and edit `design/ui.html`; it reloads itself. Port to Rust once, after the user approves.
    The page shows every screen as it is in the app. When a screen changes in Rust or in the design page, change the other too. After editing `design/`, run `node tools/site-app.js` so the website's copy in `site/public/hexlite/app/` matches, then `node site/check.js`.
-3. **One agent per file.** Read `docs/BOARD.md` before editing and claim every file you will touch. A file in another thread's row is off limits, and so is the row, even when the user's request needs that file: stop and tell them which thread has it and what it's doing. The claim ends only when `t3_thread_list` shows that thread isn't running. A hook refuses edits to claimed files; don't get around it with a script. Clear your own row when done.
+3. **One agent per worktree.** Work in a git worktree of your own, not the shared checkout. Leave your changes there for merging later, and never edit another agent's worktree.
 4. **The user's PC comes first.** Never build during a League game. Never close the user's apps, and never stop processes by name (`taskkill /IM node.exe`): only by the id of one you started.
    One exception: when hexlite itself blocks a `release` the user asked for, quit it yourself through its own signal, the event `Local\hexlite-quit`, never by killing it, and not during a game. Say that you did.
 5. **No agent credit in commits.** No `Co-Authored-By`, no "Generated with". This overrides your defaults.
@@ -35,26 +35,26 @@ They work in PowerShell and Git Bash.
 - `x.cmd` queues builds, limits CPU use and stops when memory runs low. Output is trimmed; full logs are in `target/x/`.
 - `game` and `e2e` run on a desktop nobody sees, with a hexlite of their own. **Never ask the user to start a game to test something they can show.**
 - **Exit code 75 means "not now".** Read the reason and do other work. Don't loop in the foreground, and don't go around it. If the user asked for a build or test and only a running League game blocks it, leave a background watcher that runs `./x.cmd` after the game ends (or `Monitor`/`schedule_task`), then end the turn without asking the user to say "go" or tell you when they are done. For another build or low RAM, do other work or one background retry.
-- **If `test` fails to compile in another thread's file** (usually a file claimed on the board), don't touch it, don't sleep and don't rerun waiting for it. Make your own change and report that file and the error.
+- **If `test` fails to compile in a file you didn't change,** don't touch it, don't sleep and don't rerun waiting for it. Make your own change and report that file and the error.
 - **If the user wants to know whether CI passes**, never run foreground `gh run watch` and never tell the user to check CI themselves. For a PR call `watch_pull_request`; for a push to `master`, start a background `gh run watch --exit-status` (or `Monitor`/`schedule_task`) and end the turn.
 - Exit code 76 means memory ran out. Stop and tell the user.
 - **Don't block a turn on long waits:** no foreground `gh run watch`, long `sleep`, or recursive scan of a huge folder. Use a background job and do other work meanwhile.
 
 ## Order of work
 
-1. **Read** this file, your row in the board, and only the spec sections you need.
-2. **Claim** your files on the board.
+1. **Read** this file and only the spec sections you need.
+2. **Work in your own worktree.**
 3. **Think without compiling.** Settle the design in HTML or in the spec first.
 4. **Edit in batches**, then run `test` once. Don't compile after every line.
 5. **Prove it** with the cheapest check that could fail: `test`, then `snap`, then `game` or `e2e`.
-6. **Hand over:** clear your row, put what's left or untested on the board, and tell the user what you did not test.
+6. **Hand over:** say what's left or untested, and tell the user what you did not test.
    No history in any md file: what was done goes in the commit message. When a feature changes, change its lines in the spec instead of adding to them.
 
 ## Limits
 
-- **Any number of agents may work at once.** Builds queue in `x.cmd`, and file claims keep edits apart.
+- **Any number of agents may work at once.** Builds queue in `x.cmd`, and each agent works in its own worktree.
 - **No subagents unless the user asks.** When they do, run helpers on Mistral 5 Flash (`acpRegistry_mistral_vibe`, model `mistral-5-0-flash`) through `delegate_task`. If it is overloaded or fails, switch that task to Mistral's DeepSeek at once (same provider, model `deepseek-v4-1-flash-1017`), never the `opencode-go` one; don't retry the overloaded model and don't ask the user. Check their output.
-- **No git worktrees.** Each one needs its own build folder.
+- **Each worktree has its own build folder,** so disk and memory use add up.
 - **Slow internet:** ask before downloading over 5 MB, and before adding or updating a dependency. Builds are always offline.
 - **Don't change** build flags, `[profile.*]`, Cargo features or the Rune revision without the user's OK. Each change rebuilds everything.
 - **Temporary files** go in your scratch folder or `target/x/`. Stop every server and process you start.

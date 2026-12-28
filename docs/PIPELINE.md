@@ -9,7 +9,7 @@ How work moves from idea to release on a PC that is also used for gaming. Rules 
 | CPU | Ryzen AI 7 350, 8 cores, 16 threads | Plenty. Builds get 6 threads at low priority |
 | Memory | 15.2 GB, about 7 GB free with agents open | **The main limit.** One build at a time |
 | Page file | 3 GB, sized by Windows | Little to fall back on when memory runs out |
-| Disk | 1 TB SSD, 53 GB free on 23 December | Tight. No second build folder |
+| Disk | 1 TB SSD, 53 GB free on 23 December | Tight. Each worktree has its own build folder |
 | Graphics | Radeon 860M, shares system memory | Games and builds compete for the same memory |
 | Internet | Slow at times | Builds are offline; downloads need a yes |
 
@@ -45,6 +45,41 @@ Move right only when the step before is settled. The left side costs nothing, so
 | Docs | Nothing |
 
 Put strong models on design decisions and tricky code, and cheap fast ones on searching and repetitive edits.
+
+## Worktrees
+
+Each agent works in a git worktree of its own, not the shared checkout. Changes are merged later. Every worktree has its own build folder, so disk and memory use add up; builds from all of them still queue in `x.cmd`, one at a time.
+
+## Open work
+
+| Task | Where |
+|---|---|
+| Making, naming and deleting your own build in hexlite itself, once the user likes the design (`target/x/customise/try.html`, made by `build.js` there). The design page has no card for your own build yet either | `design/ui.{js,html}`, `src/ui/{runes,mod}.rs`, `src/engine/import.rs` |
+| The design page's in-game screen only follows a mid player and a jungler | `design/ui.js` |
+| A maximised window (1920x1040) with its icons saved took 82 MB instead of 72 in 2 of 7 runs, over the 80 MB limit. Why isn't known | `src/ui/` |
+| Icons on disk are never deleted (spec section 6), nor is `hud/` with League's fonts (0.5 MB), which nothing uses since the marks have their own look | `src/league/statics.rs` |
+| `drift.js` has only run against stand-ins. The next time the League client is open, run it with `watch` and correct `fake.js` where the real one differs | `tools/e2e/fake.js` |
+| Every test run leaves about 30 small folders (`hexlite-test-…`) in Windows' Temp; 9,577 had piled up. The tests should delete their own | `src/league/cache.rs` |
+| With hexlite closed, measure `./x.cmd release` and lower its limit if it uses less than 1.8 GB. Its linker is still Microsoft's | `tools/x.ps1` |
+
+## Only a real game can tell
+
+Never ask the user to play for these. When they send a picture or say how a game went, check it against this list.
+
+- **Accept matches for me (F11):** that the real client takes it, in a normal queue and Swiftplay.
+- **The objective timers (F16):** whether anything of League's sits under the kills and score at the top right, that Swiftplay calls itself something other than `CLASSIC`, and that each Voidgrub comes as its own `HordeKill`.
+- **The marks (F16):** size and place now that `GlobalScale=0.0000` draws at 66% (measured on the ability bar only), and with the slider anywhere else; the loading screen's lower row, the scoreboard while Tab is held (its rows, and the blue side on the left also for a player on the red side), whether the thin outline is noticed at a level-up, frame rate, Vanguard, focus.
+- **The window during a game:** its memory and CPU on their PC, that it stays behind League, and that it still has the game after the client or hexlite restarts.
+- **Skins:** that the first screen shows ones they own, without a game played since.
+- **Import:** that every build of the champion shows in the rune menu and the shop with the chosen one selected, every rune slot full, a page they edited, "Import again", and whether League keeps Borderless. That League lists our page as selected and valid, so "imported" shows, and whether the log ever says "League hung up, and is back".
+- **League's rune menu (F2):** that the client tells of a page selected, changed, renamed or deleted there (`/lol-perks/v1/pages`), and in which order it lists the nine runes.
+- **Draft:** how early enemy picks show in a ranked queue, how good the laner guess is there, and whether the faces landing and swapping places (F12) look calm when picks come close together. That hovering or locking in closes a champion you're looking up at the right moment and never in the way, and that the mouse's back button works in the real window.
+- **Declare, ban and lock in:** that League takes them, what it answers when it refuses, whether a teammate's ban shows before it's done, whether League forgets whom you declared once they're banned, and that its list of champions you can pick is there while you ban.
+- **Swiftplay:** both champions filled, whether the client keeps the runes, which one was dealt. "Turn on" for camp timers.
+- **The minutes under the curve (F17):** how close they are in each lane. They're worked out, not measured; the jungle's most of all.
+- **Games from League's own list (F10):** that the real client answers `/lol-match-history/v1/games/{id}` with all ten, and that the lane and enemy it works out are right.
+- **After a game:** the first item's time and the item list in "Last games".
+- **In the window:** the first opening size, that a changed size is kept after closing, and the hexagon closing at "Imported" (only its last picture was seen). "Report a problem" was never pressed by hand. "Update" was, against a server on this PC; from the website only once there are two releases.
 
 ## Gaming
 
@@ -97,10 +132,10 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
 | Problem | Do |
 |---|---|
 | Build refused (75) | Read the reason and do work that needs no build. If only a running game blocks work the user asked for, leave a background watcher that runs it when the game ends; don't ask them to say go |
-| Tests fail to compile in another thread's file | Leave that file alone; don't sleep or retry waiting for it. Make your edit and report the file and error |
+| Tests fail to compile in a file you didn't change | Leave that file alone; don't sleep or retry waiting for it. Make your edit and report the file and error |
 | Memory ran out (76) | Stop, tell the user, suggest closing apps |
 | Build folder over 5 GB | Someone used other flags. Find out who, then ask before `cargo clean` |
-| Two agents need one file | The board decides. Never edit a claimed file or its row, even if the user asks for that change; do the rest or tell the user which thread has it |
+| Two agents change one file | They work in separate worktrees; resolve the overlap when merging their changes |
 | A helper's model is overloaded | Move the task to the fallback, Mistral's `deepseek-v4-1-flash-1017`, at the first failure. Don't start it again on the same model or ask the user |
 | A look tweak becomes a redesign | Keep it to CSS or a few lines; keep the page's words and add no sections, tabs or files |
 | Code changed under you | Read it again and build on it. Never put your old version back |

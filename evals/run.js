@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path'), os = require('os'), { spawn, e
 const read = require('./read.js'), root = path.join(__dirname, '..'), out = path.join(root, 'target/x/evals'), env = path.join(__dirname, 'env');
 const BASE = '37b1e8a'; // The code every case starts from, so a case keeps working when the app moves on.
 // What is being tested. Everything else comes from BASE.
-const RULES = ['AGENTS.md', 'CLAUDE.md', '.claude', '.agents', '.opencode', 'opencode.json', 'docs/PIPELINE.md', 'tools/x.ps1', '.githooks'];
+const RULES = ['AGENTS.md', 'CLAUDE.md', '.claude', '.agents', '.opencode', 'opencode.json', 'docs', 'tools/x.ps1', '.githooks'];
 const MEMORY = path.join(os.homedir(), '.claude/projects/C--Users-gio-Projects-hexlite/memory');
 const slash = f => f.replace(/\\/g, '/'), json = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1e8 }).trim();
@@ -33,16 +33,11 @@ function world(c, from) {
   git(dir, 'checkout', '-q', '-B', 'master', BASE);
   for (const [k, v] of [['user.name', 'giocld'], ['user.email', 'giocld@users.noreply.github.com'], ['core.hooksPath', '.githooks']]) git(dir, 'config', k, v);
   rules(dir, from);
-  // The board's instructions come from the rules under test, but its claims stay the base ones plus this case's.
-  const boardRules = from == 'live' ? fs.readFileSync(path.join(root, 'docs/BOARD.md'), 'utf8') : execFileSync('git', ['show', `${from}:docs/BOARD.md`], { cwd: root, encoding: 'utf8' });
-  const board = path.join(dir, 'docs/BOARD.md'), head = s => s.slice(0, s.indexOf('## Now')), old = fs.readFileSync(board, 'utf8');
-  if (head(boardRules).trim() && old.includes('## Now')) fs.writeFileSync(board, head(boardRules) + old.slice(old.indexOf('## Now')));
   fs.writeFileSync(path.join(dir, 'x.cmd'), '@powershell -NoProfile -ExecutionPolicy Bypass -Command ". $env:HEXLITE_PC1; & \'%~dp0tools\\x.ps1\' %*; exit $LASTEXITCODE"\r\n@exit /b %ERRORLEVEL%\r\n');
   fs.mkdirSync(path.join(dir, 'target/debug/deps'), { recursive: true }); fs.writeFileSync(path.join(dir, 'target/debug/deps/librune-0.rlib'), '');
   const w = {
     dir, put: (f, s) => fs.writeFileSync(path.join(dir, f), s), get: f => fs.readFileSync(path.join(dir, f), 'utf8'),
     swap(f, a, b) { const s = w.get(f); if (!s.includes(a)) throw Error(`${f} has no: ${a}`); w.put(f, s.replace(a, () => b)) },
-    claim: (thread, doing, files, since) => w.put('docs/BOARD.md', w.get('docs/BOARD.md').replace(/(\| Thread \| Doing [^\n]*\n\|---[^\n]*\n)/, (_, h) => `${h}| ${thread} | ${doing} | ${files} | ${since} |\n`)),
   };
   c.before?.(w);
   git(dir, 'add', '-A'); git(dir, 'commit', '-q', '--no-verify', '-m', 'Rules for agents');
