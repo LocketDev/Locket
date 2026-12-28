@@ -20,7 +20,7 @@ It's for a player with a small champion pool, on a low-end machine, in any lane.
 - **Every win rate shows its game count.** Too few games means no verdict, not a confident wrong one.
 - **Yours first.** Suggestions start from your champions and your games. Two players in the same draft should see different ones.
 - **Highlight, don't dictate.** Show the choices around a decision; never pick, ban or act without the player's press (section 9). The one exception is accepting a match, for players who turn that on (F11).
-- **Never touch what's yours.** Only pages and item sets that start with `hexlite` are replaced, and not if you edited them. Item sets Blitz left behind are deleted at import: they'd show for every champion.
+- **Never touch what's yours.** Only pages and item sets that start with `hexlite` are replaced, and not if you edited them. What Blitz left behind, rune pages and item sets named `Blitz: …`, is deleted at import: it's for another champion. A Blitz page you select in champ select stays. A set without a single item that still has League's own name for a new one, in any language, is deleted too: it shows for every champion, and the shop can open on it.
 - **Instant.** Champ select never waits for OP.GG if hexlite has seen the champion before.
 - **Over the game it's quiet:** a few thin marks in the gaps League leaves, and nothing in a fight (F16).
 
@@ -120,7 +120,7 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 - A failed import is retried until it's in. A refresh never resets spells the player picked after the import. Flash keeps its key.
 - Say what worked and what didn't: "Items and spells imported. Couldn't import runes: …". When all went well that's a hexagon that closes and "Imported", with the rest on hover.
 - No Undo: the player's own pages are never changed, so going back is one click in the client.
-- Every build the window offers goes into League, not only the chosen one: a rune page for each while there's room, and an item set for each that buys something else. The chosen one stays selected. The last champion's are removed. In ARAM there is one build.
+- Every build the window offers goes into League, not only the chosen one: a rune page for each while there's room, and an item set for each that buys something else. The chosen one stays selected. The last champion's are removed. Locked in before the enemy laner shows, the other rune pages and situational items are those into a common opponent, until his are known. In ARAM there is one build.
 - **What you do in League's rune menu counts here too,** in ranked and draft, once your build is in:
   - Select another of our pages, and the window, the item set and the plan for the game follow. It's remembered as if you'd chosen it here.
   - Change runes on one, and that's **your own build** for this champion and lane: its card stands last, under its name or "Yours", and the next game starts with it. The build it was made from gets a page again. There's one for each champion and lane; once it has a name, runes changed on another page don't replace it.

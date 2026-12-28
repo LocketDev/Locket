@@ -168,7 +168,8 @@ fn a_guess_shows_the_chances_and_changes_nothing_in_the_build() {
     e.drafted(vec![YASUO, SYLAS], Board::default());
     let v = settled(&e);
     let a = &v.advice;
-    assert!(a.versus.is_none() && a.good.is_empty() && a.pages.is_empty() && a.late.is_none(), "{:?}", a.chances);
+    assert!(a.versus.is_none() && a.good.is_empty() && a.late.is_none(), "{:?}", a.chances);
+    assert!(!a.pages.is_empty() && a.pages == before.advice.pages, "the usual pages to choose from, not those into a guess");
     assert_eq!(v.shown(), before.shown(), "the build is still the one for anyone");
     assert_eq!(a.chances.iter().map(|c| c.0).collect::<std::collections::HashSet<_>>(), [YASUO, SYLAS].into());
     assert!(a.chances[0].1 >= a.chances[1].1 && a.chances.iter().map(|c| c.1).sum::<f64>() < 1.0 && a.chances[0].1 < 0.8);
@@ -182,7 +183,25 @@ fn a_guess_shows_the_chances_and_changes_nothing_in_the_build() {
     // They only hovered: back to nobody.
     e.drafted(vec![], Board::default());
     let a = advice(&e);
-    assert!(a.versus.is_none() && a.chances.is_empty() && a.pages.is_empty());
+    assert!(a.versus.is_none() && a.chances.is_empty() && a.pages == before.advice.pages);
+}
+
+/// A first pick with a champion never played here: no enemy has shown when the game is about to start.
+#[test]
+fn locked_in_before_any_enemy_there_are_still_other_pages() {
+    let log = Arc::new(Mutex::new(vec![]));
+    let e = mids(&home("blind"), &real(log.clone()));
+    e.picked(at_mid(AHRI));
+    e.drafted(vec![], Board::default());
+    assert!(settled(&e).advice.pages.is_empty(), "nothing is asked before you lock in");
+    e.picked(Pick { locked: true, ..at_mid(AHRI) });
+    e.face(true);
+    let v = settled(&e);
+    assert!(v.advice.versus.is_none() && !v.alt_pages().is_empty() && !v.slots().is_empty(), "{:?}", log.lock().unwrap());
+    let asked = log.lock().unwrap().len();
+    e.face(true);
+    settled(&e);
+    assert_eq!(log.lock().unwrap().len(), asked, "once is enough");
 }
 
 #[test]

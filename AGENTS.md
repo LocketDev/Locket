@@ -82,7 +82,7 @@ They work in PowerShell and Git Bash.
 - A changed screen is done once you've looked at it at 640x720, 960x1000 and 1920x1040.
 - New logic gets a test that needs neither the internet nor League.
 - hexlite must stay light too: section 7 of the spec has the limits. In a game only the panel in F16 may run.
-- It may only replace rune pages and item sets whose names start with `hexlite`. One exception the user asked for: item set files Blitz left behind are deleted at import.
+- It may only replace rune pages and item sets whose names start with `hexlite`. Two exceptions the user asked for, both deleted at import: rune pages and item set files Blitz left behind (`Blitz: …`), and unnamed sets ("New Item Set", in any language) without a single item.
 - Follow Riot's rules in section 9 of the spec: no hidden player names, no augment win rates, no cooldown tracking, no declaring, banning or locking in without the player's own press.
 
 ## Git and publishing

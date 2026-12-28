@@ -32,6 +32,20 @@ fn the_item_set_is_laid_out_like_blitzs() {
     assert_eq!(item_set(&title("Leona", "support"), 89, 11, &b, &[], &[], &st, Some(3869))["blocks"][2]["items"][2]["id"], "3869");
 }
 
+/// Lissandra mid, 11 seconds from lock-in to loading: before her guide is used there's one situational item, with it there are six.
+#[test]
+fn the_usual_guide_fills_the_situational_items() {
+    let b = Build { boots: vec![3020], core: vec![3118, 4645, 3157], late: [vec![3089, 3157, 4645], vec![3135, 3089, 3157], vec![3135, 4646, 3089]], ..Default::default() };
+    let slots = vec![vec![(3118, 4025), (2503, 1349), (6655, 694), (3152, 49)], vec![(4645, 2971), (3157, 1198), (3152, 462), (4005, 345), (4646, 218)], vec![(3157, 1879), (4645, 717), (3089, 483), (4646, 109), (3041, 102)]];
+    let more = |slots: &[Vec<(i64, i64)>]| {
+        let s = item_set("x", 127, 11, &b, &[], slots, &Statics::default(), None);
+        let block = s["blocks"].as_array().unwrap().iter().find(|b| b["type"] == "Situational items that are also good").unwrap().clone();
+        block["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(more(&[]), ["4646"]);
+    assert_eq!(more(&slots), ["2503", "6655", "3152", "4005", "4646", "3041"]);
+}
+
 #[test]
 fn another_rune_page_is_imported_at_once_and_only_the_page() {
     let (lcu, c) = Client::start(vec![page(1, "Mine", &[7])], 3);
