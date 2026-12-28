@@ -5,7 +5,7 @@ pub use super::lane::{Light, spill};
 use crate::draft;
 pub use crate::hud::thousands;
 use rune::tok::{self, TextStyle, Theme};
-use rune::{Color, Cursor, El, Shape, LineCap, Path, Tx, col, el, row, text};
+use rune::{BackdropBlur, Color, Cursor, El, Shape, LineCap, LoopSpec, Path, Tx, col, el, row, text};
 
 pub const LANES: [(&str, &str); 5] = [("top", "Top"), ("jungle", "Jungle"), ("mid", "Mid"), ("adc", "Bot"), ("support", "Support")];
 pub fn lane_name(lane: &str) -> &'static str { LANES.iter().find(|l| l.0 == lane).map_or("", |l| l.1) }
@@ -224,15 +224,30 @@ pub fn lane_tabs(s: &State, on: &str, press: fn(&mut State, &'static str)) -> El
     }).collect::<Vec<_>>())
 }
 
+const GLASS: f32 = 36.0;
+fn magnifier(c: Color) -> El { el().size(18.0, 18.0).shape(Shape::new().stroke_path(&circle(8.0, 8.0, 5.6), 1.9, LineCap::Round, c).line([12.2, 12.2], [16.5, 16.5], 2.0, LineCap::Round, c)) }
+
+/// The search between games: light glass over the art, which grows into the field below when it's pressed. A gleam runs over it once for each `turn`.
+pub fn glass(w: f32, turn: u32) -> El {
+    const WIDE: f32 = 80.0;
+    let white = |a: f32| Color::WHITE.alpha(a);
+    let gleam = el().key(format!("gleam-{turn}")).absolute(0.0, 0.0).size(WIDE, GLASS).linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, white(0.0)), (0.5, white(0.3)), (1.0, white(0.0))])
+        .looping(LoopSpec { delay: if turn == 0 { 0.35 } else { 0.0 }, ..LoopSpec::slide(0.9, [-1.1, 0.0], [w / WIDE + 0.1, 0.0]) }).loop_times(1);
+    button(row(), "find", "Find any champion").matched("search").matched_motion(FLIGHT).matched_crop().w(w).h(GLASS).px(14.0).gap(10.0).radius(PRESS).clip_rounded(PRESS).items_center()
+        .backdrop_blur(BackdropBlur::new(14.0).saturate(1.4)).fill(white(0.16)).hover_fill(white(0.25)).border(1.0, white(0.18)).hover_border(white(0.35)).shadow(0.0, 22.0, accent().alpha(0.22))
+        .child(gleam).child(magnifier(ink())).child(label("Find any champion", 15.0, 400.0, ink()).max_lines(1))
+}
+/// How the glass grows into the field, and back.
+const FLIGHT: rune::Curve = rune::Curve::tween(0.32, rune::Easing::EASE_OUT);
+
 /// Where a champion's name is typed. The window's keys go into it, so it needs no text field of its own.
-pub fn search(typed: Option<&str>) -> El {
+pub fn search(typed: &str) -> El {
     let c = dim();
-    let glass = Shape::new().stroke_path(&circle(8.0, 8.0, 5.6), 1.9, LineCap::Round, c).line([12.2, 12.2], [16.5, 16.5], 2.0, LineCap::Round, c);
-    let words = match typed { Some(t) if !t.is_empty() => label(t, 15.0, 400.0, ink()).max_lines(1), _ => label("Find any champion", 15.0, 400.0, dim()).max_lines(1) };
-    let caret = || el().size(1.5, 19.0).fill(light());
-    let line = match typed { Some("") => row().items_center().gap(3.0).child(caret()).child(words), Some(_) => row().items_center().gap(2.0).child(words).child(caret()), None => row().child(words) };
-    let e = row().w_full().h(34.0).px(12.0).gap(9.0).radius(PRESS).fill(card()).items_center().child(el().size(18.0, 18.0).shape(glass)).child(line.grow(1.0).min_w(0.0));
-    if typed.is_some() { e.border(1.5, accent()).role("searchbox").label("Find any champion") } else { e }
+    let words = if typed.is_empty() { label("Find any champion", 15.0, 400.0, dim()) } else { label(typed, 15.0, 400.0, ink()) }.max_lines(1);
+    let caret = el().size(1.5, 19.0).fill(light());
+    let line = if typed.is_empty() { row().items_center().gap(3.0).child(caret).child(words) } else { row().items_center().gap(2.0).child(words).child(caret) };
+    let e = row().w_full().h(34.0).px(12.0).gap(9.0).radius(PRESS).fill(card()).items_center().child(magnifier(c)).child(line.grow(1.0).min_w(0.0));
+    e.key("search").matched("search").matched_motion(FLIGHT).matched_crop().border(1.5, accent()).role("searchbox").label("Find any champion")
 }
 
 pub fn text_button(key: &'static str, name: &'static str, press: impl Fn(&mut State, &mut Tx) + 'static) -> El {

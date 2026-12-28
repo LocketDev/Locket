@@ -442,8 +442,8 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=new ./x.cm
 - **Keyboard:** Tab reaches everything, Enter activates, and 1–3 switches builds.
 - **The accent is the champion's own,** read from their art in the skin you wear: the strongest hue, skin tones counting for little, at the same brightness for everyone. A hue near the red or green that means bad or good moves to the nearest one that can't be taken for it. Runes light up in their tree's colour instead, and so does the line of what to buy. With no champion at the top it's your main's.
 - **The look:** neutral dark greys, Barlow, champion art at the top that throws its own colours on the page, white for what matters. Soft shapes without outlines: a picture spills a little of its colour onto its card, and what's chosen spills more and has a thin edge that fades out. Green and red only mean good and bad; red is also for buttons that delete or quit. Over the game it's the same white and thin line, without a page behind it (F16).
-- **No title bar:** the art runs to the top edge, with Windows' own three buttons on it. That line moves the window and holds search and settings. It stays see-through when the page is scrolled: only the window buttons have a shade behind them.
-- **One logo,** the gold hexagon. `tools/logo.js` makes every copy, with the version Windows shows.
+- **No title bar:** the art runs to the top edge, with Windows' own three buttons on it. That line moves the window and holds settings, and between games the logo and the search: a bar of light glass in the middle of the art, which grows into the search page when pressed. It stays see-through when the page is scrolled: only the window buttons have a shade behind them.
+- **One logo,** the white hexagon, also at the top left between games. `tools/logo.js` makes every copy, with the version Windows shows.
 - **Something has to give.** The main answer must still read in two seconds at 640 × 720. If an addition slows that down, shorten it, move detail to hover or leave it out.
 - **Reuse before inventing.** A new pattern replaces an old one; it doesn't sit beside it.
 
