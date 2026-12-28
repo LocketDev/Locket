@@ -23,6 +23,8 @@ pub struct Statics {
     /// Item id → price, and the items it's built from. Come with `items`.
     pub item_gold: OnceLock<HashMap<i64, i64>>,
     pub item_parts: OnceLock<HashMap<i64, Vec<i64>>>,
+    /// The item.json download started beside the other three files, which `load_items` joins.
+    pub items_inflight: Mutex<Option<std::thread::JoinHandle<Result<Value, String>>>>,
     /// Rune or style id → (name, icon path, slot row).
     pub runes: HashMap<i64, (String, String, usize)>,
     /// Rune id → its place in the row, as League draws it.
@@ -92,6 +94,7 @@ impl Statics {
             rune_place: runes.iter().filter_map(|r| Some((r.0, r.4?))).collect(),
             runes: runes.into_iter().map(|r| (r.0, (r.1, r.2, r.3))).collect(),
             items: items.into(), item_tags: tags.into(), item_gold: gold.into(), item_parts: parts.into(),
+            items_inflight: Mutex::new(None),
         })
     }
 
@@ -106,7 +109,13 @@ impl Statics {
         let list: Vec<String> = serde_json::from_str(&text(agent, &format!("{CDN}/api/versions.json"), 5)?).unwrap_or_default();
         let version = list.into_iter().next().filter(|v| is_patch(v)).ok_or("Riot sent no patch version")?;
         if version == have { return Ok(None) }
+        // The largest file goes down beside the other three, not after them; `load_items` joins it.
+        let items = {
+            let (agent, version) = (agent.clone(), version.clone());
+            std::thread::spawn(move || file(&agent, &version, "item.json"))
+        };
         let s = Statics::read(&version, |name| file(agent, &version, name))?;
+        *s.items_inflight.lock().unwrap_or_else(|p| p.into_inner()) = Some(items);
         cache::write(&dir().join("patch.txt"), &version).map_err(|e| format!("Couldn't save game data: {e}"))?;
         // Patches before the last one are only ever ours: folders named by version inside our own folder.
         for d in std::fs::read_dir(dir()).into_iter().flatten().flatten() {
@@ -143,7 +152,10 @@ impl Statics {
     }
 
     pub fn load_items(&self, agent: &ureq::Agent) {
-        if self.items.get().is_none() && let Ok(v) = file(agent, &self.version, "item.json") { self.set_items(&v) }
+        if self.items.get().is_some() { return }
+        let started = self.items_inflight.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let v = match started { Some(h) => h.join().ok().and_then(|r| r.ok()), None => file(agent, &self.version, "item.json").ok() };
+        if let Some(v) = v { self.set_items(&v) }
     }
 
     fn set_items(&self, v: &Value) {
