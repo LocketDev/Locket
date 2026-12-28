@@ -211,6 +211,10 @@ pub struct State {
     aim: i64,
     arm: Option<draft::Aim>,
     until: Instant,
+    /// The runes of your own build are being changed, its name as it's typed, and its bin asks whether you mean it, also until then.
+    edit: bool,
+    naming: Option<String>,
+    sure: bool,
     /// Since when that part of the screen is as it is.
     since: Instant,
     /// The last one you showed in League that you wanted, and whom you were about to ban when you no longer could.
@@ -251,7 +255,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         State {
             view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", drawer: None, aim: 0, arm: None, until: Instant::now(), since: Instant::now(), wish: 0, missed: None,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
     }
@@ -395,6 +399,8 @@ impl State {
         let lane = self.lane();
         let about = |s: &State| (s.screen(), s.view.pick.champion, s.enemy());
         let before = about(self);
+        let of = (v.pick.champion, v.position.as_str()) == (self.view.pick.champion, self.view.position.as_str());
+        if !of || v.own.is_none() { (self.edit, self.naming, self.sure) = (false, None, false) }
         let was_locked = self.view.pick.locked;
         let picking = |v: &View| v.phase == Phase::Select && v.mode == "ranked";
         let was = picking(&self.view);
@@ -606,13 +612,13 @@ impl State {
     }
 
     fn apply_page(&mut self, page: Option<Page>) {
-        (self.view.page, self.view.style, self.tip) = (page.clone(), None, None);
+        (self.view.page, self.view.style, self.tip, self.edit, self.sure) = (page.clone(), None, None, false, false);
         self.news += 1;
         for e in self.choosers() { e.set_page(page.clone()) }
     }
 
     fn apply_style(&mut self, style: Option<Style>) {
-        (self.view.page, self.view.style, self.tip) = (None, style.clone(), None);
+        (self.view.page, self.view.style, self.tip, self.edit, self.sure) = (None, style.clone(), None, false, false);
         self.news += 1;
         for e in self.choosers() { e.set_style(style.clone()) }
     }
@@ -628,7 +634,7 @@ impl State {
 
     /// Back to where this screen was opened from, as it was left.
     fn back(&mut self, tx: &mut Tx) {
-        if self.arm.is_some() { return self.disarm() }
+        if self.arm.is_some() || self.sure { return self.disarm() }
         // Whatever this brings back was only just there.
         self.since = Instant::now();
         (self.next, self.news) = (None, self.news + 1);
@@ -1006,6 +1012,7 @@ pub fn app() -> App<State> {
         scenes: demo::SCENES,
         ..AppSpec::new("hexlite", size, State::new, view)
     })
+    .on_key_capture(runes::typing)
     // Without the graphics driver the window takes 40 MB instead of 104, for the same CPU.
     .cpu_first(CpuFirst::Only)
     // As long as a pick: otherwise it drops its letters and pictures after 2 s and makes them again for each one.

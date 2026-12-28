@@ -141,3 +141,48 @@ fn your_own_page_selected_in_league_stays_and_shows_what_it_is() {
     c.lock().unwrap().pages = all;
     assert!(styles::own(&d, 266, "top").is_some());
 }
+
+#[test]
+fn a_build_made_here_goes_into_league_when_you_pause_and_the_next_game_has_it() {
+    let (e, lcu, c, d) = locked("own-made");
+    let own = |f: &dyn Fn(&mut Own)| { let v = e.lock().view.clone(); let mut o = v.own.clone().or_else(|| v.copy()).unwrap(); f(&mut o); e.change_own(o) };
+    own(&|_| {});
+    own(&|o| o.page.primary[1] = 9101);
+    assert_eq!((styles::own(&d, 266, "top").unwrap().page.primary[1], styles::chosen(&d, 266, "top")), (9101, Some(Chosen::Yours)), "kept at once");
+    // League still has it as it was, which is nobody's change.
+    e.follow(false);
+    { let v = e.lock().view.clone(); assert!(v.hand.is_none() && v.shown().unwrap().primary[1] == 9101); }
+    let perks = |name: &str| c.lock().unwrap().pages.iter().find(|p| p["name"] == name).map(|p| p["selectedPerkIds"][1].as_i64().unwrap());
+    until("it's in League, beside the build it was made from", || perks(TITLE) == Some(9101) && names(&c).contains(&"Hexlite: Champ 266 Conqueror".into()));
+    own(&|o| o.name = "Zed killer".into());
+    until("its page has the name", || perks("Hexlite: Zed killer") == Some(9101) && names(&c).len() == 4);
+    until("and is on", || on(&c) == "Hexlite: Zed killer");
+    c.lock().unwrap().pages.truncate(1);
+    let e = again(&d, &lcu);
+    let v = e.lock().view.clone();
+    assert_eq!((v.own.as_ref().unwrap().name.as_str(), v.mine, on(&c).as_str()), ("Zed killer", true, "Hexlite: Zed killer"));
+}
+
+#[test]
+fn a_build_deleted_here_leaves_league_too_and_a_page_of_the_players_never_does() {
+    let (e, _, c, d) = locked("own-drop");
+    let mut o = e.lock().view.copy().unwrap();
+    (o.page.primary[1], o.name) = (9101, "Zed killer".into());
+    e.change_own(o.clone());
+    until("it's on", || on(&c) == "Hexlite: Zed killer");
+    // A change that hasn't gone in yet goes with it.
+    e.change_own(Own { name: "Other".into(), ..o.clone() });
+    e.drop_own();
+    until("the usual one is on", || names(&c) == ["Mine", SPARE, TITLE] || names(&c) == ["Mine", TITLE, SPARE]);
+    std::thread::sleep(RETRY);
+    assert_eq!((on(&c), names(&c).len(), styles::own(&d, 266, "top"), styles::chosen(&d, 266, "top")), (TITLE.into(), 3, None, None));
+    // While another one is on, that one stays.
+    e.change_own(o);
+    until("made again", || on(&c) == "Hexlite: Zed killer");
+    e.set_page(Some(comet()));
+    until("Comet is on", || keystone(&e) == 8229 && on(&c) == TITLE);
+    until("yours is beside it", || names(&c).contains(&"Hexlite: Zed killer".into()));
+    e.drop_own();
+    until("only yours goes", || !names(&c).contains(&"Hexlite: Zed killer".into()));
+    assert_eq!((keystone(&e), styles::chosen(&d, 266, "top"), names(&c)[0].as_str()), (8229, Some(Chosen::Page(8229, 8100)), "Mine"));
+}

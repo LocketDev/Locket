@@ -299,6 +299,12 @@ pub fn circle(cx: f32, cy: f32, r: f32) -> Path {
     p.close()
 }
 
+/// Changes the build you made, or makes one.
+pub fn pencil(z: f32) -> El { sign(z, "M12 3 L15 6 L6.5 14.5 L2.8 15.2 L3.5 11.5 Z", ink()) }
+pub fn bin(z: f32, c: Color) -> El { sign(z, "M3.5 5.5 H14.5 M7 5.5 V3.5 H11 V5.5 M5 5.5 L5.7 14.5 H12.3 L13 5.5", c) }
+/// Drawn on a square of 18.
+fn sign(z: f32, path: &str, c: Color) -> El { el().size(z, z).child(el().absolute((z - 18.0) / 2.0, (z - 18.0) / 2.0).size(18.0, 18.0).shape(Shape::new().stroke_path(&Path::from_svg(path), 1.6, LineCap::Round, c))) }
+
 pub fn gear() -> El {
     let c = light();
     let sliders = Shape::new()

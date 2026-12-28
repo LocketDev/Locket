@@ -154,9 +154,16 @@ fn act(s: &State, st: &Statics) -> Option<El> {
 
 impl State {
     /// Whether what's there has been there long enough to be meant.
-    fn may_press(&self) -> bool { self.since.elapsed() >= SETTLES }
+    pub(super) fn may_press(&self) -> bool { self.since.elapsed() >= SETTLES }
 
-    pub(super) fn disarm(&mut self) { if self.arm.take().is_some() { (self.since, self.news) = (Instant::now(), self.news + 1) } }
+    pub(super) fn disarm(&mut self) { if self.arm.take().is_some() | std::mem::take(&mut self.sure) { (self.since, self.news) = (Instant::now(), self.news + 1) } }
+
+    /// Deleting your build asks once.
+    pub(super) fn press_bin(&mut self, tx: &mut Tx) {
+        if self.sure { if self.may_press() { self.drop_own() } return }
+        (self.sure, self.since, self.until, self.news) = (true, Instant::now(), Instant::now() + ASKS, self.news + 1);
+        tx.wake_at_key(super::ARM_WAKE, tx.clock() + ASKS.as_secs_f64());
+    }
 
     /// `a` is what the button said, which can be older than the news.
     pub(super) fn press_act(&mut self, a: Aim, tx: &mut Tx) {
@@ -176,7 +183,7 @@ impl State {
 
     /// A question nobody answered goes. It's looked at again when the time's up.
     pub(super) fn tire(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        if self.arm.is_none() { return false }
+        if self.arm.is_none() && !self.sure { return false }
         let left = self.until.saturating_duration_since(Instant::now());
         if left.is_zero() { self.disarm(); return true }
         tx.wake_at_key(super::ARM_WAKE, clock + left.as_secs_f64());

@@ -1,5 +1,5 @@
 # A stand-in for League's game on the hidden desktop, and the eyes of the tests there. Reads a line at a time:
-# open W H | title [Tab] | shot <file.png> [background.png] | click X Y | order. Answers each with one line.
+# open W H | title [Tab] | shot <file.png> [background.png] | click X Y | type TEXT | key CODE | order. Answers each with one line.
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Text; using System.Threading;
@@ -59,6 +59,7 @@ public class Stage {
       case "shot": return Shot(c[1], c.Length > 2 ? c[2] : null);
       case "order": return "[" + string.Join(",", All().ConvertAll(w => "\"" + w.Value + "\"")) + "]";
       case "click": foreach (var w in All()) if (w.Value == "RuneWindow") { var at = (IntPtr)(int.Parse(c[2]) << 16 | int.Parse(c[1])); PostMessageW(w.Key, 0x200, IntPtr.Zero, at); Thread.Sleep(80); PostMessageW(w.Key, 0x201, (IntPtr)1, at); Thread.Sleep(80); PostMessageW(w.Key, 0x202, IntPtr.Zero, at); return "\"ok\""; } return "\"no window\"";
+      case "type": case "key": foreach (var w in All()) if (w.Value == "RuneWindow") { if (c[0] == "key") { var k = (IntPtr)int.Parse(c[1]); PostMessageW(w.Key, 0x100, k, (IntPtr)1); PostMessageW(w.Key, 0x101, k, (IntPtr)0xC0000001L); } else foreach (var x in c[1]) PostMessageW(w.Key, 0x102, (IntPtr)x, (IntPtr)1); return "\"ok\""; } return "\"no window\"";
       default: return "\"what?\"";
     }
   }

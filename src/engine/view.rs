@@ -231,10 +231,20 @@ impl View {
     }
 
     /// Choose the build you made, with the items it belongs to among `styles`.
-    pub(super) fn take_own(&mut self, styles: &[Style]) {
+    pub fn take_own(&mut self, styles: &[Style]) {
         let Some(o) = &self.own else { return };
         let style = o.style.as_ref().and_then(|n| styles.iter().find(|s| s.name == *n)).cloned();
         (self.page, self.style, self.mine) = (style.is_none().then(|| o.page.clone()), style, true);
+    }
+
+    /// Whether a build of your own can be made or changed here: during the game it's too late for this one.
+    pub fn makes(&self) -> bool { self.mode == "ranked" && self.pick.champion > 0 && !self.position.is_empty() && self.look != Look::Game && self.build.is_some() }
+
+    /// The build that's shown as one of your own, to change from there.
+    pub fn copy(&self) -> Option<Own> {
+        let (b, key) = (self.shown()?, self.key());
+        let page = styles::own_page(b.primary_style, b.sub_style, &import::perks(&b, self.statics.as_ref()?)).filter(|_| self.makes())?;
+        Some(Own { name: String::new(), page, style: self.advice.styles.iter().find(|s| s.name == key).map(|s| s.name.into()) })
     }
 
     /// Which of the champion's builds is chosen, the same word for as long as it's that one.
