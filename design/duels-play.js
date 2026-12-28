@@ -89,10 +89,13 @@ const PLAY=(()=>{
   // They come at you with it, and with every hit one more sits on you.
   trade(s,o){const n=Math.min(6,+s.T.scene.split(' ')[1]||3),by=s.far?s.L+34:s.R-C-1;s.me.x=keys(s.p,[.04,s.L],[.14,by],[.50,by],[.62,s.L]);
    for(let i=0;i<Math.min(n,3);i++){const t=.17+i*.10;s.hits.push(t);if(s.far){const q=span(s.p,t-.06,t);if(q!=null)s.fx.push({k:'dart',x:mix(by+30,s.R-26,q),y:Y})}}
-   for(let i=0;i<n;i++){const t=.18+.28*(i+1)/n,g=keys(s.p,[t,0],[t+.03,1.35],[t+.05,1],[.80,1],[.88,0]);if(g>0)s.fx.push(s.tile('foe',s.T,s.me.x+(i-(n-1)/2)*Math.min(19,60/n),s.me.y-CH/2+11,17*g,{bare:true,edge:i==n-1?DOWN:'#141517',tiny:true}))}
+   for(let i=0;i<n;i++){const t=.18+.28*(i+1)/n,g=keys(s.p,[t,0],[t+.03,1.35],[t+.05,1],[.80,1],[.88,0]);if(g>0)s.fx.push(s.tile('foe',s.T,(o.t.is.includes('self')?s.foe:s.me).x+(i-(n-1)/2)*Math.min(19,60/n),s.me.y-CH/2+11,17*g,{bare:true,edge:i==n-1?DOWN:'#141517',tiny:true}))}
    s.hurts.push(.18+.28/n);if(s.p>.46&&s.p<.62)s.me.edge=DOWN;s.their.live=1},
   cancel(s,o){const x=s.R-6;up(s,.34);s.their.cast=[-.02,.34];for(const t of[.08,.16,.24]){s.hurts.push(t)}for(let i=0;i<3;i++){const q=span(s.p,.02+i*.08,.09+i*.08);if(q!=null)s.fx.push(s.tile('foe',s.T,mix(x-30,s.L+20,q),Y-8+8*i,17,{a:.9,bare:true}))}
    s.my.used=.22;s.use(o.tool,.22,.33);s.crack('foe',s.T,x-22,Y,.34);s.strike(.56,s.R,s.near(o.tool)?s.R-C-1:s.L)},
+  // Out of reach before it's full, and back once they've used it on nothing.
+  out(s,o){const m=s.far?s.L+30:s.R-C-1;s.their.fill=keys(s.p,[0,.35],[.36,1],[.62,1],[.70,0],[.92,0],[1,.35]);s.me.x=keys(s.p,[0,m],[.26,m],[.38,s.L-4],[.88,s.L-4],[1,m]);s.zone=[s.R-104,s.W,DOWN,keys(s.p,[.36,0],[.42,1],[.72,1],[.78,0])];s.hits.push(.08,.19);s.my.held=.24;s.my.used=.36;
+   const t=span(s.p,.24,.44),u=span(s.p,.46,.72);if(t!=null)s.fx.push(s.tile('me',o.tool,s.me.x-24,Y,BIG*.85*cl(t*5)*cl((1-t)*5),{edge:MINE}));if(u!=null)s.fx.push(s.tile('foe',s.T,s.R-64,Y,BIG*cl(u*6)*cl((1-u)*5),{edge:DOWN}))},
   nodash(s,o){const x=s.R-92;s.zone=[x,s.W,DOWN,1];up(s,9);const by=x-C/2+8;s.my.held=9;s.me.x=keys(s.p,[.16,s.L],[.27,by],[.38,by-26],[.46,s.L]);const t=span(s.p,.16,.34);if(t!=null)s.fx.push(s.tile('me',o.tool,s.me.x+30,Y,BIG*.9*cl(t*5),{edge:MINE}));s.crack('me',o.tool,by+30,Y,.34);s.pop(x,Y,.27,DOWN);s.hurts.push(.28)},
  };
  F.spells=F.through;F.parryspin=F.parry;
@@ -104,6 +107,7 @@ const PLAY=(()=>{
   over(s){up(s,.46);if(s.T.is.includes('gone')||/mist|fly|pool|hide/.test(s.T.scene))s.foe.a=1-.7*keys(s.p,[0,1],[.44,1],[.49,0],[.93,0],[1,1]);s.me.x=keys(s.p,[0,s.L],[.10,s.L],[.18,s.L-6],[.46,s.L-6],[.52,s.L]);if(s.p<.46)s.me.dim=1;s.strike(.62,s.R,s.L,3)},
   barin(s){s.their.fill=keys(s.p,[.04,0],[.42,1],[.92,1],[1,0]);s.me.x=s.L;s.stun(.46,.90);s.pop(s.R,Y,.44,DOWN,C);s.strike(.60,s.R,s.L,3)},
   bar(s){const m=s.far?s.L+30:s.R-C-1;s.their.fill=keys(s.p,[0,.35],[.46,1],[.90,1],[1,.35]);s.me.x=keys(s.p,[0,m],[.34,m],[.48,s.L-4],[.90,s.L-4],[1,m]);s.zone=[s.R-104,s.W,DOWN,keys(s.p,[.44,0],[.50,1],[.88,1],[.94,0])];if(s.p>.42&&s.p<.9)s.foe.edge=DOWN;s.hits.push(.10,.24);const t=span(s.p,.52,.80);if(t!=null)s.fx.push(s.tile('foe',s.T,s.R-64,Y,BIG*cl(t*6)*cl((1-t)*5),{edge:DOWN}))},
+  spent(s){s.their.fill=keys(s.p,[0,1],[.22,1],[.34,0],[.94,0],[1,1]);s.zone=[s.R-104,s.W,DOWN,keys(s.p,[0,1],[.28,1],[.36,0],[.94,0],[1,1])];if(s.p<.34)s.me.dim=1;const t=span(s.p,.08,.34);if(t!=null)s.fx.push(s.tile('foe',s.T,s.R-64,Y,BIG*cl(t*6),{edge:DOWN}));s.crack('foe',s.T,s.R-64,Y,.34);s.strike(.52,s.R,s.L,3)},
   leave(s){const x=s.R-104;s.zone=[x,s.W,DOWN,keys(s.p,[.14,0],[.24,1],[.86,1],[.94,0])];s.their.up=[.12,.88];s.me.x=keys(s.p,[.08,x+26],[.28,s.L-4],[.88,s.L-4],[1,x+26]);if(s.p>.12&&s.p<.24)s.me.edge=DOWN;s.foe.x=keys(s.p,[.36,s.R],[.44,s.R-34],[.56,s.R],[1,s.R]);const t=span(s.p,.36,.58);if(t!=null)s.fx.push(s.tile('foe',s.T,s.foe.x-34,Y,BIG*cl(t*6)*cl((1-t)*5),{edge:DOWN}));s.pop(s.R-68,Y,.45,DOWN)},
   soak(s){up(s,.50);s.pop(s.R,Y,.17,'#9aa0a6',C,14);if(s.far){const q=span(s.p,.08,.17),r=span(s.p,.17,.27);if(q!=null)s.fx.push({k:'dart',x:mix(s.L+30,s.R-32,q),y:Y});if(r!=null)s.fx.push({k:'dart',x:s.R-32-14*r,y:Y-28*r,a:1-r,rot:-.9})}else s.me.x=keys(s.p,[.05,s.L],[.16,s.R-C-2],[.28,s.L]);if(s.p>.26&&s.p<.52)s.me.dim=1;s.strike(.66,s.R,s.L)},
   thorns(s){up(s,.54);if(s.far){const q=span(s.p,.06,.15);if(q!=null)s.fx.push({k:'dart',x:mix(s.L+30,s.R-32,q),y:Y})}else s.me.x=keys(s.p,[.05,s.L],[.15,s.R-C-1],[.26,s.L]);s.fly('foe',s.T,s.R-30,s.me.x+20,.16,.26,{lob:false,z:26});s.hurts.push(.26);if(s.p>.28&&s.p<.55)s.me.dim=1;s.strike(.68)},
@@ -130,7 +134,7 @@ const PLAY=(()=>{
   return m.concat(s.fx,s.over??[])}
 
  // The one frame that says most, for when it stands still.
- const still=o=>o.plain?({miss:.27,used:.30,over:.30,take:.27,barin:.5,bar:.55,stack:.48}[o.t.scene.split(' ')[0]]??.40):({parry:.27,parryspin:.27,hop:.27,free:.33,dash:.27,after:.52,field:.29,stop:.29,push:.42,land:.40,retreat:.40,keep:.20,hold:.30,bait:.30,pop:.30,through:.22,walk:.30,wait:.30,miss:.20,holdoff:.36,range:.55,trade:.47,cancel:.31,nodash:.29}[o.scene]??.31);
+ const still=o=>o.plain?({miss:.27,used:.30,over:.30,take:.27,barin:.5,bar:.55,spent:.41,stack:.48}[o.t.scene.split(' ')[0]]??.40):({parry:.27,parryspin:.27,hop:.27,free:.33,dash:.27,after:.52,field:.29,stop:.29,push:.42,land:.40,retreat:.40,keep:.20,hold:.30,bait:.30,pop:.30,through:.22,walk:.30,wait:.30,miss:.20,holdoff:.36,range:.55,trade:.47,cancel:.31,nodash:.29,out:.52}[o.scene]??.31);
  return{play,still,H,SECONDS,scenes:Object.keys(F)};
 })();
 if(typeof module!='undefined')module.exports=PLAY;

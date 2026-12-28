@@ -228,7 +228,7 @@ fn spoken(say: &str, me: i64, them: i64, light: u32) -> Vec<Bit> {
     let (mut all, mut text, mut theirs) = (vec![], String::new(), false);
     for (i, word) in say.split(' ').enumerate() {
         if i > 0 { text.push(' ') }
-        match word.to_ascii_lowercase().as_str() { "your" => theirs = false, "their" | "they" | "them" | "no" | "at" => theirs = true, _ => {} }
+        match word.to_ascii_lowercase().as_str() { "your" => theirs = false, "their" | "they" | "them" | "no" | "at" | "the" => theirs = true, _ => {} }
         let bare = word.trim_end_matches(',');
         match bare.chars().next() {
             Some(key) if bare.len() == 1 && "QWER".contains(key) => {

@@ -434,6 +434,17 @@ fn act(s: &mut Stage, scene: &str, x: Ab, x2: Ab) {
             s.crack(t, r - 28.0, 0.34);
             s.strike(0.56, r, s.after(x, l));
         }
+        // Out of reach before it's full.
+        "out" => {
+            let m = if s.far { l + 30.0 } else { r - WIDE - 1.0 };
+            s.their.fill = Some(keys(p, &[(0.0, 0.35), (0.36, 1.0), (0.62, 1.0), (0.70, 0.0), (0.92, 0.0), (1.0, 0.35)]));
+            s.me.x = keys(p, &[(0.0, m), (0.26, m), (0.38, l - 4.0), (0.88, l - 4.0), (1.0, m)]);
+            s.zone = Some((r - 104.0, s.w, true, keys(p, &[(0.36, 0.0), (0.42, 1.0), (0.72, 1.0), (0.78, 0.0)])));
+            s.hits.extend([0.08, 0.19]);
+            (s.my.held, s.my.used) = (Some(0.24), Some(0.36));
+            s.blip(x, s.me.x - 24.0, Y, 0.24, 0.44, BIG * 0.85, (5.0, 5.0));
+            s.blip(t, r - 64.0, Y, 0.46, 0.72, BIG, (6.0, 5.0));
+        }
         "nodash" => {
             let at = r - 92.0;
             s.zone = Some((at, s.w, true, 1.0));
@@ -461,12 +472,12 @@ fn trade(s: &mut Stage) {
         s.hits.push(t);
         if s.far { s.shot(by + 30.0, r - 26.0, t - 0.06, t) }
     }
-    let many = n as f32;
+    let (many, on) = (n as f32, if s.threat.is("self") { s.foe.x } else { s.me.x });
     for i in 0..n {
         let i = i as f32;
         let t = 0.18 + 0.28 * (i + 1.0) / many;
         let g = keys(p, &[(t, 0.0), (t + 0.03, 1.35), (t + 0.05, 1.0), (0.80, 1.0), (0.88, 0.0)]);
-        if g > 0.0 { s.fx.push(Mark::Spell { who: Who::Foe, key: s.t.key, x: s.me.x + (i - (many - 1.0) / 2.0) * (60.0 / many).min(19.0), y: s.me.y - TALL / 2.0 + 11.0, size: 17.0 * g, turn: 0.0, a: 1.0, part: Part::Whole, bare: true, tiny: true }) }
+        if g > 0.0 { s.fx.push(Mark::Spell { who: Who::Foe, key: s.t.key, x: on + (i - (many - 1.0) / 2.0) * (60.0 / many).min(19.0), y: s.me.y - TALL / 2.0 + 11.0, size: 17.0 * g, turn: 0.0, a: 1.0, part: Part::Whole, bare: true, tiny: true }) }
     }
     s.hurts.push(0.18 + 0.28 / many);
 }
@@ -499,6 +510,14 @@ fn plain(s: &mut Stage) {
             s.zone = Some((r - 104.0, s.w, true, keys(p, &[(0.44, 0.0), (0.50, 1.0), (0.88, 1.0), (0.94, 0.0)])));
             s.hits.extend([0.10, 0.24]);
             s.blip(t, r - 64.0, Y, 0.52, 0.80, BIG, (6.0, 5.0));
+        }
+        ("spent", _) => {
+            s.their.fill = Some(keys(p, &[(0.0, 1.0), (0.22, 1.0), (0.34, 0.0), (0.94, 0.0), (1.0, 1.0)]));
+            s.zone = Some((r - 104.0, s.w, true, keys(p, &[(0.0, 1.0), (0.28, 1.0), (0.36, 0.0), (0.94, 0.0), (1.0, 1.0)])));
+            if p < 0.34 { s.me.dim = true }
+            s.blip(t, r - 64.0, Y, 0.08, 0.34, BIG, (6.0, 999.0));
+            s.crack(t, r - 64.0, 0.34);
+            s.strikes(0.52, r, l, 3, 0.115);
         }
         (_, "shield" | "mist") => {
             s.up(0.50);
@@ -602,10 +621,10 @@ pub fn stands(o: &Answer, a: f32, b: f32, w: f32, edge: f32) -> bool {
 
 /// The one frame that says most, for when it stands still.
 pub fn still(o: &Answer) -> f32 {
-    if o.scene == PLAIN { return match o.theirs.story { "miss" | "take" => 0.27, "used" | "over" => 0.30, "barin" => 0.5, "bar" => 0.55, "stack" => 0.48, _ => 0.40 } }
+    if o.scene == PLAIN { return match o.theirs.story { "miss" | "take" => 0.27, "used" | "over" => 0.30, "barin" => 0.5, "bar" => 0.55, "spent" => 0.41, "stack" => 0.48, _ => 0.40 } }
     match o.scene {
         "parry" | "parryspin" | "hop" | "dash" => 0.27, "free" => 0.33, "after" => 0.52, "field" | "stop" | "nodash" => 0.29, "push" => 0.42, "land" | "retreat" => 0.40, "keep" | "miss" => 0.20,
-        "hold" | "bait" | "pop" | "walk" | "wait" => 0.30, "through" => 0.22, "holdoff" => 0.36, "range" => 0.55, "trade" => 0.47, _ => 0.31,
+        "hold" | "bait" | "pop" | "walk" | "wait" => 0.30, "through" => 0.22, "holdoff" => 0.36, "range" => 0.55, "out" => 0.52, "trade" => 0.47, _ => 0.31,
     }
 }
 
