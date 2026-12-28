@@ -105,6 +105,25 @@ pub fn lines(html: &str) -> Vec<Line> {
     all
 }
 
+/// The kinds of damage in words Riot left plain, tagged as in its other texts.
+fn damage(mut all: Vec<Line>) -> Vec<Line> {
+    for l in &mut all {
+        let Line::Text(runs) = l else { continue };
+        *runs = runs.drain(..).flat_map(|r| {
+            let (low, mut at, mut cut) = (r.words.to_ascii_lowercase(), 0, vec![]);
+            while r.tag.is_none() {
+                let Some((a, kind)) = ["magic damage", "physical damage", "true damage"].iter().filter_map(|k| low[at..].find(k).map(|i| (at + i, k))).min() else { break };
+                if a > at { cut.push(Run { words: r.words[at..a].into(), tag: None }) }
+                at = a + kind.len();
+                cut.push(Run { words: r.words[a..at].into(), tag: Some(kind.replace(' ', "")) });
+            }
+            if at < r.words.len() { cut.push(Run { words: r.words[at..].into(), tag: r.tag }) }
+            cut
+        }).collect();
+    }
+    all
+}
+
 /// The items Riot left without words, in the same tags. World Atlas starts every support,
 /// so its card cannot be blank.
 fn written(id: i64) -> Option<&'static str> {
@@ -140,7 +159,10 @@ pub fn tell(web: &ureq::Agent, st: &Statics, what: What) -> Vec<(What, Told)> {
             let Some(key) = st.champions.get(&champion).and_then(|c| c.1.strip_suffix(".png")) else { return vec![] };
             file(&format!("champion/{key}.json"), Value::is_object).map_or(vec![], |v| {
                 let c = &v["data"][key];
-                let told = |a: &Value, kind: &str| Told { name: str(&a["name"]), icon: a["image"]["full"].as_str().map(|f| format!("cdn/{}/img/{kind}/{f}", st.version)), cooldown: a["cooldownBurn"].as_str().filter(|c| *c != "0").unwrap_or("").into(), lines: lines(a["description"].as_str().unwrap_or("")) };
+                // The tooltip has Riot's colours but its numbers are blanks, so the plain description it is, with the damage coloured here.
+                // A cooldown under a second is a recast delay (Teemo's mushroom toss), not the ability's own.
+                let cooldown = |a: &Value| a["cooldownBurn"].as_str().filter(|c| c.split('/').next().and_then(|c| c.parse::<f64>().ok()).is_some_and(|n| n >= 1.0)).unwrap_or("").to_string();
+                let told = |a: &Value, kind: &str| Told { name: str(&a["name"]), icon: a["image"]["full"].as_str().map(|f| format!("cdn/{}/img/{kind}/{f}", st.version)), cooldown: cooldown(a), lines: damage(lines(a["description"].as_str().unwrap_or(""))) };
                 [('P', told(&c["passive"], "passive"))].into_iter().chain("QWER".chars().zip(c["spells"].as_array().into_iter().flatten()).map(|(k, a)| (k, told(a, "spell")))).map(|(k, t)| (What::Ability(champion, k), t)).collect()
             })
         }
@@ -210,5 +232,16 @@ mod tests {
         assert_eq!(say(html)[..3], ["+50% Base Health Regen", "+25% Base Mana Regen", "+3 Gold Per 10 Seconds"]);
         assert_eq!(lines(html).len(), 7);
         assert!(written(1).is_none());
+    }
+
+    #[test]
+    fn an_abilitys_damage_is_coloured_by_its_kind() {
+        let runs = |html| match damage(lines(html)).remove(0) { Line::Text(r) => r.into_iter().map(|r| (r.words, r.tag.unwrap_or_default())).collect::<Vec<_>>(), l => panic!("{l:?}") };
+        let own = |all: &[(&str, &str)]| all.iter().map(|(w, t)| (w.to_string(), t.to_string())).collect::<Vec<_>>();
+        assert_eq!(runs("Deals magic damage on the way out and True Damage on the way back."),
+            own(&[("Deals ", ""), ("magic damage", "magicdamage"), (" on the way out and ", ""), ("True Damage", "truedamage"), (" on the way back.", "")]));
+        assert_eq!(runs("Ça slows, then deals physical damage"), own(&[("Ça slows, then deals ", ""), ("physical damage", "physicaldamage")]));
+        assert_eq!(runs("Zed's shadow dashes forward."), own(&[("Zed's shadow dashes forward.", "")]));
+        assert_eq!(runs("<magicDamage>20 magic damage</magicDamage>"), own(&[("20 magic damage", "magicdamage")]), "Riot's own colour stays");
     }
 }
