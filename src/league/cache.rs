@@ -12,7 +12,7 @@ pub fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d|
 /// Write a whole file or nothing: a crash or full disk leaves the old one.
 pub fn write(path: &Path, text: impl AsRef<[u8]>) -> std::io::Result<()> {
     static N: AtomicU32 = AtomicU32::new(0);
-    if let Some(d) = path.parent() { std::fs::create_dir_all(d)? }
+    if let Some(d) = path.parent() && !d.is_dir() { std::fs::create_dir_all(d)? }
     let tmp = path.with_extension(format!("{}-{}.tmp", std::process::id(), N.fetch_add(1, Relaxed)));
     let done = std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path));
     if done.is_err() { let _ = std::fs::remove_file(&tmp); }
@@ -35,12 +35,14 @@ pub fn save(home: &Path, key: &str, patch: &str, text: &str) {
 /// About 2 MB of builds.
 const KEEP: usize = 800;
 
-/// Delete the oldest files over `keep`.
+/// Delete the oldest files over `keep`. Counting first keeps a save under the
+/// limit to one directory listing, not a stat of every saved answer.
 fn trim(dir: &Path, keep: usize) {
-    let mut all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
+    let all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().collect();
     if all.len() <= keep { return }
-    all.sort();
-    for (_, path) in &all[..all.len() - keep] { let _ = std::fs::remove_file(path); }
+    let mut dated: Vec<_> = all.into_iter().filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
+    dated.sort();
+    for (_, path) in &dated[..dated.len().saturating_sub(keep)] { let _ = std::fs::remove_file(path); }
 }
 
 pub fn load(home: &Path, key: &str) -> Option<Saved> {
@@ -84,6 +86,15 @@ pub mod tests {
         trim(&d.join("builds"), 1);
         assert!(load(&d, "a").is_none() && load(&d, "b").is_some(), "the oldest goes first");
         for bad in ["", "junk", "x 16.24\ntext"] { std::fs::write(file(&d, "a"), bad).unwrap(); assert!(load(&d, "a").is_none()) }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn saves_under_the_limit_keep_every_answer() {
+        let d = home("trim");
+        for n in 0..50 { save(&d, &format!("k{n}"), "16.24.1", "text"); }
+        assert_eq!(std::fs::read_dir(d.join("builds")).unwrap().count(), 50, "nothing trimmed under the limit");
+        for n in 0..50 { assert!(load(&d, &format!("k{n}")).is_some()) }
         let _ = std::fs::remove_dir_all(d);
     }
 
