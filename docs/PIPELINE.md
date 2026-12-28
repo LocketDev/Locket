@@ -9,11 +9,11 @@ How work moves from idea to release on a PC that is also used for gaming. Rules 
 | CPU | Ryzen AI 7 350, 8 cores, 16 threads | Plenty. Builds get 6 threads at low priority |
 | Memory | 15.2 GB, about 7 GB free with agents open | **The main limit.** One build at a time |
 | Page file | 3 GB, sized by Windows | Little to fall back on when memory runs out |
-| Disk | 1 TB SSD, 53 GB free on 23 December | Tight. Each worktree has its own build folder |
+| Disk | 1 TB SSD, 53 GB free on 23 December | Tight. Each worktree has its own build folder. When there is too little room, `x.cmd` first clears compiler caches unused for three days |
 | Graphics | Radeon 860M, shares system memory | Games and builds compete for the same memory |
 | Internet | Slow at times | Builds are offline; downloads need a yes |
 
-After an edit a test takes about 5 s and up to 0.8 GB of memory, and needs 1.4 GB free to start. A release build takes 7–15 s and 1.8 GB.
+After an edit a test takes about 5 s and up to 0.8 GB of memory, and needs 1.4 GB free to start. It needs 5 GB free on the disk, and 15 when Rune has to be built too. A release build takes 7–15 s and 1.8 GB.
 From nothing, a debug build takes 13 minutes and 2 GB with one job. With 6 GB free `x.cmd` gives it six jobs, which is faster and takes more. Release takes 124 s and 4.1 GB.
 
 - **What keeps debug builds small:** Rust's own linker (`x.ps1`), no `.pdb` (`build.rs`) and libraries at `opt-level = 1` (`tools/light.toml`, which GitHub doesn't use: there it cost 14 minutes). Linking was the peak, at 1.3 GB. Fewer jobs change nothing after an edit.

@@ -19,6 +19,7 @@ on:
       - "tools/e2e/fake.js"
       - "tools/e2e/opgg.js"
       - "tools/e2e/stage.ps1"
+      - "tools/e2e/ps.ps1"
       - ".github/workflows/ci.yml"
   pull_request:
     paths: *code
