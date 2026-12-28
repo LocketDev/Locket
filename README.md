@@ -17,7 +17,7 @@ your next skill, and who's ahead while you hold Tab. This needs League's Window 
 which fills the screen too. If League is in full screen, hexlite offers to switch it: press **Use Borderless**.
 
 - Rune pages and item sets it makes start with `hexlite`. It only ever replaces those, never yours.
-  Item sets Blitz left in the shop are removed when hexlite imports, since they'd show for every champion.
+  Rune pages and item sets Blitz left behind are removed when hexlite imports, and so is an empty "New Item Set".
   If all your rune pages are in use, delete one to make room.
 - Flash stays on the key you have it on.
 - In Settings, under Opening, turn off "Open in champ select" to import from the tray without a window.

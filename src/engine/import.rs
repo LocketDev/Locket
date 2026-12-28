@@ -157,7 +157,7 @@ impl Engine {
         let named = |key: &str, usual: String| there.pages.iter().find(|p| !by_hand && p.key == key).map_or(usual, |p| p.name.clone());
         let own = view.own.clone().filter(|_| ranked);
         // Given a name without ours in League, it's the player's page: it's selected and never written.
-        let theirs = own.as_ref().filter(|_| settings.runes).and_then(|o| lcu.pages().ok()?.into_iter().find(|p| !p.ours && lcu::same(&p.perks, &styles::runes(&o.page))));
+        let theirs = own.as_ref().filter(|_| settings.runes).and_then(|o| lcu.pages().ok()?.into_iter().find(|p| !p.ours && !p.name.starts_with(lcu::BLITZ) && lcu::same(&p.perks, &styles::runes(&o.page))));
         let own_name = |usual: String| match (&theirs, &own) { (Some(p), _) => p.name.clone(), (_, Some(o)) if !o.name.is_empty() => format!("{TAG}: {}", o.name), _ => named(YOURS, usual) };
         let main = if view.mine { own_name(title.clone()) } else { named(&key, title.clone()) };
         let a = &view.advice;
@@ -266,7 +266,7 @@ pub(super) fn clear_blitz(league: &std::path::Path) {
     let Ok(files) = std::fs::read_dir(league.join("Config/Global/Recommended")) else { return };
     for f in files.flatten().filter(|f| f.file_name().to_string_lossy().trim_start_matches('!').starts_with("blitz-")) {
         let set: Value = std::fs::read_to_string(f.path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        if set["title"].as_str().is_some_and(|t| t.starts_with("Blitz: ")) { let _ = std::fs::remove_file(f.path()); }
+        if set["title"].as_str().is_some_and(|t| t.starts_with(lcu::BLITZ)) { let _ = std::fs::remove_file(f.path()); }
     }
 }
 

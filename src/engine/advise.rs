@@ -81,6 +81,8 @@ impl Engine {
         missing |= alone && look == Look::Browse && self.common(champion, draft::LANES[lane], 1).first().is_some_and(|&e| !self.has_guide(champion, e, lane, patch.as_deref()));
         // Named only when it's clear or the player says so: until then nothing in the build may lean on a guess.
         let enemy = chosen.filter(|c| enemies.contains(c)).or_else(|| draft::laner(&enemies, lane, &lanes.as_ref()?.0));
+        // Locked in before the enemy shows: the champion's usual other pages go into League until his are known.
+        missing |= champion > 0 && enemy.is_none() && self.lock().view.pick.locked && self.guide(champion, lane).is_none();
         let mut chances: Vec<(i64, f64)> = match &lanes { Some((l, _)) if enemy.is_none() => enemies.iter().copied().zip(draft::chances(&enemies, lane, l)).collect(), _ => vec![] };
         chances.sort_by(|a, b| b.1.total_cmp(&a.1));
         if chances.first().is_none_or(|c| c.1 < draft::MAYBE) { chances.clear() }
@@ -237,7 +239,7 @@ impl Engine {
                     if a.filled { a.bans = picks::fill_bans(a.bans, lane, lanes, &[&skip[..], &[me]].concat()) }
                 }
             }
-            if view.look.alone(enemy) && let Some(e) = self.guide(me, lane) { (a.shoes, a.pages, a.slots) = (styles::shoes(&e.buys), e.pages, e.slots) }
+            if (view.look.alone(enemy) || view.pick.locked && enemy.is_none()) && let Some(e) = self.guide(me, lane) { (a.shoes, a.pages, a.slots) = (styles::shoes(&e.buys), e.pages, e.slots) }
             if let (Some(enemy), true) = (enemy, me > 0) {
                 a.record = history::record(&games, me, enemy);
                 let guide = guide_key(me, enemy, lane);
@@ -355,6 +357,11 @@ impl Engine {
                 if let Err(e) = self.ask_guide(&statics, champion, enemy, lane, until()) { return self.again(e) }
                 self.face(false);
             }
+        }
+        let blind = { let i = self.lock(); i.view.pick.locked && i.view.pick.champion == champion && i.versus.is_none() };
+        if champion > 0 && blind && self.guide(champion, lane).is_none() && let Some(enemy) = usual(champion) {
+            if let Err(e) = self.ask_guide(&statics, champion, enemy, lane, until()) { return self.again(e) }
+            self.face(false);
         }
         // One at a time, and a pick made meanwhile goes first.
         if let Some(c) = self.unstudied() && let Some(enemy) = enemy.or_else(|| usual(c)) && self.ask_guide(&statics, c, enemy, lane, until()).is_ok() {

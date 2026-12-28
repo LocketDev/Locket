@@ -19,6 +19,11 @@ const TIMERS: &str = "MinimapEnableAllTimers";
 /// Whether this app made it. Early versions wrote the name in lowercase.
 fn made_here(name: &Value) -> bool { name.as_str().and_then(|n| n.get(..TAG.len())).is_some_and(|n| n.eq_ignore_ascii_case(TAG)) }
 
+/// What Blitz calls its rune pages and item sets.
+pub const BLITZ: &str = "Blitz: ";
+
+fn left_by_blitz(name: &Value) -> bool { name.as_str().is_some_and(|n| n.starts_with(BLITZ)) }
+
 #[derive(Clone)]
 pub struct Lcu { agent: ureq::Agent, base: String, port: u16, auth: String }
 
@@ -107,12 +112,12 @@ impl Lcu {
 
     /// Make this the hexlite rune page and select it; gives the runes now on it. With `ours`, the runes
     /// hexlite last put on this page, a page the player has changed since is only selected: `None`.
-    /// The old page goes last, so a failure never leaves the player without one, and only pages this app made are touched.
+    /// The old page goes last, so a failure never leaves the player without one, and only pages this app or Blitz made are touched.
     /// Those named in `spare` are for `set_spares`, and one of them stays selected if the player chose it in League.
     pub fn set_runes(&self, name: &str, primary: i64, sub: i64, perks: &[i64], ours: Option<&[i64]>, spare: &[String]) -> Result<Option<Vec<i64>>, String> {
         let pages = self.get("/lol-perks/v1/pages")?;
         let mine: Vec<(i64, &Value)> = pages.as_array().into_iter().flatten()
-            .filter(|p| made_here(&p["name"]) && p["isDeletable"] != false)
+            .filter(|p| (made_here(&p["name"]) || left_by_blitz(&p["name"])) && p["isDeletable"] != false)
             .filter_map(|p| Some((p["id"].as_i64()?, p))).collect();
         let is_spare = |p: &Value| spare.iter().any(|s| p["name"] == s.as_str());
         let tidy = |keep: i64| for (id, p) in &mine { if *id != keep && !is_spare(p) { let _ = self.delete_page(*id); } };
@@ -302,11 +307,22 @@ pub fn same(a: &[i64], b: &[i64]) -> bool {
     sorted(a) == sorted(b)
 }
 
-/// `all` with `new` in place of this app's earlier ones. `None` when `all` isn't an item set
+/// What League calls a set nobody has named, in each of its languages (`item_sets_new_empty_set_prefix` in its texts). More of them can have a number after it.
+const UNNAMED: [&str; 23] = ["New Item Set", "طاقم عناصر جديد", "Nová sada předmětů", "Neues Gegenstandsset", "Νέο Σετ Αντικειμένων", "Nuevo conjunto de objetos", "Nouveau set d'objets", "Új tárgykészlet",
+    "Item Set Baru", "Nuovo set di oggetti", "新しいアイテムセット", "새로운 아이템 세트", "Nowy zestaw przedmiotów", "Novo Arsenal", "Set nou de obiecte", "Новый набор предметов", "ไอเทมเซ็ตใหม่", "Yeni Eşya Seti",
+    "Bộ Trang Bị mới", "新的配装方案", "新的道具组合", "新的道具組合", "Nouveau set d’objets"];
+
+/// A set the player once started and never put anything in: it can show for every champion, and the shop can open on it.
+fn blank(set: &Value) -> bool {
+    let number = |rest: &str| rest.chars().all(|c| c.is_ascii_digit() || " ()#".contains(c));
+    set["title"].as_str().is_some_and(|t| UNNAMED.iter().any(|n| t.strip_prefix(n).is_some_and(number))) && set["blocks"].as_array().is_some_and(|b| b.iter().all(|b| b["items"].as_array().is_none_or(|i| i.is_empty())))
+}
+
+/// `all` with `new` in place of this app's earlier ones, and without blank ones. `None` when `all` isn't an item set
 /// list: writing it back would lose the player's own sets.
 fn with_sets(mut all: Value, new: Vec<Value>) -> Option<Value> {
     let sets = all.get_mut("itemSets")?.as_array_mut()?;
-    sets.retain(|s| !made_here(&s["title"]));
+    sets.retain(|s| !made_here(&s["title"]) && !blank(s));
     sets.extend(new);
     Some(all)
 }
@@ -537,6 +553,21 @@ pub mod tests {
         assert_eq!((c.names(), c.log.len()), (vec!["Mine"], 0));
     }
 
+    /// Ekko's page from Blitz still there while you lock in Lissandra.
+    #[test]
+    fn a_page_blitz_left_goes_once_ours_is_in_and_makes_room_when_all_are_used() {
+        let pages = || vec![page(1, "Blitz pages I like", &[7]), page(2, "Blitz: Ekko Mid", &[8])];
+        let (lcu, c) = Client::start(pages(), 3);
+        c.lock().unwrap().no_runes = true;
+        assert!(lcu.set_runes("Hexlite: Lissandra Mid", 1, 2, &[3, 4], None, &[]).is_err());
+        assert_eq!(c.lock().unwrap().names(), ["Blitz pages I like", "Blitz: Ekko Mid"], "nothing goes before ours is there");
+        for slots in [3, 2] {
+            let (lcu, c) = Client::start(pages(), slots);
+            assert!(lcu.set_runes("Hexlite: Lissandra Mid", 1, 2, &[3, 4], None, &[]).is_ok());
+            assert_eq!(c.lock().unwrap().names(), ["Blitz pages I like", "Hexlite: Lissandra Mid"], "{slots}");
+        }
+    }
+
     #[test]
     fn the_other_builds_stand_beside_the_one_you_play_where_theres_room() {
         let spare = |name: &str, perks: &[i64], ours: Option<&[i64]>| Spare { name: name.into(), primary: 1, sub: 2, perks: perks.into(), ours: ours.map(<[i64]>::to_vec) };
@@ -645,6 +676,15 @@ pub mod tests {
         let out = with_sets(all, vec![json!({"title": "hexlite Jinx"}), json!({"title": "hexlite Ahri"})]).unwrap();
         assert_eq!(out, json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "Hex"}, {}, {"title": "hexlite Jinx"}, {"title": "hexlite Ahri"}]}));
         assert!(with_sets(Value::Null, vec![]).is_none());
+        // Of those still called "New Item Set", only the ones without a single item go.
+        let new = |blocks: Value| json!({"title": "New Item Set", "blocks": blocks});
+        let (used, named) = (new(json!([{"type": "Start", "items": [{"id": "1056", "count": 1}]}])), json!({"title": "Later", "blocks": []}));
+        let out = with_sets(json!({"itemSets": [new(json!([])), used, new(json!([{"type": "Start", "items": []}])), named, {"title": "New Item Set"}]}), vec![]).unwrap();
+        assert_eq!(out, json!({"itemSets": [used, named, {"title": "New Item Set"}]}));
+        // Whatever language League is in.
+        let gone = |title: &str| blank(&json!({"title": title, "blocks": []}));
+        assert!(["Neues Gegenstandsset", "새로운 아이템 세트", "New Item Set 2", "Новый набор предметов (3)"].into_iter().all(gone));
+        assert!(!["New Item Set for Ahri", "Ahri", ""].into_iter().any(gone));
     }
 
     pub fn slot(champion: i64, lane: &str, perks: &[i64], spells: (i64, i64)) -> Value {
