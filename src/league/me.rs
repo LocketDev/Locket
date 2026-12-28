@@ -65,8 +65,8 @@ pub fn owned(lcu: &Lcu, but: &HashMap<i64, i64>) -> HashMap<i64, i64> {
         let chunk: Vec<(i64, Vec<(&str, i64)>)> = champions.by_ref().take(4).collect();
         if chunk.is_empty() { break }
         let known: Vec<HashMap<i64, i64>> = std::thread::scope(|t| chunk.iter().map(|(c, _)| {
-            let (lcu, c) = (lcu.clone(), *c);
-            t.spawn(move || arts(&lcu, c))
+            let c = *c;
+            t.spawn(move || arts(lcu, c))
         }).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap_or_default()).collect());
         for ((c, mut l), known) in chunk.into_iter().zip(known) {
             l.sort_unstable();

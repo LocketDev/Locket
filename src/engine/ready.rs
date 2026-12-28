@@ -32,7 +32,7 @@ impl Engine {
             let chunk: Vec<_> = unknown.by_ref().take(4).collect();
             if chunk.is_empty() || !idle() { break }
             let wholes: Vec<Value> = std::thread::scope(|t| chunk.iter().map(|(g, _)| {
-                let (lcu, id) = (lcu.clone(), g.id);
+                let id = g.id;
                 t.spawn(move || lcu.get(&format!("/lol-match-history/v1/games/{id}")).unwrap_or_default())
             }).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap_or_default()).collect());
             for ((mut g, team), whole) in chunk.into_iter().zip(wholes) {
@@ -180,6 +180,7 @@ impl Engine {
         let get = |all: &mut dyn Iterator<Item = String>| {
             let mut seen = HashSet::new();
             let paths: Vec<String> = all.filter(|p| !statics::has_icon(p)).filter(|p| seen.insert(p.clone())).collect();
+            if paths.is_empty() { return true }
             let next = Mutex::new(paths.into_iter());
             let ok = AtomicBool::new(true);
             let web = &self.web;
