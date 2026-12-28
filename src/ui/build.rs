@@ -271,7 +271,8 @@ pub fn list(s: &State, st: &Statics, b: &Build, list: &[i64], me: i64, room: Roo
         .child(row().w(large).justify_center().child(about(item(s, st, id, if big { large } else { less }), What::Item(id), "buy", "")))
         .child(col().grow(1.0).min_w(0.0).gap(0.0).child(label(st.item(id), if big && !small { 16.0 } else { 14.5 }, if big { 600.0 } else { 400.0 }, ink()).max_lines(1)).children(under))
         .child(row().gap(4.0).children(others))
-        .child(row().w(if small { 32.0 } else { 38.0 }).justify_end().child(label(st.gold(id).filter(|_| Some(id) != free).map(thousands).unwrap_or_default(), if small { 13.0 } else { 14.0 }, 400.0, dim())));
+        // The price as the item's own card writes it (tip.rs): the game's coin, and the number in gold.
+        .child(row().w(if small { 52.0 } else { 58.0 }).justify_end().items_center().gap(4.0).children(st.gold(id).filter(|_| Some(id) != free).map(|g| vec![mark(s, "stat-gold", if small { 13.0 } else { 14.0 }), label(thousands(g), if small { 13.0 } else { 14.0 }, 600.0, gold())]).unwrap_or_default()));
     let first = trip(st, list);
     // The first tree's colour runs on down the line of what you buy, from the middle of the first item to that of the last.
     let highs = [low].into_iter().filter(|_| first.is_some()).chain(list.iter().take(max - first.is_some() as usize).map(|i| if Some(*i) != free && b.core.contains(i) { tall } else { low })).collect::<Vec<_>>();
