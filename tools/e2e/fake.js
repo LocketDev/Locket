@@ -33,7 +33,9 @@ const steps={
   drop(q){pages=pages.filter(p=>p.id!=q.get('id'))},
   room(){owned=3}, full(){owned=1;pages=pages.filter(p=>p.id==1)}, pack(){owned=pages.length},
   edit(){const p=pages.find(x=>x.name.startsWith('Hexlite'));if(p)p.selectedPerkIds[1]=9999},
-  norunes(){norunes=true}, runes(){norunes=false}, clear(){log=[]}, state(){} };
+  norunes(){norunes=true}, runes(){norunes=false}, clear(){log=[]}, state(){},
+  // The client goes on, but hangs up on everyone who listens.
+  cut(){socks.forEach(s=>s.destroy());socks=[]} };
 const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSync('cert.pem')},(q,r)=>{
   let b='';q.on('data',d=>b+=d).on('end',()=>{
     const u=new URL(q.url,'https://x'),J=(o,c=200)=>{r.writeHead(c,{'content-type':'application/json'});r.end(o===undefined?'':JSON.stringify(o))};

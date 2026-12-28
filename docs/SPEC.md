@@ -100,7 +100,7 @@ The window stays behind the game with the build and the lane, for a second scree
 
 - Saved data shows at once, is refreshed in the background, and the screen changes only if it did.
 - Data older than a day, or from an older patch, says so: "Build saved 2 days ago, patch 16.23".
-- With nothing saved and OP.GG not answering, it says so within 5 seconds.
+- With nothing saved and OP.GG not answering, it says so within 5 seconds, and asks again after 4, 8 and then every 16 seconds until champ select ends. The runes go in as soon as it answers.
 
 ### F2. Safe import
 
@@ -109,6 +109,8 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 - Write the new page first and remove the old one only after that. With every slot used, write over our page.
 - Never touch the player's own pages. If they fill every slot, say so.
 - If the player changed our page, an automatic import for the same champion and lane keeps their version. "Import again" replaces it.
+- "Imported" only once League itself lists the page as selected and valid. A page it won't delete gets another name first, which is a bug of League's.
+- League takes 64 KB of item sets. If the player's own leave little room, the build you play goes in and the others stay out.
 - A failed import is retried until it's in. A refresh never resets spells the player picked after the import. Flash keeps its key.
 - Say what worked and what didn't: "Items and spells imported. Couldn't import runes: …". When all went well that's a hexagon that closes and "Imported", with the rest on hover.
 - No Undo: the player's own pages are never changed, so going back is one click in the client.
@@ -444,6 +446,8 @@ From Riot's developer policies, read 23 December 2026. Riot says it will rewrite
 ## 10. Where things are in the code
 
 Two processes, one exe: the window, and a tray without a window or the GPU. JSON files, no database, no async runtime.
+
+**When something breaks:** after a crash hexlite comes back in the tray by itself. A window that crashes within a minute of opening isn't opened again by champ select: the tray imports without it, and the saved builds, drawn icons and window size are thrown away, as a damaged file would crash it every time. A tray that crashes within a minute stays closed. League's client can hang up while it runs on; hexlite listens again within a second and the draft stays as it is.
 
 | File | Job |
 |---|---|

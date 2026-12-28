@@ -79,6 +79,15 @@ pub fn load_buys(text: &str) -> Option<Vec<Buy>> {
     Some(rows.into_iter().map(|(item, games, share)| Buy { item, games, share }).collect())
 }
 
+/// Riot's match data now and then has a stat shard where a rune belongs (RiotGames/developer-relations#947), and so can what's counted from it.
+pub fn is_shard(id: i64) -> bool { (5000..6000).contains(&id) }
+
+/// Whether these can be a rune page: two trees, and six runes that are runes, each once.
+pub fn sound(tree: i64, second: i64, primary: &[i64], secondary: &[i64]) -> bool {
+    let all = [primary, secondary].concat();
+    tree != second && all.iter().enumerate().all(|(n, r)| *r > 0 && !is_shard(*r) && !all[..n].contains(r))
+}
+
 /// OP.GG's two or three most-used whole rune pages, one per keystone and second tree.
 pub fn pages(guide: &str) -> Vec<Page> {
     let Ok(v) = serde_json::from_str::<Value>(guide) else { return Vec::new() };
@@ -94,7 +103,7 @@ pub fn pages(guide: &str) -> Vec<Page> {
             games: r["play"].as_i64()?,
             wins: r["win"].as_i64()?,
         })
-    }).collect();
+    }).filter(|p| sound(p.primary_style, p.sub_style, &p.primary, &p.secondary)).collect();
     all.sort_by(|a, b| b.games.cmp(&a.games));
     let mut out: Vec<Page> = Vec::new();
     for p in all {
@@ -274,6 +283,18 @@ mod tests {
         assert_eq!(p[0].games, 80);
         assert!(pages(r#"{"data": {}}"#).is_empty());
         assert!(pages("nope").is_empty());
+    }
+
+    #[test]
+    fn a_page_with_a_shard_for_a_rune_is_never_offered() {
+        assert!(sound(8000, 8400, &[8010, 9111, 9105, 8299], &[8453, 8473]));
+        for (second, primary, secondary) in [(8400, [8010, 5008, 9105, 8299], [8453, 8473]), (8400, [8010, 9111, 9105, 8299], [8453, 5001]), (8400, [8010, 9111, 9111, 8299], [8453, 8473]), (8400, [8010, 0, 9105, 8299], [8453, 8473]), (8000, [8010, 9111, 9105, 8299], [8453, 8473])] {
+            assert!(!sound(8000, second, &primary, &secondary), "{second} {primary:?} {secondary:?}");
+        }
+        let mut broken = rune(8112, 8100, 8200, 900, (4, 2, 3));
+        broken["primary_rune_ids"][2] = json!(5008);
+        let p = pages(&json!({"data": {"runes": [broken, rune(8112, 8100, 8200, 500, (4, 2, 3))]}}).to_string());
+        assert_eq!(p.iter().map(|p| p.games).collect::<Vec<_>>(), [500], "the next one takes its place");
     }
 
     #[test]

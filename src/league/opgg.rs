@@ -39,6 +39,9 @@ impl Build {
     /// A build from OP.GG's text, saved earlier.
     pub fn read(text: &str) -> Option<Build> { from_value(&parse(text).ok()?) }
 
+    /// Whether its runes can be a page in League.
+    pub fn sound(&self) -> bool { crate::counter::sound(self.primary_style, self.sub_style, &self.primary, &self.secondary) }
+
     /// Buy `to` where `from` was.
     pub fn swap(&mut self, from: i64, to: i64) {
         if let Some(i) = self.core.iter().position(|x| *x == from) {
@@ -196,7 +199,7 @@ impl OpGg {
     pub fn build(&self, champion: &str, mode: &str, position: &str, tier: &str, until: Instant) -> Result<(Build, String), Fail> {
         // The cache holds the default rank group only.
         if matches!(mode, "ranked" | "aram") && (mode == "aram" || tier == TIER)
-            && let Some(t) = self.saved(&format!("build/{mode}/{position}/{}", champion_key(champion)), SHARED_LIMIT, until) && let Some(b) = Build::read(&t) { return Ok((b, t)) }
+            && let Some(t) = self.saved(&format!("build/{mode}/{position}/{}", champion_key(champion)), SHARED_LIMIT, until) && let Some(b) = Build::read(&t).filter(Build::sound) { return Ok((b, t)) }
         let mut fields = vec![
             "champion", "position",
             "data.runes.{primary_page_id,primary_rune_ids[],secondary_page_id,secondary_rune_ids[],stat_mod_ids[],play,win}",
