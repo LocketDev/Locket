@@ -238,7 +238,7 @@ unsafe fn draw(g: P, s: &State) { unsafe {
     if w.switch.is_some() { y = SWITCH.y - 16. }
     if !w.sub.is_empty() { text(&w.sub, 1, 14., Box4 { x: 20., y: y - 18., w: 300., h: 18. }, if matches!(s.step, Step::Failed(_)) { BAD } else { DIM }, false); y -= 22. }
     let (cx, cy) = (34., y - 16.);
-    for (r, c) in [(13.7, 0xffe2b85c), (8.7, 0xff121826), (4.2, 0xffe2b85c)] {
+    for (r, c) in [(13.7, INK), (8.7, PAGE), (4.2, INK)] {
         let hex = [(0., -1.), (0.866, -0.5), (0.866, 0.5), (0., 1.), (-0.866, 0.5), (-0.866, -0.5)].map(|(x, y)| [cx + r * x, cy + r * y]);
         fill(g, c, |b| { GdipFillPolygon(g, b, hex.as_ptr(), 6, 0); });
     }

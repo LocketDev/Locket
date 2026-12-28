@@ -8,7 +8,7 @@ use rune::{El, col, row};
 
 pub fn view(s: &State, st: &Statics, room: Room, width: f32) -> El {
     let typed = s.find.as_deref().unwrap_or("");
-    col().w_full().gap(14.0).child(row().w_full().pr(s.buttons.get()).gap(10.0).items_center().child(back_button()).child(row().grow(1.0).min_w(0.0).child(search(Some(typed))))).child(champions(s, st, room, width, None))
+    col().w_full().gap(14.0).child(row().w_full().pr(s.buttons.get()).gap(10.0).items_center().child(back_button()).child(row().grow(1.0).min_w(0.0).child(search(typed)))).child(champions(s, st, room, width, None))
 }
 
 /// The common champion that wins most in the lane listed here, to stand at the top while nobody's known.

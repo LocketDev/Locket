@@ -9,7 +9,7 @@ const fail = (why) => {
   process.exit(1);
 };
 
-const files = ["404.html", "barlow-400.woff", "barlow-500.woff", "barlow-600.woff", "barlow-license.txt", "favicon.svg", "index.html", "lazy.js", "logo-white.svg", "privacy.html", "riot.txt", "style.css"]
+const files = ["404.html", "barlow-400.woff", "barlow-500.woff", "barlow-600.woff", "barlow-license.txt", "favicon.svg", "index.html", "lazy.js", "privacy.html", "riot.txt", "style.css"]
   .map((name) => `hexlite/${name}`).concat("riot.txt", "_headers", "_redirects");
 let bytes = 0;
 const size = (name) => {

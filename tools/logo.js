@@ -1,14 +1,14 @@
 // Draws hexlite's logo and writes everything made from it. Run after changing it or the version: node tools/logo.js
 //   assets/logo/hexlite.res  the exe's icon and its details in Windows, linked in by build.rs
 //   assets/logo/32.png       the tray, 64.png  Settings
-//   site favicon             the same shape as SVG
+//   site favicon             the same shape as SVG, also beside the name on the website
 const fs=require('fs'),path=require('path'),zlib=require('zlib');process.chdir(path.join(__dirname,'..'));
-const GOLD=[226,184,92],DARK=[18,24,38];
-// A gold hexagon with a dark one in it and a gold one in that. The numbers are parts of half the picture.
+const WHITE=[243,244,245],DARK=[16,18,20];
+// A white hexagon with a dark one in it and a white one in that, so it shows on a light taskbar too. The numbers are parts of half the picture.
 const OUT=.98,HOLE=.62,DOT=.3,inside=(x,y,r)=>(x=Math.abs(x),y=Math.abs(y),x<=r*.866&&y<=r-x*.577);
 function draw(z){const N=8,out=Buffer.alloc(z*z*4);
   for(let y=0;y<z;y++)for(let x=0;x<z;x++){let a=0,g=0;for(let i=0;i<N*N;i++){const u=(x+(i%N+.5)/N)/z*2-1,v=(y+((i/N|0)+.5)/N)/z*2-1;if(inside(u,v,OUT)){a++;if(!inside(u,v,HOLE)||inside(u,v,DOT))g++}}
-    if(a)for(let c=0;c<3;c++)out[(y*z+x)*4+c]=Math.round((GOLD[c]*g+DARK[c]*(a-g))/a);out[(y*z+x)*4+3]=Math.round(a*255/(N*N))}return out}
+    if(a)for(let c=0;c<3;c++)out[(y*z+x)*4+c]=Math.round((WHITE[c]*g+DARK[c]*(a-g))/a);out[(y*z+x)*4+3]=Math.round(a*255/(N*N))}return out}
 const table=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^n>>>1:n>>>1;return n>>>0}),crc=b=>{let c=~0;for(const x of b)c=table[(c^x)&255]^c>>>8;return~c>>>0};
 const u16=n=>{const b=Buffer.alloc(2);b.writeUInt16LE(n);return b},u32=n=>{const b=Buffer.alloc(4);b.writeUInt32LE(n>>>0);return b},be=n=>{const b=Buffer.alloc(4);b.writeUInt32BE(n>>>0);return b},cat=(...a)=>Buffer.concat(a.flat()),pad=b=>cat(b,Buffer.alloc(-b.length&3));
 function png(z){const p=draw(z),raw=cat(Array.from({length:z},(_,y)=>[Buffer.from([0]),p.subarray(y*z*4,(y+1)*z*4)]).flat()),part=(t,d)=>{const b=cat(Buffer.from(t),d);return cat(be(d.length),b,be(crc(b)))};
@@ -29,7 +29,7 @@ fs.mkdirSync('assets/logo',{recursive:true});
 fs.writeFileSync('assets/logo/hexlite.res',cat(start,icons.map((d,i)=>entry(3,i+1,d)),entry(14,1,group),entry(16,1,info)));
 for(const z of[32,64])fs.writeFileSync(`assets/logo/${z}.png`,png(z));
 const hex=r=>'M'+[[0,-1],[.866,-.5],[.866,.5],[0,1],[-.866,.5],[-.866,-.5]].map(p=>p.map(v=>+(16+16*r*v).toFixed(2)).join(' ')).join('L')+'Z';
-const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="${hex(OUT)}" fill="#e2b85c"/><path d="${hex(HOLE)}" fill="#121826"/><path d="${hex(DOT)}" fill="#e2b85c"/></svg>\n`;
+const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="${hex(OUT)}" fill="#f3f4f5"/><path d="${hex(HOLE)}" fill="#101214"/><path d="${hex(DOT)}" fill="#f3f4f5"/></svg>\n`;
 fs.writeFileSync('site/public/hexlite/favicon.svg',svg);
 console.log(`version ${version}, res ${fs.statSync('assets/logo/hexlite.res').size} bytes, png ${[32,64].map(z=>png(z).length)}`);
 if(process.argv[2])for(const z of sizes)fs.writeFileSync(path.join(process.argv[2],z+'.png'),png(z));
