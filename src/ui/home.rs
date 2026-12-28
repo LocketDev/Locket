@@ -15,10 +15,12 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, high: f32, tall: f32)
     let page = col().w_full().gap(if room == Room::Small { 16.0 } else { 20.0 });
     let pad = if room == Room::Small { 16.0 } else { 28.0 };
     let over = |top: El| {
-        let wide = (width * if room == Room::Small { 0.56 } else { 0.42 }).min(360.0);
-        let field = button(row(), "find", "Find any champion").radius(PRESS).w(wide).hover_brightness(1.12).on_press(|s: &mut State| s.type_in(String::new())).child(search(None));
-        let over = row().absolute(pad, 7.0).w(width - pad - s.buttons.get() - 6.0).items_center().child(field).child(el().grow(1.0)).child(gear());
-        top.child(over)
+        // In the middle of the window, clear of its own buttons.
+        let wide = (width * 0.42).min(360.0).min(width - 2.0 * (s.buttons.get() + 44.0));
+        let field = glass(wide, s.gleam).absolute((width - wide) / 2.0, 6.0).on_press(|s: &mut State| s.type_in(String::new()))
+            .on_hover_change(|s: &mut State, on, tx| if on { s.gleam += 1 } else { tx.live_only() });
+        let over = row().absolute(pad, 7.0).w(width - pad - s.buttons.get() - 6.0).h(34.0).items_center().child(mark(s, "logo", 28.0)).child(el().grow(1.0)).child(gear());
+        top.child(over).child(field)
     };
     let top = |say: &str, under: El, skin: i64| over(lane::hero(s, room, width, tall, skin, say, under));
     let Some(st) = v.statics.as_deref() else {
