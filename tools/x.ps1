@@ -32,7 +32,7 @@ function Copy-Rune([string]$from) {
 if ($donor) { $warm = $true }
 $minRam = if ($warm) { if ($release) { 3.2 } else { 1.4 } } else { if ($release) { 5 } else { 2.7 } }
 $stopRam = 0.6     # GB free at which a running job is stopped
-$minDisk = 15      # GB free needed to start
+$minDisk = if ($warm) { 5 } else { 15 }      # GB free needed to start: after an edit a build writes under 1
 $waitSec = 90      # how long to queue behind another agent
 
 function Get-FreeRam { [math]::Round((New-Object Microsoft.VisualBasic.Devices.ComputerInfo).AvailablePhysicalMemory / 1GB, 1) }
@@ -105,6 +105,15 @@ try {
     if (Get-Process cargo, rustc -ErrorAction SilentlyContinue) { Stop-Here 75 'a cargo build is already running outside x.cmd. Wait for it' }
     $ram = Get-FreeRam
     if ($ram -lt $minRam) { Stop-Here 75 "only $ram GB RAM free, needs $minRam. Do not retry in a loop" }
+    if ($disk -lt $minDisk) {
+        # Compiler caches no build has used for three days. The next one there compiles hexlite again, not Rune.
+        foreach ($w in git -C $root worktree list --porcelain | Where-Object { $_ -like 'worktree *' }) {
+            $old = Join-Path $w.Substring(9) 'target\debug\incremental'
+            if (-not (Test-Path $old) -or (Get-ChildItem $old -Recurse -Depth 1 | Where-Object LastWriteTime -gt (Get-Date).AddDays(-3))) { continue }
+            Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue; Write-Output "x: cleared $old"
+        }
+        $disk = [math]::Round((Get-PSDrive C).Free / 1GB)
+    }
     if ($disk -lt $minDisk) { Stop-Here 75 "only $disk GB disk free, needs $minDisk. Tell the user" }
 
     New-Item -ItemType Directory -Force $out | Out-Null
