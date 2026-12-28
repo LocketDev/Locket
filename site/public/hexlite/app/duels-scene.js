@@ -2,7 +2,7 @@
 // scene(me, foe, {w, h, zoom}) gives the element. What happens comes from duels-play.js; this only decides how it looks.
 const scene=(()=>{
  const OVER=.30; // How much more art there is outside the window, for when somebody leans in.
- const {art,spell,get}=lane,cl=x=>Math.max(0,Math.min(1,x)),UP='#6fd08c',DOWN='#ff7b6b';
+ const {art,spell,get}=lane,cl=x=>Math.max(0,Math.min(1,x)),DOWN='#ff7b6b';
  const cache=new Map,sheet=(w,h)=>{const c=document.createElement('canvas');c.width=Math.ceil(w);c.height=Math.ceil(h);return c},ok=i=>i.complete&&i.naturalWidth;
  // Riot's splash, running out into the page towards the middle and the bottom.
  function portrait(c,aw,h,left,grey){const w=aw*(1+OVER),off=aw*OVER;const im=get(art(c)),id=[c.name,c.skin,w|0,h|0,left,grey].join();if(!ok(im))return null;if(cache.has(id))return cache.get(id);
@@ -50,7 +50,6 @@ const scene=(()=>{
      if(q.on){const c=cards.find(b=>b.who==q.who&&!b.bare),left=q.run==null||!q.run?1:1-q.run*.45,pulse=1+.04*Math.sin(p*60);ability({...q,grey:false},X(mine?edge+6:W-edge-6)+((c?.x??0)-(mine?edge:W-edge))*k*.36,band,62*pulse*(roomy?1.15:1),.88*left)}
      f.save();f.globalAlpha=q.secs||q.grey?.75:q.held?.5:1;const im=get(spell(q));f.beginPath();f.roundRect(x-z/2,y-z/2,z,z,5);f.clip();if(q.grey)f.filter='grayscale(1) brightness(.85)';if(ok(im))f.drawImage(im,x-z/2,y-z/2,z,z);f.filter='none';if(q.fill!=null){f.globalAlpha=.72;f.fillStyle='#07080a';f.fillRect(x-z/2,y-z/2,z,z*(1-q.fill))}f.restore();f.globalAlpha=1;
      if(q.secs){f.fillStyle='#fff';f.font=`600 ${z*.52}px App,Barlow,sans-serif`;f.textAlign='center';f.textBaseline='middle';f.fillText(q.secs,x,y+1)}else if(q.held){f.fillStyle='#fff';f.fillRect(x-6,y-7,4,14);f.fillRect(x+2,y-7,4,14)}else badge(q.key,x+z*.36,y+z*.36,14)}
-    else if(q.k=='card'&&!q.bare){const mine=q.who=='me',bw=roomy?132:106,x=plate(q.who)-(mine?0:bw),y=base+2;f.globalAlpha=1;f.fillStyle='#ffffff22';f.beginPath();f.roundRect(x,y,bw,4,2);f.fill();const part=(v,c)=>{f.fillStyle=c;f.beginPath();f.roundRect(mine?x:x+bw*(1-v),y,bw*v,4,2);f.fill()};part(q.lag,'#fff');part(q.hp,mine?UP:DOWN)}
     else if(q.k=='cast'){const bw=roomy?56:44,x=plate('foe')-bw,y=base-(roomy?91:85);f.globalAlpha=1;f.fillStyle='#fff';f.beginPath();f.roundRect(x+bw*(1-q.full),y,bw*q.full,3,1.5);f.fill()}}
   }
   show();root.draw=draw;root.pick=i=>{on=i;start=performance.now();show()};const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;

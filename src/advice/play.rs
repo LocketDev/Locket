@@ -27,8 +27,6 @@ pub enum Mark {
     Champion { who: Who, x: f32, y: f32, size: f32, a: f32, stunned: bool, flash: f32, dim: bool },
     /// A second one of them.
     Ghost { who: Who, x: f32, y: f32, a: f32 },
-    /// `lag` is where the life was a moment ago.
-    Life { who: Who, full: f32, lag: f32 },
     /// An ability on the move. A `bare` one is an echo or a piece of it.
     Spell { who: Who, key: char, x: f32, y: f32, size: f32, turn: f32, a: f32, part: Part, bare: bool, tiny: bool },
     /// What each side still has.
@@ -575,16 +573,10 @@ pub fn play(o: &Answer, p: f32, w: f32, edge: f32) -> Vec<Mark> {
     let mut all = vec![];
     if let Some((from, to, bad, a)) = s.zone.filter(|z| z.3 > 0.0) { all.push(Mark::Zone { from, to, bad, a }) }
     all.append(&mut s.under);
-    let full = ease(cl((p - 0.92) * 14.0));
     for (who, b, times, d) in [(Who::Foe, &s.foe, &s.hits, 1.0), (Who::Me, &s.me, &s.hurts, -1.0)] {
-        let (mut x, mut flash, mut life, mut lag) = (b.x, 0.0_f32, 1.0, 1.0);
-        for at in times {
-            if let Some(q) = span(p, *at, at + 0.09) { flash = flash.max(1.0 - q); x += d * 6.0 * hump(q) }
-            life -= 0.21 * cl((p - at) * 60.0);
-            lag -= 0.21 * ease(cl((p - at - 0.05) * 12.0));
-        }
+        let (mut x, mut flash) = (b.x, 0.0_f32);
+        for at in times { if let Some(q) = span(p, *at, at + 0.09) { flash = flash.max(1.0 - q); x += d * 6.0 * hump(q) } }
         all.push(Mark::Champion { who, x, y: b.y, size: b.size, a: b.a, stunned: b.stunned, flash, dim: b.dim });
-        all.push(Mark::Life { who, full: mix(life, 1.0, full), lag: mix(lag, 1.0, full) });
     }
     let back = p > 0.95;
     let has = |ab: Ab, h: &Has, second: bool| {
@@ -671,7 +663,6 @@ mod tests {
                 last = Some(now);
                 for m in &marks { match m {
                     Mark::Spell { x, y, size, turn, a, .. } => assert!([*x, *y, *size, *turn].iter().all(|v| v.is_finite()) && *size >= 0.0 && *size < 60.0 && (0.0..=1.0).contains(a), "{tell}: {m:?}"),
-                    Mark::Life { full, lag, .. } => assert!((0.0..=1.0).contains(full) && (0.0..=1.001).contains(lag), "{tell}: {m:?}"),
                     Mark::Zone { from, to, .. } => assert!(from < to, "{tell}: {m:?}"),
                     _ => {}
                 } }

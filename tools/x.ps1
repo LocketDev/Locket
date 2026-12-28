@@ -9,6 +9,27 @@ $jobs = 6          # of 16 threads, so the PC stays usable
 # GB free needed to start: what it uses and $stopRam. Measured in use: after an edit up to 0.8 (release 1.8), from nothing 2.0 with one job (release 4.1 with six).
 $release = $Task -eq 'release'
 $warm = Test-Path (Join-Path $root "target\$(if ($release) { 'release' } else { 'debug' })\deps\librune-*.rlib")
+# A new worktree takes Rune, already built, from another one with the same libraries and flags: seconds instead of 13 minutes.
+$debug = Join-Path $root 'target\debug'
+function Get-Libraries([string]$r) { ('Cargo.lock', 'Cargo.toml', 'tools\light.toml' | ForEach-Object { (Get-FileHash (Join-Path $r $_) -ErrorAction SilentlyContinue).Hash }) -join ' ' }
+$donor = if (-not $warm -and $Task -in 'test', 'snap', 'demo', 'game', 'e2e', 'live') {
+    $same = Get-Libraries $root
+    git -C $root worktree list --porcelain | Where-Object { $_ -like 'worktree *' } | ForEach-Object { $_.Substring(9).Replace('/', '\') } |
+        Where-Object { (Test-Path (Join-Path $_ 'target\debug\deps\librune-*.rlib')) -and (Get-Libraries $_) -eq $same } | Select-Object -First 1
+}
+function Copy-Rune([string]$from) {
+    $seed = Join-Path $root 'target\seed'
+    if (Test-Path $seed) { Remove-Item $seed -Recurse -Force }
+    # Cargo goes by the files' times, so they stay. hexlite itself is built here.
+    robocopy "$from\target\debug" $seed /E /COPY:DAT /DCOPY:DAT /XF *.rlib *.rmeta *hexlite* .cargo-* /XD incremental *hexlite* /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "robocopy $LASTEXITCODE" }
+    # One file on disk for all worktrees: these are never changed in place, only replaced or deleted.
+    foreach ($f in Get-ChildItem "$from\target\debug\deps\*" -Include *.rlib, *.rmeta) { $null = New-Item -ItemType HardLink -Path "$seed\deps\$($f.Name)" -Target $f.FullName -ErrorAction Stop }
+    # What was here is a build that never got as far as Rune.
+    if (Test-Path $debug) { Remove-Item $debug -Recurse -Force -ErrorAction Stop }
+    Move-Item $seed $debug -ErrorAction Stop
+}
+if ($donor) { $warm = $true }
 $minRam = if ($warm) { if ($release) { 3.2 } else { 1.4 } } else { if ($release) { 5 } else { 2.7 } }
 $stopRam = 0.6     # GB free at which a running job is stopped
 $minDisk = 15      # GB free needed to start
@@ -87,6 +108,13 @@ try {
     if ($disk -lt $minDisk) { Stop-Here 75 "only $disk GB disk free, needs $minDisk. Tell the user" }
 
     New-Item -ItemType Directory -Force $out | Out-Null
+    if ($donor) {
+        try { Copy-Rune $donor; Write-Output "x: took Rune from $donor" }
+        catch {
+            Write-Output "x: could not take Rune from ${donor}: $_"
+            if ($ram -lt 2.7) { Stop-Here 75 "only $ram GB RAM free, needs 2.7 to build it here. Do not retry in a loop" }
+        }
+    }
     Set-Content $ownerFile "$Task since $(Get-Date -Format HH:mm:ss)"
     $log = Join-Path $out "$Task.log"
     (Get-Process -Id $PID).PriorityClass = 'BelowNormal'   # cargo and rustc inherit it
