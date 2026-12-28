@@ -4,7 +4,7 @@ What has to happen before anyone else gets a copy. This is a plain reading of th
 
 ## What's left, in order
 
-1. Take screenshots, and check the marks in a real game (the board has the list).
+1. Take screenshots, and check the marks in a real game (`docs/PIPELINE.md` has the list).
 2. **Register with Riot.** This is what blocks release, even without an API key.
 3. Search whether another product already uses the name "hexlite".
 4. Make the repo public, or "Report a problem" gives players a 404. The other way is another place for reports: one line in `site/public/_redirects`.
