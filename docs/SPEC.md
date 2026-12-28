@@ -98,6 +98,7 @@ The window stays behind the game with the build and the lane, for a second scree
 - **The enemy laner comes from the running game** when champ select didn't show one, as in a custom game or against bots: the one in your lane, or the only enemy there is. The window and the marks then get the matchup, and the runes stay as they are.
 - **Opened or restarted during a game,** hexlite shows that game's plan. Without one it asks League which champion and lane you play and makes it. It keeps the game while League's client restarts, for as long as the game's own window is open.
 - **Settings** open from the build too, in a draft and in a game.
+- **The window opens by itself** when League starts and in champ select, unless that's off in Settings. Closed while League is open, it stays in the tray until champ select or the next time League starts.
 - hexlite opened again comes to the front; the one that opens by itself in champ select leaves the keyboard to League.
 
 ## 4. Features
@@ -245,7 +246,7 @@ The moment: the ban timer is running and you're hovering the champion you want t
 
 The download is an installer, `hexlite.exe`: one small window in the app's look with another champion each time (`design/installer.html`). It installs as the window shows, without admin rights, to `%LOCALAPPDATA%\hexlite`, with a switch for starting with Windows (off at first) and a button that opens hexlite. It adds the Start menu entry, the entry in Windows' list of apps and an uninstaller. An update only asks when hexlite is open, and an older version only goes in if the player says so. Uninstalling keeps settings, champions and last games unless the player switches that off, and takes hexlite's rune page and item sets out of League; when League isn't open they stay, and the window says so. All of it works with Tab, Space, Enter, Esc and a screen reader. See `src/installer/`.
 
-Your own champion is at the top. Four parts: **Look** (theme, each shown on a very small first screen), **Champ select** (runes, items, spells, with the icons of what they put in; whose builds: F13; open in champ select, start with League, accept matches), **In game** (marks at all, each one with a small picture of what it looks like, their size) and **About** (report a problem, how many games are kept and deleting them, legal). Quit is always at the bottom left.
+Your own champion is at the top. Four parts: **Look** (theme, each shown on a very small first screen), **Champ select** (runes, items, spells, with the icons of what they put in; whose builds: F13; open by itself, start with League, accept matches), **In game** (marks at all, each one with a small picture of what it looks like, their size) and **About** (report a problem, how many games are kept and deleting them, legal). Quit is always at the bottom left.
 
 - **Themes:** Graphite, Black, Navy, Ice, Violet and Pink change the background and cards. What's chosen takes the champion's colour (section 8); green, red and Riot's colours stay. The marks over the game don't follow the theme.
 - **What deletes or quits is red.** Deleting asks once more.
@@ -474,7 +475,7 @@ From Riot's developer policies, read 23 December 2026. Riot says it will rewrite
 
 Two processes, one exe: the window, and a tray without a window or the GPU. JSON files, no database, no async runtime.
 
-**When something breaks:** after a crash hexlite comes back in the tray by itself. A window that crashes within a minute of opening isn't opened again by champ select: the tray imports without it, and the saved builds, drawn icons and window size are thrown away, as a damaged file would crash it every time. A tray that crashes within a minute stays closed. League's client can hang up while it runs on; hexlite listens again within a second and the draft stays as it is.
+**When something breaks:** after a crash hexlite comes back in the tray by itself. A window that crashes within a minute of opening isn't opened again by League or champ select: the tray imports without it, and the saved builds, drawn icons and window size are thrown away, as a damaged file would crash it every time. A tray that crashes within a minute stays closed. League's client can hang up while it runs on; hexlite listens again within a second and the draft stays as it is.
 
 | File | Job |
 |---|---|

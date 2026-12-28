@@ -203,7 +203,7 @@ impl Engine {
             // Two small files read every few seconds, and only while the client isn't running. Where League is gets read
             // each time: it can be installed or moved while hexlite runs.
             let dir = install_dir();
-            let running = || std::fs::read_to_string(dir.join("lockfile")).ok();
+            let running = || crate::lcu::lockfile(&dir);
             let client = running();
             if let Some(lcu) = Lcu::find(&dir) && let Ok(mut events) = lcu.listen() {
                 // Opened during a game: say so at once.

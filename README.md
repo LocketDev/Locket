@@ -20,7 +20,8 @@ which fills the screen too. If League is in full screen, hexlite offers to switc
   Item sets Blitz left in the shop are removed when hexlite imports, since they'd show for every champion.
   If all your rune pages are in use, delete one to make room.
 - Flash stays on the key you have it on.
-- In Settings, under Opening, turn off "Open in champ select" to import from the tray without a window.
+- The window opens when League starts and in champ select. In Settings, under Champ select, turn off
+  "Open by itself" to import from the tray without a window.
   Under In game, turn each mark over the game on or off. Under Look, pick a theme.
 
 ## Why it's light
