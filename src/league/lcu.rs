@@ -204,6 +204,14 @@ impl Lcu {
         self.send("PATCH", "/lol-champ-select/v1/session/my-selection", Some(&json!({"spell1Id": d, "spell2Id": f}))).map(|_| ())
     }
 
+    /// Put a champion into the player's own entry in champ select, only ever after they pressed for it. `done` bans or locks in, without it they're only shown.
+    pub fn act(&self, entry: &Value, champion: i64, done: bool) -> Result<(), String> {
+        let id = entry["id"].as_i64().ok_or("League client: no turn")?;
+        let mut a = entry.clone();
+        (a["championId"], a["completed"], a["isInProgress"]) = (champion.into(), done.into(), false.into());
+        self.send("PATCH", &format!("/lol-champ-select/v1/session/actions/{id}"), Some(&a)).map(|_| ())
+    }
+
     /// Whether the player's own settings show League's camp timers on the minimap. `None` when that was never set, or isn't said.
     pub fn camp_timers(&self) -> Option<bool> { self.get(SETTINGS).ok()?["HUD"][TIMERS].as_bool() }
 
@@ -417,11 +425,11 @@ pub mod tests {
     }
 
     /// A League client with rune pages, item sets and spells.
-    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, /** The two Swiftplay champions. */ pub two: Value, pub phase: &'static str, pub flow: Value, pub settings: Value, /** What its game data says about a champion. */ pub skins: Value, /** The skins the player owns. */ pub inventory: Value, /** The player's last games, and one of them whole. */ pub games: Value, pub whole: Value, pub log: Vec<String> }
+    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, /** The two Swiftplay champions. */ pub two: Value, pub phase: &'static str, pub flow: Value, pub settings: Value, /** What its game data says about a champion. */ pub skins: Value, /** The skins the player owns. */ pub inventory: Value, /** The player's last games, and one of them whole. */ pub games: Value, pub whole: Value, /** Champ select, and whether it refuses what you do there. */ pub session: Value, pub refuses: bool, pub log: Vec<String> }
 
     impl Client {
         pub fn start(pages: Vec<Value>, slots: usize) -> (Lcu, Arc<Mutex<Client>>) {
-            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, two: Value::Null, phase: "Lobby", flow: Value::Null, settings: Value::Null, skins: Value::Null, inventory: Value::Null, games: Value::Null, whole: Value::Null, log: vec![] }));
+            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, two: Value::Null, phase: "Lobby", flow: Value::Null, settings: Value::Null, skins: Value::Null, inventory: Value::Null, games: Value::Null, whole: Value::Null, session: Value::Null, refuses: false, log: vec![] }));
             let me = c.clone();
             let base = serve(move |what, body| { let (code, v) = me.lock().unwrap().answer(what, serde_json::from_str(body).unwrap_or_default()); (code, "", v.to_string()) });
             (Lcu::test(base), c)
@@ -462,6 +470,13 @@ pub mod tests {
                 ("GET", "end-of-game/v1/eog-stats-block") => (200, self.eog.clone()),
                 ("GET", "game-settings/v1/game-settings") => (200, self.settings.clone()),
                 ("PATCH", "game-settings/v1/game-settings") => { if !self.settings["HUD"].is_null() { self.settings["HUD"][TIMERS] = body["HUD"][TIMERS].clone() } (200, Value::Null) }
+                ("GET", "champ-select/v1/session") => (if self.session.is_null() { 404 } else { 200 }, self.session.clone()),
+                ("PATCH", p) if p.starts_with("champ-select/v1/session/actions/") => {
+                    if self.refuses { return (500, json!({"message": "Not your turn"})) }
+                    for a in self.session["actions"].as_array_mut().unwrap().iter_mut().flat_map(|r| r.as_array_mut().unwrap()).filter(|a| a["id"].as_i64() == id) { *a = body.clone() }
+                    if body["type"] == "pick" { for p in self.session["myTeam"].as_array_mut().unwrap().iter_mut().filter(|p| p["cellId"] == body["actorCellId"]) { p["championId"] = body["championId"].clone() } }
+                    (204, Value::Null)
+                }
                 ("PATCH", _) => { self.spells = body; (204, Value::Null) }
                 _ => (404, Value::Null),
             }

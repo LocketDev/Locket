@@ -43,8 +43,17 @@ impl Engine {
     }
 
     pub(super) fn drafted(self: &Arc<Self>, enemies: Vec<i64>, board: Board) {
-        { let mut i = self.lock(); if i.enemies == enemies && i.board == board { return } (i.enemies, i.board) = (enemies, board) }
+        let turned = {
+            let mut i = self.lock();
+            if i.enemies == enemies && i.board == board { return }
+            let turned = i.board.act != board.act;
+            // What came of the last turn says nothing about this one.
+            if turned { i.view.sent = None }
+            (i.enemies, i.board) = (enemies, board);
+            turned && i.board.act.is_some()
+        };
         self.face(true);
+        if turned { self.look_whom_you_own() }
     }
 
     /// Work out the lane opponent from what's saved, and with `ask` have the worker get the rest.
@@ -164,6 +173,7 @@ impl Engine {
             (i.view.clone(), i.versus.clone(), i.partner, i.chances.clone(), i.enemies.clone(), i.board.clone(), i.pool.clone(), i.pickable.clone(), i.lanes.clone(), i.played.clone()) };
         let me = view.pick.champion;
         let mut a = Advice { versus: versus.as_deref().cloned(), partner, ..Default::default() };
+        if view.phase == Phase::Select && view.mode == "ranked" { (a.board, a.own) = (board.clone(), pickable.clone()) }
         if let (Some(lane), "ranked", true) = (draft::lane(&view.position), view.mode.as_str(), view.open()) {
             let games = history::load(&self.home);
             let enemy = versus.as_ref().map(|v| v.enemy);

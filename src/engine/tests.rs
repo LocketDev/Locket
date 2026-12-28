@@ -8,6 +8,7 @@ use crate::opgg::tests::AATROX;
 use crate::lcu::tests::{Client, page, serve};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
+mod act;
 mod advise;
 mod browse;
 mod builds;

@@ -5,8 +5,31 @@ const fast=!/debug/.test(process.argv[2]);
 let clock,now;const used=async()=>{const w=ps()[0];return{...w,cpu:await clock(w.id)}};
 // `ps` takes half a second, and the lane plays on meanwhile. So these ask by the id that's known.
 const spent=[],mark=async n=>{if(!fast)return 0;const c=await clock(now);spent.push([n,c]);return c};
+// One that starts while the last is still closing sees that hexlite is running, and leaves.
+const halt=async()=>{stop();await until(s=>!s.clients);await untilPs(p=>!p.length)};
 const mine=s=>s.pages.filter(p=>p.name.startsWith('Hexlite'));
+// Declaring, banning and locking in with the real window and a mouse: what League gets, and that nothing goes there by itself.
+const act=async()=>{
+  stop();await until(s=>!s.clients);fs.writeFileSync('data/hexlite/window.json','[960,1000]');fs.writeFileSync('data/hexlite/settings.json','{"show":true}');
+  // The presses go by place, so whom it suggests and how the page is laid out mustn't hang on what ran before.
+  for(const f of ['builds','me.json','plan.json','picks.json'])fs.rmSync('data/hexlite/'+f,{recursive:true,force:true});
+  // Darius beat them three times and Ornn twice, so there's somebody to ban.
+  fs.writeFileSync('data/hexlite/history.json',JSON.stringify([122,122,122,516,516,86,86].map((enemy,i)=>({id:900+i,at:Math.floor(Date.now()/1000)-(i+1)*86400,champion:266,lane:'top',enemy,won:enemy==86,keystone:8010,patch:'16.24'}))));
+  const stage=await t.stage(),pic=n=>stage('shot',require('path').resolve('../../target/x/e2e-'+n+'.png')),press=async(x,y)=>{await stage('click',x,y);await sleep(700)},acts=async()=>(await step('state')).acts;
+  await stage('open',1920,1080);await step('lobby');start();await until(s=>s.clients==1);await step('select?ban');await step('turn?for=declare');await untilPs(p=>p.length==1&&p[0].mode=='--open');await until(s=>s.clients==1);await sleep(3000);
+  await step('hover?c=266');await sleep(4000);await step('hover?c=0');await sleep(1500);
+  const box=(await pic('declare')).find(w=>w.what=='RuneWindow');if(!box||box.w<960||box.h<1000)throw Error('The presses need a window of 960x1000, so a screen of 1920x1080: '+JSON.stringify(box));
+  check('hovering and your turn send nothing',!(await acts()).length,await acts());await press(60,375);let a=await acts();check('one press declares, and locks nothing in',String(a)=='pick,266,false',a);
+  await step('turn?for=ban');await sleep(1500);await press(60,512);await pic('ban-ask');check('one press bans nobody',(await acts()).length==1,await acts());
+  await press(60,512);check('Cancel stands where the first press was',(await acts()).length==1,await acts());
+  await press(60,512);await press(200,512);await pic('banned');a=await acts();check('asked and answered: one ban, of the one it named',a.length==2&&String(a[1])=='ban,122,true',a);
+  await step('turn?for=lock');await sleep(1500);await press(60,375);await pic('lock-ask');await step('gone?c=266');await sleep(100);await press(200,375);await pic('lost');a=await acts();check('banned under your finger: nothing is locked in',a.length==2,a);
+  await step('lobby');await step('select');await step('hover?c=266');await step('turn?for=lock');await sleep(2500);await press(60,375);await press(200,375);a=await acts();check('asked and answered: locked in',a.length==3&&String(a[2])=='pick,266,true',a);
+  const s=await until(s=>s.pages.some(p=>p.name=='Hexlite: Aatrox Top'));check('and the build goes in as if you had done it in League',s.pages.some(p=>p.name=='Hexlite: Aatrox Top'),s.pages);stop();
+};
 t.run(async()=>{
+  // ONLY=act skips the rest.
+  if(process.env.ONLY=='act')return act();
   // SIZE=640,720 opens the window that large.
   if(process.env.SIZE)fs.writeFileSync('data/hexlite/window.json',`[${process.env.SIZE}]`);
   fs.writeFileSync('data/hexlite/settings.json','{"show":true}');if(fast)clock=await t.clock();start();
@@ -63,7 +86,7 @@ t.run(async()=>{
   fs.rmSync('data/hexlite/plan.json',{force:true});await step('room');await step('lobby');await step('select');await step('hover?c=266');await step('lock');await until(s=>mine(s).length);await step('game');
   {const plan=()=>{try{return JSON.parse(fs.readFileSync('data/hexlite/plan.json'))}catch{return{}}};for(let i=0;i<60&&!(plan().champion==266&&plan().enemy==122);i++)await sleep(200);check('an enemy champ select never showed is in the plan once the game is',plan().champion==266&&plan().enemy==122,plan())}
   for(const p of mine(await step('state')))await step('drop?id='+p.id);
-  stop()
+  await halt();
   fs.writeFileSync('data/hexlite/settings.json','{"runes":true,"items":true,"spells":false,"popup":false}');await step('lobby');start();await until(s=>s.clients==1);
   s=await step('state');await step('room');await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);p=ps();
   check('popup off: tray imports by itself, no window',mine(s).length==1&&p.length==1&&p[0].mode=='--tray',{p,pages:s.pages});
@@ -103,10 +126,11 @@ t.run(async()=>{
    const plan=()=>{try{return JSON.parse(fs.readFileSync('data/hexlite/plan.json'))}catch{return{}}};
    await step('deal?c=412,222');await sleep(300);await step('game');for(let i=0;i<40&&plan().enemy!=222;i++)await sleep(200);const p=plan();
    check('E: the plan is for the champion that was dealt, against both of the bot lane',p.champion==145&&p.lane=='adc'&&p.enemy==222&&p.partner==412&&!p.or,p)}
-  stop()
+  await halt();
   // The same champion again with OP.GG out of reach: the saved build has to do.
   for(const f of fs.readdirSync('data/hexlite/builds'))fs.writeFileSync('data/hexlite/builds/'+f,fs.readFileSync('data/hexlite/builds/'+f,'utf8').replace(/^\d+/,t=>t-3*86400));
   await step('lobby');for(const x of (await step('state')).pages.filter(p=>p.name.startsWith('Hexlite')))await step('drop?id='+x.id);
   start(['--tray'],{HEXLITE_OPGG_URL:'http://127.0.0.1:1'});await until(s=>s.clients==1);
   await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);check('OP.GG down: imports the saved build',mine(s).length==1&&mine(s)[0].name=='Hexlite: Ashe Top',s.pages);
+  await act();
 });

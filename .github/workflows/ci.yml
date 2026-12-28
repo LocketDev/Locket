@@ -18,6 +18,7 @@ on:
       - "tools/e2e/kit.js"
       - "tools/e2e/fake.js"
       - "tools/e2e/opgg.js"
+      - "tools/e2e/stage.ps1"
       - ".github/workflows/ci.yml"
   pull_request:
     paths: *code
@@ -44,6 +45,9 @@ jobs:
       - run: cargo build --locked
       # Installs, updates and removes a stand-in for hexlite.
       - run: node tools/installer-test.js target/debug/installer.exe
+      # It presses buttons by place, in a window larger than the runner's usual screen.
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        shell: powershell
       # The real exe against a fake League, with OP.GG's saved answers. Only Riot's names and pictures are downloaded.
       - run: node tools/e2e/run.js target/debug/hexlite.exe
         timeout-minutes: 10

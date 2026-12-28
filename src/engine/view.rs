@@ -94,6 +94,9 @@ pub struct Advice {
     pub tough: Vec<i64>,
     /// A safer champion of yours, while this one is better picked late.
     pub late: Option<i64>,
+    /// Champ select as it stands, and whom League lets you pick where it says.
+    pub board: Board,
+    pub own: Option<Vec<i64>>,
     /// You still have a ban to make.
     pub banning: bool,
     pub bans: Vec<Ban>,
@@ -117,6 +120,10 @@ pub struct Advice {
 /// What's known about you, from this PC and the client.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct You { pub me: Me, pub records: HashMap<i64, Record>, pub beats: Vec<history::Beat>, /** Your usual first big item in each lane, in seconds. */ pub first: HashMap<String, i64>, /** How your last games with the champion you play most went, the newest last. */ pub form: Vec<bool>, /** Before there are games to go by: whom that champion does worst against, with games and wins. */ pub hard: Vec<(i64, i64, i64)> }
+
+/// What you had League do from here: it's on its way, or League said `no`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sent { pub act: Act, pub champion: i64, pub no: bool }
 
 /// Everything the window shows.
 #[derive(Clone, Default)]
@@ -153,6 +160,7 @@ pub struct View {
     pub two: Vec<(i64, String)>,
     /// For a jungler. `None` when there's nothing to say about them.
     pub timers: Option<Timers>,
+    pub sent: Option<Sent>,
 }
 
 impl View {

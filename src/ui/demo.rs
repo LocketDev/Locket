@@ -8,7 +8,7 @@ use crate::history::{Beat, Game};
 use crate::matchup::{Matchup, Versus};
 use crate::opgg::Build;
 use crate::statics::Statics;
-use crate::draft::Lanes;
+use crate::draft::{Act, Board, Lanes};
 use crate::history::Record;
 use crate::lcu::Pick;
 use crate::picks::{self, Ban, Blind, Choice, Odds, Why};
@@ -34,6 +34,19 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("settings-about",|s| part(s, Part::About)),
     ("bans", bans),
     ("bans-none", bans_none),
+    ("act-ban", |s| { bans(s); act(s, Act::Ban, |_| {}) }),
+    ("act-ban-sure", |s| { bans(s); act(s, Act::Ban, |_| {}); sure(s) }),
+    ("act-ban-twice", |s| { bans(s); act(s, Act::Ban, |b| b.aimed = vec![KATARINA]); s.aim = KATARINA }),
+    ("act-ban-yours", |s| { bans(s); act(s, Act::Ban, |b| b.shown = KATARINA); s.aim = KATARINA; sure(s) }),
+    ("act-ban-wanted", |s| { bans(s); s.aim = KATARINA; act(s, Act::Ban, |_| {}); s.aim = KATARINA; act(s, Act::Ban, |b| b.wanted.push(KATARINA)) }),
+    ("act-declare", |s| { pick_start(s); act(s, Act::Declare, |_| {}) }),
+    ("act-declared", |s| { pick_start(s); act(s, Act::Declare, |b| b.shown = AHRI) }),
+    ("act-lock", |s| { pick(s); act(s, Act::Lock, |_| {}) }),
+    ("act-lock-sure", |s| { pick(s); act(s, Act::Lock, |_| {}); sure(s) }),
+    ("act-lock-wanted", |s| { pick(s); act(s, Act::Lock, |b| b.wanted.push(AHRI)); sure(s) }),
+    ("act-lost", |s| { pick(s); act(s, Act::Lock, |b| b.shown = AHRI); act(s, Act::Lock, |b| b.banned.push(AHRI)) }),
+    ("act-not-owned", |s| { pick(s); act(s, Act::Lock, |_| {}); let mut a = (*s.view.advice).clone(); a.own = Some(vec![XERATH]); s.view.advice = Arc::new(a) }),
+    ("act-no", |s| { pick(s); act(s, Act::Lock, |_| {}); s.view.sent = Some(crate::engine::Sent { act: Act::Lock, champion: AHRI, no: true }) }),
     ("pick-unknown", pick_unknown),
     ("pick", pick),
     ("pick-maybe", pick_maybe),
@@ -295,6 +308,19 @@ fn settings(s: &mut State) {
 }
 
 fn part(s: &mut State, p: Part) { settings(s); s.part = p }
+
+/// It's your turn for this, and champ select stands like that. Whom nobody can have any more is in neither list, as in the real app.
+fn act(s: &mut State, act: Act, change: fn(&mut Board)) {
+    let mut a = (*s.view.advice).clone();
+    a.board.act = Some(act);
+    change(&mut a.board);
+    let b = a.board.clone();
+    a.bans.retain(|x| b.snag(Act::Ban, x.champion, None).is_none_or(|n| !n.stops(Act::Ban)));
+    a.choices.retain(|c| !b.banned.contains(&c.0.champion));
+    let v = View { advice: Arc::new(a), ..s.view.clone() };
+    show(s, v);
+}
+fn sure(s: &mut State) { (s.arm, s.until) = (draft::aim(s), Instant::now() + Duration::from_secs(600)) }
 
 fn bans(s: &mut State) {
     let advice = Advice {

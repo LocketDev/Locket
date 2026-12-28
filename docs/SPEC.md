@@ -19,7 +19,7 @@ It's for a player with a small champion pool, on a low-end machine, in any lane.
 - **The answer first.** One line you can read in two seconds, with details on hover.
 - **Every win rate shows its game count.** Too few games means no verdict, not a confident wrong one.
 - **Yours first.** Suggestions start from your champions and your games. Two players in the same draft should see different ones.
-- **Highlight, don't dictate.** Show the choices around a decision; never pick, ban or act for the player (section 9).
+- **Highlight, don't dictate.** Show the choices around a decision; never pick, ban or act without the player's press (section 9).
 - **Never touch what's yours.** Only pages and item sets that start with `hexlite` are replaced, and not if you edited them. Item sets Blitz left behind are deleted at import: they'd show for every champion.
 - **Instant.** Champ select never waits for OP.GG if hexlite has seen the champion before.
 - **Over the game it's quiet:** a few thin marks in the gaps League leaves, and nothing in a fight (F16).
@@ -63,7 +63,13 @@ Your champion stands alone at the top, with how likely you win with it: this scr
 - **Not clear yet:** the likeliest enemy has the outline, each one's chance is on hover, and one press says who it is (F5).
 - **One number for each champion:** how often it wins into the enemy laner, over the number of games. While the laner is unclear, how likely you win with it.
 - **Everyone else for your role** is in a drawer at the foot of the window, which shows the best three while it's shut. Press it and low rows of faces slide up, each with its number, the best first; press again or Esc and it goes back. The moment: yours are banned or all lose to this enemy.
-- **A press on any champion here opens it**, into the enemy laner once that's known; a ban opens your main into them. The draft goes on under it, and hovering another champion in League or locking in brings the draft back. The top of this screen is always the one you hover in League. Settings close when champ select starts.
+- **Declare, ban and lock in** from here, in ranked and draft. There's one button at the top, only while it's your turn, and it can only do what League waits for: grey and a speech bubble declares, red bans, white and a padlock locks in.
+  - Declaring is one press, as it can be changed. A ban and a lock-in ask once more and name the champion; for a ban their art goes dark. Cancel stands where the first press was, so a double click or Enter twice ends there. The question goes after 5 seconds, on Esc, and whenever anything about it changes. Whatever has just appeared takes no press for 0.4 seconds.
+  - Champ select is read again right before anything is sent. When League refuses: "League said no. Do it there".
+  - **You can't:** a champion that's banned, taken, or not yours to pick has no button, nor has a ban of one a teammate shows, which League refuses too. The words say which.
+  - **You're warned:** before banning one you declared or one a teammate is about to ban, and before picking one a teammate shows.
+  - **Someone you wanted is gone:** "Ahri is banned" or "is taken" in red under the top until you show another, and the next best is at the top. The same when the one you were about to ban is.
+- **A press on any champion here** puts it at the top while it's your turn. Otherwise, or when it's there already, it opens it, into the enemy laner once that's known; a ban opens your main into them. The draft goes on under it, and hovering another champion in League or locking in brings the draft back. Without a choice made here, the top of this screen is the one you hover in League. Settings close when champ select starts.
 - Picked and banned champions disappear from both lists.
 
 ### Locked in
@@ -433,7 +439,7 @@ From Riot's developer policies, read 23 December 2026. Riot says it will rewrite
 
 | Rule | What hexlite does |
 |---|---|
-| Don't dictate decisions; offer several choices | Always shows alternatives; never picks or bans |
+| Don't dictate decisions; offer several choices | Always shows alternatives; never picks or bans without the player's press |
 | Don't identify hidden players | Never shows or looks up names. Ranks only once the game loads, when League itself shows who's playing |
 | Don't track enemy cooldowns | Never shown or estimated in game. A base cooldown on hover before it is static data |
 | Overlays may show "static data that is available prior to the game" | The lane tip and the curve are, and the objectives' spawn times. The rest isn't: the gold to your next item, minions, gold leads from the scoreboard, and what the game's own events say has been taken. The user decided to have them (F16); say so when registering |
@@ -453,6 +459,7 @@ Two processes, one exe: the window, and a tray without a window or the GPU. JSON
 |---|---|
 | `engine.rs` | Watches League and tells the window what to show. What the rest of the engine shares is here |
 | `engine/builds.rs`, `advise.rs`, `import.rs` | Asks OP.GG for the build with one worker; who you face and the advice for it; runes, items and spells into League |
+| `engine/act.rs` | Declares, bans and locks in when the player pressed for it |
 | `engine/ready.rs`, `swiftplay.rs`, `browse.rs`, `demo.rs`, `view.rs` | Your champions, fetched ahead; Swiftplay's two; looking a champion up; made-up drafts; what the window gets, and the settings. `engine/tests/` has a file for each |
 | `league/lcu.rs`, `opgg.rs`, `statics.rs`, `me.rs` | League's client, OP.GG and our cache, Riot's names and icons, who you are |
 | `league/cache.rs`, `words.rs`, `players.rs`, `riot.rs` | Saving; what an item, rune or ability does; everyone's rank for the loading screen; Riot's small icons |
