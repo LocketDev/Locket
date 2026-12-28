@@ -14,7 +14,9 @@ const READ = /^(cat|head|tail|sed|awk|less|e?grep|rg|find|Get-Content|gc|Select-
 const WRITE = /\b(Out-File|Set-Content|Add-Content|tee)\b\s*(.*)|(?:^|[^0-9&>=-])>>?\s*([^\s;&|>]+)/gi;
 const inline = /(^|[\s;&|(])(node|python3?)\s+(-e|-p|-pe|-c|--eval|-)(\s|$)|@X\s*\|\s*(node|python)|\b(node|python3?)\s*<</i;
 const wrote = h => [...h.matchAll(WRITE)].some(m => !elsewhere(m[2] ?? m[3]) && !/^(NUL|&\d)/i.test(m[3] || ''));
-const why = require('./claims.js').kills(bare) || (inline.test(bare) ? 'Write the script to target/x/name.js with Write, run it with node, then delete it.'
+const kills = /\btaskkill\b[^;&|\n]*\/IM\b|\b(Stop-Process|spps)\b[^;&|\n]*-(Process)?N(ame)?\b|\bGet-Process\b[^;&\n]*\|\s*(Stop-Process|spps|kill)\b|\b(pkill|killall)\b/i.test(bare)
+  ? "That closes every program with that name, the user's too. Stop only what you started, by its process id." : '';
+const why = kills || (inline.test(bare) ? 'Write the script to target/x/name.js with Write, run it with node, then delete it.'
   : heads.some(h => wrote(h) || /\b(sed|perl)\s+(-\w+\s+)*-\w*i/.test(h) && !elsewhere(h)) ? 'Edit project files with Edit or Write.'
   : heads.some(h => READ.test(h) && !elsewhere(h.split('|')[0])) ? 'Read and search project files with Read, Grep and Glob.' : '');
 if (why) { process.stderr.write('Project rule: ' + why); process.exit(2) }

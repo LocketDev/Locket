@@ -112,7 +112,7 @@ try {
     if ($code -ne 0) {
         Write-Output '--- end of log'; Get-Content $log -Tail 15
         $full = Get-Content $log -Raw -ErrorAction SilentlyContinue
-        if ($Task -eq 'test' -and $full -match 'error\[E\d+\]|error: could not compile') { Write-Output 'x: test did not compile. If the error is in a file claimed by another thread in docs/BOARD.md, leave it alone and report it; do not retry or sleep.' }
+        if ($Task -eq 'test' -and $full -match 'error\[E\d+\]|error: could not compile') { Write-Output "x: test did not compile. If the error is in a file you didn't change, leave it alone and report it; do not retry or sleep." }
     }
     if ($Task -eq 'snap' -and $code -eq 0) { foreach ($n in @($name)) { Write-Output "image: $out\$n.png" } }
     if ($Task -eq 'demo' -and $code -eq 0) { Start-Process (Join-Path $root 'target\debug\hexlite.exe') -ArgumentList '--demo' }

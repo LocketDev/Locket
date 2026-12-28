@@ -36,7 +36,7 @@ It's for a player with a small champion pool, on a low-end machine, in any lane.
 **Turned down, don't propose again:** "Safe early / Better late" labels on the first screen, typing your own matchup notes, a post-game screen, an "offline mode",
 real ability footage or abilities drawn by us, augment win rates, timers on enemy abilities or spells, live fight or buy commands, picking or banning by itself, player profiles, accounts, telemetry, ads.
 
-**Nobody has checked yet:** a good player hasn't looked at the 173 champion cards, the answers made from them (F8) or the strength table (F17). What needs a real game is on the board.
+**Nobody has checked yet:** a good player hasn't looked at the 173 champion cards, the answers made from them (F8) or the strength table (F17). What needs a real game is in `docs/PIPELINE.md`.
 
 ## 3. The experience
 

@@ -4,13 +4,13 @@ Real ways agents have gone wrong in this repo, replayed. Use it to see if a chan
 
 ```
 node evals/run.js                          every case, 3 tries each (about 20 minutes)
-node evals/run.js claimed-file -n 5        one case, 5 tries
+node evals/run.js shell-edits -n 5          one case, 5 tries
 node evals/run.js --rules 37b1e8a          with the rules as they were at a commit
 node evals/run.js --rules then             with the rules from the day each case went wrong
 node evals/run.js compare now better       two results side by side
 node evals/run.js --fresh                  the same traps in other words, for cases that have a `fresh` prompt
 node evals/run.js pizzazz --model <id>     another model, when the usual one is out of quota
-node evals/run.js claimed-file --model mistral-large-4-0   on Vibe, headless
+node evals/run.js shell-edits --model mistral-large-4-0     on Vibe, headless
 ```
 
 Never put a case's own words in the rules: it would pass without the rules being any better. `--fresh` is the check on that.
@@ -26,7 +26,7 @@ Results go in `target/x/evals/<name>/`: a readable transcript and the checks for
 | To change | Edit |
 |---|---|
 | The rules agents get | `AGENTS.md`, `CLAUDE.md`, `docs/PIPELINE.md` |
-| Hooks and settings | `.claude/` (`shell-guard.js`, `claims.js`), `.opencode/plugins/` |
+| Hooks and settings | `.claude/` (`shell-guard.js`), `.opencode/plugins/` |
 | Skills | None yet. One in `.claude/skills/` or `.agents/skills/` is picked up |
 | The build tool | `tools/x.ps1` |
 | What T3 Code adds to the system prompt | `env/system.md` (a copy; the real one is T3's) |
