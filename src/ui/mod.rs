@@ -202,6 +202,8 @@ pub struct State {
     delete: Delete,
     /// The row to say who your lane opponent is, and the one to change your lane.
     ask_lane: bool,
+    /// How often the light has run over the search between games.
+    gleam: u32,
     /// What's typed to find a champion; `None` while you aren't looking for one. And the lane listed there.
     find: Option<String>,
     find_lane: &'static str,
@@ -255,7 +257,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         State {
             view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, find: None, find_lane: "mid", drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, find: None, find_lane: "mid", drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
     }
@@ -1617,6 +1619,31 @@ mod tests {
         let v = View { phase: Phase::Idle, ..rt.state.view.clone() };
         rt.state.show(v);
         assert_eq!(rt.state.drawer, None);
+    }
+
+    #[test]
+    fn the_search_grows_from_the_middle_of_the_art_and_goes_back() {
+        let at = |rt: &rune::Runtime<State>, key: &str| rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect;
+        for width in [600.0, 640.0, 960.0, 1920.0] {
+            let mut rt = rune::Runtime::new(State { find: None, ..finding() }, view, (width, 1000.0), rune::Env::new(true, 1.0));
+            rt.on_key = Some(key);
+            for _ in 0..100 { rt.frame(0.02); }
+            let ([x, _, w, _], zoom) = (at(&rt, "find"), rt.state.zoom.get());
+            assert!((x + w / 2.0 - width / zoom / 2.0).abs() < 1.0, "in the middle of {width}: {x}, {w}");
+            assert!(x + w < at(&rt, "settings")[0], "clear of what's beside it at {width}");
+            // The light runs over it once when it's pointed at, from one side to the other.
+            rt.pointer_move((x + 20.0) * zoom, 20.0 * zoom);
+            let light: Vec<f32> = (0..=60).map(|_| { rt.frame(0.02); at(&rt, "gleam-1")[0] }).collect();
+            assert!(light[1] < x && light[60] >= x + w && light.iter().any(|l| *l > x + w * 0.3 && *l < x + w * 0.7), "{x} {w}: {light:?}");
+            assert_eq!(light[50], light[60], "and then rests");
+            rt.click("find");
+            let way: Vec<f32> = (1..=50).map(|_| { rt.frame(0.01); at(&rt, "search")[2] }).collect();
+            assert!(way[0] < (w + way[49]) / 2.0 && way.windows(2).all(|p| p[1] >= p[0] - 0.5) && way[49] > w * 1.5, "from {w}: {way:?}");
+            assert_eq!(way[35], way[49], "it's there in a third of a second");
+            rt.key(KeyEvent { key: Key::Escape, mods: Default::default() });
+            let back: Vec<f32> = (1..=50).map(|_| { rt.frame(0.01); at(&rt, "find")[2] }).collect();
+            assert!(back[0] > w * 1.1 && (back[49] - w).abs() < 1.0, "to {w}: {back:?}");
+        }
     }
 
     #[test]
