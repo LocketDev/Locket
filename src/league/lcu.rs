@@ -212,6 +212,10 @@ impl Lcu {
         self.send("PATCH", &format!("/lol-champ-select/v1/session/actions/{id}"), Some(&a)).map(|_| ())
     }
 
+    /// Whether a match was found that the player hasn't accepted or declined yet.
+    pub fn unanswered(&self) -> bool { self.get("/lol-matchmaking/v1/ready-check").is_ok_and(|r| r["state"] == "InProgress" && r["playerResponse"] == "None") }
+    pub fn accept(&self) -> Result<(), String> { self.send("POST", "/lol-matchmaking/v1/ready-check/accept", None).map(|_| ()) }
+
     /// Whether the player's own settings show League's camp timers on the minimap. `None` when that was never set, or isn't said.
     pub fn camp_timers(&self) -> Option<bool> { self.get(SETTINGS).ok()?["HUD"][TIMERS].as_bool() }
 
@@ -425,11 +429,11 @@ pub mod tests {
     }
 
     /// A League client with rune pages, item sets and spells.
-    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, /** The two Swiftplay champions. */ pub two: Value, pub phase: &'static str, pub flow: Value, pub settings: Value, /** What its game data says about a champion. */ pub skins: Value, /** The skins the player owns. */ pub inventory: Value, /** The player's last games, and one of them whole. */ pub games: Value, pub whole: Value, /** Champ select, and whether it refuses what you do there. */ pub session: Value, pub refuses: bool, pub log: Vec<String> }
+    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, /** The two Swiftplay champions. */ pub two: Value, pub phase: &'static str, pub flow: Value, pub settings: Value, /** What its game data says about a champion. */ pub skins: Value, /** The skins the player owns. */ pub inventory: Value, /** The player's last games, and one of them whole. */ pub games: Value, pub whole: Value, /** Champ select, and whether it refuses what you do there. */ pub session: Value, pub refuses: bool, /** The match that was found. */ pub ready: Value, pub log: Vec<String> }
 
     impl Client {
         pub fn start(pages: Vec<Value>, slots: usize) -> (Lcu, Arc<Mutex<Client>>) {
-            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, two: Value::Null, phase: "Lobby", flow: Value::Null, settings: Value::Null, skins: Value::Null, inventory: Value::Null, games: Value::Null, whole: Value::Null, session: Value::Null, refuses: false, log: vec![] }));
+            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, two: Value::Null, phase: "Lobby", flow: Value::Null, settings: Value::Null, skins: Value::Null, inventory: Value::Null, games: Value::Null, whole: Value::Null, session: Value::Null, refuses: false, ready: Value::Null, log: vec![] }));
             let me = c.clone();
             let base = serve(move |what, body| { let (code, v) = me.lock().unwrap().answer(what, serde_json::from_str(body).unwrap_or_default()); (code, "", v.to_string()) });
             (Lcu::test(base), c)
@@ -470,6 +474,8 @@ pub mod tests {
                 ("GET", "end-of-game/v1/eog-stats-block") => (200, self.eog.clone()),
                 ("GET", "game-settings/v1/game-settings") => (200, self.settings.clone()),
                 ("PATCH", "game-settings/v1/game-settings") => { if !self.settings["HUD"].is_null() { self.settings["HUD"][TIMERS] = body["HUD"][TIMERS].clone() } (200, Value::Null) }
+                ("GET", "matchmaking/v1/ready-check") => (if self.ready.is_null() { 404 } else { 200 }, self.ready.clone()),
+                ("POST", "matchmaking/v1/ready-check/accept") => { self.ready["playerResponse"] = "Accepted".into(); (204, Value::Null) }
                 ("GET", "champ-select/v1/session") => (if self.session.is_null() { 404 } else { 200 }, self.session.clone()),
                 ("PATCH", p) if p.starts_with("champ-select/v1/session/actions/") => {
                     if self.refuses { return (500, json!({"message": "Not your turn"})) }

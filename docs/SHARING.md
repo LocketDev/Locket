@@ -38,7 +38,8 @@ the same: no public download before Riot answers. Ask in the application whether
 ### What to put in the application
 
 > hexlite is a free, ad-free Windows companion for low-end PCs. In champion select, and in the Swiftplay lobby, it shows builds and matchup statistics with game counts, and imports the player's chosen
-> runes, item set and summoner spells. It always offers several choices and never picks, bans or accepts for the player.
+> runes, item set and summoner spells. It always offers several choices and never picks or bans by itself.
+> **We ask whether one setting is fine:** "Accept matches for me", off by default, accepts a found match after 3 seconds unless the player has answered. We'll remove it if it isn't.
 > Small marks over the game, which can be turned off, show each player's rank on the loading screen, and in game when the player's champion is strong in the lane, the gold missing for their next item, their minions against
 > their own usual, and gold in items per lane while the scoreboard is open.
 > **We ask whether these are fine; they use the Live Client Data API and the client's ranked stats.** It reads no game memory, tracks no cooldowns, and doesn't identify hidden players. It uses no Riot web API key.
@@ -48,6 +49,7 @@ Every call the app makes to League. Keep this list true when `src/` changes.
 | Client endpoint | Why |
 |---|---|
 | `/lol-gameflow/v1/gameflow-phase`, `/session` | Know when champ select and a game start, the mode, and who's in the game |
+| `/lol-matchmaking/v1/ready-check`, `POST …/accept` | Accept a found match, only when the player turned that on and hasn't answered |
 | `/lol-champ-select/v1/session`, `/pickable-champion-ids` | Read the draft, and what the player can pick |
 | `PATCH /lol-champ-select/v1/session/my-selection` | Set summoner spells |
 | `/lol-perks/v1/pages`, `/currentpage`, `/inventory` | Make, replace and select hexlite's own rune pages, one for each build of the champion |

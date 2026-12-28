@@ -19,7 +19,7 @@ It's for a player with a small champion pool, on a low-end machine, in any lane.
 - **The answer first.** One line you can read in two seconds, with details on hover.
 - **Every win rate shows its game count.** Too few games means no verdict, not a confident wrong one.
 - **Yours first.** Suggestions start from your champions and your games. Two players in the same draft should see different ones.
-- **Highlight, don't dictate.** Show the choices around a decision; never pick, ban or act without the player's press (section 9).
+- **Highlight, don't dictate.** Show the choices around a decision; never pick, ban or act without the player's press (section 9). The one exception is accepting a match, for players who turn that on (F11).
 - **Never touch what's yours.** Only pages and item sets that start with `hexlite` are replaced, and not if you edited them. Item sets Blitz left behind are deleted at import: they'd show for every champion.
 - **Instant.** Champ select never waits for OP.GG if hexlite has seen the champion before.
 - **Over the game it's quiet:** a few thin marks in the gaps League leaves, and nothing in a fight (F16).
@@ -34,7 +34,7 @@ It's for a player with a small champion pool, on a low-end machine, in any lane.
 - Matchups for your own rank, if OP.GG ever offers them (F13).
 
 **Turned down, don't propose again:** "Safe early / Better late" labels on the first screen, typing your own matchup notes, a post-game screen, an "offline mode",
-real ability footage or abilities drawn by us, augment win rates, timers on enemy abilities or spells, live fight or buy commands, auto-accept, auto-pick, player profiles, accounts, telemetry, ads.
+real ability footage or abilities drawn by us, augment win rates, timers on enemy abilities or spells, live fight or buy commands, picking or banning by itself, player profiles, accounts, telemetry, ads.
 
 **Nobody has checked yet:** a good player hasn't looked at the 173 champion cards, the answers made from them (F8) or the strength table (F17). What needs a real game is on the board.
 
@@ -232,10 +232,11 @@ The moment: the ban timer is running and you're hovering the champion you want t
 
 The download is an installer, `hexlite.exe`: one small window in the app's look with another champion each time (`design/installer.html`). It installs as the window shows, without admin rights, to `%LOCALAPPDATA%\hexlite`, with a switch for starting with Windows (off at first) and a button that opens hexlite. It adds the Start menu entry, the entry in Windows' list of apps and an uninstaller. An update only asks when hexlite is open, and an older version only goes in if the player says so. Uninstalling keeps settings, champions and last games unless the player switches that off, and takes hexlite's rune page and item sets out of League; when League isn't open they stay, and the window says so. All of it works with Tab, Space, Enter, Esc and a screen reader. See `src/installer/`.
 
-Your own champion is at the top. Four parts: **Look** (theme, each shown on a very small first screen), **Champ select** (runes, items, spells, with the icons of what they put in; whose builds: F13; open in champ select, start with League), **In game** (marks at all, each one with a small picture of what it looks like, their size) and **About** (report a problem, how many games are kept and deleting them, legal). Quit is always at the bottom left.
+Your own champion is at the top. Four parts: **Look** (theme, each shown on a very small first screen), **Champ select** (runes, items, spells, with the icons of what they put in; whose builds: F13; open in champ select, start with League, accept matches), **In game** (marks at all, each one with a small picture of what it looks like, their size) and **About** (report a problem, how many games are kept and deleting them, legal). Quit is always at the bottom left.
 
 - **Themes:** Graphite, Black, Navy, Ice, Violet and Pink change the background and cards. What's chosen takes the champion's colour (section 8); green, red and Riot's colours stay. A theme also sets the light colour of the marks over the game: the ability keys and "up".
 - **What deletes or quits is red.** Deleting asks once more.
+- **Accept matches for me** is off until the player turns it on, and says that Riot may not allow it. The moment: they're at the desk on their phone when a match is found. It waits 3 seconds, then accepts once, in every queue, from the window or the tray. If they accepted or declined themselves, nothing happens.
 
 - **Report a problem** copies the version, the settings and a small log, without your Windows name or long ids, and opens a form on GitHub. Nothing is sent by itself.
 - **"hexlite X is out"** shows on the first screen, the build and Settings, never while banning or picking, and beside a failed import that an update could fix. "Update" downloads the installer, checks that it's signed with our key (`src/signed.rs`), runs it silently and opens the new hexlite. Nothing is downloaded before that press. If the download ends during champ select or a game it waits, unless it was asked for in that champ select. When it fails, hexlite stays as it is and a button opens the website.
@@ -440,6 +441,7 @@ From Riot's developer policies, read 23 December 2026. Riot says it will rewrite
 | Rule | What hexlite does |
 |---|---|
 | Don't dictate decisions; offer several choices | Always shows alternatives; never picks or bans without the player's press |
+| No "taking actions on your behalf" (Riot support) | "Accept matches for me" does, for those who turn it on. The user decided to have it; Riot names no such feature, so say so when registering |
 | Don't identify hidden players | Never shows or looks up names. Ranks only once the game loads, when League itself shows who's playing |
 | Don't track enemy cooldowns | Never shown or estimated in game. A base cooldown on hover before it is static data |
 | Overlays may show "static data that is available prior to the game" | The lane tip and the curve are, and the objectives' spawn times. The rest isn't: the gold to your next item, minions, gold leads from the scoreboard, and what the game's own events say has been taken. The user decided to have them (F16); say so when registering |
@@ -459,7 +461,7 @@ Two processes, one exe: the window, and a tray without a window or the GPU. JSON
 |---|---|
 | `engine.rs` | Watches League and tells the window what to show. What the rest of the engine shares is here |
 | `engine/builds.rs`, `advise.rs`, `import.rs` | Asks OP.GG for the build with one worker; who you face and the advice for it; runes, items and spells into League |
-| `engine/act.rs` | Declares, bans and locks in when the player pressed for it |
+| `engine/act.rs`, `accept.rs` | Declares, bans and locks in when the player pressed for it; accepts matches where they turned that on |
 | `engine/ready.rs`, `swiftplay.rs`, `browse.rs`, `demo.rs`, `view.rs` | Your champions, fetched ahead; Swiftplay's two; looking a champion up; made-up drafts; what the window gets, and the settings. `engine/tests/` has a file for each |
 | `league/lcu.rs`, `opgg.rs`, `statics.rs`, `me.rs` | League's client, OP.GG and our cache, Riot's names and icons, who you are |
 | `league/cache.rs`, `words.rs`, `players.rs`, `riot.rs` | Saving; what an item, rune or ability does; everyone's rank for the loading screen; Riot's small icons |
