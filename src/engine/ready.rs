@@ -161,7 +161,8 @@ impl Engine {
             std::thread::sleep(STAY);
             let wanted = || { let i = me.lock(); (i.asked == asked && i.view.phase == Phase::Select && i.view.mode == "ranked" && !i.view.pick.locked).then(|| i.view.clone()) };
             let Some((v, st, b)) = wanted().and_then(|v| Some((v.clone(), v.statics.clone()?, v.build.clone()?))) else { return };
-            let left: Vec<String> = drawn_with(&st, v.pick.champion, v.pick.skin, &b).into_iter().filter(|p| !statics::has_icon(p)).collect();
+            let mut seen = HashSet::new();
+            let left: Vec<String> = drawn_with(&st, v.pick.champion, v.pick.skin, &b).into_iter().filter(|p| seen.insert(p.clone())).filter(|p| !statics::has_icon(p)).collect();
             if left.is_empty() { return }
             // Half of what the window may take: the matchup is being asked for too.
             let many = left.len().min(statics::AT_ONCE / 2);
@@ -182,7 +183,7 @@ impl Engine {
         // A few at a time, as the window fetches them: one at a time, a first run's 7 MB takes minutes.
         let get = |all: &mut dyn Iterator<Item = String>| {
             let mut seen = HashSet::new();
-            let paths: Vec<String> = all.filter(|p| !statics::has_icon(p)).filter(|p| seen.insert(p.clone())).collect();
+            let paths: Vec<String> = all.filter(|p| seen.insert(p.clone())).filter(|p| !statics::has_icon(p)).collect();
             if paths.is_empty() { return true }
             let many = paths.len().min(statics::AT_ONCE / 2);
             let next = Mutex::new(paths.into_iter());
