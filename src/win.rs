@@ -1,6 +1,6 @@
 //! The little Windows needs: a named event that asks the watcher for the window, putting that on top, and eco mode.
 
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
 use windows_sys::Win32::System::Threading::*;
 
 /// Run by tools/e2e: a hexlite of its own on a hidden desktop, which leaves the player's alone.
@@ -23,7 +23,10 @@ impl ShowSignal {
         // SAFETY: the name is NUL-terminated and outlives the call.
         unsafe {
             let h = CreateEventW(std::ptr::null(), 0, 0, name().as_ptr());
-            (!h.is_null() && GetLastError() != ERROR_ALREADY_EXISTS).then_some(ShowSignal(h))
+            if h.is_null() { return None }
+            // Holding on to another's would keep it there after that one is gone.
+            if GetLastError() == ERROR_ALREADY_EXISTS { CloseHandle(h); return None }
+            Some(ShowSignal(h))
         }
     }
     pub fn set(&self) { unsafe { SetEvent(self.0); } }

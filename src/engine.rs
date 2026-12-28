@@ -72,6 +72,8 @@ struct Inner {
     working: bool,
     studying: bool,
     last_ask: Option<Instant>,
+    /// How often OP.GG was asked again for the build that's wanted now.
+    tries: u32,
     /// Set while the build shown is an old saved one: how old, in words.
     old: Option<String>,
     next_check: Option<Instant>,
@@ -170,7 +172,7 @@ impl Engine {
     }
 
     fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, matchups: bool, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
-        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, practice: false, chosen: None, asked: 0, undone: Undone::default(), spelled: String::new(), working: false, studying: false, last_ask: None, old: None, next_check: None, next_ready: Some(Instant::now()),
+        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, practice: false, chosen: None, asked: 0, undone: Undone::default(), spelled: String::new(), working: false, studying: false, last_ask: None, tries: 0, old: None, next_check: None, next_ready: Some(Instant::now()),
             board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, skin: 0, arts: HashMap::new(), enemies: vec![], chosen_enemy: None, lanes: None, versus: None, partner: None, chances: vec![], slots: vec![], flow: String::new(), curious: false, again: None, never: HashSet::new(), retrying: false, demo: false, turn: 0, meeting: false, holding: false };
         Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, matchups, game: live::Client::new(), there: crate::panel::running, tell }
     }
@@ -185,9 +187,12 @@ impl Engine {
     }
 
     fn watch(self: Arc<Self>) {
-        let dir = install_dir();
         loop {
-            // One small file read every few seconds, and only while the client isn't running.
+            // Two small files read every few seconds, and only while the client isn't running. Where League is gets read
+            // each time: it can be installed or moved while hexlite runs.
+            let dir = install_dir();
+            let running = || std::fs::read_to_string(dir.join("lockfile")).ok();
+            let client = running();
             if let Some(lcu) = Lcu::find(&dir) && let Ok(mut events) = lcu.listen() {
                 // Opened during a game: say so at once.
                 let flow = lcu.get("/lol-gameflow/v1/gameflow-phase");
@@ -202,13 +207,23 @@ impl Engine {
                 if let Ok(Value::String(p)) = flow { self.phase(&lcu, &p) }
                 if let Ok(l) = lcu.get("/lol-lobby/v2/lobby") { self.lobby(&l) }
                 self.get_ready(Duration::from_secs(5));
-                while let Some((uri, data)) = events.next() {
-                    match uri.as_str() {
-                        "/lol-lobby/v2/lobby" => self.lobby(&data),
-                        "/lol-gameflow/v1/gameflow-phase" => self.phase(&lcu, data.as_str().unwrap_or("")),
-                        "/lol-champ-select/v1/session" => self.session(&data),
-                        _ => {}
+                let mut cut = false;
+                loop {
+                    while let Some((uri, data)) = events.next() {
+                        match uri.as_str() {
+                            "/lol-lobby/v2/lobby" => self.lobby(&data),
+                            "/lol-gameflow/v1/gameflow-phase" => self.phase(&lcu, data.as_str().unwrap_or("")),
+                            "/lol-champ-select/v1/session" => self.session(&data),
+                            _ => {}
+                        }
                     }
+                    // The client can hang up while it goes on running. That's not League closing: the draft stays as it is.
+                    std::thread::sleep(Duration::from_millis(300));
+                    if running() != client { break }
+                    let Ok(again) = lcu.listen() else { break };
+                    events = again;
+                    if !std::mem::replace(&mut cut, true) { crate::report::log("League hung up, and is back") }
+                    self.catch_up(&lcu);
                 }
                 if self.playing() { self.change(|i| i.lcu = None) } else { self.gone() }
             }
@@ -216,6 +231,14 @@ impl Engine {
             self.check_patch();
             std::thread::sleep(Duration::from_secs(4));
         }
+    }
+
+    /// What happened while nobody listened.
+    fn catch_up(self: &Arc<Self>, lcu: &Lcu) {
+        let Ok(Value::String(p)) = lcu.get("/lol-gameflow/v1/gameflow-phase") else { return };
+        self.phase(lcu, &p);
+        if let Ok(l) = lcu.get("/lol-lobby/v2/lobby") { self.lobby(&l) }
+        if p == "ChampSelect" && let Ok(s) = lcu.get("/lol-champ-select/v1/session") { self.session(&s) }
     }
 
     /// A game was going on, and its window is still open: it goes on whatever the client says or doesn't.

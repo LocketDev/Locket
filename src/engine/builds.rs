@@ -28,7 +28,7 @@ impl Engine {
         let (asked, champion, mode, lane, ask) = {
             let mut i = self.lock();
             i.asked += 1;
-            i.old = None;
+            (i.old, i.tries) = (None, 0);
             let ask = i.view.pick.champion > 0 && !i.view.mode.is_empty() && i.view.open();
             let lane = i.lane();
             i.view = View { build: None, page: None, style: None, swaps: vec![], note: None, loading: ask, position: lane.clone(), ..i.view.clone() };
@@ -73,7 +73,8 @@ impl Engine {
                 i.last_ask = Some(Instant::now());
                 (i.view.pick.champion, i.view.mode.clone(), i.lane())
             };
-            let got = me.refresh(champion, &mode, &lane, &|| me.lock().asked == asked);
+            let got = me.ask_build(champion, &mode, &lane, &|| me.lock().asked == asked);
+            let (got, wait) = match got { Ok(b) => (Ok(b), None), Err(Fail::Later(e, wait)) => (Err(e), Some(wait.unwrap_or(0))), Err(Fail::Never(e)) => (Err(e), None) };
             let mut import = false;
             me.change(|i| {
                 if i.asked != asked { return }
@@ -92,8 +93,22 @@ impl Engine {
                 }
             });
             if import { me.import_later(Import::Auto) }
+            if let Some(wait) = wait { me.ask_again(asked, Duration::from_secs(wait)) }
             me.look_ahead(asked);
             me.face(true); // The main lane may only be known now.
+        });
+    }
+
+    /// OP.GG didn't answer and nothing is saved: without this the pick would go into the game without runes, however soon
+    /// OP.GG is back. Asked again after 4, 8 and then every 16 seconds, or as long as OP.GG says, until champ select ends.
+    fn ask_again(self: &Arc<Self>, asked: u64, wait: Duration) {
+        let missing = move |i: &Inner| i.asked == asked && i.view.phase == Phase::Select && i.view.build.is_none() && !i.view.loading;
+        let wait = { let mut i = self.lock(); if !missing(&i) { return } i.tries += 1; wait.max(RETRY * (1 << (i.tries - 1).min(2))) };
+        let me = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(wait);
+            { let mut i = me.lock(); if !missing(&i) { return } i.view.loading = true }
+            me.work();
         });
     }
 
@@ -103,22 +118,28 @@ impl Engine {
         let read = |tier: &str| { let s = cache::load(&self.home, &key_for(champion, mode, &lane, tier))?; let b = Build::read(&s.text)?; Some((s, b)) };
         let (mut s, mut build) = read(tier)?;
         build.rank = rank_name(tier);
-        if tier != TIER && build.rune_games < ENOUGH {
-            (s, build) = read(TIER)?;
-            build.rank = wider(tier);
+        // Too few games, and the wider group was never asked: that's still to do.
+        let mut whole = true;
+        if let Some(w) = wider(mode, tier) && build.rune_games < ENOUGH {
+            match read(w) { Some((ws, mut wb)) => if wb.rune_games > build.rune_games { wb.rank = instead(w, tier); (s, build) = (ws, wb) }, None => whole = false }
         }
         if mode != "ranked" { build.rank.clear() }
         let same = self.lock().view.statics.as_ref().is_none_or(|st| st.version == s.patch);
         let old = (!same || s.age >= 24 * 3600).then(|| format!("Build saved {}, patch {}", cache::ago(s.age), s.patch.splitn(3, '.').take(2).collect::<Vec<_>>().join(".")));
-        Some(Saved { lane, build, fresh: same && s.age < FRESH, old })
+        let fresh = same && s.age < FRESH && whole && build.sound();
+        Some(Saved { lane, build, fresh, old })
     }
 
     /// Ask OP.GG, once more if it may help, and save the answer. Everything has to fit in `opgg.limit`.
-    pub(super) fn refresh(&self, champion: i64, mode: &str, lane: &str, wanted: &dyn Fn() -> bool) -> Result<(String, Build), String> {
-        let mut statics = self.statics()?;
-        if statics.champion(champion).is_empty() { statics = self.newer_statics()?.unwrap_or(statics) }
+    pub(super) fn refresh(&self, champion: i64, mode: &str, lane: &str, wanted: &dyn Fn() -> bool) -> Result<(String, Build), String> { self.ask_build(champion, mode, lane, wanted).map_err(Fail::said) }
+
+    /// The same, and whether asking again later could help.
+    fn ask_build(&self, champion: i64, mode: &str, lane: &str, wanted: &dyn Fn() -> bool) -> Result<(String, Build), Fail> {
+        let later = |e: String| Fail::Later(e, None);
+        let mut statics = self.statics().map_err(later)?;
+        if statics.champion(champion).is_empty() { statics = self.newer_statics().map_err(later)?.unwrap_or(statics) }
         let name = statics.champion(champion);
-        if name.is_empty() { return Err("This champion is newer than Riot's published game data".into()) }
+        if name.is_empty() { return Err(Fail::Never("This champion is newer than Riot's published game data".into())) }
         let until = Instant::now() + self.opgg.limit;
         let ask = || {
             let lane = match (mode, lane) {
@@ -130,21 +151,22 @@ impl Engine {
             let get = |tier: &str| { let (b, text) = self.opgg.build(name, mode, &lane, tier, until)?; cache::save(&self.home, &key_for(champion, mode, &lane, tier), &statics.version, &text); Ok(b) };
             let mut b = get(tier)?;
             b.rank = if mode == "ranked" { rank_name(tier) } else { String::new() };
-            if tier != TIER && b.rune_games < ENOUGH { b = get(TIER)?; b.rank = wider(tier) }
+            // Few games are better than none, should the wider group not come.
+            if let Some(w) = wider(mode, tier) && b.rune_games < ENOUGH && let Ok(mut all) = get(w) && all.rune_games > b.rune_games { all.rank = instead(w, tier); b = all }
             Ok((lane, b))
         };
         match ask() {
             Err(Fail::Later(e, wait)) => {
                 // Not everyone who got an error should come back at the same moment.
                 let odd = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_micros() as u64 % 400);
-                let wait = wait.map_or(Duration::from_millis(300), Duration::from_secs) + Duration::from_millis(odd);
-                if until.saturating_duration_since(Instant::now()) < wait.saturating_add(Duration::from_millis(500)) { return Err(e) }
-                std::thread::sleep(wait);
-                if !wanted() { return Err(e) }
+                let pause = wait.map_or(Duration::from_millis(300), Duration::from_secs) + Duration::from_millis(odd);
+                if until.saturating_duration_since(Instant::now()) < pause.saturating_add(Duration::from_millis(500)) { return Err(Fail::Later(e, wait)) }
+                std::thread::sleep(pause);
+                if !wanted() { return Err(Fail::Later(e, wait)) }
                 ask()
             }
             r => r,
-        }.map_err(Fail::said)
+        }
     }
 
     /// Main lanes hardly move, so a saved one is good for a week, and longer when OP.GG can't be reached.
@@ -160,4 +182,7 @@ impl Engine {
     }
 }
 
-fn wider(tier: &str) -> String { format!("{}, not enough {} games", rank_name(TIER), rank_name(tier)) }
+/// The rank group to use when this one has too few games, as on the first days of a patch. Only ranked games have ranks.
+fn wider(mode: &str, tier: &str) -> Option<&'static str> { match tier { _ if mode != "ranked" => None, "all" => None, TIER => Some("all"), _ => Some(TIER) } }
+
+fn instead(wide: &str, tier: &str) -> String { format!("{}, not enough {} games", rank_name(wide), rank_name(tier)) }

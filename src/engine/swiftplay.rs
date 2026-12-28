@@ -107,7 +107,7 @@ impl Engine {
             let Some((v, b)) = self.slot_view(s).and_then(|v| { let b = v.shown()?; Some((v, b)) }) else { continue };
             let (last, p) = (put[key(s)].as_array().map(|_| lcu::ids(&put[key(s)])), perks(&b, &st));
             let theirs = last.as_ref().is_some_and(|l| !lcu::same(l, &s.perks)) && !(asked && shown == (s.champion, s.lane.clone()));
-            if !theirs { want.push(Fill { champion: s.champion, lane: s.lane.clone(), runes: (settings.runes && p.len() == 9).then_some((b.primary_style, b.sub_style, p)), spells: if settings.spells && last.is_none() { b.spells.clone() } else { vec![] } }) }
+            if !theirs { want.push(Fill { champion: s.champion, lane: s.lane.clone(), runes: (settings.runes && p.len() == 9 && b.sound()).then_some((b.primary_style, b.sub_style, p)), spells: if settings.spells && last.is_none() { b.spells.clone() } else { vec![] } }) }
             let set = |name: &str, v: &View, b: &Build| item_set(name, s.champion, 11, b, &[], &v.slots(), &st, v.quest());
             sets.extend(with_others(set(&title(st.champion(s.champion), &v.position), &v, &b), v.others().iter().filter_map(|(name, v)| Some(set(&format!("{}: {} {name}", lcu::TAG, st.champion(s.champion)), v, &v.shown()?)))));
         }

@@ -36,7 +36,7 @@ const LOGO: &[u8] = include_bytes!("../assets/logo/32.png");
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("--tray") => watcher(),
+        Some(mode @ ("--tray" | CRASHED | ALONE)) => watcher(mode),
         Some("--open") => window(),
         Some("--demo") => demo(),
         // Asked by the uninstaller, which waits for it: 3 when League isn't open, so what's ours in it stays.
@@ -44,6 +44,28 @@ fn main() {
         // Windows only lets the program the user just started come to the front, so that one passes it on.
         None if { rune::allow_foreground(None); win::show_running_watcher() } => {}
         _ => window(),
+    }
+}
+
+/// The tray after a crash, and after one of a window that had only just opened: champ select doesn't open that again, and the tray
+/// imports by itself. Until the player opens hexlite.
+const CRASHED: &str = "--crashed";
+const ALONE: &str = "--alone";
+
+/// How hexlite comes back after a crash, if it does: a tray that can't stay up isn't started over and over.
+fn back(window: bool, soon: bool) -> Option<&'static str> {
+    match (window, soon) { (_, false) => Some(CRASHED), (true, true) => Some(ALONE), (false, true) => None }
+}
+
+fn come_back(window: bool) -> impl Fn(bool) + Send + Sync + 'static {
+    move |soon| {
+        // A damaged file would do it again at every start, also after reinstalling. These are only here to be quick.
+        if soon {
+            let home = statics::dir();
+            for f in ["icons/ready.bin", "window.json"] { let _ = std::fs::remove_file(home.join(f)); }
+            let _ = std::fs::remove_dir_all(home.join("builds"));
+        }
+        if !QUIT.load(SeqCst) && let Some(mode) = back(window, soon) { start(mode) }
     }
 }
 
@@ -63,11 +85,14 @@ fn tray(open: impl Fn() + Send + Sync + 'static, quit: impl Fn() + Send + Sync +
     }).ok()
 }
 
-fn watcher() {
-    let Some(show) = win::ShowSignal::create() else { return };
+fn watcher(mode: &str) {
+    // The one that crashed can take Windows a few seconds to clear away.
+    let tries = if mode == "--tray" { 1 } else { 50 };
+    let Some(show) = (0..tries).find_map(|n| { if n > 0 { std::thread::sleep(std::time::Duration::from_millis(200)) } win::ShowSignal::create() }) else { return };
     win::eco(true);
-    report::start("in the tray");
-    let settings = Settings::load();
+    report::start("in the tray", come_back(false));
+    let mut settings = Settings::load();
+    settings.popup &= mode != ALONE;
     let icon = tray(move || show.set(), move || { QUIT.store(true, SeqCst); show.set() });
     // With the popup on, the window it opens does the importing.
     let mine = if settings.popup { Settings { runes: false, items: false, spells: false, popup: true, ..settings } } else { settings };
@@ -86,7 +111,7 @@ fn window() {
     let app = ui::app();
     if !rune::is_headless() && !rune::single_instance(win::id()) { return }
     // A picture of a screen isn't somebody using it.
-    if !rune::is_headless() { report::start("window"); win::keep_starting() }
+    if !rune::is_headless() { report::start("window", come_back(true)); win::keep_starting() }
     let handle = app.handle();
     if !rune::is_headless() { let quit = handle.clone(); win::on_quit(move || { QUIT.store(true, SeqCst); quit.quit() }) }
     app.on_ready(move |_| {
@@ -145,6 +170,13 @@ fn demo() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn after_a_crash_hexlite_comes_back_but_not_forever() {
+        use super::{ALONE, CRASHED, back};
+        assert_eq!([back(true, false), back(false, false)], [Some(CRASHED); 2]);
+        assert_eq!((back(true, true), back(false, true)), (Some(ALONE), None));
+    }
+
     #[test]
     fn the_exes_details_name_this_version() {
         let wide: Vec<u8> = env!("CARGO_PKG_VERSION").encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();

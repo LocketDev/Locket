@@ -115,6 +115,29 @@ fn a_silent_server_is_given_up_on_and_a_game_stops_everything() {
     assert_eq!((count.load(SeqCst), e.lock().view.loading), (1, false));
 }
 
+/// Locked in on a champion that was never saved, while OP.GG is down for a few seconds more than one request takes.
+#[test]
+fn a_build_that_didnt_come_is_asked_for_until_its_runes_are_in() {
+    let (url, count) = fake(|n| if n < 4 { (500, "", String::new()) } else { (200, "", AATROX.into()) });
+    let (lcu, c) = Client::start(vec![], 3);
+    let e = with(&home("comes-back"), &url, false);
+    { let mut i = e.lock(); i.lcu = Some(lcu); i.settings.runes = true }
+    e.picked(Pick { locked: true, ..pick(266) });
+    until("it says so", || e.lock().view.note.as_ref().is_some_and(|n| !n.0));
+    until("the runes are in", || c.lock().unwrap().names() == [TITLE]);
+    until("and it's said", || e.lock().view.note.as_ref().is_some_and(|n| n.0));
+    assert_eq!(count.load(SeqCst), 5);
+    // Once champ select is over nobody asks any more.
+    let (url, count) = fake(|_| (500, "", String::new()));
+    let e = with(&home("over"), &url, false);
+    e.picked(Pick { locked: true, ..pick(266) });
+    settled(&e);
+    e.lock().view.phase = Phase::Idle;
+    let asked = count.load(SeqCst);
+    std::thread::sleep(RETRY * 5);
+    assert_eq!(count.load(SeqCst), asked);
+}
+
 #[test]
 fn a_rank_with_too_few_games_gives_way_to_a_wider_one() {
     let d = home("rank");
@@ -129,6 +152,46 @@ fn a_rank_with_too_few_games_gives_way_to_a_wider_one() {
     // Unranked players get everyone's games.
     e.lock().tier = None;
     assert_eq!((e.tier("ranked"), e.tier("aram")), ("all", TIER));
+}
+
+/// The first days of a patch, or a champion hardly anyone plays there.
+#[test]
+fn emerald_with_too_few_games_gives_way_to_all_ranks() {
+    let few = AATROX.replace("32980,16124", "41,24");
+    let opgg = |all: u16| {
+        let few = few.clone();
+        serve(move |_, body| {
+            let thin = !body.contains(r#""tier": "all""#);
+            (if thin { 200 } else { all }, "", json!({"result": {"content": [{"text": if thin { few.clone() } else { AATROX.into() }}]}}).to_string())
+        })
+    };
+    let e = engine(&home("thin"), &opgg(200));
+    e.picked(pick(266));
+    let b = settled(&e).build.unwrap();
+    assert_eq!((b.rank.as_str(), b.rune_games), ("All ranks, not enough Emerald+ games", 32980));
+    let s = e.saved(266, "ranked", "top").unwrap();
+    assert!(s.build == *b && s.fresh, "the same from disk");
+    // The wider group doesn't come: few games are better than none, and it's asked for again next time.
+    let e = engine(&home("thin-down"), &opgg(500));
+    e.picked(pick(266));
+    let v = settled(&e);
+    assert_eq!((v.build.unwrap().rune_games, v.note), (41, None));
+    assert!(!e.saved(266, "ranked", "top").unwrap().fresh);
+    // ARAM has no ranks to widen.
+    let e = with(&home("thin-aram"), &opgg(200), false);
+    e.lock().view.mode = "aram".into();
+    e.picked(pick(266));
+    assert_eq!(settled(&e).build.unwrap().rune_games, 41);
+}
+
+#[test]
+fn a_saved_build_with_a_shard_for_a_rune_is_asked_for_again() {
+    let d = home("shard");
+    save_old(&d, &key(266, "ranked", "top"), "16.24.1", &AATROX.replace("8010,9111,", "8010,5008,"), 60);
+    let (url, _) = fake(|_| (200, "", AATROX.into()));
+    let e = engine(&d, &url);
+    e.picked(pick(266));
+    assert_eq!(settled(&e).build.unwrap().primary, [8010, 9111, 9105, 8299]);
 }
 
 /// Asks OP.GG and Riot for real: `cargo test live -- --ignored --nocapture`

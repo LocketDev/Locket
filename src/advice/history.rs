@@ -121,7 +121,7 @@ fn listed(g: &Value) -> Option<(Game, i64)> {
     let cs = n("totalMinionsKilled").map(|m| ((m + n("neutralMinionsKilled").unwrap_or(0)) as f64 / seconds * 600.0).round() / 10.0);
     let game = Game {
         id: g["gameId"].as_i64().filter(|i| *i > 0)?, at: g["gameCreation"].as_u64()? / 1000 + seconds as u64,
-        champion: p["championId"].as_i64().filter(|c| *c > 0)?, won: s["win"].as_bool()?, keystone: n("perk0").unwrap_or(0),
+        champion: p["championId"].as_i64().filter(|c| *c > 0)?, won: s["win"].as_bool()?, keystone: n("perk0").filter(|k| !crate::counter::is_shard(*k)).unwrap_or(0),
         patch: g["gameVersion"].as_str().unwrap_or("").split('.').take(2).collect::<Vec<_>>().join("."), score, cs,
         items: (0..6).filter_map(|i| n(&format!("item{i}"))).filter(|i| *i > 0).collect(), minutes: Some((seconds / 60.0) as i64), ..Game::default()
     };
@@ -467,6 +467,9 @@ mod tests {
         let list = json!({"games": {"games": [in_list(1), with(2, "gameMode", json!("ARAM")), with(3, "gameType", json!("CUSTOM_GAME")), with(4, "queueId", json!(870)), with(5, "gameDuration", json!(200)), remake, {"gameMode": "CLASSIC"}]}});
         let all = unknown(&d, &list);
         assert_eq!(all.iter().map(|g| (g.0.id, g.1)).collect::<Vec<_>>(), [(1, 200)]);
+        let mut shard = in_list(7);
+        shard["participants"][0]["stats"]["perk0"] = json!(5008);
+        assert_eq!(listed(&shard).unwrap().0.keystone, 0, "none is better than a wrong one");
         let mut g = all[0].0.clone();
         // Sylas could be mid as well, but he has Smite.
         let one = |c: i64, team: i64, spell: i64| json!({"championId": c, "teamId": team, "spell1Id": 4, "spell2Id": spell});
