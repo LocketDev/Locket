@@ -72,6 +72,24 @@ impl Lanes {
     }
 }
 
+/// How much a champion is played in each lane, compared with its main lane: 1.0 there, less in the others.
+/// OP.GG's lane list first, else the counted games. All zero when nothing is known.
+pub fn lane_prior(lanes: Option<&Lanes>, champion: i64) -> [f64; 5] {
+    let listed = lanes.and_then(|l| l.0.get(&champion)).map(|l| l.map(|x| x.0 as f64)).filter(|g| g.iter().any(|n| *n > 0.0));
+    let Some(g) = listed.or_else(|| counted().get(&champion).map(|g| g.map(|n| n as f64))) else { return [0.0; 5] };
+    let max = g.iter().copied().fold(0.0, f64::max);
+    if max <= 0.0 { return [0.0; 5] }
+    g.map(|n| n / max)
+}
+
+/// The lane most people play a champion in: OP.GG's lane list when it's there, else the counted games.
+pub fn main_lane(lanes: Option<&Lanes>, champion: i64) -> Option<usize> {
+    if let Some((lane, _, _)) = lanes.and_then(|l| l.usual(champion, None)) { return Some(lane) }
+    let g = counted().get(&champion)?;
+    let max = g.iter().copied().max()?;
+    (max > 0).then(|| g.iter().position(|n| *n == max).unwrap_or(0))
+}
+
 /// No lane is less likely than this.
 const RARE: f64 = 0.002;
 
@@ -418,6 +436,18 @@ pub mod tests {
         let l = Lanes([(1i64, [(100, 52), (900, 460), (0, 0), (0, 0), (0, 0)])].into());
         assert_eq!(l.usual(1, Some(0)), Some((0, 100, 52)));
         assert_eq!((l.usual(2, Some(0)), Lanes([(2, [(0, 0); 5])].into()).usual(2, Some(0))), (None, None));
+    }
+
+    #[test]
+    fn a_lane_prior_is_its_share_of_the_main_lane() {
+        let l = Lanes([(1i64, [(25, 0), (100, 0), (0, 0), (0, 0), (50, 0)])].into());
+        assert_eq!(lane_prior(Some(&l), 1), [0.25, 1.0, 0.0, 0.0, 0.5]);
+        assert_eq!(main_lane(Some(&l), 1), Some(1));
+        // Without OP.GG's lane list: the counted games, and a champion nothing knows has no lane.
+        let a = lane_prior(Some(&Lanes::default()), 103);
+        assert_eq!((a[1], a.iter().copied().fold(0.0, f64::max)), (1.0, 1.0));
+        assert_eq!(main_lane(Some(&Lanes::default()), 103), Some(1));
+        assert_eq!((lane_prior(Some(&Lanes::default()), 9999), main_lane(None, 9999)), ([0.0; 5], None));
     }
 
     #[test]

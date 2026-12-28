@@ -12,6 +12,10 @@ fn a_champions_pictures_are_its_own_skin_and_its_builds() {
 /// Between games, with these champions played today.
 fn idle(home: &std::path::Path, url: &str, played: &[(i64, &str)]) -> Arc<Engine> {
     for (n, (c, lane)) in played.iter().enumerate() { pool::add(home, *c, lane, cache::now() - n as u64 * 3600) }
+    // These fake champions are mainly played where the test takes them.
+    let mut lanes = crate::draft::Lanes::default();
+    for &(c, lane) in played { if let Some(l) = crate::draft::lane(lane) { lanes.0.entry(c).or_default()[l] = (1000, 500) } }
+    if !lanes.0.is_empty() { save_old(home, "lanes", "16.24.1", &lanes.save(), 60); }
     let e = with(home, url, false);
     e.lock().view.phase = Phase::Idle;
     e
@@ -44,6 +48,31 @@ fn the_players_champions_are_ready_before_the_first_pick() {
     e.lock().view.phase = Phase::Select;
     e.picked(pick(266));
     assert!(e.lock().view.build.is_some());
+}
+
+/// Your last game was a custom one before hexlite stopped counting them: the lane list decides, not that pick.
+#[test]
+fn lanes_are_asked_for_before_your_champions_are_lined_up() {
+    let d = home("lanes-first");
+    pool::add(&d, 266, "adc", cache::now());
+    let asked = Arc::new(Mutex::new(vec![]));
+    let see = asked.clone();
+    let url = serve(move |_, body| {
+        let lanes = body.contains("lane_meta");
+        see.lock().unwrap().push(lanes);
+        let text = if lanes {
+            // Champ 266 is a mid laner, not bot.
+            "class L: data\nclass Data: positions\nclass Positions: top,mid,jungle,adc,support\nclass Top: champion,play,win\n\nL(Data(Positions([],[Top(\"Champ 266\",9000,4500)],[],[Top(\"Champ 266\",10,5)],[])))".to_string()
+        } else { AATROX.to_string() };
+        (200, "", json!({"result": {"content": [{"text": text}]}}).to_string())
+    });
+    let e = with(&d, &url, true);
+    e.lock().view.phase = Phase::Idle;
+    readied(&e);
+    assert_eq!(asked.lock().unwrap().first(), Some(&true), "the lane list is asked for first");
+    let pool: Vec<(i64, String)> = serde_json::from_str(&cache::load(&d, "pool").unwrap().text).unwrap();
+    assert_eq!(pool, [(266, "mid".to_string())]);
+    assert!(e.saved(266, "ranked", "mid").is_some());
 }
 
 /// Hexlite starts with Windows and League right after it: the client answers, but doesn't know who you are yet.
