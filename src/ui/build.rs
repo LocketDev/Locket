@@ -44,7 +44,7 @@ fn rest(s: &State, st: &Statics, b: &Build, room: Room, width: f32, (gap, apart)
     let (v, small) = (&s.view, room == Room::Small);
     let mut top = col().w_full().gap(gap);
     let cards = |down: bool, w: f32| runes::cards(s, st, b, small, down, w);
-    let any = runes::count(v) > 1;
+    let any = runes::count(v) > 1 || runes::fresh(v);
     let choose = if super::ways(v).is_empty() { "Runes" } else { "Ways to play" };
     let column = |w: f32, all: Vec<El>| col().w(w).gap(gap).children(all);
     let board = |w: f32, u: f32| s.still("runes", (w, 0.0), || runes::board(s, st, b, w, u));

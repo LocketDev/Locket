@@ -38,11 +38,12 @@ impl Engine {
         i.league.pages = pages;
     }
 
+    /// Not while a change made in hexlite is still on its way: League has the page as it was.
     /// Compare League's pages with what hexlite put there, and take over what the player changed. `last`: the game starts, so nothing goes into League any more.
     pub(super) fn follow(self: &Arc<Self>, last: bool) {
         // An import that's still going on isn't worth holding up a game for.
         let _one = if last { match self.importing.try_lock() { Ok(l) => l, Err(_) => return } } else { self.importing.lock().unwrap_or_else(|p| p.into_inner()) };
-        let (lcu, view, mut there) = { let i = self.lock(); (i.lcu.clone(), i.view.clone(), i.league.clone()) };
+        let (lcu, view, mut there) = { let i = self.lock(); if i.tuning { return } (i.lcu.clone(), i.view.clone(), i.league.clone()) };
         let at = (view.pick.champion, view.position.clone());
         let Some(lcu) = lcu.filter(|_| view.phase == Phase::Select && view.mode == "ranked" && there.at == at && !there.pages.is_empty()) else { return };
         // League's own pages are always there: an empty list says nothing about what was deleted.
