@@ -90,7 +90,7 @@ impl Install {
     }
     /// The slowest part, up to a second, so it comes after hexlite can be opened: Windows opens the new exe for it, and
     /// the antivirus reads all of it. Read by then, hexlite opens that much faster.
-    pub fn finish(&self) { if let Some(to) = shortcut() { sys::shortcut(&to, &self.dir.join("hexlite.exe"), "--open"); } }
+    pub fn finish(&self) { if let Some(to) = shortcut() { let exe = self.dir.join("hexlite.exe"); sys::shortcut(&to, &exe, "--open"); sys::new_icon([&exe, &to]); } }
     pub fn start(&self, on: bool) {
         if on { sys::write(RUN, app(), &format!("\"{}\" --tray", self.dir.join("hexlite.exe").display())) } else { sys::erase(RUN, app()) }
     }

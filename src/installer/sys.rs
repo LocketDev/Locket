@@ -35,7 +35,10 @@ unsafe extern "system" {
     fn CoTaskMemFree(p: *mut u16);
 }
 #[link(name = "shell32")]
-unsafe extern "system" { fn SHGetKnownFolderPath(id: *const Id, flags: u32, token: P, out: *mut *mut u16) -> i32; }
+unsafe extern "system" {
+    fn SHGetKnownFolderPath(id: *const Id, flags: u32, token: P, out: *mut *mut u16) -> i32;
+    fn SHChangeNotify(what: i32, how: u32, a: *const c_void, b: *const c_void);
+}
 #[link(name = "user32")]
 unsafe extern "system" { fn AllowSetForegroundWindow(pid: u32) -> i32; }
 
@@ -108,6 +111,15 @@ pub fn programs() -> Option<PathBuf> {
         let path = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
         CoTaskMemFree(p);
         Some(path.into())
+    }
+}
+
+/// Windows keeps showing the icon it saved of an older hexlite until it's told: these files changed, and so did icons.
+pub fn new_icon(files: [&Path; 2]) {
+    // SAFETY: the paths are NUL-terminated and outlive the calls, which wait (0x1000) until Windows has them.
+    unsafe {
+        for f in files { let f = wide(&f.display().to_string()); SHChangeNotify(0x2000, 0x1005, f.as_ptr().cast(), null()); }
+        SHChangeNotify(0x0800_0000, 0x1000, null(), null());
     }
 }
 
