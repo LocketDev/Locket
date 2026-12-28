@@ -76,7 +76,7 @@ impl Engine {
         let (records, beats, first) = (history::records(&recent), history::beats(&recent), history::usual_first(&recent));
         let main = list.first();
         let form = main.map_or(vec![], |m| history::form(&recent, m.0));
-        let hard = main.filter(|_| recent.is_empty()).and_then(|m| { let l = draft::lane(&m.1)?; Some(picks::hardest(m.0, l, &self.table(m.0, l)?, &lanes.as_ref()?.0, 4)) }).unwrap_or_default();
+        let hard = main.filter(|_| beats.is_empty()).and_then(|m| { let l = draft::lane(&m.1)?; Some(picks::hardest(m.0, l, &self.table(m.0, l)?, &lanes.as_ref()?.0, 4)) }).unwrap_or_default();
         let me = Me::load(&self.home);
         recent.sort_by_key(|g| std::cmp::Reverse(g.at));
         recent.truncate(10);

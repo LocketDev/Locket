@@ -129,11 +129,17 @@ fn listed(g: &Value) -> Option<(Game, i64)> {
 }
 
 /// Who stood across from the player, from the whole game's champions. Nobody else's name is read. `lane` is empty when unknown:
-/// the client's own word for lanes is often wrong, so everyone sits where they fit best, with the jungler known by Smite.
+/// the client's own word for lanes is often wrong, in Swiftplay always. But it lists both teams from top to support, which
+/// shows as the only Smite is second in each. Else everyone sits where they fit best, with the jungler known by Smite.
 pub fn place(game: &mut Game, team: i64, lane: &str, whole: &Value, lanes: &draft::Lanes) {
+    let side = |ours: bool| -> Vec<(i64, bool)> {
+        whole["participants"].as_array().into_iter().flatten().filter(|p| (p["teamId"].as_i64() == Some(team)) == ours)
+            .filter_map(|p| Some((p["championId"].as_i64().filter(|c| *c > 0)?, p["spell1Id"] == 11 || p["spell2Id"] == 11))).collect()
+    };
+    let in_order = [true, false].map(side).iter().all(|t| t.iter().map(|p| p.1).eq([false, true, false, false, false]));
     let sit = |ours: bool| {
-        let all: Vec<(i64, bool)> = whole["participants"].as_array().into_iter().flatten().filter(|p| (p["teamId"].as_i64() == Some(team)) == ours)
-            .filter_map(|p| Some((p["championId"].as_i64().filter(|c| *c > 0)?, p["spell1Id"] == 11 || p["spell2Id"] == 11))).collect();
+        let all = side(ours);
+        if in_order { return std::array::from_fn(|n| all[n].0) }
         let smite: Vec<i64> = all.iter().filter(|p| p.1).map(|p| p.0).collect();
         let mut team: Vec<i64> = all.iter().map(|p| p.0).collect();
         if ours && !team.contains(&game.champion) { team = vec![game.champion] }
@@ -477,6 +483,17 @@ mod tests {
             "participantIdentities": [{"player": {"gameName": "Someone"}}]});
         place(&mut g, 200, "", &whole, &draft::tests::real());
         assert_eq!(g, Game { id: 1, at: 1_800_001_800, champion: 103, lane: "mid".into(), enemy: 238, partner: 0, won: true, keystone: 8112, patch: "16.24".into(), early: None, score: Some([8, 3, 7]), cs: Some(7.4), items: vec![3118, 3020], minutes: Some(30), first: None });
+        // Listed in another order, they sit where they fit best.
+        let mut mixed = whole.clone();
+        mixed["participants"].as_array_mut().unwrap().reverse();
+        let mut again = all[0].0.clone();
+        place(&mut again, 200, "", &mixed, &draft::tests::real());
+        assert_eq!(again, g);
+        // A real Swiftplay game: Mel mid with a Smolder and a Diana, whom the champions alone put elsewhere.
+        let swift = json!({"participants": [one(777, 100, 14), one(106, 100, 11), one(800, 100, 14), one(901, 100, 21), one(131, 100, 12), one(131, 200, 14), one(11, 200, 11), one(91, 200, 14), one(51, 200, 7), one(39, 200, 21)]});
+        let mut mel = Game { champion: 800, ..Game::default() };
+        place(&mut mel, 100, "", &swift, &draft::Lanes([(800, [(0, 0), (0, 0), (0, 0), (0, 0), (900, 450)])].into()));
+        assert_eq!((mel.lane.as_str(), mel.enemy, mel.partner), ("mid", 91, 0));
         let mut bot = Game { champion: 16, ..g.clone() };
         place(&mut bot, 200, "", &whole, &draft::tests::real());
         assert_eq!((bot.lane.as_str(), bot.enemy, bot.partner), ("support", 412, 222));

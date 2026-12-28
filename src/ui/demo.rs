@@ -18,6 +18,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("ready", ready),
     ("closed", closed),
     ("no-games", no_games),
+    ("few-games", few_games),
     ("locking", |s| locking(s, 0.05)),
     ("locking-runes", |s| locking(s, 0.5)),
     ("arriving", |s| arriving(s, 0.12)),
@@ -296,6 +297,15 @@ fn no_games(s: &mut State) {
     pool.extend([(89, "support".into(), None), (111, "support".into(), None)]);
     let hard = vec![(893, 2100, 1000), (KATARINA, 3300, 1594), (4, 2900, 1412), (99, 2600, 1271)];
     let v = View { ready: Arc::new(pool), recent: Default::default(), you: Arc::new(You { me: crate::me::Me { rank: None, ..me() }, hard, ..You::default() }), ..s.view.clone() };
+    show(s, v);
+}
+
+/// Four games kept, and nobody has beaten you twice.
+fn few_games(s: &mut State) {
+    ready(s);
+    let recent = Arc::new(s.view.recent[..s.view.recent.len().min(4)].to_vec());
+    no_games(s);
+    let v = View { recent, ..s.view.clone() };
     show(s, v);
 }
 
