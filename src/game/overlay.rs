@@ -241,7 +241,12 @@ fn fetch(plan: &Plan, st: &Statics) -> Option<std::thread::JoinHandle<()>> {
     let items = plan.items.iter().flat_map(|i| std::iter::once(i).chain(st.parts(*i))).map(|&i| st.item_icon(i));
     let icons: Vec<String> = abilities.chain(items).filter(|p| statics::saved_icon(p).is_none()).collect();
     let letters = fonts().iter().any(Option::is_none);
-    (letters || !icons.is_empty()).then(|| std::thread::spawn(move || { let web = statics::web(); if letters { for f in statics::FONTS { statics::font(&web, f); } } for p in icons { if statics::icon(&web, &p).is_none() { break } } }))
+    (letters || !icons.is_empty()).then(|| std::thread::spawn(move || {
+        let web = statics::web();
+        // The three fonts are independent questions: together, so the marks' text is there sooner.
+        if letters { std::thread::scope(|t| for f in statics::FONTS { let web = &web; t.spawn(move || { statics::font(web, f); }); }); }
+        for p in icons { if statics::icon(&web, &p).is_none() { break } }
+    }))
 }
 
 /// Leave the early deaths and the first big item where the result will find them.

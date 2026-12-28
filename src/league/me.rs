@@ -58,12 +58,23 @@ pub fn owned(lcu: &Lcu, but: &HashMap<i64, i64>) -> HashMap<i64, i64> {
         let Some(id) = s["itemId"].as_i64().filter(|i| i % 1000 != 0 && *i < 1_000_000 && !but.contains_key(&(i / 1000))) else { continue };
         all.entry(id / 1000).or_default().push((s["purchaseDate"].as_str().unwrap_or(""), id));
     }
-    all.into_iter().filter_map(|(c, mut l)| {
-        l.sort_unstable();
-        let known = arts(lcu, c);
-        // One the client's own game data doesn't know has no art either.
-        l.iter().rev().find_map(|s| known.get(&s.1).copied().filter(|a| a % 1000 != 0)).map(|a| (c, a))
-    }).collect()
+    // Each champion's own skins are their own question: a few at a time, not one after another.
+    let mut champions = all.into_iter();
+    let mut out = HashMap::new();
+    loop {
+        let chunk: Vec<(i64, Vec<(&str, i64)>)> = champions.by_ref().take(4).collect();
+        if chunk.is_empty() { break }
+        let known: Vec<HashMap<i64, i64>> = std::thread::scope(|t| chunk.iter().map(|(c, _)| {
+            let (lcu, c) = (lcu.clone(), *c);
+            t.spawn(move || arts(&lcu, c))
+        }).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap_or_default()).collect());
+        for ((c, mut l), known) in chunk.into_iter().zip(known) {
+            l.sort_unstable();
+            // One the client's own game data doesn't know has no art either.
+            if let Some(a) = l.iter().rev().find_map(|s| known.get(&s.1).copied().filter(|a| a % 1000 != 0)) { out.insert(c, a); }
+        }
+    }
+    out
 }
 
 /// The skins of a champion and their colours, each with the skin whose art it has: Riot has none for a colour alone.

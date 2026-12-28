@@ -4,7 +4,8 @@ use crate::cache;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Mutex, OnceLock};
 
 const CDN: &str = "https://ddragon.leagueoflegends.com";
 
@@ -236,31 +237,45 @@ pub fn is_other(agent: &ureq::Agent, path: &str, size: u64) -> Result<bool, ()> 
 /// Whether the icons on disk are this patch's own, which without a mark they are.
 pub fn icons_are_of(version: &str) -> bool { std::fs::read_to_string(icons().join("patch.txt")).map_or(true, |v| v == version) }
 
-/// After a new patch, get the icons that did change, one at a time while nothing is going on: that's a few of hundreds.
-/// `patch.txt` beside them says which patch they're all of.
-pub fn renew_icons(agent: &ureq::Agent, version: &str, idle: &dyn Fn() -> bool) {
+/// After a new patch, get the icons that did change while nothing is going on: that's a few of hundreds,
+/// looked at a few at a time, as the window fetches them. `patch.txt` beside them says which patch they're all of.
+pub fn renew_icons(agent: &ureq::Agent, version: &str, idle: &(dyn Fn() -> bool + Sync)) {
     let mark = icons().join("patch.txt");
     let (of, since) = (std::fs::read_to_string(&mark).ok(), std::fs::metadata(dir().join("patch.txt")).and_then(|m| m.modified()).ok());
     if of.as_deref() == Some(version) { return }
     // Without a mark they're from when each patch had its own.
     if of.is_some() {
+        let mut todo = vec![];
         for f in std::fs::read_dir(icons()).into_iter().flatten().flatten() {
             let Some(path) = f.file_name().to_str().and_then(|n| icon_path(n, version)) else { continue };
             let Ok(now) = f.metadata() else { continue };
             if now.modified().ok() > since { continue }
-            if !idle() { return }
-            match is_other(agent, &path, now.len()) {
-                Err(()) => return,
-                // Looked at: the next time starts after it.
-                Ok(false) => { let _ = std::fs::File::options().write(true).open(f.path()).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
-                Ok(true) => {
+            todo.push((f.path(), path, now.len()));
+        }
+        let next = Mutex::new(todo.into_iter());
+        let stopped = AtomicBool::new(false);
+        std::thread::scope(|t| for _ in 0..AT_ONCE / 2 {
+            let (next, stopped) = (&next, &stopped);
+            t.spawn(move || loop {
+                if stopped.load(SeqCst) { return }
+                if !idle() { stopped.store(true, SeqCst); return }
+                let Some((file, path, len)) = next.lock().unwrap_or_else(|p| p.into_inner()).next() else { return };
+                let changed = match is_other(agent, &path, len) {
+                    Err(()) => { stopped.store(true, SeqCst); return }
+                    // Looked at: the next time starts after it.
+                    Ok(false) => { let _ = std::fs::File::options().write(true).open(&file).and_then(|f| f.set_modified(std::time::SystemTime::now())); false }
+                    Ok(true) => true,
+                };
+                if changed {
                     // As it's drawn it's in there too.
                     let _ = std::fs::remove_file(icons().join("ready.bin"));
-                    match new_icon(agent, &path) { Err(()) => return, Ok(None) => { let _ = std::fs::remove_file(f.path()); } Ok(Some(_)) => {} }
+                    match new_icon(agent, &path) { Err(()) => { stopped.store(true, SeqCst); return } Ok(None) => { let _ = std::fs::remove_file(&file); } Ok(Some(_)) => {} }
                 }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            });
+        });
+        // The mark says all were looked at, so a pass cut short leaves it for the next one.
+        if stopped.load(SeqCst) { return }
     }
     let _ = cache::write(&mark, version);
 }

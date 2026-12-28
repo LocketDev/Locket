@@ -1,6 +1,7 @@
 //! The player's champions, and what is fetched for them while nothing is going on.
 
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 impl Engine {
     /// The player's champions for this champ select, from the last look at them or else from the client.
@@ -25,13 +26,21 @@ impl Engine {
         let Ok(list) = lcu.get("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19") else { return };
         let (picks, lanes) = (pool::load(&self.home), self.known_lanes().map(|l| l.0).unwrap_or_default());
         let mut all = vec![];
-        for (mut g, team) in history::unknown(&self.home, &list) {
-            if !idle() { break }
-            let whole = lcu.get(&format!("/lol-match-history/v1/games/{}", g.id)).unwrap_or_default();
-            let start = g.at.saturating_sub(g.minutes.unwrap_or(0) as u64 * 60 + 600);
-            let lane = picks.iter().rev().find(|p| p.champion == g.champion && (start..=g.at).contains(&p.at)).map_or("", |p| &p.lane);
-            history::place(&mut g, team, lane, &whole, &lanes);
-            all.push(g);
+        let mut unknown = history::unknown(&self.home, &list).into_iter();
+        // The whole of each game is its own question: a few at a time, in the order they're listed.
+        loop {
+            let chunk: Vec<_> = unknown.by_ref().take(4).collect();
+            if chunk.is_empty() || !idle() { break }
+            let wholes: Vec<Value> = std::thread::scope(|t| chunk.iter().map(|(g, _)| {
+                let (lcu, id) = (lcu.clone(), g.id);
+                t.spawn(move || lcu.get(&format!("/lol-match-history/v1/games/{id}")).unwrap_or_default())
+            }).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap_or_default()).collect());
+            for ((mut g, team), whole) in chunk.into_iter().zip(wholes) {
+                let start = g.at.saturating_sub(g.minutes.unwrap_or(0) as u64 * 60 + 600);
+                let lane = picks.iter().rev().find(|p| p.champion == g.champion && (start..=g.at).contains(&p.at)).map_or("", |p| &p.lane);
+                history::place(&mut g, team, lane, &whole, &lanes);
+                all.push(g);
+            }
         }
         history::merge(&self.home, all);
     }
@@ -161,18 +170,30 @@ impl Engine {
 
     /// The pictures those builds are drawn with, so that a pick has them at once, also on a slow line: about 0.3 MB for a
     /// champion the first time. And the art of whom the first few meet most. After a patch, the icons again.
-    fn get_pictures(&self, pool: &[(i64, String)], pause: Duration, idle: &dyn Fn() -> bool) {
+    fn get_pictures(&self, pool: &[(i64, String)], pause: Duration, idle: &(dyn Fn() -> bool + Sync)) {
         let Ok(st) = self.statics() else { return };
         // The test client's champions have no pictures.
         if self.home != statics::dir() { return }
         statics::renew_icons(&self.web, &st.version, idle);
         let skins = self.lock().view.you.me.skins.clone();
+        // A few at a time, as the window fetches them: one at a time, a first run's 7 MB takes minutes.
         let get = |all: &mut dyn Iterator<Item = String>| {
-            for path in all.filter(|p| !statics::has_icon(p)) {
-                if !idle() || statics::get_icon(&self.web, &path).is_err() { return false }
-                std::thread::sleep(pause);
-            }
-            true
+            let mut seen = HashSet::new();
+            let paths: Vec<String> = all.filter(|p| !statics::has_icon(p)).filter(|p| seen.insert(p.clone())).collect();
+            let next = Mutex::new(paths.into_iter());
+            let ok = AtomicBool::new(true);
+            let web = &self.web;
+            std::thread::scope(|t| for _ in 0..statics::AT_ONCE / 2 {
+                let (next, ok) = (&next, &ok);
+                t.spawn(move || loop {
+                    if !ok.load(SeqCst) { return }
+                    if !idle() { ok.store(false, SeqCst); return }
+                    let Some(path) = next.lock().unwrap_or_else(|p| p.into_inner()).next() else { return };
+                    if statics::get_icon(web, &path).is_err() { ok.store(false, SeqCst); return }
+                    std::thread::sleep(pause);
+                });
+            });
+            ok.load(SeqCst)
         };
         for (n,(champion, lane)) in pool.iter().enumerate() {
             let b = self.saved(*champion, "ranked", lane).map(|s| s.build).unwrap_or_default();
