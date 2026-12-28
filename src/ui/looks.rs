@@ -7,6 +7,10 @@ use std::arch::x86_64::*;
 
 /// How much more art there is outside a portrait's place, for when somebody leans in.
 pub const OVER: f32 = 0.30;
+/// And how much more towards the middle, where it runs out softly.
+pub const REACH: f32 = 0.25;
+/// All of such a portrait, in widths of its place.
+pub const ALL: f32 = 1.0 + OVER + REACH;
 
 /// How far a stunned champion hangs over.
 const TILT: f32 = 0.035;
@@ -331,21 +335,23 @@ pub fn halo(size: u32, rim: u32, colour: [u8; 3]) -> Picture {
 }
 
 /// Where a portrait shrinks and tilts about, as parts of its size. `left` is the side it stands on.
-pub fn anchor(left: bool) -> (f32, f32) { (if left { 0.4 + OVER } else { 0.6 } / (1.0 + OVER), 0.42) }
+pub fn anchor(left: bool) -> (f32, f32) { (if left { 0.4 + OVER } else { 0.6 + REACH } / ALL, 0.42) }
 
 /// Riot's splash, running out into the page towards the middle and the bottom.
 #[allow(clippy::too_many_arguments)]
 pub fn portrait(art: (u32, u32, &[u8]), w: u32, h: u32, left: bool, over: bool, mood: Mood, ground: &Ground, tones: [Option<Tones>; 2]) -> Picture {
     let (wide, high) = (w as f32, h as f32);
-    let own = wide / if over { 1.0 + OVER } else { 1.0 };
+    let (outer, inner) = if over { (OVER, REACH) } else { (0.0, 0.0) };
+    let own = wide / (1.0 + outer + inner);
     let k = (wide / art.0 as f32).max(high / art.1 as f32);
     let (iw, ih) = (art.0 as f32 * k, art.1 as f32 * k);
     // The champion stands in the middle of the art, so that goes in the middle of what's seen at rest.
-    let middle = if left { wide - own / 2.0 } else { own / 2.0 };
+    let middle = own * (0.5 + if left { outer } else { inner });
     let (x0, y0) = ((middle - iw / 2.0).max(wide - iw).min(0.0), (high - ih) * 0.3);
     let side: Vec<f32> = (0..w).map(|x| {
         let x = x as f32 + 0.5;
-        stops(if left { x - (wide - own) } else { own - x } / own, &[(0.0, 1.0), (0.42, 1.0), (0.72, 0.5), (1.0, 0.0)])
+        let t = if left { x } else { wide - x } / own - outer;
+        if over { let t = ((t - 0.3) / (0.7 + REACH)).clamp(0.0, 1.0); 1.0 - t * t * (3.0 - 2.0 * t) } else { stops(t, &[(0.0, 1.0), (0.42, 1.0), (0.72, 0.5), (1.0, 0.0)]) }
     }).collect();
     let down: Vec<f32> = (0..h).map(|y| stops((y as f32 + 0.5) / high, &[(0.0, 1.0), (0.45, 1.0), (0.80, 0.28), (1.0, 0.0)])).collect();
     let light = [1.0, 1.4, 1.8][mood.hit.min(2) as usize];
@@ -524,14 +530,13 @@ pub fn streak() -> Picture {
 }
 
 pub fn ground(side: Side, bad: bool) -> Picture {
-    const RIM: f32 = 0.13;
     let (c, most) = if bad { ([255.0, 96.0, 80.0], 0.42) } else { ([236.0, 238.0, 240.0], 0.26) };
     paint(128, 64, |x, y| {
         let t = x / 128.0;
         let across = match side {
-            Side::Left => stops(t, &[(0.0, 0.1), (0.6, 0.35), (1.0 - RIM, 1.0), (1.0, 0.0)]),
-            Side::Right => stops(t, &[(0.0, 0.0), (RIM, 1.0), (0.4, 0.35), (1.0, 0.1)]),
-            Side::Middle => stops(t, &[(0.0, 0.0), (RIM, 1.0), (0.5, 0.45), (1.0 - RIM, 1.0), (1.0, 0.0)]),
+            Side::Left => stops(t, &[(0.0, 0.1), (0.45, 0.45), (0.66, 0.8), (0.80, 0.45), (0.90, 0.12), (1.0, 0.0)]),
+            Side::Right => stops(t, &[(0.0, 0.0), (0.10, 0.12), (0.20, 0.45), (0.34, 0.8), (0.55, 0.45), (1.0, 0.1)]),
+            Side::Middle => stops(t, &[(0.0, 0.0), (0.08, 0.12), (0.16, 0.45), (0.28, 0.8), (0.5, 0.5), (0.72, 0.8), (0.84, 0.45), (0.92, 0.12), (1.0, 0.0)]),
         };
         let down = stops(y / 64.0, &[(0.0, 0.0), (0.2, 0.12), (0.5, 1.0), (0.62, 0.9), (0.85, 0.12), (1.0, 0.0)]);
         [c[0], c[1], c[2], 255.0 * most * across * down]
@@ -551,13 +556,13 @@ mod tests {
         let art = vec![200u8; 64 * 36 * 4];
         for left in [true, false] {
             let p = portrait((64, 36, &art), 130, 90, left, true, PLAIN, &on(16, 130, 90), [None; 2]);
-            let (outer, inner) = if left { (0, 128) } else { (129, 1) };
+            let (outer, body, inner) = if left { (0, 40, 128) } else { (129, 89, 1) };
             let red = |x: usize, y: usize| p.rgba[(y * 130 + x) * 4];
-            assert_eq!((red(outer, 5), red(65, 5)), (200, 200));
+            assert_eq!((red(outer, 5), red(body, 5)), (200, 200));
             assert!(red(inner, 5) < 22 && red(outer, 89) < 32, "it ends in the page's own colour");
             assert!(p.rgba.chunks(4).all(|c| c[3] == 255 || c[3] == 0), "solid, or it's slow to draw");
             let hit = portrait((64, 36, &art), 130, 90, left, true, Mood { stunned: true, dim: false, hit: 1 }, &on(16, 130, 90), [None; 2]);
-            assert_eq!(hit.rgba[(5 * 130 + 65) * 4], 210);
+            assert_eq!(hit.rgba[(5 * 130 + body) * 4], 210);
         }
     }
 

@@ -3,7 +3,7 @@
 
 use super::{State, draft};
 use super::kit::*;
-use super::looks::{self, Ground, Look as Pic, Mood, OVER, PLAIN, Side};
+use super::looks::{self, ALL, Ground, Look as Pic, Mood, OVER, PLAIN, REACH, Side};
 use super::Moment;
 use super::tip::{about, saying};
 use crate::cards;
@@ -131,7 +131,7 @@ fn glow(s: &State, g: &Ground) -> Option<El> {
 }
 
 /// A champion's art in one of its skins, running out into the page towards the middle and at the bottom, for a place `w` wide that starts at `x`.
-/// `left` is the side it stands on. With `over` there's more of it outside that place, to lean with. The face stands in when the art takes long.
+/// `left` is the side it stands on. With `over` there's more of it on both sides: outside to lean with, inside to run out softly. The face stands in when the art takes long.
 /// It comes with its size, in whole pixels of the screen.
 #[allow(clippy::too_many_arguments)]
 fn portrait(s: &State, skin: i64, x: f32, w: f32, h: f32, left: bool, over: bool, mood: Mood, on: &Ground) -> Option<El> {
@@ -140,9 +140,9 @@ fn portrait(s: &State, skin: i64, x: f32, w: f32, h: f32, left: bool, over: bool
     let id = if art.is_some() { skin } else { -skin };
     let from = art.or_else(|| Some(s.image(s.view.statics.as_ref()?.champion_icon(skin / 1000)?)?.pixels().clone()))?;
     let px = s.px.get();
-    let more = if over { OVER } else { 0.0 };
-    let (pw, ph) = ((w * (1.0 + more) * px).round().max(1.0) as u32, (h * px).round().max(1.0) as u32);
-    let ground = Ground { x: ((x - if left { w * more } else { 0.0 }) * px).round() as i32, ..on.clone() };
+    let (all, before) = if over { (ALL, if left { OVER } else { REACH }) } else { (1.0, 0.0) };
+    let (pw, ph) = ((w * all * px).round().max(1.0) as u32, (h * px).round().max(1.0) as u32);
+    let ground = Ground { x: ((x - w * before) * px).round() as i32, ..on.clone() };
     let tones = ground.lit.map(|c| s.tones(c));
     let p = s.looks.borrow_mut().get(Pic::Portrait { skin: id, left, over, w: pw, h: ph, mood, ground: ground.clone() }, || raw(&from, |art| looks::portrait(art, pw, ph, left, over, mood, &ground, tones)))?;
     Some(el().size(pw as f32 / px, ph as f32 / px).pixels(&p))
@@ -307,7 +307,7 @@ pub fn face_off(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me,
             .children(chart(s, st, &t.curve, (me, foe), width - 2.0 * x + 68.0, high - y - if small { 153.0 } else { 155.0 }, drawn, &t.say).map(|g| g.absolute(((x - 34.0) * s.px.get()).round() / s.px.get(), y)))
             .child(col().absolute(0.0, 9.0).w(width).items_center().gap(1.0).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under))
             .child(row().absolute(at.pad, high - 69.0).size(width - 2.0 * at.pad, 60.0).items_end().child(t.left).child(el().grow(1.0)).child(t.right))
-            .children((!all.is_empty()).then(|| words(s, st, (me, foe), &all, small).absolute(at.pad + 116.0, high - 6.0 - if small { 74.0 } else { 80.0 }).w(width - 2.0 * (at.pad + 116.0))))
+            .children((!all.is_empty()).then(|| words(s, st, (me, foe), &all, small).absolute(at.pad + 116.0, high - 6.0 - if small { 56.0 } else { 62.0 }).w(width - 2.0 * (at.pad + 116.0))))
     });
     el().size(width, high).child(behind(s, &at, me, foe, &marks, come).absolute(0.0, 0.0)).children(corner(s, width)).child(still.absolute(0.0, 0.0)).child(before(s, st, &at, me, foe, &marks, p).absolute(0.0, 0.0))
 }
@@ -319,9 +319,9 @@ fn words(s: &State, st: &Statics, (me, foe): (i64, i64), all: &[Answer], small: 
     let colour = |a: &Answer| match a.tone { Tone::In => good(), Tone::Out => bad(), _ => ink() };
     let a = &all[on];
     let main = button(col(), "answer", format!("{}. {}. Play again", a.head, a.say)).items_center().radius(6.0).hover_brightness(1.12).on_press(|s: &mut State| s.playing.0 = None)
-        .child(label(a.head.clone(), if small { 23.0 } else { 27.0 }, 600.0, colour(a)).max_lines(1)).child(label(a.say.clone(), 14.0, 500.0, rune::oklch(0.85, 0.005, 265.0)).max_lines(1));
+        .child(label(a.head.clone(), if small { 23.0 } else { 27.0 }, 600.0, colour(a)).max_lines(1));
     let tip = s.view.advice.versus.as_ref().filter(|v| v.enemy == foe).and_then(|v| v.tip.clone());
-    let main = match tip { Some(t) => saying(main, "how to play it", t), None => main };
+    let main = match tip { Some(t) => saying(main, "how to play it", t), None => main.help(a.say.clone()) };
     let partner = s.view.advice.partner.and_then(|p| Some((p, duels::answers(me, p).into_iter().next()?)));
     // With one for the partner there's room for one more, so that's the next each time.
     let rest = (1..all.len()).map(|n| (on + n) % all.len()).take(if partner.is_some() { 1 } else { 9 }).collect::<Vec<_>>();
@@ -357,7 +357,7 @@ fn behind(s: &State, at: &Place, me: i64, foe: i64, marks: &[Mark], come: Option
         // You feel it too.
         let cx = cx + if mine { -9.0 * land } else { away };
         // The art never comes loose from the top of the window.
-        Some(e.absolute(whole(cx - ox * at.art * (1.0 + OVER) * z), whole(cy - oy * at.h * z).min(0.0)).opacity(a.clamp(0.0, 1.0)))
+        Some(e.absolute(whole(cx - ox * at.art * ALL * z), whole(cy - oy * at.h * z).min(0.0)).opacity(a.clamp(0.0, 1.0)))
     };
     for m in marks {
         if let Mark::Champion { who, x, y, size, a, stunned, flash, dim } = *m {
