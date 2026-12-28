@@ -24,12 +24,12 @@ pub enum Rank { #[default] Emerald, Mine, All }
 
 /// What to import, whether champ select opens the window (`popup`), and whose builds.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Settings { pub runes: bool, pub items: bool, pub spells: bool, pub popup: bool, pub rank: Rank, /** The marks over the game. */ pub show: bool, /** How large League's HUD is; 0 goes by League's settings. */ pub hud: f32, /** Which of the marks show, by `MARKS`. */ pub marks: [bool; 6], /** A place in `THEMES`. */ pub theme: usize }
+pub struct Settings { pub runes: bool, pub items: bool, pub spells: bool, pub popup: bool, /** Accept matches for the player: off until they turn it on. */ pub accept: bool, pub rank: Rank, /** The marks over the game. */ pub show: bool, /** How large League's HUD is; 0 goes by League's settings. */ pub hud: f32, /** Which of the marks show, by `MARKS`. */ pub marks: [bool; 6], /** A place in `THEMES`. */ pub theme: usize }
 
 pub const MARKS: [&str; 6] = ["loading", "fight", "item", "minions", "leads", "objectives"];
 pub const THEMES: [&str; 6] = ["graphite", "black", "navy", "ice", "violet", "pink"];
 
-impl Default for Settings { fn default() -> Settings { Settings { runes: true, items: true, spells: true, popup: true, rank: Rank::Emerald, show: true, hud: 0.0, marks: [true; 6], theme: 0 } } }
+impl Default for Settings { fn default() -> Settings { Settings { runes: true, items: true, spells: true, popup: true, accept: false, rank: Rank::Emerald, show: true, hud: 0.0, marks: [true; 6], theme: 0 } } }
 
 /// Settings with the modification time of the file they came from, so an unchanged file isn't read and parsed again.
 pub(super) type Loaded = Mutex<Option<(SystemTime, Settings)>>;
@@ -53,10 +53,10 @@ impl Settings {
     pub(super) fn read(text: &str) -> Settings {
         let v: Value = serde_json::from_str(text).unwrap_or_default();
         let on = |k: &str| v[k].as_bool().unwrap_or(true);
-        Settings { runes: on("runes"), items: on("items"), spells: on("spells"), popup: on("popup"), show: on("show"), hud: v["hud"].as_f64().unwrap_or(0.0) as f32, marks: MARKS.map(|m| v["marks"][m].as_bool().unwrap_or(true)), theme: THEMES.iter().position(|t| v["theme"] == *t).unwrap_or(if v["theme"] == "gold" { 2 } else { 0 }), rank: match v["rank"].as_str() { Some("mine") => Rank::Mine, Some("all") => Rank::All, _ => Rank::Emerald } }
+        Settings { runes: on("runes"), items: on("items"), spells: on("spells"), popup: on("popup"), accept: v["accept"] == true, show: on("show"), hud: v["hud"].as_f64().unwrap_or(0.0) as f32, marks: MARKS.map(|m| v["marks"][m].as_bool().unwrap_or(true)), theme: THEMES.iter().position(|t| v["theme"] == *t).unwrap_or(if v["theme"] == "gold" { 2 } else { 0 }), rank: match v["rank"].as_str() { Some("mine") => Rank::Mine, Some("all") => Rank::All, _ => Rank::Emerald } }
     }
     pub fn save(&self) {
-        let _ = cache::write(&statics::dir().join("settings.json"), &json!({"runes": self.runes, "items": self.items, "spells": self.spells, "popup": self.popup, "show": self.show, "hud": self.hud, "marks": MARKS.iter().zip(self.marks).collect::<HashMap<_, _>>(), "theme": THEMES[self.theme], "rank": match self.rank { Rank::Emerald => "emerald", Rank::Mine => "mine", Rank::All => "all" }}).to_string());
+        let _ = cache::write(&statics::dir().join("settings.json"), &json!({"runes": self.runes, "items": self.items, "spells": self.spells, "popup": self.popup, "accept": self.accept, "show": self.show, "hud": self.hud, "marks": MARKS.iter().zip(self.marks).collect::<HashMap<_, _>>(), "theme": THEMES[self.theme], "rank": match self.rank { Rank::Emerald => "emerald", Rank::Mine => "mine", Rank::All => "all" }}).to_string());
         // A load after this reads the file again, so the save takes effect at once.
         *LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }

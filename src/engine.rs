@@ -1,5 +1,6 @@
 //! Watches the League client and tells the window what to show, as `View`s. One file per job in `engine/`; the tests are split the same way.
 
+mod accept;
 mod act;
 mod advise;
 mod browse;
@@ -93,6 +94,8 @@ struct Inner {
     slots: Vec<Slot>,
     /// The client's own word for what's going on.
     flow: String,
+    /// Counts the matches found, so that an answer meant for one never goes to the next.
+    found: u64,
     board: Board,
     /// The player's champions with their lanes, for this champ select.
     pool: Vec<(i64, String)>,
@@ -174,7 +177,7 @@ impl Engine {
 
     fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, matchups: bool, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
         let inner = Inner { view: View::default(), settings, lcu: None, map: 11, practice: false, chosen: None, asked: 0, undone: Undone::default(), spelled: String::new(), working: false, studying: false, last_ask: None, tries: 0, old: None, next_check: None, next_ready: Some(Instant::now()),
-            board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, skin: 0, arts: HashMap::new(), enemies: vec![], chosen_enemy: None, lanes: None, versus: None, partner: None, chances: vec![], slots: vec![], flow: String::new(), curious: false, again: None, never: HashSet::new(), retrying: false, demo: false, turn: 0, meeting: false, holding: false };
+            board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, skin: 0, arts: HashMap::new(), enemies: vec![], chosen_enemy: None, lanes: None, versus: None, partner: None, chances: vec![], slots: vec![], flow: String::new(), found: 0, curious: false, again: None, never: HashSet::new(), retrying: false, demo: false, turn: 0, meeting: false, holding: false };
         Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, matchups, game: live::Client::new(), there: crate::panel::running, tell }
     }
 
@@ -270,6 +273,7 @@ impl Engine {
 
     fn phase(self: &Arc<Self>, lcu: &Lcu, phase: &str) {
         self.lock().flow = phase.into();
+        if phase == "ReadyCheck" { self.found(lcu) }
         if phase == "None" {
             if self.playing() { return self.hold(lcu) }
             self.lobby(&Value::Null)

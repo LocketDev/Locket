@@ -8,6 +8,7 @@ fn a_settings_file_with_other_marks_keeps_its_choices() {
     assert_eq!((THEMES[s.theme], Settings::read(r#"{"theme":"navy"}"#).theme), ("navy", 2), "gold is called navy now");
     assert_eq!(s.marks, [false, true, true, false, true, true], "each stays as it was, one it doesn't name starts on, and one that's gone does nothing");
     assert_eq!(Settings::read(""), Settings::default(), "no file at all");
+    assert!(!s.accept && Settings::read(r#"{"accept":true}"#).accept, "accepting matches never starts by itself");
 }
 
 #[test]
