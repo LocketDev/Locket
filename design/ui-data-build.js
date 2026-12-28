@@ -49,10 +49,18 @@ await Promise.all(Object.keys(guides).map(c => once(champs[c][1] + '.json', asyn
 // What the best players farm, where that's a fair measure (src/advice/farm.rs).
 const best = {}, farm = JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/farm.json'), 'utf8')); for (const c in guides) if (guides[c].lane != 'support' && farm[c]?.[0] >= 4) best[c] = farm[c][0];
 // The usual start, spells and skill order.
+const abilities = {};
 for (const c in guides) {
   const t = builds[c] || saved(`ranked-${c}-${guides[c].lane}-emerald_plus.txt`), a = t.slice(t.indexOf('LolGetChampionAnalysis("')), lists = [...a.matchAll(/CoreItems\((\[[\d,]+\])/g)].map(m => JSON.parse(m[1]));
   guides[c].start = guides[c].lane == 'support' ? [3865, 2003] : lists[2]; guides[c].spells = lists.at(-1); guides[c].skills = JSON.parse(a.match(/Skills\((\[[^\]]+\])/)[1]); lists[2].forEach(i => used.add(i));
-  const f = [path.join(home, patch, 'champion'), kept].map(d => path.join(d, champs[c][1] + '.json')).find(fs.existsSync); if (f) { const d = Object.values(JSON.parse(fs.readFileSync(f, 'utf8')).data)[0]; guides[c].icons = d.spells.map(s => [s.name, s.image.full]) }
+  const f = [path.join(home, patch, 'champion'), kept].map(d => path.join(d, champs[c][1] + '.json')).find(fs.existsSync); if (f) {
+    const d = Object.values(JSON.parse(fs.readFileSync(f, 'utf8')).data)[0]; guides[c].icons = d.spells.map(s => [s.name, s.image.full]);
+    // Each ability's words and cooldown, as the app has them (src/league/words.rs, tell).
+    const abs = {}, one = a => [a.name, a.image?.full || '', parseFloat(a.cooldownBurn) >= 1 ? a.cooldownBurn : '', lines(a.description || '').filter(l => !l.s).map(damage).map(line)];
+    abs.P = one(d.passive);
+    'QWER'.split('').forEach((k, i) => { if (d.spells[i]) abs[k] = one(d.spells[i]) });
+    abilities[c] = abs;
+  }
 }
 // The part to buy on the first trip home: the dearest one.
 const part = i => (all[i].from || []).filter(p => all[p].gold.total >= 700).sort((a, b) => all[b].gold.total - all[a].gold.total)[0];
@@ -133,6 +141,11 @@ function lines(html) {
   }
   return all;
 }
+// The kinds of damage in words Riot left plain, tagged as in its other texts (src/league/words.rs, damage).
+function damage(l) {
+  const r = (l.r || [[l.t, null]]).flatMap(([w, t]) => t ? [[w, t]] : w.split(/((?:magic|physical|true) damage)/i).filter(Boolean).map(x => [x, /^(magic|physical|true) damage$/i.test(x) ? x.toLowerCase().replace(' ', '') : null]));
+  return { ...l, r: r.some(x => x[1]) ? r : null };
+}
 // Items Riot left wordless get the app's own words (src/league/words.rs, written()).
 const WRITTEN = { 3865: "<mainText><stats><attention>50%</attention> Base Health Regen<br><attention>25%</attention> Base Mana Regen<br><attention>3</attention> Gold Per 10 Seconds</stats><br><br><passive>Shared Riches</passive><br>A charge every 20 seconds. Near an ally, execute minions below <attention>50%</attention> Health: you both get the kill gold.<br><br><passive>Quest</passive><br>Earn <attention>400</attention> gold to become Runic Compass, gaining <active>Warding</active>.</mainText>" };
 // A line for the page: plain text when nothing in it is coloured, else its runs; a name line keeps its mark.
@@ -149,5 +162,5 @@ for (const i of used) if (all[i]) {
 const magic = {}; for (const c of Object.values(riot('champion').data)) magic[c.key] = c.info.magic > c.info.attack ? 1 : 0;
 const spells = {}; for (const x of Object.values(riot('summoner').data)) spells[x.key] = [x.name, x.image.full, lines(x.description || '').filter(l => !l.s).map(line), +x.cooldownBurn];
 for (const t of riot('runesReforged')) { trees[t.id] = [t.name, t.icon, t.slots.map(s => s.runes.map(r => r.id))]; for (const r of t.slots.flatMap(s => s.runes)) { const ls = lines(r.longDesc || ''); runes[r.id] = [r.name, r.icon, (ls.length ? ls : lines(r.shortDesc || '')).filter(l => !l.s).map(line)] } }
-fs.writeFileSync(path.join(__dirname, 'ui-data.js'), 'const FLOW=' + JSON.stringify({ patch, champs, items, runes, trees, magic, spells, lanes: JSON.parse(saved('lanes.txt')), best, guides }) + ';\n');
+fs.writeFileSync(path.join(__dirname, 'ui-data.js'), 'const FLOW=' + JSON.stringify({ patch, champs, items, runes, trees, magic, spells, abilities, lanes: JSON.parse(saved('lanes.txt')), best, guides }) + ';\n');
 })();

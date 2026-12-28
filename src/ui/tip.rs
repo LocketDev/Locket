@@ -88,13 +88,13 @@ fn said(runs: &[Run]) -> El {
 fn hue(tag: &str) -> Option<Color> {
     if let Some(hex) = tag.strip_prefix('#') { return u32::from_str_radix(hex, 16).ok().map(Color::srgb); }
     Some(match tag {
-        "attention" | "keyword" | "keywordmajor" | "status" | "onhit" | "unique" | "spellname" | "spellpassive" | "lol-uikit-tooltipped-keyword" | "ornbonus" | "gold" => Color::srgb(0xE8C15A),
+        "attention" | "keyword" | "keywordmajor" | "status" | "onhit" | "unique" | "spellname" | "spellpassive" | "recast" | "lol-uikit-tooltipped-keyword" | "ornbonus" | "gold" => Color::srgb(0xE8C15A),
         "keywordstealth" => Color::srgb(0x9AA4AE),
         "magicdamage" => Color::srgb(0x00B0F0),
         "physicaldamage" | "scalead" | "raritylegendary" => Color::srgb(0xFF8C34),
         "truedamage" => Color::srgb(0xFFFFFF),
         "healing" | "shield" => Color::srgb(0x60E08F),
-        "scaleap" => Color::srgb(0x7A6DFF),
+        "scaleap" | "magicpen" => Color::srgb(0x7A6DFF),
         "scalehealth" | "health" => Color::srgb(0x35C46A),
         "scalemana" => Color::srgb(0x35A7DF),
         "scalearmor" => Color::srgb(0xFFD900),
@@ -121,8 +121,8 @@ pub fn card(s: &State, cx: &mut Cx<State>, w: f32, h: f32) -> Option<El> {
     // Beside it, on the side with room, and never over the edge. A game's row is as wide as the page, so its card goes
     // under the numbers, or over them where the window ends.
     let (below, own) = (tip.choice == Some(true), if tip.choice.is_some() { CHOICE } else { WIDE });
-    let left = if below { x } else if tip.game.is_some() { x + wide - own } else if x + wide + 10.0 + own <= w - 8.0 { x + wide + 10.0 } else { x - 10.0 - own }.clamp(8.0, (w - own - 8.0).max(8.0));
-    let top = if tip.game.is_none() && !below { y - 8.0 } else if y + high + 6.0 + tall <= h - 8.0 { y + high + 6.0 } else { y - 6.0 - tall }.min(h - tall - 8.0).max(8.0);
+    let left = if below { x } else if tip.game.is_some() { x + wide - own } else if x + wide + 6.0 + own <= w - 8.0 { x + wide + 6.0 } else { x - 6.0 - own }.clamp(8.0, (w - own - 8.0).max(8.0));
+    let top = if tip.game.is_none() && !below { y - 4.0 } else if y + high + 4.0 + tall <= h - 8.0 { y + high + 4.0 } else { y - 4.0 - tall }.min(h - tall - 8.0).max(8.0);
     let look = |all: El| all.key("tip").absolute(left, top).w(own).px(14.0).py(12.0).gap(5.0).radius(8.0).fill(theme().card).border(1.0, Color::WHITE.alpha(0.10)).shadow(10.0, 30.0, Color::BLACK.alpha(0.55));
     if let Some(id) = tip.game { return Some(look(col()).children(played(s, st, s.view.recent.iter().find(|g| g.id == id)?))) }
     if tip.choice.is_some() { return Some(look(col()).px(12.0).py(8.0).gap(0.0).child(label(tip.note.clone(), 14.0, 600.0, ink()).wrap().w_full()).children((!tip.more.is_empty()).then(|| label(tip.more.clone(), 13.0, 400.0, dim()).wrap().w_full()))) }
