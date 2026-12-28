@@ -211,11 +211,12 @@ chance = normal curve below 48%, centred on my lane win rate, as wide as spread
 
 ### F8. What to do in the matchup
 
-- Every matchup shows one answer in a few words, made from both champions' cards: "Hold your E. Until their W is used." `advice/duels.rs` decides it. Other answers wait in a small row under it; a press plays one.
+- Every matchup shows one answer in a few words, made from both champions' cards: "Hold your E". Why ("Until their W is used") is on hover. `advice/duels.rs` decides it. Other answers wait in a small row under it; a press plays one.
 - The two portraits act it out, with Riot's own ability icons flying between them. It plays three times (13 s), then stands still at the moment that explains it. It never moves when Windows asks for less motion.
-- Hovering the answer shows OP.GG's tip word for word, where there is one. **Never store it rewritten:** its terms restrict copying.
+- Hovering the answer shows OP.GG's tip word for word instead, where there is one. **Never store it rewritten:** its terms restrict copying.
 - It's decided before the game. The marks (F16) repeat it and never react to what the enemy does.
-- `duels.txt` is written by `design/duels-build.js` from `design/kits.txt` and `design/threats.txt`. Change those.
+- Meters, stacks, counted hits and reloads count as dangers: "Back off at 3 shots" into Jhin. The moment after is an answer of its own: "Go in as they reload." A meter that decides when they fight goes first, but a surer counter from your own kit, like cancelling a channel, stays ahead. Small ones stay out, and long-term stacks belong to the strength curve (F17).
+- `duels.txt` is written by `design/duels-build.js` from `design/kits.txt`, `design/threats.txt` and the cards (`src/advice/cards.txt`, `design/scenes.txt`). Change those.
 
 ### F9. Ban suggestions
 

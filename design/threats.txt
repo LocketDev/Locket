@@ -4,81 +4,84 @@
 # parry: turns your stun back. gone: can't be touched. back: returns to a spot. nodash: your dash fails. channel: a stun ends it. own: nothing to add.
 # +cc: it stuns, roots, pulls or knocks you up. +fly / -fly: when Meraki's list is wrong or unsure. +aimed: can't be sidestepped. +fast: too quick to stop on the way. +unstoppable
 # +blink: a jump through nothing, or a run: there's no dash to stop
-Aatrox: dash+fast; big
+# Meters, stacks and counted hits have their own words: kinds > what it's called > what to do > why.
+# +key: it decides when they fight, so it goes before everything but a sure counter. hit: one dangerous attack. leave: you can dash out of reach.
+# reach: they have to come close for it. self: it adds up on them, not on you. firststun: it eats your first stun.
+Aatrox: dash+fast; big; hit+leave > the big hit > Step out of the big hit > Ready, it hurts and heals them
 Ahri: shot+cc
-Akali: shot; own
-Akshan: own; away
-Alistar: dash+cc+fast; big
+Akali: shot; own; hit+leave+reach > the next hit > Back off at the ring > Once they step out, the next hit hurts
+Akshan: own; away; stacks+leave > the 3rd hit > Step out at 2 hits > The 3rd hurts and shields them
+Alistar: dash+cc+fast; big; hit+cc+leave > the stun hit > Step out of their E > Stay in and their next hit stuns
 Ambessa: own; own
 Amumu: shot+cc
 Anivia: shot+cc
-Annie: own; own
+Annie: shot+cc+aimed+leave+key-fly > the stun > Step out, stun is ready > It lands with their next spell; own+key > > Go in after the stun > It takes 4 spells to come back
 Aphelios: shot
-Ashe: shot+cc
+Ashe: shot+cc; stacks+self+leave+key > their Q > Step out at 4 stacks > Their Q fires many arrows per hit
 Aurelion Sol: shot+cc; own
 Aurora: shot; own
 Azir: away
 Bard: shot+cc
 Bel'Veth: around; own
 Blitzcrank: shot+cc
-Brand: stacks; shot+cc
-Braum: stacks; shot | E wall
+Brand: stacks+leave > the 3rd burn > Step out at 2 burns > The 3rd makes you explode; shot+cc
+Braum: stacks+cc+leave+key > the 4th mark > Step out at 3 marks > The 4th stuns you; shot | E wall
 Briar: shot+cc; dash
-Caitlyn: away
-Camille: dash+cc
+Caitlyn: away; hit+leave+fly > the headshot > Step back for headshots > One comes every few hits
+Camille: dash+cc; hit+leave > the 2nd Q > Step out of the 2nd Q > The wait makes it hit much harder
 Cassiopeia: shot
 Cho'Gath: shot+cc
-Corki: away; shot
-Darius: shot+cc; stacks
-Diana: shot; own
-Dr. Mundo: shot; around
-Draven: shot+cc
-Ekko: dash+blink; shot
+Corki: away; shot; shot+self+fly > the big rocket > Dodge the 3rd rocket > Every 3rd one hits much harder
+Darius: shot+cc; stacks+leave+key > the 5th bleed > Step out at 3 bleeds > At 5 they hit far harder
+Diana: shot; own; stacks+self+leave > the 3rd hit > Step out at 2 hits > Every 3rd hit cuts much deeper
+Dr. Mundo: shot; around; firststun > > Step on the canister > It heals them if they get it
+Draven: shot+cc; own+key > > Go in as an axe drops > They must walk over to catch it
+Ekko: dash+blink; shot; stacks+leave > the 3rd hit > Step out at 2 hits > The 3rd hurts and speeds them up
 Elise: shot+cc
-Evelynn: own; shot
+Evelynn: own; shot; own+leave+key > the charm > Run when you're marked > Wait too long and it charms you
 Ezreal: away+blink
 Fiddlesticks: shot+cc | W channel
-Fiora: parry
+Fiora: parry; own+key > > Guard your marked side > Turn it to a wall so they can't hit it
 Fizz: gone
 Galio: own; dash+cc
 Gangplank: own
-Garen: buff; own
-Gnar: big; away
+Garen: buff; own; own > > Keep hitting them > They heal when left alone
+Gnar: leave+reach+key > the big form > Leave as the bar fills > They turn big and hit much harder; away; own+key > > Go in once they shrink > The bar starts over from empty
 Gragas: dash+cc; buff
-Graves: away
-Gwen: own; own
+Graves: away; own+key > > Go in as they reload > Two shots, then they must reload
+Gwen: own; own; stacks+self+leave+reach+key > the big Q > Step out at 4 stacks > Their Q snips more for each one
 Hecarim: dash+cc+fast; around
 Heimerdinger: shot+cc
 Hwei: shot+cc
 Illaoi: shot
-Irelia: own; shot+cc
+Irelia: stacks+self+leave+key > full stacks > Step out at 4 stacks > At full they hit much harder; shot+cc
 Ivern: shot+cc
 Janna: shot+cc; own
 Jarvan IV: shot; own
 Jax: noattacks; noattacks
 Jayce: shot; buff
-Jhin: shot; shot
+Jhin: shot; shot; hit+leave+key+self+fly > the 4th shot > Back off at 3 shots > The 4th always crits; own+key > > Go in as they reload > They can't shoot until it's done
 Jinx: shot
-K'Sante: own; dash+cc+unstoppable
-Kai'Sa: shot
-Kalista: shot
-Karma: shot; own
+K'Sante: own; dash+cc+unstoppable; shot+cc+self+key-fly > the 3rd Q > Step aside at 2 Qs > The 3rd pulls you in
+Kai'Sa: shot; stacks+leave+key > the 5th mark > Step out at 4 marks > The 5th sets them off
+Kalista: shot; stacks+leave+key > the spears > Keep trades short > Spears in you all hurt when pulled
+Karma: shot; own; shot+fly > the big blast > Step out after their R > Their next spell is stronger
 Karthus: own
 Kassadin: own; buff
-Katarina: dash+blink | R channel
+Katarina: dash+blink; own+leave+key > the dagger > Stay off the dagger > They jump to it and cut you | R channel
 Kayle: shot; own
 Kayn: dash; shot
-Kennen: own; stacks
-Kha'Zix: dash; own
-Kindred: away; stacks
-Kled: shot+cc; own
+Kennen: own; stacks+cc+leave+key > the 3rd mark > Step out at 2 marks > The 3rd stuns you
+Kha'Zix: dash; own; own+key > > Stay by your minions > Alone, you take far more damage
+Kindred: away; stacks+leave > the 3rd hit > Step out at 2 hits > The 3rd calls Wolf for a big bite
+Kled: shot+cc; own+key > > Chase them on foot > They hit softer without their ride; own+key > > Don't let the bar fill > Their ride comes back with new health
 Kog'Maw: buff; shot
-LeBlanc: shot+cc; own
+LeBlanc: shot+cc; own; own+leave > the 2nd spell > Step back when marked > Their next spell sets it off
 Lee Sin: shot; own
 Leona: shot+cc; own
 Lillia: shot+fly; shot
 Lissandra: away+blink; own
-Locke: shot; dash+blink
+Locke: shot; dash+blink; stacks+hit+leave > the next hit > Leave with nails in you > Their next hit sets them off
 Lucian: away; shot
 Lulu: shot; own
 Lux: shot+cc; own
@@ -86,93 +89,93 @@ Malphite: own; dash+cc+unstoppable
 Malzahar: shot; spellshield
 Maokai: dash+cc+fast+aimed+unstoppable
 Master Yi: dash+blink; buff | W channel
-Mel: shot+cc; wall
+Mel: shot+cc; wall; own > > Leave at low health > Their marks finish you off
 Milio: shot+cc; own
 Miss Fortune: shot | R channel
-Mordekaiser: shot+cc; own
+Mordekaiser: shot+cc; stacks+self+leave > the 3rd hit > Step out at 2 hits > The 3rd starts a ring of damage
 Morgana: shot+cc; spellshield
 Naafiri: shot; dash
 Nami: shot+cc; buff
 Nasus: big
-Nautilus: shot+cc; own
+Nautilus: shot+cc; own; hit+cc+leave > the first hit > Stay out of arm's reach > Their first hit roots you
 Neeko: shot+cc; own
 Nidalee: shot
 Nilah: shot; noattacks
 Nocturne: shot; spellshield
 Nunu & Willump: shot+cc | R channel
-Olaf: own; big+unstoppable
+Olaf: own; big+unstoppable; own > > Stand on their axe > Picking it up brings it back early
 Orianna: shot; own
-Ornn: shot; dash+cc
-Pantheon: dash+cc+fast+aimed; own
-Poppy: dash+cc+fast+aimed; nodash
+Ornn: shot; dash+cc; leave > the last flame > Step out of the flames > The last one lets them knock you back
+Pantheon: dash+cc+fast+aimed; own; leave > the strong hit > Step out at 5 stacks > Their next ability is stronger
+Poppy: dash+cc+fast+aimed; nodash; own > > Step on the buckler > It takes their shield away
 Pyke: shot+cc+fly; own
 Qiyana: dash+fast; shot+cc
-Quinn: dash+fast; own
+Quinn: dash+fast; hit+leave+fly > the marked hit > Step back when marked > Their next hit hurts more
 Rakan: dash+cc; own
 Rammus: own; dash+cc+blink
-Rek'Sai: buff; own
+Rek'Sai: buff; own; shot+aimed+leave+reach > the full bar bite > Step out at full bar > Their bite ignores your armor
 Rell: shot+cc; own
 Renata Glasc: shot+cc; own
-Renekton: big; dash+fast
-Rengar: shot; own
-Riven: own; own
-Rumble: own; own
-Ryze: shot
-Samira: dash+fast; wall | R channel
-Sejuani: dash+cc
+Renekton: leave+reach+key > the strong hit > Leave at half bar > Their next ability is stronger; dash+fast; own+key > > Go in on an empty bar > It takes half a bar to hit hard
+Rengar: shot; own; reach+key > the strong spell > Step out at full bar > Their next ability is stronger
+Riven: own; own; shot+cc+self+key-fly > the 3rd Q > Step out at 2 Qs > The 3rd knocks you up; own+key > > Go in after the 3rd Q > That was their way in and out
+Rumble: own+key > > Go in at a full bar > They can't use abilities then; leave+reach+key > the danger zone > Leave at half bar > Their abilities are stronger
+Ryze: shot; own+leave > the root > Step out when marked > Their next spell can root you
+Samira: dash+fast; wall; channel+leave+key > their S grade > Leave before S grade > Their R only works at S; own+key > > Go in after their R > They have to earn S all over again
+Sejuani: dash+cc; stacks+leave > the 4th frost > Step out at 3 frost > The 4th lets them stun you
 Senna: shot+cc; own
-Seraphine: shot; own
-Sett: shot; own
+Seraphine: shot; own; own+leave > the double spell > Dodge the 3rd spell > Every 3rd one is cast twice
+Sett: shot; shot+leave+key-fly > the big punch > Step aside at full bar > Your hits fill it for their W
 Shaco: own; shot+aimed
 Shen: dash+cc; noattacks
 Shyvana: shot; big
 Singed: shot; around
 Sion: channel+cc; own
 Sivir: spellshield; spellshield
-Skarner: dash+cc; own
+Skarner: dash+cc; own; stacks+self+leave > the 3rd hit > Step out at 2 hits > The 3rd hits hardest and slows you
 Smolder: shot; own
-Sona: own; own
+Sona: own; own; hit+leave+fly > the big note > Step back at 3 spells > Their next hit is a big one
 Soraka: shot; shot+cc
 Swain: shot+cc; around
 Sylas: shot+cc; own
 Syndra: shot+cc; shot
-Tahm Kench: shot; stacks
+Tahm Kench: shot; stacks+cc+leave+key > the 3rd stack > Step out at 2 stacks > At 3 their tongue stuns you
 Taliyah: shot+cc; nodash
-Talon: stacks; shot
+Talon: stacks+leave+key > the big bleed > Step out at 3 wounds > Their next hit makes you bleed; shot
 Taric: shot+cc; own
 Teemo: shot+aimed; noattacks
 Thresh: shot+cc; own
 Tristana: dash; own
 Trundle: shot; big
-Tryndamere: away; big
+Tryndamere: away; big; hit+key > the crits > Leave as the bar fills > The fuller it is, the more they crit
 Twisted Fate: shot+cc+aimed; own
-Twitch: shot; own
+Twitch: shot; own; stacks+leave+key > the poison burst > Keep trades short > Their E hurts more per poison stack
 Udyr: buff; own
 Urgot: dash+cc; buff
-Varus: shot; own
-Vayne: stacks; away
+Varus: shot; own; stacks+leave+key > the next arrow > Step aside at 3 marks > Their next arrow sets them all off
+Vayne: stacks+leave > the 3rd bolt > Step out at 2 bolts > The 3rd deals true damage; away
 Veigar: shot; shot+cc
-Vel'Koz: shot+cc; stacks | R channel
-Vex: own; shot
-Vi: dash+cc; own
+Vel'Koz: shot+cc; stacks+leave > the 3rd mark > Step out at 2 marks > The 3rd deals true damage | R channel
+Vex: shot+cc+aimed+nodash+key-fly > the fear > Step out, fear is ready > It lands with their next spell; shot; own+key > > Go in after the fear > Then your dashes work again
+Vi: dash+cc; own; stacks+leave > the 3rd hit > Step out at 2 hits > The 3rd breaks your armor
 Viego: shot+cc; own
 Viktor: shot; shot+cc
-Vladimir: own; gone
-Volibear: buff; own
-Warwick: dash+fast; own
+Vladimir: shot+aimed+leave+key-fly > the red Q > Back off from the red Q > It fades if they can't reach you; gone; own+key > > Go in after the red Q > The bar starts over from empty
+Volibear: buff; own; shot+aimed+leave > the 2nd bite > Step out after one bite > The 2nd hurts more and heals them
+Warwick: dash+fast; own; own+key > > Leave at half health > Below it they run you down
 Wukong: own; dash+fast
-Xayah: shot+fly; buff
+Xayah: shot+fly; buff; shot+cc+key-fly > the feathers > Stay off the feathers > Called back, they root you
 Xerath: shot+cc
-Xin Zhao: buff; dash+fast
-Yasuo: shot+cc+fly; wall
-Yone: own; back
-Yorick: shot; buff
-Yunara: shot; big
+Xin Zhao: stacks+hit+cc+self+leave+key > the 3rd hit > Step out at 2 hits > The 3rd throws you into the air; dash+fast
+Yasuo: shot+cc+self+fly > the tornado > Step aside at 2 Qs > The 3rd is a tornado; wall; own > > Pop their shield first > A small hit uses it up
+Yone: own; back; shot+cc+self+key-fly > the 3rd Q > Step aside at 2 Qs > The 3rd throws you into the air
+Yorick: shot; buff; own+key > > Fight away from graves > At 3 they can raise them all
+Yunara: shot; big; own+leave+key > their charged Q > Leave before it charges > Short trades keep their Q empty
 Yuumi: shot; own
-Zaahen: shot+cc; big
+Zaahen: shot+cc; leave > the full bar > Step out at full bar > They hit harder and can revive
 Zac: dash+cc; shot
 Zed: shot; away
-Zeri: shot+fly; own
+Zeri: shot+fly; hit+leave > the charged hit > Step back at full bar > Their next hit hurts more
 Ziggs: shot; own
 Zilean: shot; own
 Zoe: shot+cc
