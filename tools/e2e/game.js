@@ -3,7 +3,7 @@
 // (1920x1080, HUD size 0.6732, which draws at 0.8889) go behind them. What it can't tell: whether real League looks like that picture.
 const fs=require('fs'),path=require('path'),t=require('./kit.js')('data-game',true),{step,sleep,until,untilPs,check,ps,start}=t;
 const cfg=mode=>fs.writeFileSync('League/Config/game.cfg',`[General]\nWindowMode=${mode}\n[HUD]\nGlobalScale=0.6732\n`);
-const out=path.resolve('../../target/x'),back=n=>fs.existsSync(`seed/${n}.png`)?path.resolve(`seed/${n}.png`):null;
+const out=path.resolve('../../target/x'),back=n=>fs.existsSync(`${t.seed}/${n}.png`)?path.resolve(`${t.seed}/${n}.png`):null;
 t.run(async()=>{
   for(const f of ['plan.json','playing.json','history.json','picks.json'])fs.rmSync(t.home+'/'+f,{force:true});
   fs.writeFileSync(t.home+'/settings.json','{"show":true,"popup":true}');cfg(0);
@@ -12,16 +12,16 @@ t.run(async()=>{
   const see=async(name,bg,f,ms=8000)=>{const file=path.join(out,`game-${name}.png`),from=Date.now();let l;do{await sleep(300);l=marks(await stage('shot',file,...(bg?[bg]:[])))}while(!f(l)&&Date.now()-from<ms);console.log('picture:',file,l.length,'marks');return l};
   check('a stand-in game opens',await stage('open',1920,1080)=='ok');
   // The very first run: once your champions are ready, the first screen is laid out as it is from then on.
-  if(!fs.existsSync(t.home+'/builds/pool.txt')){start();const asked=async()=>(await t.opgg()).asked.length;for(let i=0,n=0,quiet=0;i<80&&quiet<8;i++){await sleep(500);const now=await asked();quiet=now&&now==n?quiet+1:0;n=now}t.stop();await until(s=>!s.clients)}
+  if(!fs.existsSync(t.home+'/builds/pool.txt')){start();const asked=async()=>(await t.opgg()).asked.length;for(let i=0,n=0,quiet=0;i<80&&quiet<8;i++){await sleep(500);const now=await asked();quiet=now&&now==n?quiet+1:0;n=now}await t.stop();await until(s=>!s.clients)}
   // The first screen offers to take League out of full screen.
   start([]);await until(s=>s.clients==1);await sleep(2500);/* the profile and art push the button down once they're there */await stage('shot',path.join(out,'game-full-screen.png'));await stage('click',886,292);for(let i=0;i<40&&mode()!='2';i++)await sleep(50);
-  check('Use Borderless changes League\'s setting',mode()=='2',mode());await stage('shot',path.join(out,'game-switched.png'));t.stop();cfg(0);
+  check('Use Borderless changes League\'s setting',mode()=='2',mode());await stage('shot',path.join(out,'game-switched.png'));await t.stop();cfg(0);
   start();await until(s=>s.clients==1);
   await step('ten');await step('select?pos=middle');await until(s=>s.clients==1);let order=[];for(let i=0;i<40;i++){order=await stage('order');if(order[0]=='RuneWindow')break;await sleep(100)};
   check('champ select puts the window on top',order[0]=='RuneWindow',order);
   await step('hover?c=127');await step('foe?c=516,64,157,51,267');await step('lock');
   const s=await until(s=>s.pages.some(p=>/Lissandra/.test(p.name)));check('the build is imported',s.pages.some(p=>/Lissandra/.test(p.name)),s.pages);await sleep(1500);
-  await step('game');await sleep(2500);let p=ps();check('the window stays for the game',p.length==1&&p[0].mode=='--open',p);let l=marks(await stage('shot',path.join(out,'game-covered.png')));
+  await step('game');await sleep(2500);let p=await ps();check('the window stays for the game',p.length==1&&p[0].mode=='--open',p);let l=marks(await stage('shot',path.join(out,'game-covered.png')));
   check('League in full screen: nothing is drawn',!l.length,l);
   cfg(2);l=await see('loading',back('loading'),l=>l.length>=5,12000);check('loading screen: marks once it is Borderless',l.length>=5,l);
   check('they are inside the game',l.every(w=>w.x>=0&&w.y>=0&&w.x+w.w<=1920&&w.y+w.h<=1080),l);
@@ -32,11 +32,11 @@ t.run(async()=>{
   check('the objective timers sit under the score',strip(l).length==1&&strip(l)[0].y>=34&&strip(l)[0].x>1492&&strip(l)[0].x+strip(l)[0].w<=1767,strip(l));
   await stage('title','Tab');l=await see('tab',back('tab'),board);check('Tab brings the scoreboard marks',board(l),l);
   await stage('title','');l=await see('after-tab',null,hud);check('and they go with it',hud(l),l);
-  t.stop();await until(s=>!s.clients);start();await until(s=>s.clients==1);l=await see('tray',null,hud);check('the tray alone shows them too',hud(l),l);
+  await t.stop();await until(s=>!s.clients);start();await until(s=>s.clients==1);l=await see('tray',null,hud);check('the tray alone shows them too',hud(l),l);
   start([]);p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('opened during the game',p.length==1&&p[0].mode=='--open',p);
   l=await see('with-window',null,l=>l.length>=1);check('the marks stay while the window is open',l.length>=1,l);
   await step('over');l=await see('game-over',null,l=>!l.length,5000);check('the game is over: no marks left',!l.length,l);
   // The sliders at the top, then the red button at the bottom left of Settings.
   await step('lobby');await sleep(1500);await stage('click',820,26);await sleep(1500);await stage('shot',path.join(out,'game-settings.png'));
-  p=ps();check('Settings is open, hexlite runs',p.length==1,p);await stage('click',110,821);p=await untilPs(p=>!p.length);check('Quit ends it, tray and all',!p.length,p);
+  p=await ps();check('Settings is open, hexlite runs',p.length==1,p);await stage('click',110,821);p=await untilPs(p=>!p.length);check('Quit ends it, tray and all',!p.length,p);
 });
