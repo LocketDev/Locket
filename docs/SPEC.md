@@ -238,8 +238,8 @@ The moment: the ban timer is running and you're hovering the champion you want t
 - Saved per game, on this PC only: champion, lane, enemies in it, result, keystone, items, score, minions a minute, length, early deaths, when the first big item was there, patch. No names of other players.
 - Games from before hexlite, or while it was closed, come from the client's own list of your last 20, without early deaths and the first item's time. The list doesn't name the enemy laner, but the whole game lists both teams from top to support, which shows as the only Smite is second in each. Listed otherwise, it's worked out as in a draft, with the jungler known by Smite. Games from before you deleted your results stay away.
 - **Last games** on the first screen. Hovering says what each number is compared with. What an older hexlite didn't save stays empty.
-  - CS/min is green from 85% of what the champion's best players get, red under 70% (`assets/farm.json`, Master and up, made by `tools/farm.js`). No colour for supports, for champions with under 4 a minute, or in a lane
-    where less than half of their counted games are played (80% for a champion that's farmed differently from lane to lane).
+  - CS/min is green from 85% of what the champion's best players get, red under 70%, yellow between (`assets/farm.json`, Master and up, made by `tools/farm.js`). A champion with under 4 a minute, or in a lane
+    where less than half of its counted games are played (80% for one that's farmed differently from lane to lane, as Ekko), is measured by the lane instead: the middle one of the champions that count there. No colour for supports.
   - The first item is anything with parts that costs 2,000 gold or more. Green a minute sooner than your average in that lane, red a minute later, from three games.
   - Two or more deaths to enemy champions before 14:00 show in red in place of "KDA".
 - The record stands next to the global number, never mixed into it: a coin flip gets 3–1 or better 31% of the time. No colour, and it never changes the order of picks.
