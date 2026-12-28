@@ -2,6 +2,7 @@
 //! hexlite has seen. It decides what to have ready before champ select. It never leaves this PC.
 
 use crate::cache;
+use crate::draft::{self, Lanes};
 use crate::history::Game;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -40,6 +41,10 @@ pub fn real(mut picks: Vec<Played>, games: &[Game]) -> Vec<Played> {
 
 /// How many games of today your top champion's mastery counts for: a real main isn't pushed aside by one odd game.
 const MAIN: f64 = 2.5;
+/// How much a champion's usual lane counts against your own games: one stray game can't move it, two can.
+const PRIOR: f64 = 1.2;
+/// A lane at least this much of a champion's main lane gets its own place as soon as you play it once.
+const SECOND: f64 = 1.0 / 6.0;
 
 /// A pick counts for half after a month.
 fn weight(at: u64, now: u64) -> f64 { 0.5f64.powf(now.saturating_sub(at) as f64 / DAY / 30.0) }
@@ -47,27 +52,47 @@ fn weight(at: u64, now: u64) -> f64 { 0.5f64.powf(now.saturating_sub(at) as f64 
 /// Roughly how many games a mastery score stands for: 12,000 points come with about 20.
 pub fn games(points: i64) -> i64 { points.max(0) / 600 }
 
-/// The lane this player usually takes the champion to.
-pub fn usual_lane(picks: &[Played], champion: i64, now: u64) -> Option<String> {
-    let mut lanes: Vec<(&str, f64)> = vec![];
-    for p in picks.iter().filter(|p| p.champion == champion && !p.lane.is_empty()) {
-        let w = weight(p.at, now);
-        match lanes.iter_mut().find(|l| l.0 == p.lane) { Some(l) => l.1 += w, None => lanes.push((&p.lane, w)) }
+/// Your own weighted games in each lane with this champion.
+fn own_lanes(picks: &[Played], champion: i64, now: u64) -> [f64; 5] {
+    let mut out = [0.0; 5];
+    for p in picks.iter().filter(|p| p.champion == champion) {
+        if let Some(l) = draft::lane(&p.lane) { out[l] += weight(p.at, now) }
     }
-    lanes.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|l| l.0.into())
+    out
+}
+
+/// The lane for a champion from your games beside its usual lane prior.
+fn best_lane(own: &[f64; 5], prior: &[f64; 5]) -> Option<usize> {
+    let score = |l: usize| own[l] + PRIOR * prior[l];
+    let mut best: Option<usize> = None;
+    for l in 0..5 { if score(l) > 0.0 && best.is_none_or(|b| score(l) > score(b)) { best = Some(l) } }
+    best
+}
+
+/// The lane this player usually takes the champion to.
+pub fn usual_lane(picks: &[Played], champion: i64, now: u64, lanes: Option<&Lanes>) -> Option<String> {
+    let (own, prior) = (own_lanes(picks, champion, now), draft::lane_prior(lanes, champion));
+    best_lane(&own, &prior).map(|l| draft::LANES[l].into())
 }
 
 /// The `n` champion and lane pairs most likely to come next, best first. An empty lane means their main one.
 /// `mastery` is the client's list. Someone's top champion there counts for `MAIN` picks made today.
-pub fn likely(picks: &[Played], mastery: &Value, now: u64, n: usize) -> Vec<(i64, String)> {
+pub fn likely(picks: &[Played], mastery: &Value, now: u64, n: usize, lanes: Option<&Lanes>) -> Vec<(i64, String)> {
     let mut all: Vec<((i64, String), f64)> = vec![];
     let mut add = |champion: i64, lane: &str, w: f64| match all.iter_mut().find(|a| a.0.0 == champion && a.0.1 == lane) { Some(a) => a.1 += w, None => all.push(((champion, lane.into()), w)) };
-    // A champion's usual lane cannot change during the call, so it is worked out once.
-    let mut usual = HashMap::new();
-    let mut lane_of = |champion: i64| usual.entry(champion).or_insert_with(|| usual_lane(picks, champion, now).unwrap_or_default()).clone();
-    // A pick without a lane belongs to the lane they usually play.
+    // A champion's lanes cannot change during the call, so they are worked out once.
+    let mut known: HashMap<i64, (String, [f64; 5], [f64; 5])> = HashMap::new();
+    let mut lane_of = |champion: i64| known.entry(champion).or_insert_with(|| {
+        let (own, prior) = (own_lanes(picks, champion, now), draft::lane_prior(lanes, champion));
+        (best_lane(&own, &prior).map_or(String::new(), |l| draft::LANES[l].into()), own, prior)
+    }).clone();
+    // A pick without a lane belongs to the lane they usually play. A single game away from a champion's lanes stays
+    // with that lane too, unless the lane is a real one for the champion.
     for p in picks {
-        if p.lane.is_empty() { let lane = lane_of(p.champion); add(p.champion, &lane, weight(p.at, now)) } else { add(p.champion, &p.lane, weight(p.at, now)) }
+        let (usual, own, prior) = lane_of(p.champion);
+        let keep = draft::lane(&p.lane).is_some_and(|l| p.lane == usual || prior[l] >= SECOND || own[l] > PRIOR);
+        let lane = if keep { p.lane.as_str() } else { usual.as_str() };
+        add(p.champion, lane, weight(p.at, now));
     }
     let points = |m: &Value| m["championPoints"].as_f64().unwrap_or(0.0);
     let list = mastery.as_array().map_or(&[][..], |l| l);
@@ -76,7 +101,7 @@ pub fn likely(picks: &[Played], mastery: &Value, now: u64, n: usize) -> Vec<(i64
         let Some(champion) = m["championId"].as_i64().filter(|&c| c > 0) else { continue };
         let last = m["lastPlayTime"].as_u64().map_or(now, |ms| ms / 1000);
         // Mastery lasts longer than a pick: half after about six months away.
-        add(champion, &lane_of(champion), MAIN * points(m) / top * weight(last, now).powf(1.0 / 6.0));
+        add(champion, &lane_of(champion).0, MAIN * points(m) / top * weight(last, now).powf(1.0 / 6.0));
     }
     all.sort_by(|a, b| b.1.total_cmp(&a.1));
     all.truncate(n);
@@ -141,19 +166,22 @@ mod tests {
     const NOW: u64 = 1_800_000_000;
     fn days_ago(d: u64) -> u64 { NOW - d * 24 * 3600 }
     fn played(champion: i64, lane: &str, days: u64) -> Played { Played { champion, lane: lane.into(), at: days_ago(days) } }
+    /// Champion lane games: `[top, mid, jungle, adc, support]`.
+    fn lanes(list: &[(i64, [i64; 5])]) -> Lanes { Lanes(list.iter().map(|&(c, g)| (c, g.map(|n| (n, n / 2)))).collect()) }
 
     #[test]
     fn a_new_favourite_passes_old_mastery() {
         let mastery = json!([{"championId": 1, "championPoints": 500_000}, {"championId": 2, "championPoints": 400_000}, {"championId": 3, "championPoints": 900}]);
-        let list = |picks: &[Played]| likely(picks, &mastery, NOW, 3).into_iter().map(|p| p.0).collect::<Vec<_>>();
+        let l = lanes(&[(1, [0, 100, 0, 0, 0]), (2, [100, 0, 0, 0, 0]), (3, [0, 100, 0, 0, 0]), (9, [100, 0, 0, 0, 0])]);
+        let list = |picks: &[Played]| likely(picks, &mastery, NOW, 3, Some(&l)).into_iter().map(|p| p.0).collect::<Vec<_>>();
         assert_eq!(list(&[]), [1, 2, 3], "works before hexlite has seen a game");
         assert_eq!(list(&[played(9, "top", 0)]), [1, 2, 9], "one odd game doesn't make a main");
         assert_eq!(list(&[played(9, "top", 0), played(9, "top", 1), played(9, "top", 2)]), [9, 1, 2]);
         assert_eq!(list(&[played(9, "top", 90)]), [1, 2, 9], "one game three months ago isn't a favourite");
         // Not played for two years.
         let old = json!([{"championId": 1, "championPoints": 500_000, "lastPlayTime": days_ago(730) * 1000}, {"championId": 2, "championPoints": 400_000, "lastPlayTime": days_ago(3) * 1000}]);
-        assert_eq!(likely(&[], &old, NOW, 2)[0].0, 2);
-        assert!(likely(&[], &Value::Null, NOW, 10).is_empty());
+        assert_eq!(likely(&[], &old, NOW, 2, None)[0].0, 2);
+        assert!(likely(&[], &Value::Null, NOW, 10, None).is_empty());
     }
 
     #[test]
@@ -166,11 +194,12 @@ mod tests {
 
     #[test]
     fn the_usual_lane_follows_the_player() {
+        let l = lanes(&[(50, [0, 100, 0, 0, 100])]);
         let picks = [played(50, "support", 200), played(50, "support", 190), played(50, "mid", 2), played(50, "mid", 1), played(50, "", 0)];
-        assert_eq!(usual_lane(&picks, 50, NOW).as_deref(), Some("mid"));
-        assert_eq!(usual_lane(&picks, 51, NOW), None);
+        assert_eq!(usual_lane(&picks, 50, NOW, Some(&l)).as_deref(), Some("mid"));
+        assert_eq!(usual_lane(&picks, 9999, NOW, Some(&l)), None);
         // Both lanes are worth having ready, the current one first.
-        assert_eq!(likely(&picks, &Value::Null, NOW, 5), [(50, "mid".into()), (50, "support".into())]);
+        assert_eq!(likely(&picks, &Value::Null, NOW, 5, Some(&l)), [(50, "mid".into()), (50, "support".into())]);
     }
 
     #[test]
@@ -189,12 +218,35 @@ mod tests {
             {"championId": 3, "championPoints": 300},
             {"championId": 4, "championPoints": 600, "lastPlayTime": NOW * 1000}
         ]);
-        // Picks and mastery for the same champion and lane add up; a laneless pick takes the usual lane.
-        assert_eq!(
-            likely(&picks, &mastery, NOW, 5),
-            [(1, "mid".into()), (4, "jungle".into()), (2, "top".into()), (3, "".into()), (4, "top".into())]
-        );
-        assert_eq!(likely(&picks, &mastery, NOW, 3), [(1, "mid".into()), (4, "jungle".into()), (2, "top".into())]);
+        let l = lanes(&[(1, [0, 100, 0, 0, 0]), (2, [100, 0, 0, 0, 0]), (3, [0, 100, 0, 0, 0]), (4, [0, 100, 0, 0, 0])]);
+        // Picks and mastery for the same champion and lane add up; a laneless or odd pick takes the usual lane.
+        assert_eq!(likely(&picks, &mastery, NOW, 5, Some(&l)), [(1, "mid".into()), (4, "mid".into()), (2, "top".into()), (3, "mid".into())]);
+        assert_eq!(likely(&picks, &mastery, NOW, 3, Some(&l)), [(1, "mid".into()), (4, "mid".into()), (2, "top".into())]);
+    }
+
+    #[test]
+    fn one_odd_game_does_not_move_a_champion_to_another_lane() {
+        let l = lanes(&[(127, [9, 91, 0, 0, 0])]);
+        let mastery = json!([{"championId": 127, "championPoints": 500_000}]);
+        let once = [played(127, "adc", 1)];
+        assert_eq!(usual_lane(&once, 127, NOW, Some(&l)).as_deref(), Some("mid"));
+        assert_eq!(likely(&once, &mastery, NOW, 10, Some(&l)), [(127, "mid".into())], "the odd game counts for the champion, not as a bot lane");
+        // Two bot games on top of played mid are a second lane of their own.
+        let more = [played(127, "mid", 5), played(127, "adc", 1), played(127, "adc", 0)];
+        assert_eq!(usual_lane(&more, 127, NOW, Some(&l)).as_deref(), Some("mid"));
+        let both = likely(&more, &mastery, NOW, 10, Some(&l));
+        assert_eq!(both.iter().map(|p| p.1.as_str()).collect::<Vec<_>>(), ["mid", "adc"]);
+    }
+
+    #[test]
+    fn a_real_second_lane_has_a_place_of_its_own() {
+        let l = lanes(&[(45, [0, 76, 0, 24, 0]), (17, [49, 51, 0, 0, 0]), (78, [40, 11, 10, 0, 39])]);
+        // Veigar bot is a real lane: one game there belongs there.
+        assert_eq!(likely(&[played(45, "adc", 0)], &Value::Null, NOW, 5, Some(&l)), [(45, "adc".into())]);
+        // Yone's two lanes stay ready, the more played first.
+        assert_eq!(likely(&[played(17, "top", 1), played(17, "mid", 0)], &Value::Null, NOW, 5, Some(&l)), [(17, "mid".into()), (17, "top".into())]);
+        // Pantheon's one odd bot game stays with his main lane.
+        assert_eq!(likely(&[played(78, "adc", 0)], &Value::Null, NOW, 5, Some(&l)), [(78, "top".into())]);
     }
 
     #[test]

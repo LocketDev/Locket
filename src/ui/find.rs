@@ -41,7 +41,7 @@ pub fn champions(s: &State, st: &Statics, room: Room, width: f32, lines: Option<
         if lines.is_none() && !s.view.ready.is_empty() {
             let mut yours: Vec<i64> = vec![];
             for r in s.view.ready.iter() { if !yours.contains(&r.0) { yours.push(r.0) } }
-            page = page.child(row().w_full().items_center().gap(8.0).child(title("You play").mr(4.0)).children(yours.into_iter().take(if room == Room::Small { 8 } else { 10 }).map(|c| button(row(), format!("mine-{c}"), st.champion(c)).radius(9.0).hover_brightness(1.2).on_press(move |s: &mut State| s.open(c)).child(face(s, c, 38.0))).collect::<Vec<_>>()));
+            page = page.child(row().w_full().items_center().gap(8.0).child(title("You play").mr(4.0)).children(yours.into_iter().take(if room == Room::Small { 8 } else { 10 }).map(|c| button(row(), format!("mine-{c}"), st.champion(c)).radius(9.0).hover_brightness(1.2).on_press(move |s: &mut State| s.open_mine(c)).child(face(s, c, 38.0))).collect::<Vec<_>>()));
         }
     }
     if cells.is_empty() { return page.child(label("No champion by that name", 14.0, 400.0, dim())) }

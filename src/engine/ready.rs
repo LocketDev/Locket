@@ -7,7 +7,8 @@ impl Engine {
     pub(super) fn know_pool(self: &Arc<Self>, lcu: &Lcu) {
         let mut pool = self.saved_pool();
         let mastery = mastery(lcu);
-        if pool.is_empty() { pool = pool::likely(&self.played(), &mastery, cache::now(), READY) }
+        let lanes = self.known_lanes().map(|l| l.0);
+        if pool.is_empty() { pool = pool::likely(&self.played(), &mastery, cache::now(), READY, lanes.as_deref()) }
         let played = mastery.as_array().into_iter().flatten().filter_map(|m| Some((m["championId"].as_i64()?, pool::games(m["championPoints"].as_i64()?)))).collect();
         let pool = self.yours(pool).into_iter().filter(|p| !p.1.is_empty()).collect();
         let pickable = lcu.pickable();
@@ -100,7 +101,7 @@ impl Engine {
             let go = || -> Result<(), String> {
                 std::thread::sleep(pause); // The client is busy just after it starts and after a game.
                 if !idle() { return Ok(()) }
-                me.statics()?; // Decides which patch counts as current.
+                let statics = me.statics()?; // Decides which patch counts as current.
                 let lcu = me.lock().lcu.clone();
                 // A client that just started can take a while to know who you are, and the next look is ten minutes away.
                 let list = lcu.as_ref().and_then(|l| (0..10).take_while(|_| idle()).find_map(|n| { if n > 0 { std::thread::sleep(pause) } Some(mastery(l)).filter(Value::is_array) })).unwrap_or_default();
@@ -113,8 +114,14 @@ impl Engine {
                     if !skins.is_empty() { me.know(|m| m.own(&skins)); me.change(|_| {}) }
                     me.learn_games(l, &idle);
                 }
+                // Your champions' lanes come from the lane list: ask for it before lining them up.
+                if me.matchups && me.known_lanes().is_none_or(|l| !l.1) {
+                    if !idle() { return Ok(()) }
+                    let _ = me.ask_lanes(&statics, Instant::now() + me.opgg.limit);
+                }
+                let lanes = me.known_lanes().map(|l| l.0);
                 // Some more, to take the place of those the player took off.
-                let pool = pool::likely(&me.played(), &list, cache::now(), READY + pool::own(&me.home).len());
+                let pool = pool::likely(&me.played(), &list, cache::now(), READY + pool::own(&me.home).len(), lanes.as_deref());
                 let patch = me.patch();
                 cache::save(&me.home, "pool", &patch, &json!(pool).to_string());
                 let pool = me.yours(pool);
@@ -205,7 +212,10 @@ impl Engine {
     }
 
     /// The lane for a champion when League didn't assign one: where this player plays it, else (`None`) where most do.
-    pub(super) fn usual_lane(&self, champion: i64) -> Option<String> { pool::usual_lane(&self.played(), champion, cache::now()) }
+    pub(super) fn usual_lane(&self, champion: i64) -> Option<String> {
+        let lanes = self.known_lanes().map(|l| l.0);
+        pool::usual_lane(&self.played(), champion, cache::now(), lanes.as_deref())
+    }
 
     /// Where most people play it, if that was asked before.
     pub(super) fn saved_lane(&self, champion: i64) -> Option<String> { cache::load(&self.home, &format!("lane-{champion}")).map(|s| s.text) }

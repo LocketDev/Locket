@@ -530,14 +530,26 @@ impl State {
         if let Some(b) = &self.book { b.leave() }
     }
 
-    /// The same from the search: in the lane listed there if it's played in it, else in its own.
+    /// The lane a champion opens in from the find screen: the lane you play them in, else their main one.
+    fn found_lane(v: &View, typed: bool, tab: &str, champion: i64) -> String {
+        if !typed { return tab.into() }
+        v.ready.iter().find(|r| r.0 == champion).map(|r| r.1.clone()).unwrap_or_else(|| {
+            crate::draft::main_lane(v.lanes.as_deref(), champion).map_or_else(String::new, |l| crate::draft::LANES[l].into())
+        })
+    }
+
+    /// The same from the search: a typed name in the lane you play them in, else their main one;
+    /// a card in a lane tab in that lane.
     fn open(&mut self, champion: i64) {
-        let here = crate::draft::lane(self.find_lane);
-        let lane = match &self.view.lanes {
-            Some(l) => l.usual(champion, here).map_or("", |u| crate::draft::LANES[u.0]),
-            None => here.filter(|&l| crate::draft::usual_in(l).contains(&champion)).map_or("", |_| self.find_lane),
-        };
-        self.browse(champion, lane, 0)
+        let typed = self.find.as_deref().is_some_and(|t| !t.is_empty());
+        let lane = Self::found_lane(&self.view, typed, self.find_lane, champion);
+        self.browse(champion, &lane, 0)
+    }
+
+    /// The same from "You play": in the lane you play them.
+    fn open_mine(&mut self, champion: i64) {
+        let lane = Self::found_lane(&self.view, true, self.find_lane, champion);
+        self.browse(champion, &lane, 0)
     }
 
     /// Whether a champion is looked up by itself.
@@ -1200,6 +1212,22 @@ mod tests {
         s.show(View { phase: Phase::Idle, statics: Some(Arc::new(st)), ..View::default() });
         s.find = Some(String::new());
         s
+    }
+
+    #[test]
+    fn find_opens_the_lane_you_play_or_the_tab_you_clicked() {
+        let mut lanes = crate::draft::Lanes::default();
+        lanes.0.insert(17, [(49, 0), (51, 0), (0, 0), (0, 0), (0, 0)]);
+        lanes.0.insert(45, [(0, 0), (76, 0), (0, 0), (24, 0), (0, 0)]);
+        let ready = vec![(17, "top".to_string(), None), (17, "mid".to_string(), None)];
+        let v = View { ready: Arc::new(ready), lanes: Some(Arc::new(lanes)), ..View::default() };
+        // A typed name takes the lane you play the champion in.
+        assert_eq!(State::found_lane(&v, true, "adc", 17), "top");
+        // Someone you don't play opens their main lane, not the tab behind the search.
+        assert_eq!(State::found_lane(&v, true, "adc", 45), "mid");
+        // A lane tab opens that lane.
+        assert_eq!(State::found_lane(&v, false, "adc", 45), "adc");
+        assert_eq!(State::found_lane(&v, false, "top", 17), "top");
     }
 
     #[test]

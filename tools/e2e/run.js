@@ -19,12 +19,12 @@ const act=async()=>{
   await stage('open',1920,1080);await step('lobby');start();await until(s=>s.clients==1);await step('select?ban');await step('turn?for=declare');await untilPs(p=>p.length==1&&p[0].mode=='--open');await until(s=>s.clients==1);await sleep(3000);
   await step('hover?c=266');await sleep(4000);await step('hover?c=0');await sleep(1500);
   const box=(await pic('declare')).find(w=>w.what=='RuneWindow');if(!box||box.w<960||box.h<1000)throw Error('The presses need a window of 960x1000, so a screen of 1920x1080: '+JSON.stringify(box));
-  check('hovering and your turn send nothing',!(await acts()).length,await acts());await press(60,375);let a=await acts();check('one press declares, and locks nothing in',String(a)=='pick,266,false',a);
+  check('hovering and your turn send nothing',!(await acts()).length,await acts());await press(60,430);let a=await acts();check('one press declares, and locks nothing in',String(a)=='pick,266,false',a);
   await step('turn?for=ban');await sleep(1500);await press(60,512);await pic('ban-ask');check('one press bans nobody',(await acts()).length==1,await acts());
   await press(60,512);check('Cancel stands where the first press was',(await acts()).length==1,await acts());
   await press(60,512);await press(200,512);await pic('banned');a=await acts();check('asked and answered: one ban, of the one it named',a.length==2&&String(a[1])=='ban,122,true',a);
-  await step('turn?for=lock');await sleep(1500);await press(60,375);await pic('lock-ask');await step('gone?c=266');await sleep(100);await press(200,375);await pic('lost');a=await acts();check('banned under your finger: nothing is locked in',a.length==2,a);
-  await step('lobby');await step('select');await step('hover?c=266');await step('turn?for=lock');await sleep(2500);await press(60,375);await press(200,375);a=await acts();check('asked and answered: locked in',a.length==3&&String(a[2])=='pick,266,true',a);
+  await step('turn?for=lock');await sleep(1500);await press(60,430);await pic('lock-ask');await step('gone?c=266');await sleep(100);await press(200,430);await pic('lost');a=await acts();check('banned under your finger: nothing is locked in',a.length==2,a);
+  await step('lobby');await step('select');await step('hover?c=266');await step('turn?for=lock');await sleep(2500);await press(60,430);await press(200,430);a=await acts();check('asked and answered: locked in',a.length==3&&String(a[2])=='pick,266,true',a);
   const s=await until(s=>s.pages.some(p=>p.name=='Hexlite: Aatrox Top'));check('and the build goes in as if you had done it in League',s.pages.some(p=>p.name=='Hexlite: Aatrox Top'),s.pages);await stop();
 };
 // What the player does in League's own rune menu, followed by the real app.
