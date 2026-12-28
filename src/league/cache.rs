@@ -44,7 +44,7 @@ fn trim(dir: &Path, keep: usize) {
     let mut dated: Vec<_> = all.into_iter().filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
     // Finding the cutoff is enough; sorting the whole listing is not.
     let old = dated.len().saturating_sub(keep);
-    if old < dated.len() { dated.select_nth_unstable_by_key(old, |&(t, _)| t); }
+    if old > 0 && old < dated.len() { dated.select_nth_unstable_by_key(old, |&(t, _)| t); }
     for (_, path) in &dated[..old] { let _ = std::fs::remove_file(path); }
 }
 
