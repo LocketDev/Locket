@@ -39,7 +39,7 @@ the same: no public download before Riot answers. Ask in the application whether
 
 > hexlite is a free, ad-free Windows companion for low-end PCs. In champion select, and in the Swiftplay lobby, it shows builds and matchup statistics with game counts, and imports the player's chosen
 > runes, item set and summoner spells. It always offers several choices and never picks, bans or accepts for the player.
-> Its window closes when the game starts. Small marks, which can be turned off, then show each player's rank on the loading screen, and in game the player's own next item and skill, their minions against
+> Small marks over the game, which can be turned off, show each player's rank on the loading screen, and in game when the player's champion is strong in the lane, the gold missing for their next item, their minions against
 > their own usual, and gold in items per lane while the scoreboard is open.
 > **We ask whether these are fine; they use the Live Client Data API and the client's ranked stats.** It reads no game memory, tracks no cooldowns, and doesn't identify hidden players. It uses no Riot web API key.
 
@@ -50,16 +50,18 @@ Every call the app makes to League. Keep this list true when `src/` changes.
 | `/lol-gameflow/v1/gameflow-phase`, `/session` | Know when champ select and a game start, the mode, and who's in the game |
 | `/lol-champ-select/v1/session`, `/pickable-champion-ids` | Read the draft, and what the player can pick |
 | `PATCH /lol-champ-select/v1/session/my-selection` | Set summoner spells |
-| `/lol-perks/v1/pages`, `/currentpage`, `/inventory` | Make, replace and select hexlite's own rune page |
-| `/lol-item-sets/v1/item-sets/{id}/sets`, `/lol-summoner/v1/current-summoner` | Import hexlite's own item set; the player's own name, level and icon on the first screen, kept on this PC only |
+| `/lol-perks/v1/pages`, `/currentpage`, `/inventory` | Make, replace and select hexlite's own rune pages, one for each build of the champion |
+| `/lol-item-sets/v1/item-sets/{id}/sets`, `/lol-summoner/v1/current-summoner` | Import hexlite's own item sets; the player's own name, level and icon on the first screen, kept on this PC only |
 | `/lol-lobby/v2/lobby`, `/lol-lobby/v1/lobby/members/localMember/player-slots` | Swiftplay: the two champions, and their runes and spells |
 | `/lol-champion-mastery/v1/local-player/champion-mastery` | The champions the player plays, and their mastery levels |
+| `/lol-inventory/v2/inventory/CHAMPION_SKIN` | Which skins the player owns, to show their champions in them |
 | `/lol-ranked/v1/current-ranked-stats` | The player's own rank, for "My rank" and the first screen |
 | `/lol-game-data/assets/v1/champions/{id}.json` | Which skin a chroma belongs to, for the art |
 | `/lol-ranked/v1/ranked-stats/{puuid}`, `/lol-match-history/v1/products/lol/{puuid}/matches` | Rank and form on the loading screen, never saved; the player's own usual minions |
+| `/lol-match-history/v1/products/lol/current-summoner/matches`, `/lol-match-history/v1/games/{id}` | The player's own last games, kept on this PC only. Of the others only champion, team and spells are read, to tell who was in their lane; never a name |
 | `/lol-end-of-game/v1/eog-stats-block` | The player's own results |
 | `/lol-game-settings/v1/game-settings` | Whether League's own camp timers are on, and turning them on when the player presses the button |
-| Live Client Data API, `/liveclientdata/allgamedata` | Marks over the game: own gold, level and minions, everyone's items |
+| Live Client Data API, `/liveclientdata/allgamedata` | Marks over the game: own level, gold and minions, everyone's items. The enemy laner, where champ select didn't show one |
 
 It also changes one line of League's `game.cfg` (`WindowMode`), only when the player presses "Use Borderless".
 

@@ -1,24 +1,35 @@
 use super::*;
 
 #[test]
-fn item_set_is_one_row_without_starters_and_with_alternatives() {
+fn the_item_set_is_laid_out_like_blitzs() {
     let b = Build { starter: vec![1055, 2003, 2003], boots: vec![3047, 3006], core: vec![6692, 6610, 6333],
         late: [vec![6333, 3053], vec![3053, 6672], vec![]], ..Default::default() };
     let st = Statics::default();
-    let _ = st.item_parts.set(HashMap::from([(6692, vec![1036])]));
+    let _ = st.item_parts.set(HashMap::from([(6692, vec![1037, 1036]), (3047, vec![1001]), (3075, vec![1031, 1029, 1029]), (6610, vec![1042, 1036]), (6333, vec![1043])]));
     let slots = vec![vec![(6692, 1000), (6655, 200), (1036, 100), (3047, 50), (3157, 40)], vec![(6610, 500), (3053, 80)], vec![(6333, 300), (3152, 20)]];
-    let s = item_set(&title("Aatrox", "top"), 266, 11, &b, &[3075, 3123], &slots, &st, None);
+    let s = item_set(&title("Aatrox", "top"), 266, 11, &b, &[3075, 3123], &slots, &st, Some(3869));
     let blocks = s["blocks"].as_array().unwrap();
-    assert_eq!(blocks.len(), 1);
-    let items: Vec<&str> = blocks[0]["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
-    assert_eq!(items, ["6692", "3047", "3075", "6610", "6333", "3053", "3123", "3006", "6655", "3157", "6672"]);
+    assert_eq!(blocks.iter().map(|b| b["type"].as_str().unwrap()).collect::<Vec<_>>(), ["Starting Items", "Core Build Order", "Core Final Build", "Situational items that are also good", "Boots Options"]);
+    fn ids(block: &Value) -> Vec<&str> { block["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect() }
+    // Starting items, duplicates folded into a count.
+    let counts = |n: usize| blocks[n]["items"].as_array().unwrap().iter().map(|i| (i["id"].as_str().unwrap(), i["count"].as_i64().unwrap())).collect::<Vec<_>>();
+    assert_eq!(counts(0), [("1055", 1), ("2003", 2)]);
+    // What each of the first three is made of, then the item itself.
+    assert_eq!(counts(1), [("1037", 1), ("1036", 1), ("6692", 1), ("1001", 1), ("3047", 1), ("1031", 1), ("1029", 2), ("3075", 1)]);
+    // Six at most, with the support quest at index 2.
+    assert_eq!(ids(&blocks[2]), ["6692", "3047", "3869", "3075", "6610", "6333"]);
+    // What had no place, other choices for each, without main items, their components or boots.
+    assert_eq!(ids(&blocks[3]), ["3123", "3053", "6655", "3157", "6672"]);
+    assert_eq!(ids(&blocks[4]), ["3047", "3006"]);
     let uid = s["uid"].as_str().unwrap();
     assert_eq!(uid.split('-').map(str::len).collect::<Vec<_>>(), [8, 4, 4, 4, 12]);
     assert_eq!(uid.as_bytes()[14], b'4');
     assert!(uid.chars().all(|c| c.is_ascii_hexdigit() || c == '-'));
     assert_ne!(uid, item_set(&title("Aatrox", "top"), 266, 11, &b, &[], &[], &st, None)["uid"].as_str().unwrap());
+    // An empty build produces no blocks, even with a quest.
     assert_eq!(item_set(&title("Aatrox", "top"), 266, 11, &Build::default(), &[], &[], &st, Some(3869))["blocks"], json!([]));
-    assert_eq!(item_set(&title("Leona", "support"), 89, 11, &b, &[], &[], &st, Some(3869))["blocks"][0]["items"][2]["id"], "3869");
+    // The quest goes into the core build block, at index 2.
+    assert_eq!(item_set(&title("Leona", "support"), 89, 11, &b, &[], &[], &st, Some(3869))["blocks"][2]["items"][2]["id"], "3869");
 }
 
 #[test]
@@ -33,6 +44,51 @@ fn another_rune_page_is_imported_at_once_and_only_the_page() {
     let c = c.lock().unwrap();
     assert_eq!(c.pages.last().unwrap()["selectedPerkIds"][0], 8112);
     assert_eq!((c.names(), &c.spells), (vec!["Mine", TITLE], &json!("their own")));
+}
+
+/// Mel's build from Blitz still in the shop while you play Ekko.
+#[test]
+fn blitzs_leftover_item_sets_go_and_nobody_elses() {
+    let league = home("blitz-left");
+    let dir = league.join("Config/Global/Recommended");
+    clear_blitz(&league);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, title) in [("!!!blitz-0.json", "Blitz: AP Mel"), ("!!!blitz-1.json", "Blitz: Poke Mel"), ("RIOT_ItemSet_1.json", "Blitz: copied by you"), ("blitz-mine.json", "My set")] {
+        std::fs::write(dir.join(file), json!({"title": title}).to_string()).unwrap();
+    }
+    std::fs::write(dir.join("blitz-broken.json"), "{").unwrap();
+    clear_blitz(&league);
+    let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    assert_eq!(left, ["RIOT_ItemSet_1.json", "blitz-broken.json", "blitz-mine.json"]);
+}
+
+/// Locked in on Lissandra, with Electrocute and Comet to choose from: League's own menus have both, and nothing of the last champion.
+#[test]
+fn every_build_of_your_champion_goes_into_league() {
+    let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "Hexlite: Mel Mid", &[8])], 5);
+    c.lock().unwrap().sets = json!({"itemSets": [{"title": "My set"}, {"title": "Hexlite: Mel Mid"}]});
+    let (e, _) = lock_in(&home("all-builds"), &lcu);
+    let titles = || c.lock().unwrap().sets["itemSets"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(c.lock().unwrap().names(), ["Mine", TITLE]);
+    assert_eq!(titles(), ["My set", TITLE]);
+    let p = |key| Page { primary_style: 8200, sub_style: 8100, primary: vec![key, 8226, 8210, 8237], secondary: vec![8139, 8106], shards: vec![5008, 5008, 5001], games: 300, wins: 150 };
+    { let mut i = e.lock();
+      let mut st = Statics { version: "16.24.1".into(), champions: [(266, ("Champ 266".to_string(), String::new()))].into(), ..Default::default() };
+      st.runes = [(8229, ("Arcane Comet".to_string(), String::new(), 0)), (8010, ("Conqueror".to_string(), String::new(), 0))].into();
+      i.view.statics = Some(Arc::new(st));
+      i.view.advice = Arc::new(Advice { pages: vec![p(8229)], ..Default::default() }); }
+    e.import(Import::Items);
+    assert_eq!(c.lock().unwrap().names(), ["Mine", TITLE, "Hexlite: Champ 266 Arcane Comet"]);
+    assert_eq!(titles(), ["My set", TITLE], "they buy the same, so one set is enough");
+    // Choosing it in hexlite: the first page has it now, and the other is there to go back to.
+    e.set_page(Some(p(8229)));
+    until("they changed places", || {
+        let c = c.lock().unwrap();
+        let mut now: Vec<_> = c.pages[1..].iter().map(|p| (p["name"].as_str().unwrap(), p["selectedPerkIds"][0].as_i64().unwrap())).collect();
+        now.sort();
+        now == [("Hexlite: Champ 266 Conqueror", 8010), (TITLE, 8229)]
+    });
 }
 
 /// Locked in on Aatrox with a fresh saved build, so no OP.GG is needed.

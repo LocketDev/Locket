@@ -156,16 +156,16 @@ pub fn version() -> String {
     format!("{}.{}.{}", v[1], v[2], v[3])
 }
 
-/// Below-normal priority and efficiency mode: the game always goes first.
-pub fn eco() {
+/// Below-normal priority and efficiency mode, so the game always goes first, or back to how Windows usually runs a program.
+pub fn eco(on: bool) {
     let s = PROCESS_POWER_THROTTLING_STATE {
         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-        StateMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        ControlMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 },
+        StateMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 },
     };
     // SAFETY: `s` is the struct this class takes, with its size.
     unsafe {
-        SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+        SetPriorityClass(GetCurrentProcess(), if on { BELOW_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS });
         SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, (&raw const s).cast(), size_of_val(&s) as u32);
     }
 }

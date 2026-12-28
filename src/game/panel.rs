@@ -1,8 +1,9 @@
 //! The marks over the game (F16): small click-through windows over League, drawn by GDI+ without the
 //! GPU or Rune. They never take focus, never take a click, never play a sound and never hook.
-//! The tray process shows them. What they show and where is decided in `hud`.
+//! Whichever of the window and the tray is running shows them. What they show and where is decided in `hud`.
 
 use crate::hud::{Bit, Face, Op, Piece, Side};
+use crate::ui::looks;
 use std::collections::HashMap;
 use std::ffi::c_void;
 #[cfg(test)]
@@ -10,7 +11,7 @@ use std::path::Path;
 
 /// A picture a mark needs; the caller hands back the file's bytes, or `None` while it has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Pic { Item(i64), /** A champion's, by its key. */ Ability(i64, char), /** By its name in `riot`. */ Crest(&'static str) }
+pub enum Pic { /** A champion's, by its key. */ Ability(i64, char), /** An item's icon. */ Item(i64), /** By its name in `riot`. */ Crest(&'static str) }
 
 /// Premultiplied BGRA pixels, top row first.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,8 +82,12 @@ const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const ULW_ALPHA: u32 = 2;
-#[cfg(test)]
 const GWL_EXSTYLE: i32 = -20;
+const CS_DBLCLKS: u32 = 0x0008;
+const SWP_NOSIZE: u32 = 0x0001;
+const SWP_NOZORDER: u32 = 0x0004;
+const SWP_NOACTIVATE: u32 = 0x0010;
+const IDC_SIZEALL: usize = 32646;
 const PM_REMOVE: u32 = 1;
 const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
 const VK_TAB: i32 = 0x09;
@@ -117,8 +122,14 @@ unsafe extern "system" {
     fn TranslateMessage(msg: *const Msg) -> i32;
     fn DispatchMessageW(msg: *const Msg) -> isize;
     fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
-    #[cfg(test)]
     fn GetWindowLongW(hwnd: isize, index: i32) -> i32;
+    fn SetWindowLongW(hwnd: isize, index: i32, new_long: i32) -> i32;
+    fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
+    fn GetCursorPos(pt: *mut Point) -> i32;
+    fn SetCapture(hwnd: isize) -> isize;
+    fn ReleaseCapture() -> i32;
+    fn LoadCursorW(instance: isize, name: usize) -> isize;
     #[cfg(test)]
     fn GetGuiResources(process: *mut c_void, flags: u32) -> u32;
 }
@@ -161,9 +172,6 @@ struct RectF { x: f32, y: f32, width: f32, height: f32 }
 struct PointF { x: f32, y: f32 }
 #[repr(C)]
 struct BitmapData { width: u32, height: u32, stride: i32, format: i32, scan0: *mut u8, reserved: usize }
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct ColorMatrix { m: [[f32; 5]; 5] }
 #[cfg(test)]
 #[repr(C)]
 struct Guid { data1: u32, data2: u16, data3: u16, data4: [u8; 8] }
@@ -208,9 +216,6 @@ unsafe extern "system" {
     fn GdipFillPath(graphics: *mut c_void, brush: *mut c_void, path: *mut c_void) -> i32;
     fn GdipFillRectangle(graphics: *mut c_void, brush: *mut c_void, x: f32, y: f32, width: f32, height: f32) -> i32;
     fn GdipDrawImageRectRectI(graphics: *mut c_void, image: *mut c_void, dx: i32, dy: i32, dw: i32, dh: i32, sx: i32, sy: i32, sw: i32, sh: i32, unit: i32, attrs: *mut c_void, callback: *mut c_void, data: *mut c_void) -> i32;
-    fn GdipCreateImageAttributes(attrs: *mut *mut c_void) -> i32;
-    fn GdipDisposeImageAttributes(attrs: *mut c_void) -> i32;
-    fn GdipSetImageAttributesColorMatrix(attrs: *mut c_void, kind: i32, enable: i32, matrix: *const ColorMatrix, gray: *const ColorMatrix, flags: i32) -> i32;
     fn GdipCreateFontFamilyFromName(name: *const u16, collection: *mut c_void, family: *mut *mut c_void) -> i32;
     fn GdipNewPrivateFontCollection(collection: *mut *mut c_void) -> i32;
     fn GdipPrivateAddMemoryFont(collection: *mut c_void, memory: *const c_void, length: i32) -> i32;
@@ -247,17 +252,12 @@ struct GpFontFamily(*mut c_void);
 impl Drop for GpFontFamily { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ font family, deleted once. */ unsafe { GdipDeleteFontFamily(self.0); } } } }
 struct GpStringFormat(*mut c_void);
 impl Drop for GpStringFormat { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live cloned GDI+ format, deleted once. */ unsafe { GdipDeleteStringFormat(self.0); } } } }
-struct GpAttrs(*mut c_void);
-impl Drop for GpAttrs { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ image attributes, disposed once. */ unsafe { GdipDisposeImageAttributes(self.0); } } } }
 
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
 // ---------------------------------------------------------------------------------------------
 // Pictures
 // ---------------------------------------------------------------------------------------------
-
-/// Opacity times `alpha`.
-fn faded(alpha: f32) -> ColorMatrix { ColorMatrix { m: std::array::from_fn(|r| std::array::from_fn(|c| if r != c { 0.0 } else if r == 3 { alpha } else { 1.0 })) } }
 
 /// A picture at the size it's drawn. The bitmap borrows the pixels, so it goes first.
 struct Small { image: GpImage, _pixels: Vec<u32> }
@@ -418,7 +418,7 @@ impl Painter {
         if !self.pics.contains_key(&(pic, z)) {
             // One that's missing may still be on its way, so only good ones are remembered.
             let src = decode(&bytes(pic)?)?;
-            self.pics.insert((pic, z), small(src.0, z, match pic { Pic::Crest(_) => 0.0, Pic::Item(_) => 0.13, Pic::Ability(..) => 0.19 })?);
+            self.pics.insert((pic, z), small(src.0, z, match pic { Pic::Crest(_) => 0.0, Pic::Ability(..) | Pic::Item(_) => 0.19 })?);
         }
         self.pics.get(&(pic, z)).map(|i| i.image.0)
     }
@@ -454,8 +454,6 @@ impl Painter {
     fn op(&mut self, g: *mut c_void, op: &Op, bytes: &dyn Fn(Pic) -> Option<Vec<u8>>) {
         let px = |v: f32| v.round() as i32;
         match op {
-            // Without its picture there's nothing to show: a grey box would only be in the way.
-            Op::Item { item, x, y, size, alpha } => if let Some(b) = self.pic(Pic::Item(*item), px(*size), bytes) { paste(g, b, [px(*x), px(*y), px(*size), px(*size)], &faded(*alpha)) },
             Op::Line { at, wide, color } => {
                 // GDI+ draws no line from a point to itself, not even its round ends.
                 if at.iter().all(|p| *p == at[0]) { return dot(g, *color, at[0], wide / 2.0) }
@@ -463,8 +461,14 @@ impl Painter {
                 // SAFETY: live graphics and pen; the points outlive the call.
                 if let Some(p) = pen(*color, *wide) { unsafe { GdipDrawLines(g, p.0, points.as_ptr(), points.len() as i32); } }
             }
+            Op::Curve { light, at: [x, y, w, h], line, colors } => {
+                if *w < 1 || *h < 1 { return }
+                let rgb = colors.map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+                lay(g, &looks::light(light, *w as u32, *h as u32, *line, true, rgb), *x, *y, 1.0);
+            }
             Op::Dot { x, y, r, color } => dot(g, *color, (*x, *y), *r),
             Op::Ring { x, y, w, h, r, wide, color } => ring(g, *color, [*x, *y, *w, *h], *r, *wide),
+            Op::Plate { x, y, w, h, r, color } => plate(g, *color, [*x, *y, *w, *h], *r),
             Op::Shade { x, y, w, h } => {
                 let (top, rows) = (px(*y), px(*h));
                 for i in 0..rows {
@@ -492,10 +496,12 @@ impl Painter {
                     let square = [px(at), px(middle - high / 2.0), px(high), px(high)];
                     match b {
                         Bit::Say(say, color) => self.say(g, font, say, at, *y, size, *face, *color),
-                        Bit::Crest(rank) => if let Some(p) = self.pic(Pic::Crest(rank), square[2], bytes) { paste(g, p, square, &faded(1.0)) },
+                        // Without its picture there's nothing to show: a grey box would only be in the way.
+                        Bit::Crest(rank) => if let Some(p) = self.pic(Pic::Crest(rank), square[2], bytes) { paste(g, p, square) },
+                        Bit::Item(id) => if let Some(p) = self.pic(Pic::Item(*id), square[2], bytes) { paste(g, p, square); ring(g, 0x59FFFFFF, square.map(|n| n as f32), high * 0.19, 1.0) },
                         Bit::Key { champion, key, light } => {
                             let here = self.pic(Pic::Ability(*champion, *key), square[2], bytes);
-                            if let Some(p) = here { paste(g, p, square, &faded(1.0)); ring(g, 0x59FFFFFF, square.map(|n| n as f32), high * 0.19, 1.5) }
+                            if let Some(p) = here { paste(g, p, square); ring(g, 0x59FFFFFF, square.map(|n| n as f32), high * 0.19, 1.5) }
                             // The key at its corner. Without the picture it stands alone, as large as the words.
                             let (z, right, foot) = if here.is_some() { (size * 0.62, at + high + size * 0.24, middle + high / 2.0 + size * 0.2) } else { (size * 0.9, at + high, y + size * 0.16) };
                             let Some(small) = self.font(Face::Bold, z) else { continue };
@@ -513,7 +519,7 @@ impl Painter {
 
     /// How much room one part of a row takes.
     fn bit(&self, g: *mut c_void, font: *mut c_void, b: &Bit, size: f32) -> f32 {
-        match b { Bit::Say(say, _) => self.wide(g, font, say), Bit::Key { .. } => (icon(b) + 0.24) * size, Bit::Crest(_) => (icon(b) + 0.26) * size }
+        match b { Bit::Say(say, _) => self.wide(g, font, say), Bit::Key { .. } => (icon(b) + 0.24) * size, Bit::Item(_) => (icon(b) + 0.18) * size, Bit::Crest(_) => (icon(b) + 0.26) * size }
     }
 
     /// Words with a dark edge all around and a soft one outside it: they're read on snow, lava and river alike, without a box.
@@ -587,7 +593,7 @@ fn dot(g: *mut c_void, color: u32, (x, y): (f32, f32), r: f32) {
 }
 
 /// How high an icon in a row is, for a size of 1.
-fn icon(b: &Bit) -> f32 { match b { Bit::Say(..) => 0.0, Bit::Key { .. } => 1.57, Bit::Crest(_) => 1.36 } }
+fn icon(b: &Bit) -> f32 { match b { Bit::Say(..) => 0.0, Bit::Key { .. } => 1.57, Bit::Item(_) => 1.35, Bit::Crest(_) => 1.36 } }
 
 /// A rectangle with round corners.
 fn rounded([x, y, w, h]: [f32; 4], r: f32) -> Option<GpPath> {
@@ -618,16 +624,28 @@ fn fill(g: *mut c_void, color: u32, [x, y, w, h]: [f32; 4]) {
     if let Some(b) = brush(color) { unsafe { GdipFillRectangle(g, b.0, x, y, w, h); } }
 }
 
-/// A picture at its own size, with its colours changed.
-fn paste(g: *mut c_void, pic: *mut c_void, [x, y, w, h]: [i32; 4], matrix: &ColorMatrix) {
+/// One of the window's pictures at its own size, `seen` as much as it says.
+fn lay(g: *mut c_void, p: &looks::Picture, x: i32, y: i32, seen: f32) {
+    let (w, h) = (p.w as i32, p.h as i32);
+    let mut pixels: Vec<u32> = p.rgba.chunks_exact(4).map(|c| {
+        let a = c[3] as f32 * seen;
+        let of = |v: u8| (v as f32 * a / 255.0) as u32;
+        (a as u32) << 24 | of(c[0]) << 16 | of(c[1]) << 8 | of(c[2])
+    }).collect();
     let mut raw: *mut c_void = std::ptr::null_mut();
-    // SAFETY: attributes are owned by GpAttrs; live graphics and picture; a valid 5x5 matrix, ColorAdjustTypeDefault, no flags.
+    // SAFETY: `pixels` holds w*h premultiplied words and outlives the bitmap, which its wrapper frees; the drawing is waited for.
     unsafe {
-        if GdipCreateImageAttributes(&mut raw) != 0 || raw.is_null() { return }
-        let attrs = GpAttrs(raw);
-        if GdipSetImageAttributesColorMatrix(attrs.0, 0, 1, matrix, std::ptr::null(), 0) != 0 { return }
-        GdipDrawImageRectRectI(g, pic, x, y, w, h, 0, 0, w, h, UNIT_PIXEL, attrs.0, std::ptr::null_mut(), std::ptr::null_mut());
+        if GdipCreateBitmapFromScan0(w, h, w * 4, PIXEL_FORMAT_PARGB, pixels.as_mut_ptr(), &mut raw) != 0 || raw.is_null() { return }
+        let image = GpImage(raw);
+        paste(g, image.0, [x, y, w, h]);
+        GdipFlush(g, FLUSH_SYNC);
     }
+}
+
+/// A picture at its own size.
+fn paste(g: *mut c_void, pic: *mut c_void, [x, y, w, h]: [i32; 4]) {
+    // SAFETY: live graphics and picture; without attributes, callback or data.
+    unsafe { GdipDrawImageRectRectI(g, pic, x, y, w, h, 0, 0, w, h, UNIT_PIXEL, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()); }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -636,6 +654,9 @@ fn paste(g: *mut c_void, pic: *mut c_void, [x, y, w, h]: [i32; 4], matrix: &Colo
 
 // SAFETY: both names are NUL-terminated or null, and outlive the call.
 fn stand_in() -> isize { unsafe { FindWindowW(wide("RiotWindowClass").as_ptr(), std::ptr::null()) } }
+
+/// League's game window is open, in front or not.
+pub fn running() -> bool { stand_in() != 0 }
 
 /// League's game window, only while it is in front and not minimised: left, top, right and bottom of
 /// its client area on screen, in physical pixels.
@@ -672,6 +693,73 @@ pub fn tab() -> bool {
     ((unsafe { GetAsyncKeyState(VK_TAB) } as u16) & 0x8000) != 0
 }
 
+#[derive(Default)]
+struct Drag {
+    hwnd: isize,
+    active: bool,
+    grab: (i32, i32),
+    bounds: (i32, i32, i32, i32),
+    moved: Option<(i32, i32)>,
+    reset: bool,
+}
+
+static DRAG: std::sync::Mutex<Drag> = std::sync::Mutex::new(Drag { hwnd: 0, active: false, grab: (0, 0), bounds: (0, 0, 0, 0), moved: None, reset: false });
+
+unsafe extern "system" fn panel_proc(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize {
+    match msg {
+        // WM_MOUSEACTIVATE => MA_NOACTIVATE: dragging never steals focus from League.
+        0x0021 => 3,
+        // Double-click or right-click while Tab is held snaps the graph back to its default spot.
+        0x0203 | 0x0204 => {
+            if let Ok(mut d) = DRAG.lock() && d.hwnd == hwnd { d.active = false; d.moved = None; d.reset = true; }
+            unsafe { ReleaseCapture(); }
+            0
+        }
+        // WM_LBUTTONDOWN: start dragging.
+        0x0201 => {
+            let (mut pt, mut rc) = (Point { x: 0, y: 0 }, Rect { left: 0, top: 0, right: 0, bottom: 0 });
+            if unsafe { GetCursorPos(&mut pt) != 0 && GetWindowRect(hwnd, &mut rc) != 0 }
+                && let Ok(mut d) = DRAG.lock() && d.hwnd == hwnd
+            {
+                d.active = true;
+                d.grab = (pt.x - rc.left, pt.y - rc.top);
+                drop(d);
+                unsafe { SetCapture(hwnd); }
+            }
+            0
+        }
+        // WM_MOUSEMOVE: move smoothly within League's client bounds.
+        0x0200 => {
+            let mut next = None;
+            if let Ok(mut d) = DRAG.lock() && d.active && d.hwnd == hwnd {
+                let (mut pt, mut rc) = (Point { x: 0, y: 0 }, Rect { left: 0, top: 0, right: 0, bottom: 0 });
+                if unsafe { GetCursorPos(&mut pt) != 0 && GetWindowRect(hwnd, &mut rc) != 0 } {
+                    let (w, h) = (rc.right - rc.left, rc.bottom - rc.top);
+                    let nx = (pt.x - d.grab.0).clamp(d.bounds.0, (d.bounds.2 - w).max(d.bounds.0));
+                    let ny = (pt.y - d.grab.1).clamp(d.bounds.1, (d.bounds.3 - h).max(d.bounds.1));
+                    d.moved = Some((nx, ny));
+                    next = Some((nx, ny));
+                }
+            }
+            if let Some((nx, ny)) = next {
+                unsafe { SetWindowPos(hwnd, 0, nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+            }
+            0
+        }
+        // WM_LBUTTONUP / WM_CAPTURECHANGED: finish drag.
+        0x0202 => {
+            if let Ok(mut d) = DRAG.lock() && d.hwnd == hwnd { d.active = false; }
+            unsafe { ReleaseCapture(); }
+            0
+        }
+        0x0215 => {
+            if let Ok(mut d) = DRAG.lock() && d.hwnd == hwnd { d.active = false; }
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
 impl Panel {
     pub fn new() -> Option<Panel> {
         // Physical pixels on this thread, for the same reason as in `game()`.
@@ -683,13 +771,13 @@ impl Panel {
         let title = wide("hexlite");
         let wc = WndClassEx {
             cb_size: size_of::<WndClassEx>() as u32,
-            style: 0,
-            wnd_proc: Some(DefWindowProcW),
+            style: CS_DBLCLKS,
+            wnd_proc: Some(panel_proc),
             cls_extra: 0,
             wnd_extra: 0,
             instance,
             icon: 0,
-            cursor: 0,
+            cursor: unsafe { LoadCursorW(0, IDC_SIZEALL) },
             background: 0,
             menu_name: std::ptr::null(),
             class_name: class.as_ptr(),
@@ -749,6 +837,33 @@ impl Panel {
         unsafe { ShowWindow(self.hwnd, SW_HIDE); }
     }
 
+    /// Toggle click-through off while `unlocked` (Tab held) so the player can drag this panel like Blitz.
+    pub fn set_movable(&mut self, unlocked: bool, bounds: Option<(i32, i32, i32, i32)>) {
+        let mut release = false;
+        if let Ok(mut d) = DRAG.lock() {
+            d.hwnd = self.hwnd;
+            if let Some(b) = bounds { d.bounds = b; }
+            if !unlocked && d.active { d.active = false; release = true; }
+        }
+        if release { unsafe { ReleaseCapture(); } }
+        // SAFETY: self.hwnd is a live window; only toggles WS_EX_TRANSPARENT when needed.
+        unsafe {
+            let ex = GetWindowLongW(self.hwnd, GWL_EXSTYLE) as u32;
+            let want = if unlocked { ex & !WS_EX_TRANSPARENT } else { ex | WS_EX_TRANSPARENT };
+            if want != ex { SetWindowLongW(self.hwnd, GWL_EXSTYLE, want as i32); }
+        }
+    }
+
+    pub fn dragging(&self) -> bool {
+        DRAG.lock().is_ok_and(|d| d.hwnd == self.hwnd && d.active)
+    }
+
+    pub fn take_drag(&self) -> (Option<(i32, i32)>, bool) {
+        DRAG.lock().ok().filter(|d| d.hwnd == self.hwnd && !d.active)
+            .map(|mut d| (d.moved.take(), std::mem::take(&mut d.reset)))
+            .unwrap_or((None, false))
+    }
+
     /// Handle waiting messages for all of this thread's windows; never blocks.
     pub fn pump() {
         loop {
@@ -796,7 +911,7 @@ mod tests {
         match pic {
             Pic::Crest(rank) => crate::riot::icon(rank).map(<[u8]>::to_vec),
             Pic::Ability(c, key) => crate::statics::saved_icon(&crate::cards::icon(&version()?, c, key)?),
-            Pic::Item(i) => crate::statics::saved_icon(&format!("cdn/{}/img/item/{i}.png", version()?)),
+            Pic::Item(id) => crate::statics::saved_icon(&format!("cdn/{}/img/item/{id}.png", version()?)),
         }
     }
     fn painter() -> Painter { Painter::new().expect("GDI+ did not start") }
@@ -856,7 +971,7 @@ mod tests {
 
     #[test]
     fn missing_and_damaged_pictures_leave_no_box() {
-        let piece = Piece { key: 0, x: 0, y: 0, w: 60, h: 60, ops: vec![Op::Item { item: 1, x: 0.0, y: 0.0, size: 46.0, alpha: 1.0 }] };
+        let piece = Piece { key: 0, x: 0, y: 0, w: 60, h: 60, ops: vec![Op::Row { bits: vec![Bit::Crest("rank-gold")], x: 5.0, y: 40.0, w: 50.0, size: 30.0, side: Side::Left, face: Face::Bold, under: None }] };
         for bytes in [None, Some(vec![]), Some(vec![0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 1, 2])] {
             assert!(painter().draw(&piece, &|_| bytes.clone()).pixels.iter().all(|p| *p == 0));
         }
@@ -906,6 +1021,11 @@ mod tests {
         Panel::pump();
         // SAFETY: read-only queries.
         assert_eq!(unsafe { (GetForegroundWindow(), IsWindowVisible(panel.hwnd)) }, (before, 1), "shown without taking focus");
+        panel.set_movable(true, Some((0, 0, 1920, 1080)));
+        assert_eq!(unsafe { GetWindowLongW(panel.hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TRANSPARENT, 0, "unlocked for dragging");
+        panel.set_movable(false, None);
+        assert_ne!(unsafe { GetWindowLongW(panel.hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TRANSPARENT, 0, "click-through restored");
+        assert_eq!(unsafe { GetForegroundWindow() }, before, "toggling drag never steals focus");
         panel.hide();
         // SAFETY: a read-only query.
         assert_eq!(unsafe { IsWindowVisible(panel.hwnd) }, 0);

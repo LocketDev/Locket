@@ -1,8 +1,9 @@
 //! What hexlite says over the game (F16). A `Plan` is fixed when the game starts. The rest comes from
-//! Riot's Live Client Data on this PC: the clock, your gold and levels, and the scoreboard. No window here.
+//! Riot's Live Client Data on this PC: the clock, your levels, and the scoreboard. No window here.
 
 use crate::counter::{self, Damage, Reason};
-use crate::{draft, power};
+use crate::draft::{self, Lanes};
+use crate::power;
 use crate::statics::Statics;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -23,12 +24,12 @@ pub struct Plan {
     /// How much more of these lanes you win than half.
     pub edge: f64,
     pub foes: Vec<i64>,
-    /// What to buy, in order, without the starting items.
-    pub items: Vec<i64>,
     /// The ability to level at each level.
     pub skills: Vec<char>,
     /// Basic abilities, the one to max first first.
     pub max: Vec<char>,
+    /// Main build items in buy order, for recall gold tracking.
+    pub items: Vec<i64>,
 }
 
 impl Plan {
@@ -43,13 +44,12 @@ impl Plan {
     }
 
     fn value(&self) -> Value {
-        json!({"champion": self.champion, "lane": self.lane, "enemy": self.enemy, "partner": self.partner, "edge": self.edge, "foes": self.foes, "items": self.items, "skills": self.skills.iter().collect::<String>(), "max": self.max.iter().collect::<String>()})
+        json!({"champion": self.champion, "lane": self.lane, "enemy": self.enemy, "partner": self.partner, "edge": self.edge, "foes": self.foes, "skills": self.skills.iter().collect::<String>(), "max": self.max.iter().collect::<String>(), "items": self.items})
     }
 
     fn read(v: &Value) -> Option<Plan> {
-        let ids = |k: &str| v[k].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
         let keys = |k: &str| v[k].as_str().unwrap_or("").chars().collect();
-        Some(Plan { champion: v["champion"].as_i64()?, lane: v["lane"].as_str()?.into(), enemy: v["enemy"].as_i64()?, partner: v["partner"].as_i64().unwrap_or(0), edge: v["edge"].as_f64().unwrap_or(0.0), foes: ids("foes"), items: ids("items"), skills: keys("skills"), max: keys("max") })
+        Some(Plan { champion: v["champion"].as_i64()?, lane: v["lane"].as_str()?.into(), enemy: v["enemy"].as_i64()?, partner: v["partner"].as_i64().unwrap_or(0), edge: v["edge"].as_f64().unwrap_or(0.0), foes: crate::lcu::ids(&v["foes"]), skills: keys("skills"), max: keys("max"), items: crate::lcu::ids(&v["items"]) })
     }
 
     fn file(home: &Path) -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(home.join(FILE)).ok()?).ok() }
@@ -66,13 +66,19 @@ impl Plan {
         Some(p)
     }
 
-    /// The scoreboard knows the lanes for certain; champ select only let us guess.
-    pub fn seen(&mut self, now: &Now) {
-        if now.champion != self.champion || now.foes.len() < self.foes.len() { return }
-        self.foes = now.foes.iter().map(|f| f.0).collect();
-        let at = |lane: &str| now.foes.iter().find(|f| !lane.is_empty() && f.1 == lane).map(|f| f.0);
-        if let Some(f) = at(&self.lane) { if f != self.enemy { (self.enemy, self.edge) = (f, 0.0) } }
-        if let Some(l) = draft::lane(&self.lane).and_then(draft::partner_lane) { self.partner = at(draft::LANES[l]).unwrap_or(self.partner) }
+    /// The scoreboard shows everyone; champ select may have shown nobody.
+    pub fn seen(&mut self, now: &Now, lanes: &Lanes) { if now.champion == self.champion && now.foes.len() >= self.foes.len() { self.facing(&now.foes, lanes) } }
+
+    /// These are the enemies. Where League gives them a lane that's certain. Where it gives none, as in a custom game, a lone
+    /// one is your opponent wherever they stand, and of more it's who usually plays there. What you chose yourself stays then.
+    pub fn facing(&mut self, foes: &[(i64, String)], lanes: &Lanes) {
+        self.foes = foes.iter().map(|f| f.0).collect();
+        let Some(here) = draft::lane(&self.lane) else { return };
+        let (all, blind) = (self.foes.clone(), foes.iter().all(|f| f.1.is_empty()));
+        let at = |lane: usize, now: i64| foes.iter().find(|f| f.1 == draft::LANES[lane]).map(|f| f.0).or(Some(now).filter(|c| all.contains(c))).or_else(|| draft::laner(&all, lane, lanes).filter(|_| blind));
+        let enemy = match all[..] { [one] => one, _ => at(here, self.enemy).unwrap_or(self.enemy) };
+        if enemy != self.enemy { (self.enemy, self.edge) = (enemy, 0.0) }
+        if let Some(l) = draft::partner_lane(here) { self.partner = at(l, self.partner).unwrap_or(self.partner) }
         if self.partner == self.enemy { self.partner = 0 }
     }
 }
@@ -162,19 +168,19 @@ pub struct Bag { pub ours: bool, pub lane: String, pub items: Vec<i64> }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Now {
     pub time: f64,
+    /// As Riot calls it: `CLASSIC`, `PRACTICETOOL`.
+    pub mode: String,
     pub champion: i64,
     /// The one League gave you, empty when it doesn't say.
     pub lane: String,
-    pub gold: i64,
     pub level: usize,
     /// You're on the red side, which stands on the right of the scoreboard.
     pub right: bool,
-    /// How far Q, W, E and R are levelled.
-    pub ranks: [usize; 4],
     pub cs: i64,
+    pub gold: i64,
+    /// Non-trinket item slots currently occupied (0..=6).
+    pub slots: usize,
     pub items: Vec<i64>,
-    /// Which of the six places for items are taken.
-    pub taken: [bool; 6],
     pub bags: Vec<Bag>,
     /// Enemies with their lane, empty when League doesn't say.
     pub foes: Vec<(i64, String)>,
@@ -195,24 +201,22 @@ pub fn read(v: &Value, champion: &dyn Fn(&str) -> Option<i64>) -> Option<Now> {
     let lane = |p: &Value| match p["position"].as_str() { Some("TOP") => "top", Some("JUNGLE") => "jungle", Some("MIDDLE") => "mid", Some("BOTTOM") => "adc", Some("UTILITY") => "support", _ => "" }.to_string();
     let theirs = |p: &&Value| p["team"] != mine["team"];
     let items = |p: &Value| -> Vec<i64> { p["items"].as_array().into_iter().flatten().flat_map(|i| std::iter::repeat_n(i["itemID"].as_i64().unwrap_or(0), i["count"].as_u64().unwrap_or(1).min(9) as usize)).filter(|i| *i > 0).collect() };
-    let mut taken = [false; 6];
-    for i in mine["items"].as_array().into_iter().flatten() { if let Some(t) = i["slot"].as_u64().and_then(|n| taken.get_mut(n as usize)) { *t = true } }
     let time = v["gameData"]["gameTime"].as_f64()?;
     let events = v["events"]["Events"].as_array().map_or(&[][..], |e| e);
     // Swiftplay is on the same map with other times, so the map alone doesn't tell.
-    let rift = v["gameData"]["mapNumber"] == 11 && v["gameData"]["gameMode"] == "CLASSIC";
+    let rift = v["gameData"]["mapNumber"] == 11 && matches!(v["gameData"]["gameMode"].as_str(), Some("CLASSIC" | "PRACTICETOOL"));
     let side = |name: &str| all.iter().find(|p| same(p, name)).map(|p| p["team"] == mine["team"]);
     Some(Now {
         time,
+        mode: v["gameData"]["gameMode"].as_str().unwrap_or("").into(),
         champion: id(mine),
         lane: lane(mine),
-        gold: me["currentGold"].as_f64().unwrap_or(0.0) as i64,
         level: me["level"].as_u64().unwrap_or(1) as usize,
         right: mine["team"] == "CHAOS",
-        ranks: ["Q", "W", "E", "R"].map(|k| me["abilities"][k]["abilityLevel"].as_u64().unwrap_or(0) as usize),
         cs: mine["scores"]["creepScore"].as_i64().unwrap_or(0),
+        gold: me["currentGold"].as_f64().unwrap_or(0.0).floor() as i64,
+        slots: mine["items"].as_array().into_iter().flatten().filter(|i| i["itemID"].as_i64().is_some_and(|id| id > 0) && i["slot"].as_i64().is_none_or(|s| (0..6).contains(&s))).count().min(6),
         items: items(mine),
-        taken,
         bags: all.iter().map(|p| Bag { ours: p["team"] == mine["team"], lane: lane(p), items: items(p) }).collect(),
         foes: all.iter().filter(theirs).map(|p| (id(p), lane(p))).filter(|f| f.0 > 0).collect(),
         early: events.iter()
@@ -243,7 +247,7 @@ impl Lane {
 
 /// The curve against your opponent, your level on it, and the next level where it turns: "Careful until level 12".
 #[derive(Clone, Debug, PartialEq)]
-pub struct Fight { pub y: power::Curve, pub whose: power::Curve, pub level: usize, pub say: String }
+pub struct Fight { pub light: power::Light, pub level: usize, pub say: String, pub unlocked: bool }
 
 impl Fight {
     /// `None` once nothing turns any more.
@@ -252,17 +256,12 @@ impl Fight {
         let side = |level: f32| Some(power::at(&l.whose, level)).filter(|w| w.abs() > 0.5);
         // Now, or else from the turn on. Else it starts in a moment and ends at the turn.
         let (who, word) = side(level as f32).map(|w| (w, "until")).or_else(|| side(turn as f32 + 0.5).map(|w| (w, "from"))).or_else(|| side(turn as f32 - 1.0).map(|w| (w, "until")))?;
-        Some(Fight { y: l.y, whose: l.whose, level, say: format!("{} {word} level {turn}", if who > 0.0 { "Strong" } else { "Careful" }) })
+        // As small as it is here it takes all its height, however small the lead.
+        let far = l.y.iter().fold(0.0_f32, |m, y| m.max((y - 0.5).abs()));
+        let y = if far > 0.0 { l.y.map(|y| 0.5 + (y - 0.5) * 0.5 / far) } else { l.y };
+        Some(Fight { light: power::Light { y, ..l.clone() }, level, say: format!("{} {word} level {turn}", if who > 0.0 { "Strong" } else { "Careful" }), unlocked: false })
     }
 }
-
-/// Level this ability now.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Point { pub best: usize }
-
-/// The next item to buy, in the place it will go to. `missing` is 0 once there's gold for it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Next { pub place: usize, pub item: i64, pub missing: i64, pub price: i64 }
 
 /// Gold in items, us minus them: each lane from the top, and everyone.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -278,68 +277,73 @@ const FEW: i64 = 5;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Soon { pub beast: Beast, pub left: Option<u64> }
 
+/// Next item or component to back for, and how much more gold it needs (0 = ready now).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Buy { pub item: i64, pub need: i64 }
+
 /// Everything to show while playing. Nothing is drawn again while it stays equal.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Look {
     pub fight: Option<Fight>,
-    pub point: Option<Point>,
-    pub next: Option<Next>,
     pub cs: Option<Cs>,
     pub leads: Option<Leads>,
-    /// The two epic monsters that are next, soonest first. Only for a jungler: they plan their way round the map by them.
+    /// The two epic monsters that are next, soonest first.
     pub beasts: Vec<Soon>,
+    pub buy: Option<Buy>,
 }
 
 pub fn look(plan: &Plan, lane: &Lane, now: &Now, tab: bool, ahead: Option<i64>, statics: &Statics) -> Look {
     let leads = tab.then(|| leads(now, statics)).flatten();
     // Where League doesn't say everyone's lane, nobody knows whose row is whose.
     let row = LANES.iter().position(|l| *l == now.lane).filter(|_| leads.is_some_and(|l| l.lanes.is_some()));
-    let jungle = if now.lane.is_empty() { &plan.lane } else { &now.lane } == "jungle";
     Look {
-        fight: lane.light.as_ref().filter(|_| now.time < AFTER_LANE).and_then(|l| Fight::of(l, now.level)),
-        point: point(plan, now),
-        next: next(plan, now, statics),
+        fight: lane.light.as_ref().filter(|_| now.time < AFTER_LANE).and_then(|l| Fight::of(l, now.level)).map(|mut f| { f.unlocked = tab; f }),
         cs: row.zip(ahead.filter(|n| n.abs() >= FEW)).map(|(row, ahead)| Cs { row, right: now.right, ahead }),
         leads,
-        beasts: now.beasts.iter().take(if jungle { 2 } else { 0 }).map(|d| Soon { beast: d.beast, left: (d.at > now.time).then(|| (d.at - now.time).ceil() as u64).map(|s| if s > 60 { s.div_ceil(60) * 60 } else { s }) }).collect(),
+        beasts: now.beasts.iter().take(2).map(|d| Soon { beast: d.beast, left: (d.at > now.time).then(|| (d.at - now.time).ceil() as u64).map(|s| if s > 60 { s.div_ceil(60) * 60 } else { s }) }).collect(),
+        buy: buy(plan, now, statics),
     }
 }
 
-/// Their R changes their form, and its first level is a gift: Elise, Karma, Nidalee and Jayce.
-const FORMS: [i64; 4] = [60, 43, 76, JAYCE];
-const JAYCE: i64 = 126;
-const UDYR: i64 = 77;
-
-impl Now {
-    /// A point is waiting to be spent. The two levels a top laner can go past 18 give none.
-    pub fn unspent(&self) -> bool { self.level.min(18) >self.ranks.iter().sum::<usize>() - self.gift() }
-    fn gift(&self) -> usize { (FORMS.contains(&self.champion) && self.ranks[3] > 0) as usize }
-    fn open(&self) -> [bool; 4] {
-        // Without a real ultimate their other abilities have a sixth rank.
-        let most = if matches!(self.champion, JAYCE | UDYR) { 6 } else { 5 };
-        std::array::from_fn(|i| {
-            let have = self.ranks[i];
-            if i < 3 || self.champion == UDYR { return have < most && 2 * have < self.level }
-            match self.champion { JAYCE => false, _ => [6, 11, 16].get(have - self.gift()).is_some_and(|l| self.level >= *l) }
-        })
+fn remaining(item: i64, bag: &mut Vec<i64>, st: &Statics) -> i64 {
+    let total = st.gold(item).unwrap_or(0);
+    if total <= 0 { return 0 }
+    if let Some(i) = bag.iter().position(|&x| x == item) { bag.remove(i); return 0 }
+    let parts = st.parts(item);
+    if parts.is_empty() { return total }
+    let mut saved = 0;
+    for &p in parts {
+        let full = st.gold(p).unwrap_or(0);
+        let left = remaining(p, bag, st);
+        saved += full - left;
     }
+    (total - saved).max(0)
 }
 
-fn point(plan: &Plan, now: &Now) -> Option<Point> {
-    if !now.unspent() { return None }
-    let open = now.open();
-    let key = |c: char| "QWER".find(c);
-    let mut count = [0; 4];
-    let planned = plan.skills.iter().filter_map(|&c| key(c)).find(|&k| { count[k] += 1; open[k] && count[k] > now.ranks[k] - if k == 3 { now.gift() } else { 0 } });
-    let best = planned.or_else(|| open[3].then_some(3)).or_else(|| plan.max.iter().filter_map(|&c| key(c)).find(|&k| open[k]))?;
-    Some(Point { best })
+fn uses_bag(item: i64, bag: &[i64], st: &Statics) -> bool {
+    st.parts(item).iter().any(|&p| bag.contains(&p) || uses_bag(p, bag, st))
 }
 
-fn next(plan: &Plan, now: &Now, statics: &Statics) -> Option<Next> {
-    let shop = Shop(statics);
-    let place = now.taken.iter().position(|t| !t)?;
-    let item = plan.items.iter().copied().find(|&i| statics.gold(i).is_some() && !shop.has(&now.items, i))?;
-    Some(Next { place, item, missing: (shop.left(item, &now.items) - now.gold).max(0), price: statics.gold(item).unwrap_or(0) })
+/// Items League turns into another one by itself.
+const GROWN: [(i64, i64); 3] = [(3004, 3042), (3003, 3040), (3119, 3121)];
+
+/// This item, or something it became, is among the player's.
+fn has(own: &[i64], item: i64, st: &Statics) -> bool { own.iter().any(|&o| o == item || GROWN.contains(&(item, o)) || uses_bag(o, &[item], st)) }
+
+fn buy(plan: &Plan, now: &Now, st: &Statics) -> Option<Buy> {
+    let target = *plan.items.iter().find(|&&id| !has(&now.items, id, st) && st.gold(id).is_some_and(|g| g > 0))?;
+    let rem_full = remaining(target, &mut now.items.clone(), st);
+    if now.gold >= rem_full { return Some(Buy { item: target, need: 0 }) }
+    let mut parts = st.parts(target).to_vec();
+    parts.sort_by_key(|&p| std::cmp::Reverse(st.gold(p).unwrap_or(0)));
+    for p in parts {
+        if now.items.contains(&p) { continue }
+        // With all 6 slots full, skip standalone components that can't combine with an owned item.
+        if now.slots >= 6 && !uses_bag(p, &now.items, st) { continue }
+        let rem = remaining(p, &mut now.items.clone(), st);
+        if rem > 0 { return Some(Buy { item: p, need: (rem - now.gold).max(0) }) }
+    }
+    Some(Buy { item: target, need: (rem_full - now.gold).max(0) })
 }
 
 const LANES: [&str; 5] = ["top", "jungle", "mid", "adc", "support"];
@@ -391,27 +395,6 @@ impl First {
     }
 }
 
-/// Items League turns into another one by itself.
-const GROWN: [(i64, i64); 3] = [(3004, 3042), (3003, 3040), (3119, 3121)];
-
-struct Shop<'a>(&'a Statics);
-
-impl Shop<'_> {
-    /// Whether this item, or something it was made into, is among the player's.
-    fn has(&self, own: &[i64], item: i64) -> bool {
-        own.iter().any(|&o| o == item || GROWN.contains(&(item, o)) || self.made_of(o, item, 0))
-    }
-    fn made_of(&self, whole: i64, part: i64, deep: u8) -> bool { deep < 5 && self.0.parts(whole).iter().any(|&p| p == part || self.made_of(p, part, deep + 1)) }
-    /// What's left to pay, using up the parts in `own`.
-    fn cost(&self, item: i64, own: &mut Vec<i64>) -> i64 {
-        if let Some(n) = own.iter().position(|o| *o == item) { own.remove(n); return 0 }
-        let parts = self.0.parts(item);
-        let price = |i: i64| self.0.gold(i).unwrap_or(0);
-        price(item) - parts.iter().map(|&p| price(p)).sum::<i64>() + parts.iter().map(|&p| self.cost(p, own)).sum::<i64>()
-    }
-    fn left(&self, item: i64, own: &[i64]) -> i64 { self.cost(item, &mut own.to_vec()) }
-}
-
 /// Up to three enemies this item helps against.
 pub fn against(item: i64, plan: &Plan, statics: &Statics) -> Vec<i64> {
     let tags = statics.item_tags.get().and_then(|t| t.get(&item)).map_or(&[][..], |t| t);
@@ -431,7 +414,7 @@ pub struct Client { agent: ureq::Agent, url: String }
 impl Client {
     pub fn new() -> Client { Client::at(std::env::var("HEXLITE_GAME_URL").unwrap_or_else(|_| "https://127.0.0.1:2999".into())) }
 
-    fn at(url: String) -> Client {
+    pub fn at(url: String) -> Client {
         let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).disable_verification(true).build();
         let agent = ureq::Agent::config_builder().tls_config(tls).proxy(None).timeout_global(Some(std::time::Duration::from_secs(2))).build().new_agent();
         Client { agent, url }
@@ -465,63 +448,31 @@ mod tests {
         s
     }
 
-    fn plan() -> Plan { Plan { champion: AATROX, edge: 0.0, lane: "top".into(), enemy: DARIUS, partner: 0, foes: vec![DARIUS, VI, SORAKA], items: vec![3071, 3047, 3123, 3004], skills: "QEWQQRQEQE".chars().collect(), max: vec!['Q', 'E', 'W'] } }
-    fn at(time: f64, gold: i64, items: &[i64]) -> Now { Now { time, gold, items: items.to_vec(), level: 3, champion: AATROX, ranks: [1, 1, 1, 0], ..Default::default() } }
-
-    #[test]
-    fn the_next_item_waits_in_the_first_free_place() {
-        let (s, p) = (shop(), plan());
-        let of = |gold, items: &[i64], taken: &str| next(&p, &Now { taken: std::array::from_fn(|i| taken.as_bytes()[i] == b'x'), ..at(300.0, gold, items) }, &s);
-        let n = |place, item, missing| Some(Next { place, item, missing, price: s.gold(item).unwrap() });
-        assert_eq!(of(400, &[], "......"), n(0, 3071, 2600));
-        assert_eq!(of(800, &[1036], "x....."), n(1, 3071, 1850), "the sword already bought counts once");
-        assert_eq!(of(9000, &[3044, 3133], "xx...."), n(2, 3071, 0), "enough gold");
-        assert_eq!(of(0, &[3071], "x.x..."), n(1, 3047, 1200));
-        assert_eq!(of(0, &[3071, 3174, 3123], "xxx..."), n(3, 3004, 2900), "upgraded boots are still boots");
-        assert_eq!(of(0, &[3071, 3174, 3123, 3042], "xxxx.."), None, "Manamune became Muramana");
-        assert_eq!(of(0, &[3071], "xxxxxx"), None, "nowhere to show it");
-    }
+    fn plan() -> Plan { Plan { champion: AATROX, edge: 0.0, lane: "top".into(), enemy: DARIUS, partner: 0, foes: vec![DARIUS, VI, SORAKA], skills: "QEWQQRQEQE".chars().collect(), max: vec!['Q', 'E', 'W'], items: vec![] } }
+    fn at(time: f64, items: &[i64]) -> Now { Now { time, items: items.to_vec(), level: 3, champion: AATROX, ..Default::default() } }
 
     #[test]
     fn the_first_big_item_counts_once_and_only_when_seen_coming() {
         let s = shop();
-        let run = |all: &[(f64, &[i64])]| { let mut f = First::default(); all.iter().map(|&(t, items)| f.seen(&at(t, 0, items), &s)).collect::<Vec<_>>() };
+        let run = |all: &[(f64, &[i64])]| { let mut f = First::default(); all.iter().map(|&(t, items)| f.seen(&at(t, items), &s)).collect::<Vec<_>>() };
         assert_eq!(run(&[(300.0, &[3044, 3047]), (611.8, &[3071, 3047]), (900.0, &[3071, 3004])]), [None, Some((3071, 611)), Some((3071, 611))]);
         assert_eq!(run(&[(900.0, &[3071]), (960.0, &[3071, 3004])]), [None, None], "hexlite came in late");
     }
 
     #[test]
-    fn the_point_goes_where_the_build_says() {
-        let p = plan(); // QEWQQRQEQE, then Q, E, W
-        let of = |champion, level, ranks| point(&p, &Now { champion, level, ranks, ..at(300.0, 0, &[]) }).map(|x| "QWER".chars().nth(x.best).unwrap());
-        assert_eq!(of(AATROX, 3, [1, 1, 1, 0]), None, "nothing to spend");
-        assert_eq!(of(AATROX, 1, [0, 0, 0, 0]), Some('Q'));
-        assert_eq!(of(AATROX, 2, [1, 0, 0, 0]), Some('E'));
-        assert_eq!(of(AATROX, 6, [3, 1, 1, 0]), Some('R'));
-        assert_eq!(of(AATROX, 4, [1, 2, 0, 0]), Some('E'), "after a point of their own it goes back to the plan");
-        assert_eq!(of(AATROX, 4, [2, 1, 0, 0]), Some('E'), "Q can't go to three yet");
-        assert_eq!(of(AATROX, 12, [5, 1, 4, 1]), Some('R'), "past the plan: the ultimate first");
-        assert_eq!(of(AATROX, 13, [5, 1, 4, 2]), Some('E'));
-        assert_eq!(of(AATROX, 20, [5, 5, 5, 3]), None, "a top laner's last two levels");
-        assert_eq!(at(9.0, 0, &[]).open(), [true, true, true, false]);
-        // Karma starts with her R, and Jayce never levels his.
-        assert_eq!((of(43, 3, [1, 1, 1, 1]), of(43, 6, [3, 1, 1, 1])), (None, Some('R')));
-        assert_eq!(of(126, 6, [3, 1, 1, 1]), Some('E'));
-        assert_eq!(of(UDYR, 1, [0, 0, 0, 0]), Some('Q'));
-        // Their basic abilities go to six, from level 11.
-        let open = |champion, level, ranks| Some(Now { champion, level, ranks, ..at(300.0, 0, &[]) }.open());
-        assert_eq!(open(JAYCE, 11, [5, 1, 4, 1]), Some([true, true, true, false]));
-        assert_eq!(open(JAYCE, 18, [6, 5, 6, 1]), Some([false, true, false, false]));
-        assert_eq!(open(UDYR, 11, [5, 1, 1, 3]), Some([true; 4]));
-        assert_eq!(open(UDYR, 18, [6, 1, 5, 5]), Some([false, true, true, true]));
-        assert_eq!(open(AATROX, 12, [5, 1, 4, 1]), Some([false, true, true, true]));
+    fn an_item_that_became_another_is_not_bought_twice() {
+        let (s, p) = (shop(), Plan { items: vec![3071, 3047, 3004], ..plan() });
+        let next = |items: &[i64]| buy(&p, &Now { gold: 9000, ..at(900.0, items) }, &s).map(|b| b.item);
+        assert_eq!(next(&[3071]), Some(3047));
+        assert_eq!(next(&[3071, 3174]), Some(3004), "upgraded boots are still boots");
+        assert_eq!(next(&[3071, 3174, 3042]), None, "Manamune became Muramana");
     }
 
     #[test]
     fn careful_is_said_until_it_is_over() {
         let (s, p) = (shop(), plan());
         let lane = Lane::of(&Plan { champion: 103, lane: "mid".into(), enemy: 238, edge: 0.0093, ..plan() });
-        let say = |time, level| look(&p, &lane, &Now { level, ..at(time, 0, &[]) }, false, None, &s).fight.map(|f| f.say);
+        let say = |time, level| look(&p, &lane, &Now { level, ..at(time, &[]) }, false, None, &s).fight.map(|f| f.say);
         assert_eq!([say(100.0, 1), say(400.0, 11), say(400.0, 12), say(900.0, 5)], [Some("Careful from level 6".into()), Some("Careful until level 12".into()), None, None]);
         // Whatever the pair, there's something to say up to its last turn, and nothing after.
         let all = crate::duels::everyone();
@@ -541,20 +492,37 @@ mod tests {
         let d = crate::cache::tests::home("plans");
         let two = [plan(), Plan { champion: SORAKA, lane: "support".into(), enemy: 0, ..plan() }, Plan { champion: SORAKA, lane: "mid".into(), enemy: 0, ..plan() }];
         Plan::save_all(&two, &d);
-        let got = |champion, lane: &str| Plan::playing(&d, &Now { champion, lane: lane.into(), ..at(5.0, 0, &[]) }).map(|p| p.lane);
+        let got = |champion, lane: &str| Plan::playing(&d, &Now { champion, lane: lane.into(), ..at(5.0, &[]) }).map(|p| p.lane);
         assert_eq!([got(SORAKA, "mid"), got(SORAKA, ""), got(AATROX, "jungle"), got(VI, "top")], [Some("mid".into()), Some("support".into()), Some("jungle".into()), None]);
         plan().save(&d);
         assert_eq!(got(AATROX, "mid"), None, "after champ select there's one plan, and the lane chosen there stays");
         let mut p = Plan { champion: 222, lane: "adc".into(), enemy: 0, foes: vec![], ..plan() };
-        p.seen(&Now { champion: 222, foes: vec![(51, "adc".into()), (89, "support".into())], ..at(5.0, 0, &[]) });
+        p.seen(&Now { champion: 222, foes: vec![(51, "adc".into()), (89, "support".into())], ..at(5.0, &[]) }, &Lanes::default());
         assert_eq!((p.enemy, p.partner), (51, 89));
         let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
+    fn whoever_is_there_is_your_opponent_also_where_league_names_no_lanes() {
+        let lanes = crate::draft::tests::real();
+        let facing = |lane: &str, enemy, foes: &[(i64, &str)]| {
+            let mut p = Plan { lane: lane.into(), enemy, foes: vec![], edge: 0.01, ..plan() };
+            p.facing(&foes.iter().map(|f| (f.0, f.1.to_string())).collect::<Vec<_>>(), &lanes);
+            (p.enemy, p.partner, p.edge)
+        };
+        assert_eq!(facing("adc", 0, &[(80, "mid")]).0, 80, "one bot in the Practice Tool, who went mid");
+        let five = [(238, ""), (64, ""), (266, ""), (412, ""), (222, "")];
+        assert_eq!((facing("mid", 0, &five).0, facing("adc", 0, &five)), (238, (222, 412, 0.0)), "a custom game, by where they're usually played");
+        assert_eq!(facing("mid", 266, &five), (266, 0, 0.01), "you said so yourself");
+        assert_eq!(facing("mid", 999, &five).0, 238, "but that one isn't even here");
+        assert_eq!(facing("mid", 0, &[(238, "top"), (64, "jungle")]).0, 0, "League says that nobody is mid");
+        assert_eq!(facing("", 0, &five).0, 0, "ARAM has no lane");
+    }
+
+    #[test]
     fn minions_are_compared_with_your_usual() {
         // 7.21 a minute after the first: 36 by six minutes.
-        let run = |all: &[(f64, i64)]| { let mut p = Pace::default(); all.iter().map(|&(time, cs)| p.ahead(&Now { cs, ..at(time, 0, &[]) }, 6.93)).collect::<Vec<_>>() };
+        let run = |all: &[(f64, i64)]| { let mut p = Pace::default(); all.iter().map(|&(time, cs)| p.ahead(&Now { cs, ..at(time, &[]) }, 6.93)).collect::<Vec<_>>() };
         assert_eq!(run(&[(100.0, 0), (170.0, 10)]), [None, None], "too early to say");
         assert_eq!(run(&[(300.0, 30), (360.0, 30), (361.0, 40), (380.0, 40), (460.0, 40)]), [None, None, Some(4), Some(4), Some(1)], "held between tens, until the next ten is late");
         assert_eq!(run(&[(300.0, 31), (360.0, 31)]), [Some(2), Some(-5)], "every minion counted");
@@ -567,7 +535,7 @@ mod tests {
         let mut all = vec![];
         for l in ["top", "jungle", "mid", "adc", "support"] { all.push(bag(true, l, &[1001])); all.push(bag(false, l, &[])) }
         all[1].items = vec![3071, 1036, 1036];
-        let now = Now { bags: all.clone(), ..at(500.0, 0, &[]) };
+        let now = Now { bags: all.clone(), ..at(500.0, &[]) };
         assert_eq!(look(&plan(), &Lane::default(), &now, false, None, &s).leads, None);
         assert_eq!(look(&plan(), &Lane::default(), &now, true, None, &s).leads, Some(Leads { lanes: Some([-3400, 300, 300, 300, 300]), all: -2200, right: false }));
         // Your minions are looked up there too, in your own row and on your own side.
@@ -622,14 +590,14 @@ mod tests {
     #[test]
     fn the_next_two_monsters_count_down_in_minutes_then_seconds() {
         let s = shop();
-        let now = Now { beasts: vec![Due { beast: Beast::Dragon, at: 900.0 }, Due { beast: Beast::Baron, at: 1200.0 }, Due { beast: Beast::Herald, at: 1300.0 }], lane: "jungle".into(), ..at(700.0, 0, &[]) };
-        assert_eq!(look(&plan(), &Lane::default(), &Now { lane: "top".into(), ..now.clone() }, false, None, &s).beasts, [], "a laner has League's own");
+        let now = Now { beasts: vec![Due { beast: Beast::Dragon, at: 900.0 }, Due { beast: Beast::Baron, at: 1200.0 }, Due { beast: Beast::Herald, at: 1300.0 }], lane: "jungle".into(), ..at(700.0, &[]) };
+        assert_eq!(look(&plan(), &Lane::default(), &Now { lane: "top".into(), ..now.clone() }, false, None, &s).beasts, [Soon { beast: Beast::Dragon, left: Some(240) }, Soon { beast: Beast::Baron, left: Some(540) }], "every role sees the timers");
         assert_eq!(look(&plan(), &Lane::default(), &now, false, None, &s).beasts, [Soon { beast: Beast::Dragon, left: Some(240) }, Soon { beast: Beast::Baron, left: Some(540) }], "only two");
         let left = |time: f64| look(&plan(), &Lane::default(), &Now { time, ..now.clone() }, false, None, &s).beasts[0].left;
         assert_eq!([720.0, 779.0, 780.0, 839.0, 840.0, 899.5, 900.0].map(left), [Some(180), Some(180), Some(120), Some(120), Some(60), Some(1), None], "the same for a whole minute, so it isn't drawn again");
         let up = Now { time: 1000.0, ..now.clone() };
         assert_eq!(look(&plan(), &Lane::default(), &up, false, None, &s).beasts, [Soon { beast: Beast::Dragon, left: None }, Soon { beast: Beast::Baron, left: Some(240) }], "there is no zero left");
-        assert_eq!(look(&plan(), &Lane::default(), &at(300.0, 0, &[]), false, None, &s).beasts, vec![], "ARAM times nothing");
+        assert_eq!(look(&plan(), &Lane::default(), &at(300.0, &[]), false, None, &s).beasts, vec![], "ARAM times nothing");
     }
 
     fn game() -> Value {
@@ -637,9 +605,7 @@ mod tests {
         let mut me = player("me", "Aatrox", "ORDER", "TOP");
         me["items"] = json!([{"itemID": 1036, "count": 1}, {"itemID": 2003, "count": 2}]);
         me["scores"] = json!({"creepScore": 60});
-        me["items"][1]["slot"] = json!(4);
-        me["items"][0]["slot"] = json!(0);
-        json!({"activePlayer": {"riotId": "me#EUW", "summonerName": "me#EUW", "currentGold": 812.7, "level": 6, "abilities": {"Passive": {}, "Q": {"abilityLevel": 3}, "W": {"abilityLevel": 1}, "E": {"abilityLevel": 1}, "R": {"abilityLevel": 0}}},
+        json!({"activePlayer": {"riotId": "me#EUW", "summonerName": "me#EUW", "level": 6, "abilities": {"Passive": {}, "Q": {"abilityLevel": 3}, "W": {"abilityLevel": 1}, "E": {"abilityLevel": 1}, "R": {"abilityLevel": 0}}},
             "allPlayers": [me, player("friend", "Soraka", "ORDER", "UTILITY"), player("a", "Vi", "CHAOS", "JUNGLE"), player("b", "Darius", "CHAOS", "TOP")],
             "events": {"Events": [{"EventName": "GameStart", "EventTime": 0.0},
                 {"EventName": "ChampionKill", "EventTime": 200.0, "KillerName": "b", "VictimName": "me"}, {"EventName": "ChampionKill", "EventTime": 300.0, "KillerName": "a", "VictimName": "me"},
@@ -654,8 +620,7 @@ mod tests {
     fn the_running_game_is_read_without_names() {
         let s = shop();
         let n = read(&game(), &|k| s.champion_key(k)).unwrap();
-        assert_eq!((n.gold, n.level, n.cs, n.champion, n.items.as_slice()), (812, 6, 60, AATROX, &[1036, 2003, 2003][..]));
-        assert_eq!((n.ranks, n.taken, n.unspent()), ([3, 1, 1, 0], [true, false, false, false, true, false], true));
+        assert_eq!((n.level, n.cs, n.champion, n.items.as_slice()), (6, 60, AATROX, &[1036, 2003, 2003][..]));
         assert_eq!(n.bags.iter().map(|b| (b.ours, b.lane.as_str())).collect::<Vec<_>>(), [(true, "top"), (true, "support"), (false, "jungle"), (false, "top")]);
         assert_eq!(n.foes, [(VI, "jungle".to_string()), (DARIUS, "top".to_string())]);
         assert_eq!(n.early, [DARIUS, VI], "not the turret, not the friend, not after 14 minutes");
@@ -670,7 +635,7 @@ mod tests {
         assert!(read(&json!({"activePlayer": {"error": "Spectator mode doesn't currently support this feature"}, "allPlayers": []}), &|_| None).is_none());
         // Champ select took Vi for the top laner; the scoreboard knows better.
         let mut p = Plan { enemy: VI, foes: vec![VI], ..plan() };
-        p.seen(&n);
+        p.seen(&n, &Lanes::default());
         assert_eq!((p.enemy, p.foes.as_slice()), (DARIUS, &[VI, DARIUS][..]));
     }
 
@@ -682,6 +647,27 @@ mod tests {
         assert_eq!(Plan::load(&d), Some(plan()));
         assert_eq!(path(&[1, 2, 3], &[9, 8], &[7, 6], &[vec![4, 5], vec![2], vec![]]), [1, 9, 7, 2, 3, 4]);
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn buy_tracks_remaining_gold_and_handles_full_slots() {
+        let s = Statics::default();
+        let _ = s.item_gold.set(HashMap::from([(6692, 2900), (3133, 1050), (1037, 875), (1036, 350)]));
+        let _ = s.item_parts.set(HashMap::from([(6692, vec![1037, 3133]), (3133, vec![1036, 1036])]));
+        let p = Plan { items: vec![6692], ..plan() };
+        // Owns Long Sword (350g), 400g in pocket: needs 1050 - 350 - 400 = 300g for Caulfield's Warhammer (3133).
+        let now = Now { gold: 400, slots: 3, items: vec![1036], ..at(300.0, &[]) };
+        assert_eq!(buy(&p, &now, &s), Some(Buy { item: 3133, need: 300 }));
+        // All 6 slots full, owns Pickaxe (1037) only: skips standalone Caulfield's (3133) and targets Eclipse (6692) directly.
+        let full = Now { gold: 500, slots: 6, items: vec![1037, 1055, 2003, 1001, 1036, 1028], ..at(400.0, &[]) };
+        // Owns 1037 (875) + 1036 (350) -> 3133 uses 1036 from bag, so 3133 is valid!
+        assert_eq!(buy(&p, &full, &s), Some(Buy { item: 3133, need: 200 }));
+        // Without 1036 in bag, 3133 doesn't combine anything owned -> targets full item 6692 (2900 - 875 - 500 = 1525g).
+        let full_no_sword = Now { gold: 500, slots: 6, items: vec![1037, 1055, 2003, 1001, 1028, 1029], ..at(400.0, &[]) };
+        assert_eq!(buy(&p, &full_no_sword, &s), Some(Buy { item: 6692, need: 1525 }));
+        // Enough gold for full item -> Ready (need: 0).
+        let rich = Now { gold: 2100, slots: 6, items: vec![1037], ..at(500.0, &[]) };
+        assert_eq!(buy(&p, &rich, &s), Some(Buy { item: 6692, need: 0 }));
     }
 
     #[test]

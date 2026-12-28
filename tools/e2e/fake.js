@@ -5,6 +5,7 @@ let phase='None',socks=[],log=[],nextId=100;
 let pages=[{id:1,name:'My own page',isDeletable:true}],sets={accountId:7,timestamp:0,itemSets:[{title:'My own set',uid:'x'}]};
 let champ=0,done=false,pos='top',spells=[4,14],mode='CLASSIC',owned=3,norunes=false,foes=[],mates=[],banning=false,gameId=500;
 // A Swiftplay lobby: two champions, their runes as text inside the text.
+const DEALT={145:'Kaisa',222:'Jinx',412:'Thresh'};
 let two=null;const slot=(championId,positionPreference)=>({championId,skinId:championId*1000,positionPreference,perks:JSON.stringify({perkIds:[8112],perkStyle:8100,perkSubStyle:8300}),spell1:4,spell2:14});
 const lobby=()=>two?{gameConfig:{queueId:480,gameMode:'SWIFTPLAY'},localMember:{playerSlots:two}}:{gameConfig:{queueId:420,gameMode:'CLASSIC'},localMember:{playerSlots:[]}};
 // A whole game of ten for game.js: it loads until `start`.
@@ -44,14 +45,17 @@ const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSyn
         events:{Events:[{EventName:'GameStart',EventTime:0},{EventName:'DragonKill',EventTime:300,KillerName:'LeeSin',DragonType:'Hextech'}]},
         gameData:{gameTime:492+(Date.now()-began)/1000,gameMode:'CLASSIC',mapNumber:11}}):J({message:'loading'},404);
       const P=(name,c,team,position)=>({riotId:name+'#1',riotIdGameName:name,summonerName:name+'#1',rawChampionName:'game_character_displayname_'+c,team,position,isDead:false,items:[{itemID:1055,count:1,slot:0}],scores:{creepScore:30}});
-      return J({activePlayer:{riotId:'Me#1',summonerName:'Me#1',currentGold:500,level:3,abilities:{Q:{abilityLevel:1},W:{abilityLevel:0},E:{abilityLevel:1},R:{abilityLevel:0}}},allPlayers:[P('Me','Aatrox','ORDER','TOP'),P('Someone','Darius','CHAOS','TOP')],
-        events:{Events:[{EventName:'ChampionKill',EventTime:200,KillerName:'Someone',VictimName:'Me'}]},gameData:{gameTime:300}})}
+      return J({activePlayer:{riotId:'Me#1',summonerName:'Me#1',currentGold:500,level:3,abilities:{Q:{abilityLevel:1},W:{abilityLevel:0},E:{abilityLevel:1},R:{abilityLevel:0}}},// In Swiftplay it's whoever was dealt, as the client says too.
+        allPlayers:mode=='SWIFTPLAY'?[P('Me',DEALT[champ],'ORDER','BOTTOM'),...foes.map((c,i)=>P('Someone '+i,DEALT[c],'CHAOS',LANES[4-i]))]:[P('Me','Aatrox','ORDER','TOP'),P('Someone','Darius','CHAOS','TOP')],
+        events:{Events:[{EventName:'ChampionKill',EventTime:200,KillerName:mode=='SWIFTPLAY'?'Someone 0':'Someone',VictimName:'Me'}]},gameData:{gameTime:300,gameMode:mode=='SWIFTPLAY'?mode:'CLASSIC',mapNumber:11}})}
     if(q.headers.authorization!==AUTH)return J({message:'no auth'},403);
     log.push(q.method+' '+u.pathname);const body=b?JSON.parse(b):null,p=u.pathname;
     if(p=='/lol-gameflow/v1/gameflow-phase')return J(phase);
     if(p=='/lol-gameflow/v1/session')return J({gameData:{queue:{gameMode:mode,mapId:mode=='ARAM'?12:11},...(phase=='InProgress'&&ten?{teamOne:TEN.slice(0,5).map(([,c],i)=>({championId:c,puuid:'p-a'+i})),teamTwo:TEN.slice(5).map(([,c],i)=>({championId:c,puuid:'p-b'+i}))}:phase=='InProgress'?{teamOne:[{championId:champ,puuid:'p-me',summonerName:'Me',selectedPosition:two?'BOTTOM':undefined}],teamTwo:foes.map((c,i)=>({championId:c,puuid:'p-foe'+i,summonerName:'Someone',selectedPosition:two?LANES[4-i]:undefined}))}:{})}});
     if(p.startsWith('/lol-ranked/v1/ranked-stats/'))return J({queueMap:{RANKED_SOLO_5x5:{tier:'EMERALD',division:'IV',wins:180,losses:131}}});
-    if(p.startsWith('/lol-match-history/v1/products/lol/'))return J({games:{games:Array.from({length:20},(_,i)=>({gameMode:'CLASSIC',gameDuration:1800,participants:[{championId:122,stats:{win:i%2==0,totalMinionsKilled:200,neutralMinionsKilled:4}}]}))}});
+    // Two of them have what hexlite keeps, from before it was there.
+    if(p.startsWith('/lol-match-history/v1/games/'))return J({participants:[86,254,127,222,412,516,64,157,51,267].map((c,i)=>({championId:c,teamId:i<5?100:200,spell1Id:4,spell2Id:i%5==1?11:14})),participantIdentities:[{player:{gameName:'Someone',puuid:'p-foe9'}}]});
+    if(p.startsWith('/lol-match-history/v1/products/lol/'))return J({games:{games:Array.from({length:20},(_,i)=>({...(i<2?{gameId:300-i,gameCreation:Date.now()-(i+1)*864e5,queueId:420,gameType:'MATCHED_GAME',gameVersion:'16.24.1'}:{}),gameMode:'CLASSIC',gameDuration:1800,participants:[{championId:i<2?86:122,teamId:100,stats:{win:i%2==0,totalMinionsKilled:200,neutralMinionsKilled:4}}]}))}});
     if(p=='/lol-champ-select/v1/session')return phase=='ChampSelect'?J(session()):J({message:'No active delegate'},404);
     if(p=='/lol-summoner/v1/current-summoner')return J({summonerId:42,puuid:'p-me',gameName:'Tester',profileIconId:29,summonerLevel:87});
     if(p=='/lol-lobby/v2/lobby')return phase=='Lobby'?J(lobby()):J({message:'LOBBY_NOT_FOUND'},404);

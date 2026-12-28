@@ -59,6 +59,8 @@ struct Inner {
     settings: Settings,
     lcu: Option<Lcu>,
     map: i64,
+    /// The Practice Tool or a custom game, which says nothing about what somebody plays.
+    practice: bool,
     /// The lane picked in the window, over the assigned one.
     chosen: Option<String>,
     /// Counts builds asked for; an answer to an older question is dropped.
@@ -112,6 +114,9 @@ struct Inner {
     demo: bool,
     /// Which moment of a made-up draft this is, counted up.
     turn: u64,
+    /// Somebody is finding out who's in this game, and somebody waits for its window to close.
+    meeting: bool,
+    holding: bool,
 }
 
 impl Inner {
@@ -131,13 +136,17 @@ pub struct Engine {
     home: PathBuf,
     /// Whether to look into the lane opponent at all.
     matchups: bool,
+    /// What the running game says about itself, and whether its window is open.
+    game: live::Client,
+    there: fn() -> bool,
     tell: Box<dyn Fn(View) + Send + Sync>,
 }
 
 impl Engine {
-    pub fn start(settings: Settings, matchups: bool, tell: impl Fn(View) + Send + Sync + 'static) -> Arc<Engine> {
+    /// `window`: somebody looks at it, also before League is open.
+    pub fn start(settings: Settings, window: bool, tell: impl Fn(View) + Send + Sync + 'static) -> Arc<Engine> {
         let web = statics::web();
-        let e = Arc::new(Engine::new(settings, OpGg::new(web.clone()), web, statics::dir(), matchups, Box::new(tell)));
+        let e = Arc::new(Engine::new(settings, OpGg::new(web.clone()), web, statics::dir(), true, Box::new(tell)));
         // Names and icons are ready before champ select, also on the first run and a new patch.
         let me = e.clone();
         std::thread::spawn(move || {
@@ -149,6 +158,11 @@ impl Engine {
             };
             s.load_items(&me.web);
             me.change(|_| {});
+            // With League open they come with your champions' builds. Before that the first screen lists them by lane too.
+            while window && me.lock().view.phase == Phase::NoClient && me.known_lanes().is_none_or(|l| !l.1) {
+                if me.ask_lanes(&s, Instant::now() + me.opgg.limit).is_ok() { return me.list_ready() }
+                std::thread::sleep(STATICS_RETRY);
+            }
         });
         let me = e.clone();
         std::thread::spawn(move || me.watch());
@@ -156,9 +170,9 @@ impl Engine {
     }
 
     fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, matchups: bool, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
-        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, chosen: None, asked: 0, undone: Undone::default(), spelled: String::new(), working: false, studying: false, last_ask: None, old: None, next_check: None, next_ready: Some(Instant::now()),
-            board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, skin: 0, arts: HashMap::new(), enemies: vec![], chosen_enemy: None, lanes: None, versus: None, partner: None, chances: vec![], slots: vec![], flow: String::new(), curious: false, again: None, never: HashSet::new(), retrying: false, demo: false, turn: 0 };
-        Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, matchups, tell }
+        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, practice: false, chosen: None, asked: 0, undone: Undone::default(), spelled: String::new(), working: false, studying: false, last_ask: None, old: None, next_check: None, next_ready: Some(Instant::now()),
+            board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, skin: 0, arts: HashMap::new(), enemies: vec![], chosen_enemy: None, lanes: None, versus: None, partner: None, chances: vec![], slots: vec![], flow: String::new(), curious: false, again: None, never: HashSet::new(), retrying: false, demo: false, turn: 0, meeting: false, holding: false };
+        Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, matchups, game: live::Client::new(), there: crate::panel::running, tell }
     }
 
     pub fn web(&self) -> &ureq::Agent { &self.web }
@@ -175,16 +189,16 @@ impl Engine {
         loop {
             // One small file read every few seconds, and only while the client isn't running.
             if let Some(lcu) = Lcu::find(&dir) && let Ok(mut events) = lcu.listen() {
-                // Opened during a game: say so at once. Going through Idle looks like a game starting, which closes the window.
+                // Opened during a game: say so at once.
                 let flow = lcu.get("/lol-gameflow/v1/gameflow-phase");
-                let first = match &flow { Ok(Value::String(p)) if in_game(p) => Phase::Game, _ => Phase::Idle };
-                self.change(|i| { i.lcu = Some(lcu.clone()); i.view.phase = first });
+                let first = match &flow { Ok(Value::String(p)) if in_game(p) => Phase::Game, Ok(Value::String(p)) if p == "None" && self.playing() => Phase::Game, _ => Phase::Idle };
+                self.change(|i| { i.lcu = Some(lcu.clone()); i.view.phase = first; if first == Phase::Idle && i.view.look == Look::Game { i.view = i.view.afresh() } });
                 let rank = lcu.rank();
                 self.lock().tier = rank.as_ref().map(|r| r.tier);
                 // Not in champ select: there the build comes first, and nothing shows this.
                 if first == Phase::Idle && !matches!(&flow, Ok(Value::String(p)) if p == "ChampSelect") { self.know(|m| m.meet(&lcu, rank)) }
                 self.list_ready();
-                if first == Phase::Game { self.resume() }
+                if first == Phase::Game && self.lock().view.look != Look::Game { self.resume(true) }
                 if let Ok(Value::String(p)) = flow { self.phase(&lcu, &p) }
                 if let Ok(l) = lcu.get("/lol-lobby/v2/lobby") { self.lobby(&l) }
                 self.get_ready(Duration::from_secs(5));
@@ -196,43 +210,84 @@ impl Engine {
                         _ => {}
                     }
                 }
-                self.change(|i| { (i.lcu, i.slots) = (None, vec![]); i.asked += 1; i.view = View { phase: Phase::NoClient, two: vec![], timers: None, ..i.view.afresh() } });
+                if self.playing() { self.change(|i| i.lcu = None) } else { self.gone() }
             }
+            self.without_client();
             self.check_patch();
             std::thread::sleep(Duration::from_secs(4));
         }
     }
 
+    /// A game was going on, and its window is still open: it goes on whatever the client says or doesn't.
+    fn playing(&self) -> bool { self.lock().view.phase == Phase::Game && (self.there)() }
+
+    /// League is closed, and no game of it is left either.
+    fn gone(&self) { self.change(|i| { (i.lcu, i.slots) = (None, vec![]); i.asked += 1; i.view = View { phase: Phase::NoClient, two: vec![], timers: None, ..i.view.afresh() } }) }
+
+    /// League's client can close, or crash, while its game goes on. Looked at every few seconds, and only while it isn't there.
+    fn without_client(self: &Arc<Self>) {
+        let phase = self.lock().view.phase;
+        if phase == Phase::Game && !(self.there)() { self.gone() }
+        // Only a game that was planned for: it can also be a replay.
+        if phase == Phase::NoClient && self.plan().is_some() && (self.there)() { self.change(|i| i.view.phase = Phase::Game); self.resume(true) }
+    }
+
+    /// A client started again during a game says "None" until it finds that game. If it never does, the game's window tells when it's over.
+    fn hold(self: &Arc<Self>, lcu: &Lcu) {
+        { let mut i = self.lock(); if i.holding { return } i.holding = true }
+        let (me, lcu) = (self.clone(), lcu.clone());
+        std::thread::spawn(move || {
+            let held = || { let i = me.lock(); i.flow == "None" && i.view.phase == Phase::Game && i.lcu.is_some() };
+            while held() && (me.there)() { std::thread::sleep(RETRY) }
+            me.lock().holding = false;
+            if held() { me.phase(&lcu, "None") }
+        });
+    }
+
     fn phase(self: &Arc<Self>, lcu: &Lcu, phase: &str) {
         self.lock().flow = phase.into();
-        if phase == "None" { self.lobby(&Value::Null) }
+        if phase == "None" {
+            if self.playing() { return self.hold(lcu) }
+            self.lobby(&Value::Null)
+        }
         let two = !self.lock().slots.is_empty();
         // Swiftplay goes through champ select in a second, with nothing in it to choose.
         let next = match phase { "ChampSelect" if !two => Phase::Select, p if in_game(p) => Phase::Game, _ => Phase::Idle };
         // Before anyone hears that a game starts: the marks over it need the plan.
-        if two && next == Phase::Game && self.lock().view.phase != Phase::Game { self.plan_two(); let (me, lcu) = (self.clone(), lcu.clone()); std::thread::spawn(move || me.dealt(&lcu)); }
+        if two && next == Phase::Game && self.lock().view.phase != Phase::Game { self.plan_two() }
         if phase == "EndOfGame" { let (me, lcu) = (self.clone(), lcu.clone()); std::thread::spawn(move || me.result(&lcu)); }
         // Between games the client moves from lobby to queue and back; each is a chance to get ready.
         if self.lock().view.phase == next { return if next == Phase::Idle { self.get_ready(Duration::from_secs(5)) } }
         // Only straight from champ select: after a dodge, or for TFT, the last pick isn't what's being played.
         if next == Phase::Game && self.lock().view.phase == Phase::Select { self.remember() }
         if next != Phase::Select {
-            // Whatever was still being asked for is no use now, least of all in a game.
+            let mut played = false;
+            // Whatever was still being asked for is no use now.
             self.change(|i| { i.asked += 1; i.view.loading = false; i.curious = false;
                 // The build of the draft that just ended stays up for its game, and goes when that ends.
-                let played = next == Phase::Game && (i.view.phase == Phase::Select || i.view.look == Look::Lobby) && i.view.pick.champion > 0;
+                played = next == Phase::Game && (i.view.phase == Phase::Select || i.view.look == Look::Lobby) && i.view.pick.champion > 0;
                 // The game the two champions were for is over.
                 if i.view.phase == Phase::Game { i.slots.clear(); i.view.two.clear() }
                 i.view.phase = next;
+                // What didn't go in can't any more.
+                if played && matches!(&i.view.note, Some((false, n)) if n.contains("Couldn't import")) { i.view.note = None }
                 if played { i.view.look = Look::Game } else if i.view.look == Look::Game { i.view = i.view.afresh() }
             });
             if next == Phase::Idle { self.check_patch(); self.get_ready(Duration::from_secs(5)) }
+            else if two { let (me, lcu) = (self.clone(), lcu.clone()); std::thread::spawn(move || me.dealt(&lcu)); }
+            else if played {
+                // Picked in the last second: its build hadn't come yet.
+                if self.lock().view.build.is_none() { self.fetch() }
+                self.face(true);
+                self.meet()
+            } else { self.resume(false) }
             return
         }
         let flow = lcu.get("/lol-gameflow/v1/session").unwrap_or_default();
         let queue = &flow["gameData"]["queue"];
         self.change(|i| {
             i.map = queue["mapId"].as_i64().unwrap_or(11);
+            i.practice = queue["gameMode"] == "PRACTICETOOL" || flow["gameData"]["isCustomGame"] == true;
             i.chosen = None;
             i.spelled.clear();
             i.enemies.clear();
@@ -271,6 +326,15 @@ impl Engine {
     fn leave_note(&self, v: &View, enemy: i64) {
         let playing = json!({"champion": v.pick.champion, "lane": v.position, "enemy": enemy, "keystone": v.shown().and_then(|b| b.primary.first().copied()).unwrap_or(0)});
         let _ = cache::write(&self.home.join("playing.json"), &playing.to_string());
+    }
+
+    /// The same once it's known whom this game is against. What the marks saw of it so far stays.
+    fn note_enemy(&self, v: &View, enemy: i64) {
+        let file = self.home.join("playing.json");
+        match std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|n| n["champion"] == v.pick.champion) {
+            Some(mut n) => { (n["enemy"], n["lane"]) = (enemy.into(), v.position.as_str().into()); let _ = cache::write(&file, &n.to_string()); }
+            None => self.leave_note(v, enemy),
+        }
     }
 
     fn session(self: &Arc<Self>, s: &Value) {
@@ -324,8 +388,8 @@ impl Engine {
 
     /// A game starts: note the champion and lane. ARAM deals champions out, so it says nothing about the player.
     fn remember(&self) {
-        let (p, lane, mode) = { let i = self.lock(); (i.view.pick.clone(), i.lane(), i.view.mode.clone()) };
-        if p.locked && p.champion > 0 && mode == "ranked" { pool::add(&self.home, p.champion, &lane, cache::now()) }
+        let (p, lane, real) = { let i = self.lock(); (i.view.pick.clone(), i.lane(), i.view.mode == "ranked" && !i.practice) };
+        if p.locked && p.champion > 0 && real { pool::add(&self.home, p.champion, &lane, cache::now()) }
         if p.locked && p.skin > 0 { self.know(|m| m.wear(p.skin)) }
         let (view, enemy) = { let i = self.lock(); (i.view.clone(), i.versus.as_ref().map_or(0, |v| v.enemy)) };
         self.leave_note(&view, enemy);
@@ -417,7 +481,7 @@ impl Engine {
 /// What the in-game panel needs to know, decided now and not looked up again during the game.
 fn plan_of(view: &View) -> Plan {
     let (a, b) = (&view.advice, view.shown().unwrap_or_default());
-    let called_for: Vec<i64> = a.good.iter().filter(|g| g.reason.is_some()).map(|g| g.item).collect();
+    let extra: Vec<i64> = a.versus.as_ref().filter(|_| !a.good.is_empty()).map(|_| a.good.iter().map(|g| g.item).collect()).unwrap_or_default();
     Plan {
         champion: view.pick.champion,
         lane: if view.mode == "ranked" { view.position.clone() } else { String::new() },
@@ -425,9 +489,9 @@ fn plan_of(view: &View) -> Plan {
         partner: a.partner.unwrap_or(0),
         edge: a.versus.as_ref().and_then(|v| v.matchup).map_or(0.0, |m| m.edge()),
         foes: a.enemies.clone(),
-        items: live::path(&b.core, &b.boots, &called_for, &b.late),
         skills: b.skills.iter().filter_map(|s| s.chars().next()).collect(),
         max: b.max_order().chars().filter(|c| "QWE".contains(*c)).collect(),
+        items: live::path(&b.core, &b.boots, &extra, &b.late),
     }
 }
 

@@ -19,7 +19,7 @@ module.exports=(data,keep)=>{
   // A throwaway certificate for 127.0.0.1, made on first use.
   if(!fs.existsSync('key.pem'))execSync('openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=127.0.0.1" -keyout key.pem -out cert.pem',{stdio:'ignore',env:{...process.env,MSYS_NO_PATHCONV:'1',PATH:process.env.PATH+';C:\\Program Files\\Git\\usr\\bin;C:\\Program Files\\Git\\mingw64\\bin'}});
   // OP.GG is in a process of its own: `ps` holds this one up.
-  fs.rmSync('opgg-port.txt',{force:true});const opgg=spawn('node',['opgg.js'],{stdio:'inherit'}),opggUrl=()=>'http://127.0.0.1:'+fs.readFileSync('opgg-port.txt','utf8').trim();
+  for(const f of ['port.txt','opgg-port.txt'])fs.rmSync(f,{force:true});const opgg=spawn('node',['opgg.js'],{stdio:'inherit'}),opggUrl=()=>'http://127.0.0.1:'+fs.readFileSync('opgg-port.txt','utf8').trim();
   // Without a seed, as on GitHub: Riot's names first, else the app downloads them in the middle of the first checks.
   const names=async()=>{const cdn='https://ddragon.leagueoflegends.com',get=async p=>(await fetch(cdn+p,{signal:AbortSignal.timeout(20000)})).text(),v=JSON.parse(await get('/api/versions.json'))[0],dir=data+'/hexlite/';fs.mkdirSync(dir+v,{recursive:true});
     await Promise.all(['champion.json','summoner.json','runesReforged.json'].map(async f=>{const b=await get(`/cdn/${v}/data/en_US/${f}`);JSON.parse(b);fs.writeFileSync(dir+v+'/'+f,b)}));fs.writeFileSync(dir+'patch.txt',v)};
@@ -32,7 +32,7 @@ module.exports=(data,keep)=>{
     check(n,ok,x){console.log(ok?'PASS':'FAIL',n,ok?'':JSON.stringify(x));if(!ok)t.bad++},
     async until(f,ms=15000){const from=Date.now();let s;while(Date.now()-from<ms){s=await step('state');if(f(s))return s;await sleep(200)}return s},
     start:(args=['--tray'],more={})=>spawn(exe,args,{env:{...env,...more},detached:true,stdio:'ignore'}).unref(),
-    async run(f){try{await sleep(800);env.HEXLITE_GAME_URL='https://127.0.0.1:'+fs.readFileSync('port.txt','utf8').trim();env.HEXLITE_OPGG_URL=opggUrl();
+    async run(f){try{const up=f=>{try{return+fs.readFileSync(f,'utf8')>0}catch{return false}};for(let i=0;i<200&&!(up('port.txt')&&up('opgg-port.txt'));i++)await sleep(100);env.HEXLITE_GAME_URL='https://127.0.0.1:'+fs.readFileSync('port.txt','utf8').trim();env.HEXLITE_OPGG_URL=opggUrl();
       if(!fs.existsSync(data+'/hexlite/patch.txt'))await names();await f();
       const{unknown}=await t.opgg();t.check('OP.GG is asked the way the saved answers were (else run it once with RECORD=1)',!unknown.length,unknown)}catch(e){console.error('FAIL',e);t.bad++}
       stop();fake.kill();opgg.kill();if(other&&fs.existsSync(drawn))fs.copyFileSync(drawn,sized);if(!t.bad&&!keep)save();console.log(t.bad?t.bad+' FAILED':'ALL PASS');process.exit(t.bad?1:0)},

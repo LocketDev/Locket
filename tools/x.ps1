@@ -75,7 +75,7 @@ $cmd = switch ($Task) {
 if ($Arg -and $Arg -notmatch '^[\w:-]+$') { Stop-Here 2 'that filter has characters that are not allowed' }
 
 if ($game) { Stop-Here 75 'a League game is running. Do not build now; carry on with work that needs no build. If the user asked for this build, leave a background watcher that runs it when the game ends; do not ask them to say go' }
-if ($app -and $Task -eq 'release') { Stop-Here 75 'hexlite is open and this would replace it. Ask the user to close it; do not close it yourself' }
+if ($app -and $Task -eq 'release') { Stop-Here 75 'hexlite is open and this would replace it. If the user asked for this build, quit it through the event Local\hexlite-quit (rule 4 in AGENTS.md); never kill it' }
 
 $mutex = New-Object System.Threading.Mutex($false, 'Local\hexlite-build')
 try { $mine = $mutex.WaitOne($waitSec * 1000) } catch [System.Threading.AbandonedMutexException] { $mine = $true }

@@ -12,6 +12,7 @@ use crate::draft::Lanes;
 use crate::history::Record;
 use crate::lcu::Pick;
 use crate::picks::{self, Ban, Blind, Choice, Odds, Why};
+use crate::styles;
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("ready", ready),
@@ -254,6 +255,12 @@ fn ready(s: &mut State) {
         kept(&[6655, 3020, 4645, 3157, 3089], 650, 34, 0, Game { cs: Some(5.9), score: Some([12, 10, 14]), ..played(VEX, 4, true, 27) }),
         // Kept by an older hexlite.
         played(AHRI, 112, false, 50),
+        // From League's own list, which doesn't know when the first item was there.
+        Game { items: vec![3118, 3020, 3157, 4645], keystone: 8112, minutes: Some(29), ..played(AHRI, KATARINA, true, 51) },
+        Game { items: vec![6655, 3020, 3157], keystone: 8112, minutes: Some(22), ..played(LISSANDRA, KATARINA, false, 73) },
+        Game { items: vec![3118, 3020, 4645, 3157, 3089], keystone: 8112, minutes: Some(35), ..played(AHRI, SYNDRA, true, 75) },
+        Game { items: vec![6655, 3020, 4645], keystone: 8112, minutes: Some(26), ..played(XERATH, 99, false, 98) },
+        Game { items: vec![3118, 3020, 3157, 4645], keystone: 8112, minutes: Some(30), ..played(VEIGAR, 4, true, 122) },
     ]), ..View::default() });
 }
 

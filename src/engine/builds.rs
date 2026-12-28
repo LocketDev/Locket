@@ -42,7 +42,7 @@ impl Engine {
             i.view.position = s.lane;
             i.view.build = Some(Arc::new(s.build));
             i.old = s.old;
-            import = i.view.pick.locked;
+            import = i.view.pick.locked && i.view.phase == Phase::Select;
         });
         if import { self.import_later(Import::Auto) }
         self.work();
@@ -65,7 +65,7 @@ impl Engine {
         std::thread::spawn(move || loop {
             let (asked, hovering) = { let i = me.lock(); (i.asked, i.view.loading && !i.view.pick.locked && i.last_ask.is_some_and(|t| t.elapsed() < SOON)) };
             // Hovering over champions shouldn't ask for each one. The first is asked for at once, and so is your pick.
-            if hovering { std::thread::sleep(Duration::from_millis(250)) }
+            if hovering { std::thread::sleep(Duration::from_millis(80)) }
             let (champion, mode, lane) = {
                 let mut i = me.lock();
                 if i.asked != asked { continue }
@@ -84,7 +84,8 @@ impl Engine {
                         if let (Some(old), Some((true, n))) = (i.old.take(), &mut i.view.note) { *n = n.replace(&format!(". {old}"), "") }
                         if i.view.build.as_deref() == Some(&b) && i.view.position == lane { return }
                         (i.view.position, i.view.build, i.view.note) = (lane, Some(Arc::new(b)), None);
-                        import = i.view.pick.locked;
+                        // Once the game is on nothing goes in any more.
+                        import = i.view.pick.locked && i.view.phase == Phase::Select;
                     }
                     Err(e) if i.view.build.is_none() => i.view.note = Some((false, e)),
                     Err(e) => if let (Some(old), None) = (&i.old, &i.view.note) { i.view.note = Some((false, format!("{e}. {old}"))) },

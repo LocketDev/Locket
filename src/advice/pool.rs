@@ -2,6 +2,7 @@
 //! hexlite has seen. It decides what to have ready before champ select. It never leaves this PC.
 
 use crate::cache;
+use crate::history::Game;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,18 @@ pub fn add(home: &Path, champion: i64, lane: &str, at: u64) {
     let _ = cache::write(&file(home), &json!(list).to_string());
 }
 
+/// What was really played: the games, and the picks from before the first of them. A later pick without a game was a
+/// remake, or the Practice Tool when that still counted.
+pub fn real(mut picks: Vec<Played>, games: &[Game]) -> Vec<Played> {
+    let Some(first) = games.iter().map(|g| g.at.saturating_sub(g.minutes.unwrap_or(60) as u64 * 60 + 900)).min() else { return picks };
+    picks.retain(|p| p.at < first);
+    picks.extend(games.iter().map(|g| Played { champion: g.champion, lane: g.lane.clone(), at: g.at }));
+    picks
+}
+
+/// How many games of today your top champion's mastery counts for: a real main isn't pushed aside by one odd game.
+const MAIN: f64 = 2.5;
+
 /// A pick counts for half after a month.
 fn weight(at: u64, now: u64) -> f64 { 0.5f64.powf(now.saturating_sub(at) as f64 / DAY / 30.0) }
 
@@ -45,7 +58,7 @@ pub fn usual_lane(picks: &[Played], champion: i64, now: u64) -> Option<String> {
 }
 
 /// The `n` champion and lane pairs most likely to come next, best first. An empty lane means their main one.
-/// `mastery` is the client's list. Someone's top champion there counts for just under one pick made today.
+/// `mastery` is the client's list. Someone's top champion there counts for `MAIN` picks made today.
 pub fn likely(picks: &[Played], mastery: &Value, now: u64, n: usize) -> Vec<(i64, String)> {
     let mut all: Vec<((i64, String), f64)> = vec![];
     let mut add = |champion: i64, lane: &str, w: f64| match all.iter_mut().find(|a| a.0.0 == champion && a.0.1 == lane) { Some(a) => a.1 += w, None => all.push(((champion, lane.into()), w)) };
@@ -63,7 +76,7 @@ pub fn likely(picks: &[Played], mastery: &Value, now: u64, n: usize) -> Vec<(i64
         let Some(champion) = m["championId"].as_i64().filter(|&c| c > 0) else { continue };
         let last = m["lastPlayTime"].as_u64().map_or(now, |ms| ms / 1000);
         // Mastery lasts longer than a pick: half after about six months away.
-        add(champion, &lane_of(champion), 0.9 * points(m) / top * weight(last, now).powf(1.0 / 6.0));
+        add(champion, &lane_of(champion), MAIN * points(m) / top * weight(last, now).powf(1.0 / 6.0));
     }
     all.sort_by(|a, b| b.1.total_cmp(&a.1));
     all.truncate(n);
@@ -134,12 +147,21 @@ mod tests {
         let mastery = json!([{"championId": 1, "championPoints": 500_000}, {"championId": 2, "championPoints": 400_000}, {"championId": 3, "championPoints": 900}]);
         let list = |picks: &[Played]| likely(picks, &mastery, NOW, 3).into_iter().map(|p| p.0).collect::<Vec<_>>();
         assert_eq!(list(&[]), [1, 2, 3], "works before hexlite has seen a game");
-        assert_eq!(list(&[played(9, "top", 0)]), [9, 1, 2]);
+        assert_eq!(list(&[played(9, "top", 0)]), [1, 2, 9], "one odd game doesn't make a main");
+        assert_eq!(list(&[played(9, "top", 0), played(9, "top", 1), played(9, "top", 2)]), [9, 1, 2]);
         assert_eq!(list(&[played(9, "top", 90)]), [1, 2, 9], "one game three months ago isn't a favourite");
         // Not played for two years.
         let old = json!([{"championId": 1, "championPoints": 500_000, "lastPlayTime": days_ago(730) * 1000}, {"championId": 2, "championPoints": 400_000, "lastPlayTime": days_ago(3) * 1000}]);
         assert_eq!(likely(&[], &old, NOW, 2)[0].0, 2);
         assert!(likely(&[], &Value::Null, NOW, 10).is_empty());
+    }
+
+    #[test]
+    fn a_pick_without_a_game_says_nothing_once_the_games_are_known() {
+        let picks = vec![played(1, "mid", 40), played(17, "top", 1), played(17, "mid", 0)];
+        assert_eq!(real(picks.clone(), &[]), picks);
+        let game = Game { champion: 2, lane: "adc".into(), at: days_ago(20), minutes: Some(30), ..Game::default() };
+        assert_eq!(real(picks, &[game]), [played(1, "mid", 40), played(2, "adc", 20)], "two tries in the Practice Tool");
     }
 
     #[test]

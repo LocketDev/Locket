@@ -10,19 +10,15 @@ const CREAM='#f0e6d2',SCORE='#fff88c',GREY='#cccccc',TEAL='#a0cecc',GOLD='#fff79
 
 // ---- hexlite's marks ----
 // What there is to say. Every number is an example.
-const SAY={level:6,next:{item:3118,has:850,cost:1500},cs:9,skill:3,due:[['Dragon','3 min'],['Herald','4 min']]};
-// The app's own curve, small: high where you're stronger. The dot is your level now, and the words are where it turns.
-const fight=(me=103,foe=238)=>{const c=curve(me,foe),W=140,h=30,t=c.turns.find(t=>t>SAY.level),most=Math.max(...c.soft.map(Math.abs))||1,X=l=>(l-1)/17*W,Y=v=>h/2-(h/2-3)*v/most,at=l=>c.soft[(l-1)*2],pts=c.soft.map((v,i)=>[X(1+i/2),Y(v)]),hue=v=>v>.12?'#6fd08c':v<-.12?'#ff7b6b':'#c3c7cc',now=at(SAY.level);
-  // One colour for each stretch, a dark edge under all of it.
-  const d=a=>'M'+a.map(p=>p.map(n=>n.toFixed(1))).join('L');let runs=[],was='';pts.forEach((p,i)=>{const k=hue(c.soft[i]/most);if(k!=was){runs.push([k,i?[pts[i-1]]:[]]);was=k}runs.at(-1)[1].push(p)});
-  return box(300,t?974:990,`<svg width="${W}" height="${h}"><path d="${d(pts)}" fill="none" stroke="#101214" stroke-opacity=".8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>${runs.map(([k,a])=>`<path d="${d(a)}" fill="none" stroke="${k}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`).join('')}<circle cx="${X(SAY.level)}" cy="${Y(now)}" r="6" fill="#f3f4f5" stroke="#101214" stroke-width="2"/></svg>${t?`<b class="t12" style="top:${h+4}px">${(v=>v>0?'Strong':'Careful')(Math.abs(now/most)>.12?now:at(t))} ${Math.abs(now/most)>.12?'until':'from'} level ${t}</b>`:''}`,'hx cv')};
-// The button to press. League's own button stays as it is, and so do the others.
-const skill=x=>box(x+1,996,'','hx ring');
-// What you're saving for, where it will go: how far along you are, and the gold still missing.
-const next=(x,y)=>box(x,y,`${item(SAY.next.item)}<b class="t13">${many(SAY.next.cost-SAY.next.has)}</b><i class="bar"><i style="width:${100*SAY.next.has/SAY.next.cost}%"></i></i>`,'hx nx');
+const SAY={level:6,cs:9,buy:[3118,650],due:[['Dragon','3 min'],['Herald','4 min']]};
+// The app's own curve, as the window draws it: high where you're stronger. The dot is your level now, and the words are where it turns.
+const fight=(me=103,foe=238,lvl=SAY.level)=>{const c=curve(me,foe),W=168,h=44,t=c.turns.find(t=>t>lvl),top=Math.max(...c.soft.map(Math.abs))||1,/* over the game it takes all its height, however small the lead */soft=c.soft.map(x=>x/top*1.3),most=1.3,v=soft[(lvl-1)*2],who=l=>{const p=c.parts.find(p=>l>=1+p[1]/2&&l<=1+p[2]/2);return p?p[0]?'Strong':'Careful':''},now=who(lvl);
+  return!t?'':box(272,962,`<div>${CURVE.light({...c,soft,turns:[]},W-68,h)}</div><i class="lv" style="left:${(lvl-1)/17*W}px;top:${h/2-(h/2-4)*Math.sign(v)*(Math.abs(v)/most)**.8}px"></i><b class="t12" style="top:${h+4}px">${now||who(t)||who(t-1)} ${now||!who(t)?'until':'from'} level ${t}</b>`,'hx cv')};
+// The next item or part to buy, above League's inventory, with the gold still missing.
+const buy=([i,need]=SAY.buy)=>box(956,1010,`${item(i)}<b>${many(need)}g</b>`,'hx buy1');
 // Minions against your usual, under League's own number in your row. Only from 5 away: nearer than that there's nothing to say.
 const cs=()=>box(367,52,`${SAY.cs>0?'+':'−'}${many(SAY.cs)}`,'hx cs '+(SAY.cs>0?'up':'dn'));
-// For junglers: the next two of dragon, Elder, grubs, herald and baron, under League's kills and your own score, so the four make a block. Whole minutes until the last one, then seconds, then "up" on a thin line.
+// The next two of dragon, Elder, grubs, herald and baron, under League's kills and your own score, so the four make a block. Whole minutes until the last one, then seconds, then "up" on a thin line.
 // League's minimap only says "2m+" until two minutes are left, too late to plan a clear around. Blue, red and the other camps are League's own numbers on the minimap.
 const timers=()=>`<div class="hx due">${SAY.due.map(([n,t])=>`<span class="${t=='up'?'now':''}">${n} <b>${t}</b></span>`).join('')}</div>`;
 // Gold in items, under each lane and under the team's score: the line grows towards whoever is ahead.
@@ -64,8 +60,8 @@ const league=(when,up)=>{const jg=when=='jungle',me=jg?254:103,ic=jg?[...'QWER']
  ${when=='fight'?`<div class="feed" style="left:1470px;top:180px">${face(103,34)}${art(H,[935,305,955,324],[50,12,16,16])}${face(238,34)}</div>`:''}</div>
  <div class="hud map1"><img alt="" style="left:1309px;top:907px;width:274px;height:274px;background:#05080a;filter:brightness(.8)" src="${LG}maps/info/map11/2dlevelminimap_base_baron1.png">${art(H,[35,90,345,401],[1290,889])}${jg?CAMPS.map(([x,y,t])=>txt(1309+274*x-25,907+274*y-8,50,t,11,'#fff',{ol:1})).join(''):txt(1480,1080,50,when=='fight'?'0:41':'2m+',11,'#fff',{ol:1})}${[266,jg?103:64,222,412].map((c,i)=>box(1313+71*i,815,face(c,54,'ally')+'<s></s>')).join('')}</div>
  ${when=='fight'?`<div class="call">${face(103,48)}<b>Enemy slain</b>${face(238,48)}</div>`:''}`};
-// Which marks each moment has. After 14:00, and so in most fights, only the one inside League's own inventory is left.
-const marks=when=>`<div class="hud low1">${when=='lane'||when=='up'?fight():when=='jungle'?fight(254,64):''}${when=='up'?skill(bx[SAY.skill]):''}${next(...slot(4))}</div>${when=='jungle'?`<div class="hud top1">${timers()}</div>`:''}`;
+// Which marks each moment has. The curve leaves after its last turn, or at 14:00.
+const marks=when=>`<div class="hud low1">${when=='jungle'?fight(254,64):when=='fight'?'':fight()}${buy()}</div><div class="hud top1">${timers()}</div>`;
 const over=(when,ground='')=>when=='load'?`<div class="ls1" style="background-image:url(${LG}ux/loadingscreen/srbackground.png)"><div class="ls2">${US.map((x,i)=>load(x,i,37)).join('')}<p class="tip0">Wards placed in the river help you see the enemy jungler coming.</p>${THEM.map((x,i)=>load(x,i,740,i==2)).join('')}</div></div>`
 :`<div class="rift ${ground}"><i style="background-image:url(${LG}maps/info/map11/grasstint.png)"></i></div>${when=='tab'?board():''}${league(when,when=='up')}${marks(when)}`;
 return over};
@@ -87,10 +83,8 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 /* hexlite: Barlow, white, and one thin line in the theme's own light. Dark edges keep it readable on anything; there is no box. */
 .hud .hx,.hud .hx b,.lcard .say,.lcard .say *{font-family:Barlow;font-weight:600;font-variant-numeric:tabular-nums}
 .hud .hx,.hud .hx b,.lcard .say{color:#f3f4f5;text-shadow:0 0 1px #000,0 0 2px #000,0 0 2px #000c,0 1px 4px #000a}
-.hud .cv svg{left:0;top:0;overflow:visible}.hud .cv svg *{position:static}.hud .cv{width:140px}.hud .t12{right:0;font-size:max(17px,15px/var(--u));text-align:right}
-.hud .ring{width:56px;height:54px;border-radius:9px;box-shadow:0 0 0 1.5px #101214,inset 0 0 0 3.5px var(--light),inset 0 0 0 5px #101214}
-.hud .nx{width:46px;height:46px}.hud .nx img{width:46px;height:46px;border-radius:6px;opacity:.5}.hud .t13{font-size:max(17px,15px/var(--u));left:-20px;width:86px;text-align:center;bottom:9px}
-.hud .bar{left:2px;right:2px;bottom:2px;height:6px;border-radius:3px;background:#5b6067;box-shadow:0 0 0 1.5px #101214}.hud .bar i{left:0;top:0;height:6px;border-radius:3px;background:var(--light)}
+.hud .cv{width:168px}.hud .cv>div{left:34px;top:0}.hud .cv svg{top:0;filter:drop-shadow(0 0 1px #101214) drop-shadow(0 0 2px #101214)}.hud .cv svg *{position:static}.hud .lv{width:10px;height:10px;margin:-7px 0 0 -7px;border-radius:50%;background:#f3f4f5;border:2px solid #101214}.hud .t12{right:0;font-size:max(17px,15px/var(--u));text-align:right}
+.hud .buy1{width:96px;height:32px;border-radius:6px;background:#101214cc;box-shadow:inset 0 0 0 1px #ffffff16;display:flex;align-items:center;justify-content:center;gap:6px}.hud .buy1 *{position:static}.hud .buy1 img{width:23px;height:23px;border-radius:4px}.hud .buy1 b{font-size:max(17px,15px/var(--u))}
 .hud .cs{font-size:max(17px,15px/var(--u));line-height:1.05;width:48px;text-align:center}.hud .up{color:#6fd08c}.hud .dn{color:#ff7b6b}
 .hud .ld{width:0;height:0}.hud .ld .ln{height:4px;top:-2px;border-radius:2px;box-shadow:0 0 0 1px #000a}.hud .ld .mid1{left:-1px;top:-5px;width:2px;height:10px;border-radius:1px;background:#f3f4f5;box-shadow:0 0 0 1px #000a}.hud .ld b{top:-9px;font-size:max(17px,15px/var(--u))}
 .shade{left:24px;top:300px;width:336px;height:240px;background:linear-gradient(#0000,#02060ac8 60%,#02060a00)}

@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// One finished game. `id` is League's number for it, so that none is counted twice.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -67,7 +68,13 @@ fn set_aside(home: &Path, path: &Path) -> bool {
     std::fs::rename(path, bad).is_ok()
 }
 
-pub fn add(home: &Path, game: Game) -> bool {
+pub fn add(home: &Path, game: Game) -> bool { merge(home, vec![game]) }
+
+/// Keep these games too. Whether anything new was in them.
+pub fn merge(home: &Path, games: Vec<Game>) -> bool {
+    // A game that just ended and the client's list can come at the same time.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
     let path = file(home, HISTORY);
     let mut all: Vec<Game> = match std::fs::read_to_string(&path) {
         Err(e) if e.kind() == ErrorKind::NotFound => vec![],
@@ -77,10 +84,67 @@ pub fn add(home: &Path, game: Game) -> bool {
             None => { if !set_aside(home, &path) { return false } vec![] }
         },
     };
-    if all.iter().any(|g| g.id == game.id) { return false }
-    all.push(game);
+    let mut new = false;
+    for game in games {
+        match all.iter_mut().find(|g| g.id == game.id) {
+            None => all.push(game),
+            // The client's list was faster than the end of the game, and doesn't know what the marks saw.
+            Some(g) if g.early.is_none() && g.first.is_none() && (game.early.is_some() || game.first.is_some()) => *g = game,
+            Some(g) if g.enemy == 0 && game.enemy > 0 => (g.lane, g.enemy, g.partner) = (game.lane, game.enemy, game.partner),
+            Some(_) => continue,
+        }
+        new = true;
+    }
+    if !new { return false }
     let list: Vec<Value> = all.iter().map(value).collect();
     cache::write(&path, &json!(list).to_string()).is_ok()
+}
+
+/// When the player deleted their results: games from before that don't come back from the client's list.
+const SINCE: &str = "since.json";
+
+/// The games in the client's own list that aren't kept yet, or not with an enemy, and the team the player was on.
+/// The list has only the player in it. Remakes, bots, custom games and other modes don't count.
+pub fn unknown(home: &Path, list: &Value) -> Vec<(Game, i64)> {
+    let since: u64 = std::fs::read_to_string(file(home, SINCE)).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+    let have = load(home);
+    list["games"]["games"].as_array().into_iter().flatten().filter_map(listed).filter(|(g, _)| g.at > since && !have.iter().any(|h| h.id == g.id && h.enemy > 0)).collect()
+}
+
+fn listed(g: &Value) -> Option<(Game, i64)> {
+    if !matches!(g["gameMode"].as_str()?, "CLASSIC" | "SWIFTPLAY") || g["gameType"] == "CUSTOM_GAME" || matches!(g["queueId"].as_i64(), Some(0 | 830..=850 | 870..=890)) { return None }
+    let (p, seconds) = (&g["participants"][0], g["gameDuration"].as_f64().filter(|s| *s >= 300.0)?);
+    let s = &p["stats"];
+    if s["gameEndedInEarlySurrender"] == true { return None }
+    let n = |k: &str| s[k].as_i64();
+    let score = (|| Some([n("kills")?, n("deaths")?, n("assists")?]))();
+    let cs = n("totalMinionsKilled").map(|m| ((m + n("neutralMinionsKilled").unwrap_or(0)) as f64 / seconds * 600.0).round() / 10.0);
+    let game = Game {
+        id: g["gameId"].as_i64().filter(|i| *i > 0)?, at: g["gameCreation"].as_u64()? / 1000 + seconds as u64,
+        champion: p["championId"].as_i64().filter(|c| *c > 0)?, won: s["win"].as_bool()?, keystone: n("perk0").unwrap_or(0),
+        patch: g["gameVersion"].as_str().unwrap_or("").split('.').take(2).collect::<Vec<_>>().join("."), score, cs,
+        items: (0..6).filter_map(|i| n(&format!("item{i}"))).filter(|i| *i > 0).collect(), minutes: Some((seconds / 60.0) as i64), ..Game::default()
+    };
+    Some((game, p["teamId"].as_i64().unwrap_or(0)))
+}
+
+/// Who stood across from the player, from the whole game's champions. Nobody else's name is read. `lane` is empty when unknown:
+/// the client's own word for lanes is often wrong, so everyone sits where they fit best, with the jungler known by Smite.
+pub fn place(game: &mut Game, team: i64, lane: &str, whole: &Value, lanes: &draft::Lanes) {
+    let sit = |ours: bool| {
+        let all: Vec<(i64, bool)> = whole["participants"].as_array().into_iter().flatten().filter(|p| (p["teamId"].as_i64() == Some(team)) == ours)
+            .filter_map(|p| Some((p["championId"].as_i64().filter(|c| *c > 0)?, p["spell1Id"] == 11 || p["spell2Id"] == 11))).collect();
+        let smite: Vec<i64> = all.iter().filter(|p| p.1).map(|p| p.0).collect();
+        let mut team: Vec<i64> = all.iter().map(|p| p.0).collect();
+        if ours && !team.contains(&game.champion) { team = vec![game.champion] }
+        draft::seats(&team, if smite.len() == 1 && team.contains(&smite[0]) { Some((smite[0], 2)) } else { None }, lanes)
+    };
+    let own = sit(true).iter().position(|c| *c == game.champion).map_or("", draft::lane_at);
+    let lane = draft::lane(lane).map_or(own, |l| draft::LANES[l]);
+    let Some(l) = draft::lane(lane) else { return };
+    let theirs = sit(false);
+    (game.lane, game.enemy) = (lane.into(), theirs[draft::place(l)]);
+    game.partner = draft::partner_lane(l).map_or(0, |p| theirs[draft::place(p)]);
 }
 
 /// Wins and losses of this champion into this enemy, any lane. Enemy 0 is unknown.
@@ -175,6 +239,7 @@ pub fn forget(home: &Path) -> std::io::Result<()> {
             if e.kind() != ErrorKind::NotFound && first.is_none() { first = Some(e) }
         }
     }
+    if let Err(e) = cache::write(&file(home, SINCE), &cache::now().to_string()) { first = first.or(Some(e)) }
     match first { Some(e) => Err(e), None => Ok(()) }
 }
 
@@ -385,6 +450,52 @@ mod tests {
         let games = [game(1, 103, 55, "mid", false), game(2, 103, 55, "mid", false), game(3, 103, 55, "mid", true), game(4, 134, 238, "mid", false), game(5, 103, 157, "mid", false), game(6, 103, 157, "mid", true), game(7, 103, 0, "mid", false)];
         assert_eq!(beats(&games), [Beat { enemy: 55, lane: "mid".into(), lost: 2, games: 3, with: 103 }]);
         assert_eq!(records(&games)[&103], Record { wins: 2, losses: 4 });
+    }
+
+    /// Ahri mid into Zed, as the client lists it, with only the player in it.
+    fn in_list(id: i64) -> Value {
+        json!({"gameId": id, "gameCreation": 1_800_000_000_000u64, "gameDuration": 1800, "gameMode": "CLASSIC", "gameType": "MATCHED_GAME", "queueId": 420, "gameVersion": "16.24.700.1",
+            "participants": [{"championId": 103, "teamId": 200, "stats": {"win": true, "kills": 8, "deaths": 3, "assists": 7, "totalMinionsKilled": 210, "neutralMinionsKilled": 12, "item0": 3118, "item1": 0, "item2": 3020, "item6": 3340, "perk0": 8112}}]})
+    }
+
+    #[test]
+    fn games_from_before_hexlite_come_from_the_clients_own_list() {
+        let d = cache::tests::home("history-list");
+        let with = |id, k: &str, v: Value| { let mut g = in_list(id); g[k] = v; g };
+        let mut remake = in_list(6);
+        remake["participants"][0]["stats"]["gameEndedInEarlySurrender"] = json!(true);
+        let list = json!({"games": {"games": [in_list(1), with(2, "gameMode", json!("ARAM")), with(3, "gameType", json!("CUSTOM_GAME")), with(4, "queueId", json!(870)), with(5, "gameDuration", json!(200)), remake, {"gameMode": "CLASSIC"}]}});
+        let all = unknown(&d, &list);
+        assert_eq!(all.iter().map(|g| (g.0.id, g.1)).collect::<Vec<_>>(), [(1, 200)]);
+        let mut g = all[0].0.clone();
+        // Sylas could be mid as well, but he has Smite.
+        let one = |c: i64, team: i64, spell: i64| json!({"championId": c, "teamId": team, "spell1Id": 4, "spell2Id": spell});
+        let whole = json!({"participants": [one(266, 100, 12), one(517, 100, 11), one(238, 100, 14), one(222, 100, 7), one(412, 100, 3), one(14, 200, 12), one(64, 200, 11), one(103, 200, 14), one(51, 200, 7), one(16, 200, 3)],
+            "participantIdentities": [{"player": {"gameName": "Someone"}}]});
+        place(&mut g, 200, "", &whole, &draft::tests::real());
+        assert_eq!(g, Game { id: 1, at: 1_800_001_800, champion: 103, lane: "mid".into(), enemy: 238, partner: 0, won: true, keystone: 8112, patch: "16.24".into(), early: None, score: Some([8, 3, 7]), cs: Some(7.4), items: vec![3118, 3020], minutes: Some(30), first: None });
+        let mut bot = Game { champion: 16, ..g.clone() };
+        place(&mut bot, 200, "", &whole, &draft::tests::real());
+        assert_eq!((bot.lane.as_str(), bot.enemy, bot.partner), ("support", 412, 222));
+        // Where League put you counts more, and without the whole game only your own lane is known.
+        let mut top = g.clone();
+        place(&mut top, 200, "top", &whole, &draft::tests::real());
+        assert_eq!((top.lane.as_str(), top.enemy), ("top", 266));
+        let mut alone = all[0].0.clone();
+        place(&mut alone, 200, "", &Value::Null, &draft::tests::real());
+        assert_eq!((alone.lane.as_str(), alone.enemy), ("mid", 0));
+        assert!(merge(&d, vec![alone]) && unknown(&d, &list).len() == 1, "asked for again until the enemy is there");
+        assert!(merge(&d, vec![g.clone()]) && unknown(&d, &list).is_empty());
+        assert_eq!(load(&d), [g.clone()]);
+        // The end of the game knows more than the list, whichever comes first.
+        let seen = Game { first: Some((3118, 560)), ..g.clone() };
+        assert!(add(&d, seen.clone()) && !merge(&d, vec![g]));
+        assert_eq!(load(&d), [seen]);
+        // Deleted is deleted.
+        forget(&d).unwrap();
+        std::fs::write(file(&d, SINCE), "1800001800").unwrap();
+        assert!(unknown(&d, &list).is_empty());
+        let _ = std::fs::remove_dir_all(d);
     }
 
     fn eog() -> Value {

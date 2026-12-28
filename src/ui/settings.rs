@@ -9,7 +9,7 @@ use rune::{Color, El, LineCap, Path, Shape, Tx, col, el, row};
 const LEGAL: &str = "hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. OP.GG doesn't endorse hexlite either.";
 const RANKS: [(&str, &str); 3] = [("emerald", "Emerald+"), ("mine", "My rank"), ("all", "All ranks")];
 /// By `engine::MARKS`.
-const MARKS: [(&str, &str); 7] = [("Loading screen", "Ranks, and a tip on your opponent"), ("When to fight", "Above your portrait, until 14:00"), ("Next skill", "Outlines its button when you level"), ("Next item", "In your inventory, with the gold missing"), ("Minions", "Against your usual, while you hold Tab"), ("Gold leads", "While you hold Tab"), ("Objectives", "Jungling: dragons, Elder, grubs, herald, baron")];
+const MARKS: [(&str, &str); 6] = [("Loading screen", "Ranks, and a tip on your opponent"), ("When to fight", "Above your portrait, against your opponent"), ("Next item", "By your items, with the gold missing"),("Minions", "Against your usual, while you hold Tab"), ("Gold leads", "While you hold Tab"), ("Objectives", "When dragon, grubs, herald and baron come")];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Part { #[default] Look, Select, Game, About }
@@ -121,14 +121,7 @@ fn game(s: &State) -> Vec<El> {
     vec![rows(first), rest(section("What shows", rows(marks))), rest(rows(vec![size]))]
 }
 
-/// The champion that's up and the ability its build maxes first. With none up, the ultimate of the one you play most.
-pub(super) fn next_skill(s: &State) -> (i64, char) {
-    let champion = [s.view.pick.champion, s.yours() / 1000].into_iter().find(|&c| c > 0).unwrap_or(103);
-    let first = s.view.build.as_ref().filter(|b| s.view.pick.champion > 0 && !b.skills.is_empty()).and_then(|b| b.max_order().chars().next());
-    (champion, first.unwrap_or('R'))
-}
-
-/// What a mark looks like over the game, with your own rank, champion and item: faint while it's off. By `MARKS`.
+/// What a mark looks like over the game, with your own rank and item: faint while it's off. By `MARKS`.
 fn looks_like(s: &State, mark_: usize, on: bool) -> El {
     let bar = |x: f32, y: f32, w: f32, h: f32, c: Color| el().absolute(x, y).size(w, h).radius(h / 2.0).fill(c);
     let all = match mark_ {
@@ -139,16 +132,11 @@ fn looks_like(s: &State, mark_: usize, on: bool) -> El {
             vec![el().absolute(0.0, 0.0).size(64.0, 36.0).shape(curve)]
         }
         2 => {
-            let (champion, key) = next_skill(s);
-            s.view.statics.as_ref().map(|st| lane::ability(s, st, champion, key, 24.0).absolute(20.0, 6.0)).into_iter().chain([el().absolute(17.0, 3.0).size(30.0, 30.0).radius(7.0).border(2.0, light())]).collect()
-        }
-        3 => {
             let item = s.view.recent.iter().find(|g| g.items.len() > 2).map_or(3118, |g| g.items[0]);
-            vec![pic(s, s.view.statics.as_ref().map(|st| st.item_icon(item)), 30.0, 5.0).absolute(17.0, 3.0).opacity(0.5), row().absolute(0.0, 9.0).w(64.0).center().child(label("650", 13.0, 600.0, ink())),
-                bar(19.0, 27.0, 26.0, 4.0, theme().indicator), bar(19.0, 27.0, 15.0, 4.0, light())]
+            vec![row().absolute(0.0, 0.0).size(64.0, 36.0).center().gap(4.0).child(pic(s, s.view.statics.as_ref().map(|st| st.item_icon(item)), 20.0, 4.0)).child(label("650g", 13.0, 600.0, ink()))]
         }
-        4 => vec![row().absolute(0.0, 0.0).size(64.0, 36.0).center().child(label("+9", 18.0, 600.0, good()))],
-        5 => {
+        3 => vec![row().absolute(0.0, 0.0).size(64.0, 36.0).center().child(label("+9", 18.0, 600.0, good()))],
+        4 => {
             // The teams as League colours them, as over the game.
             let (us, them) = (Color::srgb(0x4FA1EA), Color::srgb(0xE73F2C));
             [(8.0, 14.0, us), (18.0, 22.0, them), (28.0, 9.0, us)].into_iter().flat_map(|(y, w, c)| [bar(if c == us { 31.0 - w } else { 33.0 }, y - 1.5, w, 3.0, c), bar(31.0, y - 4.0, 2.0, 8.0, ink())]).collect()

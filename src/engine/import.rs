@@ -88,23 +88,43 @@ impl Engine {
         let a = &view.advice;
         let extra: Vec<i64> = a.versus.as_ref().filter(|_| !a.good.is_empty()).map(|_| a.good.iter().map(|g| g.item).collect()).unwrap_or_default();
         let quest = view.quest();
-        let set = || vec![item_set(&title, view.pick.champion, map, &b, &extra, &slots, &st, quest)];
-        // Only the block for this enemy is new, so there is nothing to report.
-        if what == Import::Items { if settings.items { let _ = lcu.set_items(set()); } return }
+        // Every build there is to choose from, so that League's own menus have them too.
+        let others: Vec<(String, View, Build)> = if view.mode == "ranked" { view.others().into_iter().filter_map(|(name, v)| { let b = v.shown()?; Some((format!("{TAG}: {} {name}", st.champion(view.pick.champion)), v, b)) }).collect() } else { vec![] };
+        let set = || with_others(item_set(&title, view.pick.champion, map, &b, &extra, &slots, &st, quest), others.iter().map(|(name, v, b)| {
+            let extra: Vec<i64> = if v.style.is_some() || view.style.is_some() { vec![] } else { let times = v.times(v.chosen()); extra.iter().copied().filter(|i| times.allows(*i)).collect() };
+            item_set(name, view.pick.champion, map, b, &extra, &v.slots(), &st, quest)
+        }));
+        // What we last put on the pages, to see whether the player changed them.
+        let file = self.home.join("page.json");
+        let last: Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let names: Vec<String> = others.iter().map(|o| o.0.clone()).collect();
+        // One that doesn't fit is no failure: the build you play is there.
+        let spares = |note: &mut Value| {
+            let want: Vec<lcu::Spare> = others.iter().map(|(name, _, b)| lcu::Spare { name: name.clone(), primary: b.primary_style, sub: b.sub_style, perks: perks(b, &st), ours: last["spares"][name].as_array().map(|_| lcu::ids(&last["spares"][name])) }).filter(|s| s.perks.len() == 9).collect();
+            if let Ok(all) = lcu.set_spares(&title, &want) { note["spares"] = json!(all.into_iter().collect::<HashMap<_, _>>()); let _ = cache::write(&file, &note.to_string()); }
+        };
+        // Only the block for this enemy or another build is new, so there is nothing to report.
+        if what == Import::Items {
+            if settings.items { let _ = put_items(&lcu, set()); }
+            if settings.runes && last["title"] == title.as_str() { spares(&mut last.clone()) }
+            return
+        }
         let (mut done, mut failed, mut kept) = (vec![], vec![], false);
         let mut tally = |what: &'static str, r: Result<(), String>| { let ok = r.is_ok(); match r { Ok(()) => done.push(what), Err(e) => failed.push((what, e)) } ok };
         if settings.runes {
-            // What we last put on the page, to see whether the player changed it.
-            let file = self.home.join("page.json");
-            let last: Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
             let ours: Option<Vec<i64>> = (!force && last["title"] == title.as_str()).then(|| last["perks"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect());
-            match lcu.set_runes(&title, b.primary_style, b.sub_style, &perks(&b, &st), ours.as_deref()) {
-                Ok(Some(perks)) => { let _ = cache::write(&file, &json!({"title": title, "perks": perks}).to_string()); tally("runes", Ok(())); }
-                Ok(None) => kept = true,
+            match lcu.set_runes(&title, b.primary_style, b.sub_style, &perks(&b, &st), ours.as_deref(), &names) {
+                Ok(Some(perks)) => {
+                    let mut note = json!({"title": title, "perks": perks});
+                    let _ = cache::write(&file, &note.to_string());
+                    spares(&mut note);
+                    tally("runes", Ok(()));
+                }
+                Ok(None) => { spares(&mut last.clone()); kept = true }
                 Err(e) => { tally("runes", Err(e)); }
             }
         }
-        if settings.items && what != Import::Runes { tally("items", lcu.set_items(set())); }
+        if settings.items && what != Import::Runes { tally("items", put_items(&lcu, set())); }
         if settings.spells && !by_hand && !b.spells.is_empty() && spelled != title && tally("spells", lcu.set_spells(&b.spells, view.pick.spells)) { self.lock().spelled = title }
         // What this import didn't try is still missing.
         failed.extend(before.parts.into_iter().filter(|f| match f.0 { "items" => settings.items && what == Import::Runes, "spells" => settings.spells && by_hand, _ => false }));
@@ -144,32 +164,74 @@ pub(super) fn perks(b: &Build, s: &Statics) -> Vec<i64> {
     [s.by_row(&b.primary), s.by_row(&b.secondary), b.shards.clone()].concat()
 }
 
+/// Put our item sets in, and once they're there take out those Blitz left behind.
+pub(super) fn put_items(lcu: &Lcu, sets: Vec<Value>) -> Result<(), String> {
+    lcu.set_items(sets)?;
+    // The tests have no League folder of their own, and must leave the real one alone.
+    if !cfg!(test) { clear_blitz(&lcu::install_dir()) }
+    Ok(())
+}
+
+/// Blitz's item sets show for every champion until its next import, so its last build would stand above ours.
+/// Only a file with both its name and its title goes.
+pub(super) fn clear_blitz(league: &std::path::Path) {
+    let Ok(files) = std::fs::read_dir(league.join("Config/Global/Recommended")) else { return };
+    for f in files.flatten().filter(|f| f.file_name().to_string_lossy().trim_start_matches('!').starts_with("blitz-")) {
+        let set: Value = std::fs::read_to_string(f.path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        if set["title"].as_str().is_some_and(|t| t.starts_with("Blitz: ")) { let _ = std::fs::remove_file(f.path()); }
+    }
+}
+
+/// The set of the build you play first, then those of the others that buy something else.
+pub(super) fn with_others(first: Value, others: impl Iterator<Item = Value>) -> Vec<Value> {
+    let mut all = vec![first];
+    for s in others { if !all.iter().any(|a| a["blocks"] == s["blocks"]) { all.push(s) } }
+    all
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn item_set(title: &str, champion: i64, map: i64, b: &Build, extra: &[i64], slots: &[Vec<(i64, i64)>], st: &Statics, quest: Option<i64>) -> Value {
-    let mut ids: Vec<i64> = vec![];
-    // The main build first, without starting items, then every other suggested item.
-    for id in live::path(&b.core, &b.boots, extra, &b.late) { push(&mut ids, id) }
-    // A support's free upgrade comes about when boots do.
-    if let Some(q) = quest.filter(|_| !ids.is_empty()) { ids.insert(ids.len().min(2), q) }
-    for &id in extra { push(&mut ids, id) }
-    let fresh = |id: i64, ids: &[i64]| !ids.contains(&id) && !ids.iter().any(|&l| st.parts(l).contains(&id));
-    for &id in b.boots.iter().skip(1).take(2) { if fresh(id, &ids) { ids.push(id) } }
+    // Six places, and a support's own item takes one.
+    let (mut main_ids, places) = (live::path(&b.core, &b.boots, extra, &b.late), if quest.is_some() { 5 } else { 6 });
+    let over = main_ids.split_off(main_ids.len().min(places));
+    // The same item twice is one with a count.
+    let counted = |ids: &[i64]| {
+        let mut all: Vec<(i64, i64)> = vec![];
+        for &id in ids { if let Some(s) = all.iter_mut().find(|s| s.0 == id) { s.1 += 1 } else { all.push((id, 1)) } }
+        all.into_iter().map(|(id, count)| json!({"id": id.to_string(), "count": count})).collect::<Vec<_>>()
+    };
+    // The first three as they're bought: what each is made of, then the item itself.
+    let order: Vec<Value> = main_ids.iter().take(3).flat_map(|&id| [counted(st.parts(id)), counted(&[id])].concat()).collect();
+    // The main build, with a support's free upgrade when boots do.
+    let mut core_ids = main_ids.clone();
+    if let Some(q) = quest.filter(|_| !core_ids.is_empty()) { core_ids.insert(core_ids.len().min(2), q) }
+    // Everything else suggested, without the main build or its components.
+    let mut alt_ids: Vec<i64> = vec![];
+    let fresh = |id: i64, alt: &[i64]| !main_ids.contains(&id) && !alt.contains(&id) && !main_ids.iter().any(|&m| st.parts(m).contains(&id));
+    for &id in extra.iter().chain(&over) { if fresh(id, &alt_ids) { alt_ids.push(id) } }
     for slot in slots.iter().take(b.core.len()) {
         let mut n = 0;
         for &(id, games) in slot {
-            if games >= 30 && fresh(id, &ids) && !b.boots.contains(&id) { ids.push(id); n += 1; if n == 2 { break } }
+            if games >= 30 && fresh(id, &alt_ids) && !b.boots.contains(&id) { alt_ids.push(id); n += 1; if n == 2 { break } }
         }
     }
     for l in &b.late {
         let mut n = 0;
         for &id in l.iter().skip(1) {
-            if fresh(id, &ids) { ids.push(id); n += 1; if n == 2 { break } }
+            if fresh(id, &alt_ids) { alt_ids.push(id); n += 1; if n == 2 { break } }
         }
     }
-    let blocks: Vec<Value> = (!ids.is_empty()).then(|| json!({
-        "type": "Buy, in order", "hideIfSummonerSpell": "", "showIfSummonerSpell": "",
-        "items": ids.iter().map(|id| json!({"id": id.to_string(), "count": 1})).collect::<Vec<_>>()
-    })).into_iter().collect();
+    let block = |name: &str, items: Vec<Value>| (!items.is_empty()).then(|| json!({
+        "type": name, "hideIfSummonerSpell": "", "showIfSummonerSpell": "", "items": items
+    }));
+    // Blitz's own blocks and titles, which players know.
+    let blocks: Vec<Value> = [
+        block("Starting Items", counted(&b.starter)),
+        block("Core Build Order", order),
+        block("Core Final Build", counted(&core_ids)),
+        block("Situational items that are also good", counted(&alt_ids[..alt_ids.len().min(7)])),
+        block("Boots Options", counted(&b.boots[..b.boots.len().min(3)])),
+    ].into_iter().flatten().collect();
     json!({"uid": set_uid(title), "title": title, "type": "custom", "map": "any", "mode": "any", "sortrank": 0, "startedFrom": "blank",
         "associatedChampions": [champion], "associatedMaps": [map], "preferredItemSlots": [], "blocks": blocks})
 }
@@ -185,4 +247,3 @@ fn set_uid(title: &str) -> String {
     format!("{:08x}-{:04x}-4{:03x}-8{:03x}-{:012x}", h as u32, (h >> 32) as u16, (h >> 48) & 0xfff, (h >> 4) & 0xfff, h & 0xffff_ffff_ffff)
 }
 
-fn push(ids: &mut Vec<i64>, id: i64) { if !ids.contains(&id) { ids.push(id) } }
