@@ -114,7 +114,7 @@ pub fn programs() -> Option<PathBuf> {
     }
 }
 
-/// Windows keeps showing the icon it saved of an older hexlite until it's told: these files changed, and so did icons.
+/// Windows keeps showing the icon it saved of an older Locket until it's told: these files changed, and so did icons.
 pub fn new_icon(files: [&Path; 2]) {
     // SAFETY: the paths are NUL-terminated and outlive the calls, which wait (0x1000) until Windows has them.
     unsafe {

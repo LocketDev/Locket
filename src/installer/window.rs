@@ -1,5 +1,5 @@
 //! The installer's one window, drawn as design/installer.html has it: the app's colours, its font and a champion.
-//! With GDI+, which every Windows has, because Rune would make this small program as big as hexlite.
+//! With GDI+, which every Windows has, because Rune would make this small program as big as Locket.
 //! Its three buttons are Windows' own, only drawn by us: that gives them Tab, Space and a name for screen readers.
 
 use crate::sys::{P, wide};
@@ -136,13 +136,13 @@ struct State {
     job: Arc<Job>, step: Step, on: bool, hover: Hit, began: Instant,
     /// Where Tab is, and whether the player uses the keyboard: only then it shows.
     focus: Hit, keys: bool,
-    /// hexlite is gone, but League wasn't open to take our runes out of it.
+    /// Locket is gone, but League wasn't open to take our runes out of it.
     left: bool,
     /// What the buttons are called now, for screen readers.
     names: [String; 3],
     /// The player closed the window while it worked: it goes on, unseen, and ends.
     unseen: bool,
-    /// hexlite was open, so it opens again by itself.
+    /// Locket was open, so it opens again by itself.
     reopen: bool,
     working: Option<std::thread::JoinHandle<()>>,
     art: usize, families: [usize; 3], near: usize, middle: usize,
@@ -157,17 +157,17 @@ fn words(s: &State) -> Words {
     let w = |title: String, sub: String, switch, go| Words { title, sub, switch, go };
     let mut words = match job {
         Job::Remove(_) => match step {
-            Step::Done => w("Removed".into(), if s.left { "Your hexlite rune page stays in League".into() } else if keep { "Your settings are still here".into() } else { String::new() }, None, "Close"),
-            _ => w("Remove hexlite?".into(), String::new(), Some(("Keep my settings", "Champions and last games too")), if step == Step::Busy { "Removing" } else { "Remove" }),
+            Step::Done => w("Removed".into(), if s.left { "Your Locket rune page stays in League".into() } else if keep { "Your settings are still here".into() } else { String::new() }, None, "Close"),
+            _ => w("Remove Locket?".into(), String::new(), Some(("Keep my settings", "Champions and last games too")), if step == Step::Busy { "Removing" } else { "Remove" }),
         },
         Job::Install(i) => {
             let (v, asks) = (&i.payload.version, matches!(step, Step::Ask | Step::Failed(_)));
             match &i.have {
-                None => w("hexlite".into(), if step == Step::Ask { "hexlite closes and opens again" } else { "Builds that import themselves" }.into(),
-                    (step != Step::Ask).then_some(("Start with League", "Waits in the tray once Windows starts")), if asks { "Install" } else if step == Step::Busy { "Installing" } else { "Open hexlite" }),
-                Some(h) if i.older() => w(format!("Go back to {v}?"), format!("You have a newer one, {h}"), None, if asks { "Go back" } else if step == Step::Busy { "Going back" } else { "Open hexlite" }),
-                Some(_) => w(if step == Step::Done { format!("hexlite {v}") } else { format!("Update to {v}") }, if step == Step::Done { "Up to date" } else if step == Step::Ask { "hexlite closes and opens again" } else { "Your settings stay" }.into(),
-                    None, if asks { "Update" } else if step == Step::Busy { "Updating" } else { "Open hexlite" }),
+                None => w("Locket".into(), if step == Step::Ask { "Locket closes and opens again" } else { "Builds that import themselves" }.into(),
+                    (step != Step::Ask).then_some(("Start with League", "Waits in the tray once Windows starts")), if asks { "Install" } else if step == Step::Busy { "Installing" } else { "Open Locket" }),
+                Some(h) if i.older() => w(format!("Go back to {v}?"), format!("You have a newer one, {h}"), None, if asks { "Go back" } else if step == Step::Busy { "Going back" } else { "Open Locket" }),
+                Some(_) => w(if step == Step::Done { format!("Locket {v}") } else { format!("Update to {v}") }, if step == Step::Done { "Up to date" } else if step == Step::Ask { "Locket closes and opens again" } else { "Your settings stay" }.into(),
+                    None, if asks { "Update" } else if step == Step::Busy { "Updating" } else { "Open Locket" }),
             }
         }
     };
@@ -423,14 +423,14 @@ pub fn show(job: Job) {
         for (f, align) in [(&mut near, 0), (&mut middle, 1)] { GdipCloneStringFormat(generic, f); GdipSetStringFormatAlign(*f, align); GdipSetStringFormatLineAlign(*f, 1); }
 
         let open = crate::running();
-        // Asks only when there's something to say: hexlite is open, or this one is older. Else it's at work already.
+        // Asks only when there's something to say: Locket is open, or this one is older. Else it's at work already.
         let asks = open || match &job { Job::Install(i) => i.older(), Job::Remove(_) => true };
         let on = match &job { Job::Install(_) => crate::starts(), Job::Remove(_) => true };
-        let title = wide(match &job { Job::Install(_) => "hexlite installer", Job::Remove(_) => "Remove hexlite" });
+        let title = wide(match &job { Job::Install(_) => "Locket installer", Job::Remove(_) => "Remove Locket" });
         let job = Arc::new(job);
         STATE.get_or_init(|| Mutex::new(State { job: job.clone(), step: Step::Ask, on, hover: Hit::Nothing, focus: Hit::Go, keys: false, left: false, names: Default::default(), began: Instant::now(), unseen: false, reopen: open, working: None, art: art as usize, families, near: near as usize, middle: middle as usize }));
 
-        let (me, name) = (GetModuleHandleW(null()), wide("hexlite-installer"));
+        let (me, name) = (GetModuleHandleW(null()), wide("locket-installer"));
         let icon = LoadIconW(me, 1);
         RegisterClassExW(&Class { size: size_of::<Class>() as u32, style: 0x20003, proc: events, a: 0, b: 0, instance: me, icon, cursor: LoadCursorW(0, 32512), back: 0, menu: null(), name: name.as_ptr(), small: icon });
         // In the middle of the screen the mouse is on. Made there first, so Windows says how big its pixels are.

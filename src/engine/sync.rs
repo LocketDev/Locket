@@ -6,7 +6,7 @@ use super::*;
 /// Moving between runes and saving comes as several changes; they're looked at together.
 const CALM: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 300 });
 
-/// A page hexlite put in League, by which build it is.
+/// A page Locket put in League, by which build it is.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Put { pub(super) id: i64, pub(super) key: String, pub(super) name: String, pub(super) perks: Vec<i64> }
 
@@ -15,14 +15,14 @@ pub(super) struct Put { pub(super) id: i64, pub(super) key: String, pub(super) n
 pub(super) struct There { pub(super) at: (i64, String), pub(super) pages: Vec<Put>, /** Builds whose page the player deleted: not put back in this champ select. */ pub(super) dropped: Vec<String> }
 
 impl Engine {
-    /// League says something about rune pages is new. Often that's hexlite's own doing.
+    /// League says something about rune pages is new. Often that's Locket's own doing.
     pub(super) fn pages_changed(self: &Arc<Self>) {
         { let mut i = self.lock(); if i.looking || i.league.pages.is_empty() || i.view.phase != Phase::Select { return } i.looking = true }
         let me = self.clone();
         std::thread::spawn(move || { std::thread::sleep(CALM); me.lock().looking = false; me.follow(false) });
     }
 
-    /// After an import: which page is which build, with the runes hexlite put there. What the player changed meanwhile, or while hexlite wasn't there, differs from those.
+    /// After an import: which page is which build, with the runes Locket put there. What the player changed meanwhile, or while Locket wasn't there, differs from those.
     pub(super) fn note_pages(&self, lcu: &Lcu, at: (i64, String), want: &[(String, String)]) {
         let Ok(now) = lcu.pages() else { return };
         let wrote: Value = std::fs::read_to_string(self.home.join("page.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -38,8 +38,8 @@ impl Engine {
         i.league.pages = pages;
     }
 
-    /// Not while a change made in hexlite is still on its way: League has the page as it was.
-    /// Compare League's pages with what hexlite put there, and take over what the player changed. `last`: the game starts, so nothing goes into League any more.
+    /// Not while a change made in Locket is still on its way: League has the page as it was.
+    /// Compare League's pages with what Locket put there, and take over what the player changed. `last`: the game starts, so nothing goes into League any more.
     pub(super) fn follow(self: &Arc<Self>, last: bool) {
         // An import that's still going on isn't worth holding up a game for.
         let _one = if last { match self.importing.try_lock() { Ok(l) => l, Err(_) => return } } else { self.importing.lock().unwrap_or_else(|p| p.into_inner()) };
@@ -99,7 +99,7 @@ impl Engine {
             let what = if gone { None } else if v.mine { Some(Chosen::Yours) } else if let Some(s) = &v.style { Some(Chosen::Style(s.name.into())) } else { v.chosen().map(|p| Chosen::Page(p.0, p.1)) };
             styles::choose(&self.home, at.0, &at.1, what);
         }
-        // So that the next import knows which page is which, and what on them is hexlite's.
+        // So that the next import knows which page is which, and what on them is Locket's.
         let main = there.pages.iter().find(|p| p.key == v.key());
         let rest: HashMap<_, _> = there.pages.iter().filter(|p| Some(*p) != main).map(|p| (&p.name, &p.perks)).collect();
         if other || new || gone { let _ = cache::write(&self.home.join("page.json"), &json!({"title": main.map(|p| &p.name), "perks": main.map(|p| &p.perks), "spares": rest}).to_string()); }
@@ -122,7 +122,7 @@ impl Engine {
     }
 }
 
-/// What a page is called without hexlite's mark: `Hexlite: Zed killer` is the build "Zed killer".
+/// What a page is called without Locket's mark: `Locket: Zed killer` is the build "Zed killer".
 fn bare(name: &str) -> String {
     let rest = match name.get(..TAG.len()) { Some(t) if t.eq_ignore_ascii_case(TAG) => name[TAG.len()..].trim_start_matches(':'), _ => name };
     rest.trim().chars().take(24).collect::<String>().trim_end().into()

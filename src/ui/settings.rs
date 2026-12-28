@@ -6,7 +6,7 @@ use crate::engine::Rank;
 use crate::statics::Statics;
 use rune::{Color, El, LineCap, Path, Shape, Tx, col, el, row};
 
-const LEGAL: &str = "hexlite isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. OP.GG doesn't endorse hexlite either.";
+const LEGAL: &str = "Locket isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. OP.GG doesn't endorse Locket either.";
 const RANKS: [(&str, &str); 3] = [("emerald", "Emerald+"), ("mine", "My rank"), ("all", "All ranks")];
 /// By `engine::MARKS`.
 const MARKS: [(&str, &str); 6] = [("Loading screen", "Ranks, and a tip on your opponent"), ("When to fight", "Top left, until the lane ends"), ("Next item", "By your items, with the gold missing"),("Minions", "Against your usual, while you hold Tab"), ("Gold leads", "While you hold Tab"), ("Objectives", "When dragon, grubs, herald and baron come")];
@@ -29,7 +29,7 @@ pub fn view(s: &State, width: f32, inner: f32, high: f32) -> (El, El) {
         let e = button(row(), name, name).a11y_selected(on).w_full().h(38.0).px(11.0).gap(11.0).radius(PRESS).items_center().on_press(move |s: &mut State| (s.part, s.delete, s.reported) = (p, Delete::Idle, None));
         let e = if on { e.fill(theme().control_off).radial_gradient([20.0 / NAV, 0.5], [130.0, 70.0], [(0.0, accent().alpha(0.26)), (1.0, accent().alpha(0.0))]) } else { e.hover_fill(card()) };
         e.child(sign(Some(p), if on { accent() } else { dim() })).child(label(name, 15.0, 500.0, if on { ink() } else { dim() }))
-    })).child(el().grow(1.0)).child(button(row(), "quit", "Quit hexlite").w_full().h(38.0).px(11.0).gap(11.0).radius(PRESS).items_center().hover_fill(bad().alpha(0.14)).on_press(|_: &mut State, tx: &mut Tx| tx.quit()).child(sign(None, bad())).child(label("Quit hexlite", 15.0, 500.0, bad())));
+    })).child(el().grow(1.0)).child(button(row(), "quit", "Quit Locket").w_full().h(38.0).px(11.0).gap(11.0).radius(PRESS).items_center().hover_fill(bad().alpha(0.14)).on_press(|_: &mut State, tx: &mut Tx| tx.quit()).child(sign(None, bad())).child(label("Quit Locket", 15.0, 500.0, bad())));
     let room = wide - NAV - GUTTER;
     let body = match s.part { Part::Look => look(s, room), Part::Select => select(s, room), Part::Game => game(s), Part::About => about(s) };
     (top, col().w_full().items_center().child(row().w(wide).items_start().gap(GUTTER).child(nav).child(col().w(room).gap(20.0).children(body))))
@@ -99,10 +99,10 @@ fn select(s: &State, room: f32) -> Vec<El> {
         choice(s, id, name, set.rank == rank, [(room - 2.0 * gap) / 3.0, 44.0], row().h(44.0).items_center().children(crests.iter().map(|c| mark(s, &format!("rank-{c}"), z)).collect::<Vec<_>>()), move |s| s.settings.rank = rank)
     }).collect();
     vec![section("When you lock in", rows(vec![
-        switch("runes", "Runes", "Only replaces the hexlite page", (None, gets(s, set.runes, |st| vec![st.rune_icon(key)])), set.runes, |s, _| { s.settings.runes = !s.settings.runes; s.push_settings() }),
+        switch("runes", "Runes", "Only replaces the Locket page", (None, gets(s, set.runes, |st| vec![st.rune_icon(key)])), set.runes, |s, _| { s.settings.runes = !s.settings.runes; s.push_settings() }),
         switch("items", "Items", "Adds an item set to the shop", (None, gets(s, set.items, |st| items.iter().map(|&i| Some(st.item_icon(i))).collect())), set.items, |s, _| { s.settings.items = !s.settings.items; s.push_settings() }),
         switch("spells", "Spells", "Keeps Flash on your key", (None, gets(s, set.spells, |st| vec![st.spell_icon(4), st.spell_icon(14)])), set.spells, |s, _| { s.settings.spells = !s.settings.spells; s.push_settings() }),
-    ])).w_full(), section("Builds from", columns(ranks, 3, gap)).w_full(), section("hexlite opens", rows(vec![
+    ])).w_full(), section("Builds from", columns(ranks, 3, gap)).w_full(), section("Locket opens", rows(vec![
         switch("popup", "Open by itself", "With League and in champ select", (None, None), set.popup, |s, _| { s.settings.popup = !s.settings.popup; s.push_settings() }),
         switch("windows", "Start with League", "Waits in the tray once Windows starts", (None, None), s.boot, |s, _| { let want = !s.boot; if crate::win::start_with_windows(want) { s.boot = want } }),
     ])).w_full(), rows(vec![
@@ -165,7 +165,7 @@ fn about(s: &State) -> Vec<El> {
         Delete::Confirm => results.child(red_button("really", "Really delete?", true, |s, _| s.delete = Delete::Done(s.engine.as_ref().is_some_and(|e| e.forget())))).child(text_button("delete", "Keep", |s, _| s.delete = Delete::Idle)),
         Delete::Done(_) => results,
     };
-    let version = row().w_full().px(12.0).py(10.0).gap(12.0).items_center().child(mark(s, "logo", 34.0)).child(words(concat!("hexlite ", env!("CARGO_PKG_VERSION")), "Closing the window keeps it in the tray"));
+    let version = row().w_full().px(12.0).py(10.0).gap(12.0).items_center().child(mark(s, "logo", 34.0)).child(words(concat!("Locket ", env!("CARGO_PKG_VERSION")), "Closing the window keeps it in the tray"));
     let links = row().gap(16.0).child(link("op.gg", "Builds by OP.GG", |tx| { let _ = tx.open_url("https://op.gg"); })).child(link("privacy", "Privacy", |tx| open(tx, "privacy"))).child(link("licences", "Licences", licences));
     vec![rows(vec![version, line("Something wrong?", said).child(text_button("report", "Report a problem", |s, tx| s.report(tx))), results]),
         col().w_full().gap(8.0).child(links).child(label(LEGAL, 12.0, 400.0, dim()).wrap().w_full())]

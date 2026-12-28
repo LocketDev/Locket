@@ -22,7 +22,7 @@ const FIELDS = [
 const key = name => name.replace(/['. ’]/g, '').split(/[^a-zA-Z0-9]+/).filter(p => p).join('_').toUpperCase();
 
 function call(tool, args) {
-  args.client_app = 'hexlite/record-opgg';
+  args.client_app = 'locket/record-opgg';
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } });
   return new Promise((ok, no) => {
     const q = https.request(URL, {
@@ -57,7 +57,7 @@ function fixture(file, about, ask, res) {
   fs.mkdirSync(out, { recursive: true });
 
   // A standard ranked build: a top laner everyone knows.
-  fixture('aatrox-top-ranked.json', 'Aatrox top, ranked ' + TIER + ', the standard build hexlite shows in champ select',
+  fixture('aatrox-top-ranked.json', 'Aatrox top, ranked ' + TIER + ', the standard build Locket shows in champ select',
     { champion: 'Aatrox', mode: 'ranked', position: 'top', tier: TIER },
     await analysis('Aatrox', 'ranked', 'top', TIER, FIELDS));
 

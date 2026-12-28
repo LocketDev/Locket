@@ -1,9 +1,9 @@
-// Patch-day tripwire: whether the game data hexlite has saved still matches Riot's Data Dragon.
+// Patch-day tripwire: whether the game data Locket has saved still matches Riot's Data Dragon.
 //   node tools/e2e/patch-check.js           compare, exit 1 on drift
 //   node tools/e2e/patch-check.js --update  also print what to change
-//   node tools/e2e/patch-check.js <folder>  a hexlite folder of another kind (default: LOCALAPPDATA/hexlite, else tools/e2e/seed/hexlite)
-// It only reads; downloads stay in memory. Run it on patch day, when a player could pick a champion hexlite
-// doesn't know: GONE is an id hexlite has that Riot dropped, NEW one Riot added that hexlite doesn't know.
+//   node tools/e2e/patch-check.js <folder>  a Locket folder of another kind (default: LOCALAPPDATA/locket, else tools/e2e/seed/locket)
+// It only reads; downloads stay in memory. Run it on patch day, when a player could pick a champion Locket
+// doesn't know: GONE is an id Locket has that Riot dropped, NEW one Riot added that Locket doesn't know.
 // Also validates the hand-maintained ID tables hardcoded in the Rust source (counter.rs, styles.rs, live.rs):
 // a patch that removes one of those ids breaks advice silently, and no saved-data check would catch it.
 // Exit 75 means it couldn't check (no saved data, no internet), as in drift.js.
@@ -13,7 +13,7 @@ const update=process.argv.includes('--update'),arg=process.argv.slice(2).find(a=
 
 const get=url=>new Promise((ok,no)=>{const q=https.get(url,{timeout:20000},r=>{let b='';r.setEncoding('utf8');r.on('data',d=>b+=d).on('end',()=>r.statusCode==200?ok(b):no(Error(url+' answered '+r.statusCode)))});q.on('timeout',()=>q.destroy(Error('timeout')));q.on('error',no)});
 
-// The ids and names hexlite has saved: names.json when it's there (what the app loads), else the patch's own
+// The ids and names Locket has saved: names.json when it's there (what the app loads), else the patch's own
 // files, the same way statics.rs reads them. A damaged file is skipped, as statics.rs skips it.
 function saved(home){
   const version=fs.readFileSync(home+'/patch.txt','utf8').trim(),dir=home+'/'+version;
@@ -110,11 +110,11 @@ function rustIds(file,name,kind){
 const CATS=[['champions','champion'],['items','item'],['runes','rune'],['spells','spell']];
 
 (async()=>{
-  const local=process.env.LOCALAPPDATA&&process.env.LOCALAPPDATA+'/hexlite';
-  const home=arg?path.resolve(arg):(local&&fs.existsSync(local+'/patch.txt')?local:root+'/tools/e2e/seed/hexlite');
-  if(!fs.existsSync(home+'/patch.txt')){console.log('no saved game data in '+home+': run hexlite once first');process.exit(75)}
+  const local=process.env.LOCALAPPDATA&&process.env.LOCALAPPDATA+'/locket';
+  const home=arg?path.resolve(arg):(local&&fs.existsSync(local+'/patch.txt')?local:root+'/tools/e2e/seed/locket');
+  if(!fs.existsSync(home+'/patch.txt')){console.log('no saved game data in '+home+': run Locket once first');process.exit(75)}
   const ours=saved(home);
-  if(!ours.champions.size&&!ours.runes.size){console.log('no saved game data in '+home+': run hexlite once first');process.exit(75)}
+  if(!ours.champions.size&&!ours.runes.size){console.log('no saved game data in '+home+': run Locket once first');process.exit(75)}
   const latest=JSON.parse(await get(CDN+'/api/versions.json')).find(v=>/^\d/.test(v));
   const theirs=await riot(latest);
   console.log(`saved: patch ${ours.version} (${home})`);
@@ -122,8 +122,8 @@ const CATS=[['champions','champion'],['items','item'],['runes','rune'],['spells'
   let bad=0;const plan=[];
   for(const[cat,one]of CATS){
     const gone=[...ours[cat].keys()].filter(id=>!theirs[cat].has(id)),fresh=[...theirs[cat].keys()].filter(id=>!ours[cat].has(id));
-    for(const id of gone){console.log(`GONE ${one} ${id} "${ours[cat].get(id)}": hexlite has it, Riot doesn't`);bad++;plan.push(`- ${one} ${id} "${ours[cat].get(id)}"`)}
-    for(const id of fresh){console.log(`NEW ${one} ${id} "${theirs[cat].get(id)}": Riot has it, hexlite doesn't`);bad++;plan.push(`+ ${one} ${id} "${theirs[cat].get(id)}"`)}
+    for(const id of gone){console.log(`GONE ${one} ${id} "${ours[cat].get(id)}": Locket has it, Riot doesn't`);bad++;plan.push(`- ${one} ${id} "${ours[cat].get(id)}"`)}
+    for(const id of fresh){console.log(`NEW ${one} ${id} "${theirs[cat].get(id)}": Riot has it, Locket doesn't`);bad++;plan.push(`+ ${one} ${id} "${theirs[cat].get(id)}"`)}
   }
   // Hardcoded ID tables in the Rust source: these don't come from the saved files, so the check above
   // can't see them. A patch that removes one breaks advice silently.
@@ -141,7 +141,7 @@ const CATS=[['champions','champion'],['items','item'],['runes','rune'],['spells'
   if(update&&bad){
     console.log('\n--update: what to change to match '+latest+':');
     for(const p of plan)console.log('  '+p);
-    console.log('statics.rs reads these ids from the saved files, not from its own code: run hexlite once on '+latest+', or copy the new patch folder into tools/e2e/seed.');
+    console.log('statics.rs reads these ids from the saved files, not from its own code: run Locket once on '+latest+', or copy the new patch folder into tools/e2e/seed.');
     console.log('Hardcoded tables (counter.rs, styles.rs, live.rs) need a hand edit: remove the gone ids or update them to their replacements.');
   }
   console.log(bad?bad+' DIFFERENT':'ALL THE SAME');

@@ -1,5 +1,5 @@
 //! The champions this player plays, and where: League's own mastery to begin with, then the picks
-//! hexlite has seen. It decides what to have ready before champ select. It never leaves this PC.
+//! Locket has seen. It decides what to have ready before champ select. It never leaves this PC.
 
 use crate::cache;
 use crate::draft::{self, Lanes};
@@ -174,7 +174,7 @@ mod tests {
         let mastery = json!([{"championId": 1, "championPoints": 500_000}, {"championId": 2, "championPoints": 400_000}, {"championId": 3, "championPoints": 900}]);
         let l = lanes(&[(1, [0, 100, 0, 0, 0]), (2, [100, 0, 0, 0, 0]), (3, [0, 100, 0, 0, 0]), (9, [100, 0, 0, 0, 0])]);
         let list = |picks: &[Played]| likely(picks, &mastery, NOW, 3, Some(&l)).into_iter().map(|p| p.0).collect::<Vec<_>>();
-        assert_eq!(list(&[]), [1, 2, 3], "works before hexlite has seen a game");
+        assert_eq!(list(&[]), [1, 2, 3], "works before Locket has seen a game");
         assert_eq!(list(&[played(9, "top", 0)]), [1, 2, 9], "one odd game doesn't make a main");
         assert_eq!(list(&[played(9, "top", 0), played(9, "top", 1), played(9, "top", 2)]), [9, 1, 2]);
         assert_eq!(list(&[played(9, "top", 90)]), [1, 2, 9], "one game three months ago isn't a favourite");

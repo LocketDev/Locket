@@ -24,7 +24,7 @@ fn both_swiftplay_champions_are_filled_in_the_lobby_and_your_changes_stay() {
     let perks = |v: &Value| lcu::ids(&serde_json::from_str::<Value>(v["perks"].as_str().unwrap()).unwrap()["perkIds"]);
     assert_eq!((perks(&there[0]), perks(&there[1])), (AATROX_RUNES.to_vec(), AATROX_RUNES.to_vec()));
     let sets = c.lock().unwrap().sets["itemSets"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-    assert_eq!(sets, ["My set", "Hexlite: Champ 266 Top", "Hexlite: Champ 266 Jungle"]);
+    assert_eq!(sets, ["My set", "Locket: Champ 266 Top", "Locket: Champ 266 Jungle"]);
     until("it says so", || e.lock().view.note == Some((true, "Runes and spells imported".into())));
     let v = e.lock().view.clone();
     assert_eq!((v.look, v.two.len(), v.position.as_str()), (Look::Lobby, 2, "top"));

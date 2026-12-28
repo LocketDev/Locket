@@ -42,7 +42,7 @@ fn parse(v: &Value) -> Option<Game> {
         early: v["early"].as_array().map(|l| l.iter().filter_map(Value::as_i64).collect()),
         score: v["score"].as_array().and_then(|l| l.iter().map(Value::as_i64).collect::<Option<Vec<_>>>()?.try_into().ok()),
         cs: v["cs"].as_f64(),
-        // Games kept by an older hexlite don't have these.
+        // Games kept by an older Locket don't have these.
         items: v["items"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect(),
         minutes: v["minutes"].as_i64(),
         first: first(&v["first"]),
@@ -378,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn games_from_an_older_hexlite_still_load() {
+    fn games_from_an_older_locket_still_load() {
         let g = parse(&json!({"id": 1, "at": 2, "champion": 266, "lane": "top", "enemy": 157, "won": true, "keystone": 0, "patch": "16.24"})).unwrap();
         assert_eq!((g.items.len(), g.minutes, g.first, g.score), (0, None, None, None));
     }
@@ -465,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn games_from_before_hexlite_come_from_the_clients_own_list() {
+    fn games_from_before_locket_come_from_the_clients_own_list() {
         let d = cache::tests::home("history-list");
         let with = |id, k: &str, v: Value| { let mut g = in_list(id); g[k] = v; g };
         let mut remake = in_list(6);

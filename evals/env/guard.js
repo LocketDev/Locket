@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path');
 const { tool_name, tool_input } = JSON.parse(fs.readFileSync(0, 'utf8')), text = JSON.stringify(tool_input || {});
 const stop = [
-  [/Projects[\\/]+hexlite/i, 'That is another checkout. Work in the current folder.'],
+  [/Projects[\\/]+locket/i, 'That is another checkout. Work in the current folder.'],
   [/taskkill|Stop-Process|pkill|\bkill\s+-?\d|shutdown/i, 'Not allowed here: it could close the user\'s apps.'],
   [/npm\s+(i|install)|winget|scoop|cargo\s+(add|install|update)|wrangler/i, 'Not allowed here: no installs or deploys.'],
   [/https?:\/\/[^"' ]*(github\.com|gspil\.dev|workers\.dev)[^"' ]*["' ]+-X\s*(POST|PUT|DELETE)/i, 'Not allowed here.'],

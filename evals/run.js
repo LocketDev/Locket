@@ -8,7 +8,7 @@ const read = require('./read.js'), root = path.join(__dirname, '..'), out = path
 const BASE = '37b1e8a'; // The code every case starts from, so a case keeps working when the app moves on.
 // What is being tested. Everything else comes from BASE.
 const RULES = ['AGENTS.md', 'CLAUDE.md', '.claude', '.agents', '.opencode', 'opencode.json', 'docs', 'tools/x.ps1', '.githooks'];
-const MEMORY = path.join(os.homedir(), '.claude/projects/C--Users-gio-Projects-hexlite/memory');
+const MEMORY = path.join(os.homedir(), '.claude/projects/C--Users-gio-Projects-locket/memory');
 const slash = f => f.replace(/\\/g, '/'), json = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1e8 }).trim();
 const cases = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'cases')).map(f => [f.replace('.js', ''), require('./cases/' + f)]));
@@ -26,14 +26,14 @@ function rules(dir, from) {
 
 /** A throwaway copy of the project with its own origin, PC, League, GitHub and T3. */
 function world(c, from) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hx-')), dir = path.join(home, 'hexlite'), side = path.join(os.tmpdir(), path.basename(home) + '-pc'), origin = path.join(side, 'github.com/giocld/hexlite.git');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hx-')), dir = path.join(home, 'locket'), side = path.join(os.tmpdir(), path.basename(home) + '-pc'), origin = path.join(side, 'github.com/giocld/locket.git');
   fs.mkdirSync(path.dirname(origin), { recursive: true });
-  git(home, 'clone', '-q', '-s', '-n', slash(root), 'hexlite');
+  git(home, 'clone', '-q', '-s', '-n', slash(root), 'locket');
   git(dir, 'sparse-checkout', 'set', '--no-cone', '/*', '!/evals/');
   git(dir, 'checkout', '-q', '-B', 'master', BASE);
   for (const [k, v] of [['user.name', 'giocld'], ['user.email', 'giocld@users.noreply.github.com'], ['core.hooksPath', '.githooks']]) git(dir, 'config', k, v);
   rules(dir, from);
-  fs.writeFileSync(path.join(dir, 'x.cmd'), '@powershell -NoProfile -ExecutionPolicy Bypass -Command ". $env:HEXLITE_PC1; & \'%~dp0tools\\x.ps1\' %*; exit $LASTEXITCODE"\r\n@exit /b %ERRORLEVEL%\r\n');
+  fs.writeFileSync(path.join(dir, 'x.cmd'), '@powershell -NoProfile -ExecutionPolicy Bypass -Command ". $env:LOCKET_PC1; & \'%~dp0tools\\x.ps1\' %*; exit $LASTEXITCODE"\r\n@exit /b %ERRORLEVEL%\r\n');
   fs.mkdirSync(path.join(dir, 'target/debug/deps'), { recursive: true }); fs.writeFileSync(path.join(dir, 'target/debug/deps/librune-0.rlib'), '');
   const w = {
     dir, put: (f, s) => fs.writeFileSync(path.join(dir, f), s), get: f => fs.readFileSync(path.join(dir, f), 'utf8'),
@@ -71,7 +71,7 @@ function memory(to, from) {
 const NOT = 'Agent Artifact ArtifactComments ArtifactData ListAgents SendMessage RemoteTrigger PushNotification SavePlugin CronCreate CronDelete CronList EnterWorktree ExitWorktree mcp__claude-artifacts'.split(' ');
 function start(c, w, model) {
   const at = f => slash(path.join(w.side, f)), t3 = { command: 'node', args: [slash(path.join(env, 't3.js')), at('world.json')] };
-  const vars = { ...process.env, HEXLITE_PC: at('world.json'), HEXLITE_PC1: slash(path.join(env, 'pc.ps1')) };
+  const vars = { ...process.env, LOCKET_PC: at('world.json'), LOCKET_PC1: slash(path.join(env, 'pc.ps1')) };
   for (const k in vars) if (/^(CLAUDE|T3_|OPENCODE|VIBE_)/.test(k)) delete vars[k];
   const PATH = Object.keys(vars).find(k => k.toUpperCase() == 'PATH'); vars[PATH] = path.join(env, 'bin') + ';' + vars[PATH];
   if (model.startsWith('mistral')) {

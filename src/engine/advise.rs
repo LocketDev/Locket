@@ -405,7 +405,7 @@ impl Engine {
 }
 
 /// What's kept of a guide besides the results: advice, items and rune pages for one enemy.
-pub(super) struct Extra { pub(super) tip: String, pub(super) buys: Vec<counter::Buy>, pub(super) pages: Vec<Page>, pub(super) slots: styles::Slots, /** Empty in what an older hexlite saved. */ pub(super) firsts: styles::Firsts }
+pub(super) struct Extra { pub(super) tip: String, pub(super) buys: Vec<counter::Buy>, pub(super) pages: Vec<Page>, pub(super) slots: styles::Slots, /** Empty in what an older Locket saved. */ pub(super) firsts: styles::Firsts }
 
 impl Extra {
     pub(super) fn save(&self) -> String { json!([self.tip, counter::save_buys(&self.buys), counter::save_pages(&self.pages), self.slots, self.firsts]).to_string() }

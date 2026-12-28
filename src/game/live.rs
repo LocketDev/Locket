@@ -1,4 +1,4 @@
-//! What hexlite says over the game (F16). A `Plan` is fixed when the game starts. The rest comes from
+//! What Locket says over the game (F16). A `Plan` is fixed when the game starts. The rest comes from
 //! Riot's Live Client Data on this PC: the clock, your levels, and the scoreboard. No window here.
 
 use crate::counter::{self, Damage, Reason};
@@ -110,7 +110,7 @@ fn times(beast: Beast) -> &'static Times { &CAMPS.iter().find(|c| c.0 == beast).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Due { pub beast: Beast, pub at: f64 }
 
-/// When each camp next holds its monster, from the game's own events: so hexlite opened in the middle of a game finds
+/// When each camp next holds its monster, from the game's own events: so Locket opened in the middle of a game finds
 /// the camps taken before it began. `ours` says which side a killer is on. Soonest first; those that are up come before all.
 pub fn beasts(events: &[Value], time: f64, ours: &dyn Fn(&str) -> Option<bool>) -> Vec<Due> {
     let (mut taken, mut mine, mut theirs, mut soul) = (vec![], 0, 0, None::<f64>);
@@ -385,7 +385,7 @@ impl Pace {
 /// Boots and parts cost less than this, finished items more.
 const BIG: i64 = 2000;
 
-/// The first big item and the second it was there. Only when it was seen coming: hexlite may have started late.
+/// The first big item and the second it was there. Only when it was seen coming: Locket may have started late.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct First { before: bool, at: Option<(i64, i64)> }
 
@@ -418,7 +418,7 @@ pub fn against(item: i64, plan: &Plan, statics: &Statics) -> Vec<i64> {
 pub struct Client { agent: ureq::Agent, url: String }
 
 impl Client {
-    pub fn new() -> Client { Client::at(std::env::var("HEXLITE_GAME_URL").unwrap_or_else(|_| "https://127.0.0.1:2999".into())) }
+    pub fn new() -> Client { Client::at(std::env::var("LOCKET_GAME_URL").unwrap_or_else(|_| "https://127.0.0.1:2999".into())) }
 
     pub fn at(url: String) -> Client {
         let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).disable_verification(true).build();
@@ -462,7 +462,7 @@ mod tests {
         let s = shop();
         let run = |all: &[(f64, &[i64])]| { let mut f = First::default(); all.iter().map(|&(t, items)| f.seen(&at(t, items), &s)).collect::<Vec<_>>() };
         assert_eq!(run(&[(300.0, &[3044, 3047]), (611.8, &[3071, 3047]), (900.0, &[3071, 3004])]), [None, Some((3071, 611)), Some((3071, 611))]);
-        assert_eq!(run(&[(900.0, &[3071]), (960.0, &[3071, 3004])]), [None, None], "hexlite came in late");
+        assert_eq!(run(&[(900.0, &[3071]), (960.0, &[3071, 3004])]), [None, None], "Locket came in late");
     }
 
     #[test]
@@ -593,7 +593,7 @@ mod tests {
         assert_eq!(due(&[kill("BaronKill", 1300.0, "me", "")], 1400.0).last(), Some(&(Beast::Baron, 1660.0)));
         assert_eq!(due(&[], 890.0).iter().map(|d| d.0).collect::<Vec<_>>(), [Beast::Dragon, Beast::Herald, Beast::Baron], "the grubs leave at 14:45");
         assert_eq!(due(&[], 1200.0).iter().map(|d| d.0).collect::<Vec<_>>(), [Beast::Dragon, Beast::Baron], "the herald leaves at 19:45");
-        // Hexlite started in the middle of a game: what it didn't see still counts.
+        // Locket started in the middle of a game: what it didn't see still counts.
         let mut long = grubs(3);
         long.extend(soul.clone());
         assert_eq!(due(&long, 2500.0), [(Beast::Baron, 1200.0), (Beast::Elder, 1660.0)]);

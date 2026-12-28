@@ -8,7 +8,7 @@ const root=path.resolve(__dirname,'../..'),home=root+'/target/x/drift',watch=pro
 const OPTIONAL=['game-settings.HUD.MinimapEnableAllTimers'];
 
 function leagueDir(){
-  if(process.env.HEXLITE_LEAGUE_DIR)return process.env.HEXLITE_LEAGUE_DIR;
+  if(process.env.LOCKET_LEAGUE_DIR)return process.env.LOCKET_LEAGUE_DIR;
   try{const t=fs.readFileSync(process.env.ProgramData+'/Riot Games/Metadata/league_of_legends.live/league_of_legends.live.product_settings.yaml','utf8');return /product_install_full_path:\s*"?([^"\r\n]+)/.exec(t)[1].trim()}catch{return 'C:/Riot Games/League of Legends'}
 }
 const client=dir=>{try{const [,,port,pass]=fs.readFileSync(dir+'/lockfile','utf8').trim().split(':');return{port:+port,auth:'Basic '+Buffer.from('riot:'+pass).toString('base64')}}catch{return null}};
@@ -54,8 +54,8 @@ const PHASES={
   fs.rmSync(home,{recursive:true,force:true,maxRetries:5});fs.mkdirSync(home+'/League',{recursive:true});for(const f of ['key.pem','cert.pem'])fs.copyFileSync(__dirname+'/'+f,home+'/'+f);
   const child=spawn(process.execPath,[__dirname+'/fake.js'],{cwd:home,stdio:['ignore','pipe','inherit']});process.on('exit',()=>child.kill());for(const s of ['SIGINT','SIGTERM'])process.on(s,()=>process.exit(1));
   await new Promise((ok,no)=>{child.stdout.once('data',ok);child.once('exit',()=>no(Error("fake.js didn't start")))});
-  const fake=client(home+'/League'),game=process.env.HEXLITE_GAME_URL?+new URL(process.env.HEXLITE_GAME_URL).port:2999;
-  await ask(fake,'/lol-perks/v1/pages','POST',{name:'Hexlite',primaryStyleId:8000,subStyleId:8400,selectedPerkIds:[8010],current:true});
+  const fake=client(home+'/League'),game=process.env.LOCKET_GAME_URL?+new URL(process.env.LOCKET_GAME_URL).port:2999;
+  await ask(fake,'/lol-perks/v1/pages','POST',{name:'Locket',primaryStyleId:8000,subStyleId:8400,selectedPerkIds:[8010],current:true});
   // The last look at an answer counts: some only fill up after a moment.
   const found=new Map();
   async function look(paths){

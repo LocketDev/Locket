@@ -1,5 +1,5 @@
-// Draws hexlite's logo and writes everything made from it. Run after changing it or the version: node tools/logo.js
-//   assets/logo/hexlite.res  the exe's icon and its details in Windows, linked in by build.rs
+// Draws Locket's logo and writes everything made from it. Run after changing it or the version: node tools/logo.js
+//   assets/logo/locket.res  the exe's icon and its details in Windows, linked in by build.rs
 //   assets/logo/32.png       the tray, 64.png  Settings
 //   site favicon             the same shape as SVG, also beside the name on the website
 const fs=require('fs'),path=require('path'),zlib=require('zlib');process.chdir(path.join(__dirname,'..'));
@@ -22,14 +22,14 @@ const group=cat(u16(0),u16(1),u16(sizes.length),sizes.map((z,i)=>cat(Buffer.from
 const version=fs.readFileSync('Cargo.toml','utf8').match(/^version = "([\d.]+)"/m)[1],[a,b,c]=version.split('.').map(Number);
 const wide=s=>Buffer.from(s+'\0','utf16le'),node=(key,value,text,...kids)=>{const head=pad(cat(Buffer.alloc(6),wide(key))),body=cat(pad(cat(head,value)),kids.map(pad));body.writeUInt16LE(body.length,0);body.writeUInt16LE(text?value.length/2:value.length,2);body.writeUInt16LE(text?1:0,4);return body};
 const none=Buffer.alloc(0),fixed=cat([0xfeef04bd,0x10000,a<<16|b,c<<16,a<<16|b,c<<16,0x3f,0,0x40004,1,0,0,0].map(u32));
-const words={CompanyName:'hexlite',FileDescription:'hexlite',FileVersion:version,InternalName:'hexlite',OriginalFilename:'hexlite.exe',ProductName:'hexlite',ProductVersion:version};
+const words={CompanyName:'Locket',FileDescription:'Locket',FileVersion:version,InternalName:'locket',OriginalFilename:'locket.exe',ProductName:'Locket',ProductVersion:version};
 const info=node('VS_VERSION_INFO',fixed,false,node('StringFileInfo',none,true,node('040904b0',none,true,...Object.entries(words).map(([k,v])=>node(k,wide(v),true)))),node('VarFileInfo',none,true,node('Translation',cat(u16(0x409),u16(1200)),false)));
 const start=cat(u32(0),u32(32),u16(0xffff),u16(0),u16(0xffff),u16(0),Buffer.alloc(16));
 fs.mkdirSync('assets/logo',{recursive:true});
-fs.writeFileSync('assets/logo/hexlite.res',cat(start,icons.map((d,i)=>entry(3,i+1,d)),entry(14,1,group),entry(16,1,info)));
+fs.writeFileSync('assets/logo/locket.res',cat(start,icons.map((d,i)=>entry(3,i+1,d)),entry(14,1,group),entry(16,1,info)));
 for(const z of[32,64])fs.writeFileSync(`assets/logo/${z}.png`,png(z));
 const hex=r=>'M'+[[0,-1],[.866,-.5],[.866,.5],[0,1],[-.866,.5],[-.866,-.5]].map(p=>p.map(v=>+(16+16*r*v).toFixed(2)).join(' ')).join('L')+'Z';
 const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="${hex(OUT)}" fill="#f3f4f5"/><path d="${hex(HOLE)}" fill="#101214"/><path d="${hex(DOT)}" fill="#f3f4f5"/></svg>\n`;
-fs.writeFileSync('site/public/hexlite/favicon.svg',svg);
-console.log(`version ${version}, res ${fs.statSync('assets/logo/hexlite.res').size} bytes, png ${[32,64].map(z=>png(z).length)}`);
+fs.writeFileSync('site/public/locket/favicon.svg',svg);
+console.log(`version ${version}, res ${fs.statSync('assets/logo/locket.res').size} bytes, png ${[32,64].map(z=>png(z).length)}`);
 if(process.argv[2])for(const z of sizes)fs.writeFileSync(path.join(process.argv[2],z+'.png'),png(z));

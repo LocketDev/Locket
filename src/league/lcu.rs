@@ -8,7 +8,7 @@ use std::time::Duration;
 use tungstenite::{Message, WebSocket, client::IntoClientRequest};
 
 /// Marks the rune pages and item sets this app made, and so may replace.
-pub const TAG: &str = "Hexlite";
+pub const TAG: &str = "Locket";
 
 /// Bytes of item sets League takes at once, with a little to spare: it refuses more than 65,536.
 const MOST_SETS: usize = 64_000;
@@ -27,9 +27,9 @@ fn left_by_blitz(name: &Value) -> bool { name.as_str().is_some_and(|n| n.starts_
 #[derive(Clone)]
 pub struct Lcu { agent: ureq::Agent, base: String, port: u16, auth: String }
 
-/// Where League is installed: `HEXLITE_LEAGUE_DIR`, else Riot's own record of it.
+/// Where League is installed: `LOCKET_LEAGUE_DIR`, else Riot's own record of it.
 pub fn install_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("HEXLITE_LEAGUE_DIR") { return d.into() }
+    if let Some(d) = std::env::var_os("LOCKET_LEAGUE_DIR") { return d.into() }
     let data = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| "C:/ProgramData".into());
     std::fs::read_to_string(data.join("Riot Games/Metadata/league_of_legends.live/league_of_legends.live.product_settings.yaml")).ok()
         .and_then(|t| t.lines().find_map(|l| l.trim().strip_prefix("product_install_full_path:").map(|p| p.trim().trim_matches('"').into())))
@@ -113,8 +113,8 @@ impl Lcu {
         Err("League didn't select the page".into())
     }
 
-    /// Make this the hexlite rune page and select it; gives the runes now on it. With `ours`, the runes
-    /// hexlite last put on this page, a page the player has changed since is only selected: `None`.
+    /// Make this the Locket rune page and select it; gives the runes now on it. With `ours`, the runes
+    /// Locket last put on this page, a page the player has changed since is only selected: `None`.
     /// The old page goes last, so a failure never leaves the player without one, and only pages this app or Blitz made are touched.
     /// Those named in `spare` are for `set_spares`, and one of them stays selected if the player chose it in League.
     pub fn set_runes(&self, name: &str, primary: i64, sub: i64, perks: &[i64], ours: Option<&[i64]>, spare: &[String]) -> Result<Option<Vec<i64>>, String> {
@@ -131,7 +131,7 @@ impl Lcu {
             if done || changed { if !theirs { self.select(*id)?; if done { self.took(*id)? } } tidy(*id); return Ok(done.then_some(has)) }
         }
         let room = self.get("/lol-perks/v1/inventory").map_or(true, |i| i["canAddCustomPage"] != false);
-        if !room && mine.is_empty() { return Err("all your rune pages are in use. Delete one and hexlite will use that slot from then on".into()) }
+        if !room && mine.is_empty() { return Err("all your rune pages are in use. Delete one and Locket will use that slot from then on".into()) }
         let page = json!({"name": name, "primaryStyleId": primary, "subStyleId": sub, "selectedPerkIds": perks, "current": true});
         let made = if room { self.send("POST", "/lol-perks/v1/pages", Some(&page)) } else { Err(String::new()) };
         let (made, id) = match (made, mine.first()) {
@@ -532,26 +532,26 @@ pub mod tests {
 
     #[test]
     fn the_old_rune_page_goes_only_once_the_new_one_is_there() {
-        let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "hexlite Ashe adc", &[8])], 3);
+        let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "locket Ashe adc", &[8])], 3);
         c.lock().unwrap().no_runes = true;
-        assert_eq!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None, &[]), Err("League client: Perks service down".into()));
-        assert_eq!(c.lock().unwrap().names(), ["Mine", "hexlite Ashe adc"]);
+        assert_eq!(lcu.set_runes("locket Jinx adc", 1, 2, &[3, 4], None, &[]), Err("League client: Perks service down".into()));
+        assert_eq!(c.lock().unwrap().names(), ["Mine", "locket Ashe adc"]);
         c.lock().unwrap().no_runes = false;
         c.lock().unwrap().log.clear();
-        assert_eq!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None, &[]), Ok(Some(vec![3, 4])));
+        assert_eq!(lcu.set_runes("locket Jinx adc", 1, 2, &[3, 4], None, &[]), Ok(Some(vec![3, 4])));
         let c = c.lock().unwrap();
-        assert_eq!(c.names(), ["Mine", "hexlite Jinx adc"]);
+        assert_eq!(c.names(), ["Mine", "locket Jinx adc"]);
         assert_eq!(c.log, ["POST /lol-perks/v1/pages", "DELETE /lol-perks/v1/pages/2"]);
     }
 
     #[test]
     fn with_every_slot_used_our_page_is_written_over_and_the_players_never() {
-        let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "hexlite Ashe adc", &[8])], 2);
-        assert!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None, &[]).is_ok());
-        assert_eq!(c.lock().unwrap().names(), ["Mine", "hexlite Jinx adc"]);
+        let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "locket Ashe adc", &[8])], 2);
+        assert!(lcu.set_runes("locket Jinx adc", 1, 2, &[3, 4], None, &[]).is_ok());
+        assert_eq!(c.lock().unwrap().names(), ["Mine", "locket Jinx adc"]);
         assert!(!c.lock().unwrap().log.iter().any(|l| l.starts_with("DELETE")));
         let (lcu, c) = Client::start(vec![page(1, "Mine", &[7])], 1);
-        assert!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None, &[]).unwrap_err().starts_with("all your rune pages"));
+        assert!(lcu.set_runes("locket Jinx adc", 1, 2, &[3, 4], None, &[]).unwrap_err().starts_with("all your rune pages"));
         let c = c.lock().unwrap();
         assert_eq!((c.names(), c.log.len()), (vec!["Mine"], 0));
     }
@@ -562,40 +562,40 @@ pub mod tests {
         let pages = || vec![page(1, "Blitz pages I like", &[7]), page(2, "Blitz: Ekko Mid", &[8])];
         let (lcu, c) = Client::start(pages(), 3);
         c.lock().unwrap().no_runes = true;
-        assert!(lcu.set_runes("Hexlite: Lissandra Mid", 1, 2, &[3, 4], None, &[]).is_err());
+        assert!(lcu.set_runes("Locket: Lissandra Mid", 1, 2, &[3, 4], None, &[]).is_err());
         assert_eq!(c.lock().unwrap().names(), ["Blitz pages I like", "Blitz: Ekko Mid"], "nothing goes before ours is there");
         for slots in [3, 2] {
             let (lcu, c) = Client::start(pages(), slots);
-            assert!(lcu.set_runes("Hexlite: Lissandra Mid", 1, 2, &[3, 4], None, &[]).is_ok());
-            assert_eq!(c.lock().unwrap().names(), ["Blitz pages I like", "Hexlite: Lissandra Mid"], "{slots}");
+            assert!(lcu.set_runes("Locket: Lissandra Mid", 1, 2, &[3, 4], None, &[]).is_ok());
+            assert_eq!(c.lock().unwrap().names(), ["Blitz pages I like", "Locket: Lissandra Mid"], "{slots}");
         }
     }
 
     #[test]
     fn the_other_builds_stand_beside_the_one_you_play_where_theres_room() {
         let spare = |name: &str, perks: &[i64], ours: Option<&[i64]>| Spare { name: name.into(), primary: 1, sub: 2, perks: perks.into(), ours: ours.map(<[i64]>::to_vec) };
-        let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "Hexlite: Mel Mid", &[8]), page(3, "Hexlite: Mel Comet", &[9])], 4);
+        let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "Locket: Mel Mid", &[8]), page(3, "Locket: Mel Comet", &[9])], 4);
         let names = |c: &Arc<Mutex<Client>>| c.lock().unwrap().names().iter().map(|n| n.to_string()).collect::<Vec<_>>();
-        let want = [spare("Hexlite: Ekko Comet", &[5], None), spare("Hexlite: Ekko Conqueror", &[6], None)];
-        lcu.set_runes("Hexlite: Ekko Mid", 1, 2, &[4], None, &["Hexlite: Ekko Comet".into()]).unwrap();
-        assert_eq!(names(&c), ["Mine", "Hexlite: Ekko Mid"], "nothing of the last champion stays");
-        assert_eq!(lcu.set_spares("Hexlite: Ekko Mid", &want).unwrap().len(), 2);
-        assert_eq!(names(&c), ["Mine", "Hexlite: Ekko Mid", "Hexlite: Ekko Comet", "Hexlite: Ekko Conqueror"]);
-        assert_eq!(lcu.pages().unwrap().iter().find(|p| p.current).unwrap().name, "Hexlite: Ekko Mid", "adding them doesn't change what's selected");
+        let want = [spare("Locket: Ekko Comet", &[5], None), spare("Locket: Ekko Conqueror", &[6], None)];
+        lcu.set_runes("Locket: Ekko Mid", 1, 2, &[4], None, &["Locket: Ekko Comet".into()]).unwrap();
+        assert_eq!(names(&c), ["Mine", "Locket: Ekko Mid"], "nothing of the last champion stays");
+        assert_eq!(lcu.set_spares("Locket: Ekko Mid", &want).unwrap().len(), 2);
+        assert_eq!(names(&c), ["Mine", "Locket: Ekko Mid", "Locket: Ekko Comet", "Locket: Ekko Conqueror"]);
+        assert_eq!(lcu.pages().unwrap().iter().find(|p| p.current).unwrap().name, "Locket: Ekko Mid", "adding them doesn't change what's selected");
         c.lock().unwrap().log.clear();
-        lcu.set_spares("Hexlite: Ekko Mid", &want).unwrap();
+        lcu.set_spares("Locket: Ekko Mid", &want).unwrap();
         assert!(c.lock().unwrap().log.is_empty(), "all there already");
         // One changed by the player stays, and one that's out of date is written again.
-        lcu.set_spares("Hexlite: Ekko Mid", &[spare("Hexlite: Ekko Comet", &[50], Some(&[1])), spare("Hexlite: Ekko Conqueror", &[60], Some(&[6]))]).unwrap();
+        lcu.set_spares("Locket: Ekko Mid", &[spare("Locket: Ekko Comet", &[50], Some(&[1])), spare("Locket: Ekko Conqueror", &[60], Some(&[6]))]).unwrap();
         assert_eq!(c.lock().unwrap().pages[2..].iter().map(|p| p["selectedPerkIds"][0].as_i64().unwrap()).collect::<Vec<_>>(), [5, 60]);
         // No room: your own pages and the main one stay as they are.
         c.lock().unwrap().slots = 2;
-        lcu.set_spares("Hexlite: Ekko Mid", &[]).unwrap();
-        lcu.set_spares("Hexlite: Ekko Mid", &want).unwrap();
-        assert_eq!(names(&c), ["Mine", "Hexlite: Ekko Mid"]);
+        lcu.set_spares("Locket: Ekko Mid", &[]).unwrap();
+        lcu.set_spares("Locket: Ekko Mid", &want).unwrap();
+        assert_eq!(names(&c), ["Mine", "Locket: Ekko Mid"]);
         // The one you chose in League stays chosen when the import runs again.
-        { let mut c = c.lock().unwrap(); c.slots = 4; c.pages.push(json!({"id": 9, "name": "Hexlite: Ekko Comet", "selectedPerkIds": [5], "current": true})); c.log.clear(); }
-        lcu.set_runes("Hexlite: Ekko Mid", 1, 2, &[4], Some(&[4]), &["Hexlite: Ekko Comet".into()]).unwrap();
+        { let mut c = c.lock().unwrap(); c.slots = 4; c.pages.push(json!({"id": 9, "name": "Locket: Ekko Comet", "selectedPerkIds": [5], "current": true})); c.log.clear(); }
+        lcu.set_runes("Locket: Ekko Mid", 1, 2, &[4], Some(&[4]), &["Locket: Ekko Comet".into()]).unwrap();
         assert!(c.lock().unwrap().log.is_empty());
     }
 
@@ -619,8 +619,8 @@ pub mod tests {
 
     #[test]
     fn runes_are_only_in_when_league_has_them_selected() {
-        let page = |current: bool, valid: bool| json!([{"id": 5, "name": "Hexlite: Jinx Bot", "current": current, "isValid": valid}]);
-        let set = |lcu: &Lcu| lcu.set_runes("Hexlite: Jinx Bot", 1, 2, &[3], None, &[]);
+        let page = |current: bool, valid: bool| json!([{"id": 5, "name": "Locket: Jinx Bot", "current": current, "isValid": valid}]);
+        let set = |lcu: &Lcu| lcu.set_runes("Locket: Jinx Bot", 1, 2, &[3], None, &[]);
         let (lcu, log) = says(move |asked| page(asked > 0, true));
         assert_eq!((set(&lcu), log.lock().unwrap().len()), (Ok(Some(vec![3])), 2), "selected once more, and then it is");
         assert_eq!(set(&says(move |_| page(false, true)).0), Err("League didn't select the page".into()));
@@ -644,17 +644,17 @@ pub mod tests {
     fn item_sets_stay_under_what_league_takes() {
         let (lcu, c) = Client::start(vec![], 3);
         let long = |title: &str, n: usize| json!({"title": title, "blocks": "x".repeat(n)});
-        c.lock().unwrap().sets = json!({"itemSets": [long("Mine", 50_000), long("Hexlite: Old Mid", 9000)]});
-        lcu.set_items(vec![long("Hexlite: A", 6000), long("Hexlite: B", 6000), long("Hexlite: C", 6000)]).unwrap();
+        c.lock().unwrap().sets = json!({"itemSets": [long("Mine", 50_000), long("Locket: Old Mid", 9000)]});
+        lcu.set_items(vec![long("Locket: A", 6000), long("Locket: B", 6000), long("Locket: C", 6000)]).unwrap();
         let c = c.lock().unwrap();
-        assert_eq!(c.sets["itemSets"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect::<Vec<_>>(), ["Mine", "Hexlite: A", "Hexlite: B"]);
+        assert_eq!(c.sets["itemSets"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect::<Vec<_>>(), ["Mine", "Locket: A", "Locket: B"]);
         assert!(c.sets.to_string().len() < 65_536);
     }
 
     #[test]
     fn uninstalling_takes_only_our_own_out_of_league() {
-        let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "hexlite Ashe adc", &[8]), page(3, "Hexlite: Ahri Mid", &[9])], 5);
-        c.lock().unwrap().sets = json!({"itemSets": [{"title": "My set"}, {"title": "Hexlite: Ahri Mid"}]});
+        let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "locket Ashe adc", &[8]), page(3, "Locket: Ahri Mid", &[9])], 5);
+        c.lock().unwrap().sets = json!({"itemSets": [{"title": "My set"}, {"title": "Locket: Ahri Mid"}]});
         assert_eq!(lcu.forget(), Ok(()));
         let c = c.lock().unwrap();
         assert_eq!((c.names(), &c.sets), (vec!["Mine"], &json!({"itemSets": [{"title": "My set"}]})));
@@ -675,9 +675,9 @@ pub mod tests {
 
     #[test]
     fn the_players_own_item_sets_survive() {
-        let all = json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "hexlite Ashe"}, {"title": "Hexlite: Ahri Mid"}, {"title": "Hex"}, {}]});
-        let out = with_sets(all, vec![json!({"title": "hexlite Jinx"}), json!({"title": "hexlite Ahri"})]).unwrap();
-        assert_eq!(out, json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "Hex"}, {}, {"title": "hexlite Jinx"}, {"title": "hexlite Ahri"}]}));
+        let all = json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "locket Ashe"}, {"title": "Locket: Ahri Mid"}, {"title": "Hex"}, {}]});
+        let out = with_sets(all, vec![json!({"title": "locket Jinx"}), json!({"title": "locket Ahri"})]).unwrap();
+        assert_eq!(out, json!({"accountId": 1, "itemSets": [{"title": "My build"}, {"title": "Hex"}, {}, {"title": "locket Jinx"}, {"title": "locket Ahri"}]}));
         assert!(with_sets(Value::Null, vec![]).is_none());
         // Of those still called "New Item Set", only the ones without a single item go.
         let new = |blocks: Value| json!({"title": "New Item Set", "blocks": blocks});

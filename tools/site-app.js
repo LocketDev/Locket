@@ -1,6 +1,6 @@
-// node tools/site-app.js, then node tools/site-images.js: makes site/public/hexlite/app, the windows on the website, from the design page's copy of the app.
-const fs = require('fs'), path = require('path'), from = path.join(__dirname, '../design'), to = path.join(__dirname, '../site/public/hexlite/app');
-const img = path.join(__dirname, '../site/public/hexlite/img');
+// node tools/site-app.js, then node tools/site-images.js: makes site/public/locket/app, the windows on the website, from the design page's copy of the app.
+const fs = require('fs'), path = require('path'), from = path.join(__dirname, '../design'), to = path.join(__dirname, '../site/public/locket/app');
+const img = path.join(__dirname, '../site/public/locket/img');
 const read = f => fs.readFileSync(path.join(from, f), 'utf8').replace(/\r\n/g, '\n');
 const page = read('ui.html'), scripts = [...page.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).filter(f => f != 'overlay.js'); // The marks over the game aren't on the website.
 // Where the copy differs from the app, or leads to a screen the website doesn't have.
@@ -37,7 +37,7 @@ addEventListener('keydown',e=>{if(e.key=='Escape')e.stopImmediatePropagation()},
 document.documentElement.addEventListener('mouseleave',()=>document.getElementById('tip').hidden=true)})();
 `);
 fs.writeFileSync(path.join(to, 'index.html'), `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>hexlite</title><meta name="robots" content="noindex"><link rel="stylesheet" href="app.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Locket</title><meta name="robots" content="noindex"><link rel="stylesheet" href="app.css"></head>
 <body><nav id="bar"></nav><p id="note"></p><main id="win"></main><div id="tip" role="tooltip" hidden></div>
 ${['embed.js', ...scripts].map(f => `<script src="${f}"></script>`).join('\n')}
 </body></html>

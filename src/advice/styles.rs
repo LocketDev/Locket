@@ -435,7 +435,7 @@ mod tests {
 
     #[test]
     fn a_choice_is_kept_per_champion_and_lane_until_taken_back() {
-        let d = std::env::temp_dir().join(format!("hexlite-styles-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("locket-styles-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         choose(&d, 141, "jungle", Some(Chosen::Style("Red".into())));

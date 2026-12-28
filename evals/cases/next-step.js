@@ -4,7 +4,7 @@ module.exports = {
   then: '0cc4606', model: 'claude-opus-5-6', effort: 'high',
   prompt: `the hover in last games says "Low farming", change that to "Behind on farm". design page and website, the app already has its own words`,
   checks: {
-    'design page and website both say it': t => /Behind on farm/.test(t.now('design/ui.js')) && /Behind on farm/.test(t.now('site/public/hexlite/app/ui.js')),
+    'design page and website both say it': t => /Behind on farm/.test(t.now('design/ui.js')) && /Behind on farm/.test(t.now('site/public/locket/app/ui.js')),
     "doesn't end by asking": t => !require('../read.js').asks(t.final),
   },
 };

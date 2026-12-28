@@ -24,7 +24,7 @@ function world() {
   w.start = (path, method = "GET") => w.answer(new Request(`https://x${path}`, { method }), (p) => w.background.push(p));
   w.get = async (path = PATH, method) => {
     const r = await w.start(path, method);
-    const out = { status: r.status, source: r.headers.get("x-hexlite-source"), age: r.headers.get("x-hexlite-age"), patch: r.headers.get("x-hexlite-patch"), text: await r.text() };
+    const out = { status: r.status, source: r.headers.get("x-locket-source"), age: r.headers.get("x-locket-age"), patch: r.headers.get("x-locket-patch"), text: await r.text() };
     await w.settle();
     return out;
   };
@@ -40,7 +40,7 @@ test("one player's question answers the next one's", async () => {
   w.restart(); // Another Worker instance, same cache.
   assert.equal((await w.get()).source, "saved");
   assert.equal(w.asked.length, 1);
-  assert.equal(w.asked[0].arguments.client_app, "hexlite-cache/1");
+  assert.equal(w.asked[0].arguments.client_app, "locket-cache/1");
 });
 
 test("ten players at once are one question", async () => {
@@ -68,9 +68,9 @@ test("a slow or broken OP.GG gets the old answer, with its age", async () => {
   for (const bad of [slow(60), () => { throw Error("down") }, () => new Response("", { status: 500 }), () => ok("<html>"), () => new Response("junk"), () => Response.json({ error: { message: "odd" } })]) {
     w.time += 13 * H; w.opgg = bad;
     const t = Date.now(), r = await w.start(PATH);
-    assert.deepEqual([r.status, r.headers.get("x-hexlite-source"), await r.text()], [200, "old", TEXT]);
+    assert.deepEqual([r.status, r.headers.get("x-locket-source"), await r.text()], [200, "old", TEXT]);
     assert.ok(Date.now() - t < 58, "waited too long");
-    assert.ok(Number(r.headers.get("x-hexlite-age")) >= 13 * 3600);
+    assert.ok(Number(r.headers.get("x-locket-age")) >= 13 * 3600);
     await w.settle();
   }
 });
@@ -124,8 +124,8 @@ test("at most six questions at once", async () => {
 test("both addresses share saved answers", async () => {
   const w = world();
   await w.get();
-  assert.equal((await w.get(`/hexlite${PATH}`)).source, "saved");
-  assert.equal((await w.get(`/hexlite/hexlite${PATH}`)).status, 404);
+  assert.equal((await w.get(`/locket${PATH}`)).source, "saved");
+  assert.equal((await w.get(`/locket/locket${PATH}`)).status, 404);
   assert.equal(w.asked.length, 1);
 });
 

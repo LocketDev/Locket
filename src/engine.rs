@@ -48,7 +48,7 @@ const FRESH_LANES: u64 = 24 * 3600;
 const STATICS_RETRY: Duration = Duration::from_secs(30);
 /// How long after a failed import it's tried again.
 const RETRY: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 4000 });
-/// What hexlite put into the two champions of a Swiftplay lobby, for as long as that lobby lasts.
+/// What Locket put into the two champions of a Swiftplay lobby, for as long as that lobby lasts.
 const SLOTS: &str = "slots.json";
 /// Another champion this soon after one was asked for: somebody is going through them.
 const SOON: Duration = Duration::from_millis(600);
@@ -69,7 +69,7 @@ struct Inner {
     /// Counts builds asked for; an answer to an older question is dropped.
     asked: u64,
     undone: Undone,
-    /// The rune pages as hexlite left them in this champ select, and whether somebody is about to look what became of them.
+    /// The rune pages as Locket left them in this champ select, and whether somebody is about to look what became of them.
     league: sync::There,
     looking: bool,
     /// Goes up with every change to your own build made here.
@@ -201,7 +201,7 @@ impl Engine {
     fn watch(self: Arc<Self>) {
         loop {
             // Two small files read every few seconds, and only while the client isn't running. Where League is gets read
-            // each time: it can be installed or moved while hexlite runs.
+            // each time: it can be installed or moved while Locket runs.
             let dir = install_dir();
             let running = || crate::lcu::lockfile(&dir);
             let client = running();

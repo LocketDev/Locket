@@ -1,4 +1,4 @@
-# The only way to build or test hexlite on this PC: one heavy job at a time, at low priority,
+# The only way to build or test Locket on this PC: one heavy job at a time, at low priority,
 # and only when there is room for it. See AGENTS.md.
 #   ./x.cmd status | test [filter] | snap [scene] [WxH] | demo | game | release | e2e | live
 param([Parameter(Position = 0)][string]$Task = 'status', [Parameter(Position = 1)][string]$Arg = '', [Parameter(Position = 2)][string]$Size = '')
@@ -20,8 +20,8 @@ $donor = if (-not $warm -and $Task -in 'test', 'snap', 'demo', 'game', 'e2e', 'l
 function Copy-Rune([string]$from) {
     $seed = Join-Path $root 'target\seed'
     if (Test-Path $seed) { Remove-Item $seed -Recurse -Force }
-    # Cargo goes by the files' times, so they stay. hexlite itself is built here.
-    robocopy "$from\target\debug" $seed /E /COPY:DAT /DCOPY:DAT /XF *.rlib *.rmeta *hexlite* .cargo-* /XD incremental *hexlite* /NFL /NDL /NJH /NJS /NP | Out-Null
+    # Cargo goes by the files' times, so they stay. Locket itself is built here.
+    robocopy "$from\target\debug" $seed /E /COPY:DAT /DCOPY:DAT /XF *.rlib *.rmeta *locket* .cargo-* /XD incremental *locket* /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy $LASTEXITCODE" }
     # One file on disk for all worktrees: these are never changed in place, only replaced or deleted.
     foreach ($f in Get-ChildItem "$from\target\debug\deps\*" -Include *.rlib, *.rmeta) { $null = New-Item -ItemType HardLink -Path "$seed\deps\$($f.Name)" -Target $f.FullName -ErrorAction Stop }
@@ -43,12 +43,12 @@ $ram = Get-FreeRam
 $disk = [math]::Round((Get-PSDrive C).Free / 1GB)
 $game = Get-Process 'League of Legends' -ErrorAction SilentlyContinue
 $cargo = Get-Process cargo, rustc -ErrorAction SilentlyContinue
-$app = Get-Process hexlite -ErrorAction SilentlyContinue
+$app = Get-Process locket -ErrorAction SilentlyContinue
 $ownerFile = Join-Path $out 'running.txt'
 
 if ($Task -eq 'status') {
     Write-Output "RAM free: $ram GB (needs $minRam)   Disk free: $disk GB (needs $minDisk)"
-    Write-Output "Game running: $([bool]$game)   Build running: $([bool]$cargo)   hexlite open: $([bool]$app)"
+    Write-Output "Game running: $([bool]$game)   Build running: $([bool]$cargo)   Locket open: $([bool]$app)"
     foreach ($d in 'debug', 'release') {
         $p = Join-Path $root "target\$d"
         if (Test-Path $p) { Write-Output "target\${d}: $([math]::Round((Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB, 1)) GB" }
@@ -65,7 +65,7 @@ if ($Task -ne 'release') { $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'ru
 $hidden = 'powershell -NoProfile -ExecutionPolicy Bypass -File tools\e2e\hidden.ps1'
 # The real exe when it's up to date, else a quick build of the code as it is now.
 $newest = (Get-ChildItem (Join-Path $root 'src'), (Join-Path $root 'assets') -Recurse -File | Sort-Object LastWriteTime | Select-Object -Last 1).LastWriteTime
-$real = Get-Item (Join-Path $root 'target\release\hexlite.exe') -ErrorAction SilentlyContinue
+$real = Get-Item (Join-Path $root 'target\release\locket.exe') -ErrorAction SilentlyContinue
 $kind = if ($real -and $real.LastWriteTime -gt $newest) { 'release' } else { 'debug' }
 $build = if ($kind -eq 'debug') { "cargo build $dev && " } else { '' }
 $cmd = switch ($Task) {
@@ -82,23 +82,23 @@ $cmd = switch ($Task) {
             "cargo run $dev -- --snap target\x\$name.png --scene $Arg --settle$(if ($one) { " --size $one" })"
         } else {
             $name = @($sizes | ForEach-Object { "$Arg-$_" })
-            $runs = $sizes | ForEach-Object { "target\debug\hexlite.exe --snap target\x\$Arg-$_.png --scene $Arg --settle --size $_" }
+            $runs = $sizes | ForEach-Object { "target\debug\locket.exe --snap target\x\$Arg-$_.png --scene $Arg --settle --size $_" }
             "cargo build $dev && " + ($runs -join ' && ')
         }
     }
     'demo' { "cargo build $dev" }   # then started by itself, below
     'live' { "cargo test $dev live -- --ignored --nocapture" }
     'release' { "cargo build --release --offline --locked -j $jobs" }
-    # On a hidden desktop with a copy of the exe: nothing pops up, and an open hexlite isn't touched.
-    { $_ -in 'e2e', 'game' } { "$build$hidden node tools\e2e\$(if ($Task -eq 'game') { 'game' } else { 'run' }).js target\$kind\hexlite.exe" }
+    # On a hidden desktop with a copy of the exe: nothing pops up, and an open Locket isn't touched.
+    { $_ -in 'e2e', 'game' } { "$build$hidden node tools\e2e\$(if ($Task -eq 'game') { 'game' } else { 'run' }).js target\$kind\locket.exe" }
     default { Stop-Here 2 "unknown task '$Task'. Use status, test, snap, demo, game, release, e2e or live" }
 }
 if ($Arg -and $Arg -notmatch '^[\w:-]+$') { Stop-Here 2 'that filter has characters that are not allowed' }
 
 if ($game) { Stop-Here 75 'a League game is running. Do not build now; carry on with work that needs no build. If the user asked for this build, leave a background watcher that runs it when the game ends; do not ask them to say go' }
-if ($app -and $Task -eq 'release') { Stop-Here 75 'hexlite is open and this would replace it. If the user asked for this build, quit it through the event Local\hexlite-quit (rule 4 in AGENTS.md); never kill it' }
+if ($app -and $Task -eq 'release') { Stop-Here 75 'Locket is open and this would replace it. If the user asked for this build, quit it through the event Local\locket-quit (rule 4 in AGENTS.md); never kill it' }
 
-$mutex = New-Object System.Threading.Mutex($false, 'Local\hexlite-build')
+$mutex = New-Object System.Threading.Mutex($false, 'Local\locket-build')
 try { $mine = $mutex.WaitOne($waitSec * 1000) } catch [System.Threading.AbandonedMutexException] { $mine = $true }
 if (-not $mine) { Stop-Here 75 "busy: $(Get-Content $ownerFile -ErrorAction SilentlyContinue). Do something else and try again later" }
 try {
@@ -106,7 +106,7 @@ try {
     $ram = Get-FreeRam
     if ($ram -lt $minRam) { Stop-Here 75 "only $ram GB RAM free, needs $minRam. Do not retry in a loop" }
     if ($disk -lt $minDisk) {
-        # Compiler caches no build has used for three days. The next one there compiles hexlite again, not Rune.
+        # Compiler caches no build has used for three days. The next one there compiles Locket again, not Rune.
         foreach ($w in git -C $root worktree list --porcelain | Where-Object { $_ -like 'worktree *' }) {
             $old = Join-Path $w.Substring(9) 'target\debug\incremental'
             if (-not (Test-Path $old) -or (Get-ChildItem $old -Recurse -Depth 1 | Where-Object LastWriteTime -gt (Get-Date).AddDays(-3))) { continue }
@@ -152,7 +152,7 @@ try {
         if ($Task -eq 'test' -and $full -match 'error\[E\d+\]|error: could not compile') { Write-Output "x: test did not compile. If the error is in a file you didn't change, leave it alone and report it; do not retry or sleep." }
     }
     if ($Task -eq 'snap' -and $code -eq 0) { foreach ($n in @($name)) { Write-Output "image: $out\$n.png" } }
-    if ($Task -eq 'demo' -and $code -eq 0) { Start-Process (Join-Path $root 'target\debug\hexlite.exe') -ArgumentList '--demo' }
+    if ($Task -eq 'demo' -and $code -eq 0) { Start-Process (Join-Path $root 'target\debug\locket.exe') -ArgumentList '--demo' }
     Write-Output "x: $Task $(if ($code) { 'FAILED' } else { 'ok' }) in $([int]$clock.Elapsed.TotalSeconds) s, lowest free RAM $low GB, log target\x\$Task.log"
     exit $code
 }

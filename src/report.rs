@@ -24,7 +24,7 @@ const SOON: Duration = Duration::from_secs(60);
 /// A process begins. From here on a crash leaves a line too, and calls `after` with whether it came soon.
 pub fn start(mode: &str, after: impl Fn(bool) + Send + Sync + 'static) {
     trim(&statics::dir());
-    log(&format!("hexlite {} {mode}", env!("CARGO_PKG_VERSION")));
+    log(&format!("Locket {} {mode}", env!("CARGO_PKG_VERSION")));
     let (usual, began, once) = (std::panic::take_hook(), Instant::now(), AtomicBool::new(false));
     std::panic::set_hook(Box::new(move |p| {
         log(&format!("crashed: {p}"));
@@ -35,7 +35,7 @@ pub fn start(mode: &str, after: impl Fn(bool) + Send + Sync + 'static) {
         std::process::abort()
     }));
     // For tools/e2e, which can't break anything in here from outside.
-    if crate::win::test() && std::env::var("HEXLITE_CRASH").is_ok_and(|m| m == mode) { std::thread::spawn(|| { std::thread::sleep(Duration::from_secs(3)); panic!("asked to") }); }
+    if crate::win::test() && std::env::var("LOCKET_CRASH").is_ok_and(|m| m == mode) { std::thread::spawn(|| { std::thread::sleep(Duration::from_secs(3)); panic!("asked to") }); }
 }
 
 pub fn log(line: &str) { write(&statics::dir(), line) }
@@ -110,7 +110,7 @@ fn about(home: &Path, league: &Path, v: &View, s: &Settings, newer: Option<&str>
     let yes = |b: bool| if b { "yes" } else { "no" };
     let all = std::fs::read_to_string(home.join("log.txt")).unwrap_or_default();
     let lines: Vec<&str> = all.lines().collect();
-    format!("hexlite {}{}\nWindows {}\nLeague found: {}, running: {}, connected: {}\nPatch: {}\nImports runes: {}, items: {}, spells: {}. Opens by itself: {}. Accepts matches: {}. Marks in game: {}. Builds from: {:?}\n\n{}\n",
+    format!("Locket {}{}\nWindows {}\nLeague found: {}, running: {}, connected: {}\nPatch: {}\nImports runes: {}, items: {}, spells: {}. Opens by itself: {}. Accepts matches: {}. Marks in game: {}. Builds from: {:?}\n\n{}\n",
         env!("CARGO_PKG_VERSION"), newer.map_or(String::new(), |n| format!(" ({n} is out)")), crate::win::version(),
         yes(league.is_dir()), yes(league.join("lockfile").is_file()), yes(v.phase != Phase::NoClient), v.statics.as_ref().map_or("not loaded", |s| &s.version),
         yes(s.runes), yes(s.items), yes(s.spells), yes(s.popup), yes(s.accept), yes(s.show), s.rank, lines[lines.len().saturating_sub(LINES)..].join("\n"))

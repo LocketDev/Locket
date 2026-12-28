@@ -4,7 +4,7 @@ const PASS='secret',AUTH='Basic '+Buffer.from('riot:'+PASS).toString('base64');
 let phase='None',socks=[],log=[],nextId=100;
 let pages=[{id:1,name:'My own page',isDeletable:true}],sets={accountId:7,timestamp:0,itemSets:[{title:'My own set',uid:'x'}]};
 let champ=0,done=false,pos='top',spells=[4,14],mode='CLASSIC',owned=3,norunes=false,foes=[],mates=[],banning=false,gameId=500;
-// What it's the player's turn for (declare, ban, lock or nothing), whom a teammate shows, who's banned, and everything hexlite ever did about it.
+// What it's the player's turn for (declare, ban, lock or nothing), whom a teammate shows, who's banned, and everything Locket ever did about it.
 let turn='',wanted=0,banned=[],acts=[],ready=null;
 // A Swiftplay lobby: two champions, their runes as text inside the text.
 const DEALT={145:'Kaisa',222:'Jinx',412:'Thresh'};
@@ -45,7 +45,7 @@ const steps={
   tune(q){pages.find(p=>p.id==q.get('id')).selectedPerkIds[+q.get('at')]=+q.get('to');told()},
   name(q){pages.find(p=>p.id==q.get('id')).name=q.get('to');told()},
   room(){owned=3}, full(){owned=1;pages=pages.filter(p=>p.id==1)}, pack(){owned=pages.length},
-  edit(){const p=pages.find(x=>x.name.startsWith('Hexlite'));if(p)p.selectedPerkIds[1]=9999},
+  edit(){const p=pages.find(x=>x.name.startsWith('Locket'));if(p)p.selectedPerkIds[1]=9999},
   norunes(){norunes=true}, runes(){norunes=false}, clear(){log=[]}, state(){},
   // The client goes on, but hangs up on everyone who listens.
   cut(){socks.forEach(s=>s.destroy());socks=[]},
@@ -71,7 +71,7 @@ const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSyn
     if(p=='/lol-gameflow/v1/gameflow-phase')return J(phase);
     if(p=='/lol-gameflow/v1/session')return J({gameData:{queue:{gameMode:mode,mapId:mode=='ARAM'?12:11},...(phase=='InProgress'&&ten?{teamOne:TEN.slice(0,5).map(([,c],i)=>({championId:c,puuid:'p-a'+i})),teamTwo:TEN.slice(5).map(([,c],i)=>({championId:c,puuid:'p-b'+i}))}:phase=='InProgress'?{teamOne:[{championId:champ,puuid:'p-me',summonerName:'Me',selectedPosition:two?'BOTTOM':undefined}],teamTwo:foes.map((c,i)=>({championId:c,puuid:'p-foe'+i,summonerName:'Someone',selectedPosition:two?LANES[4-i]:undefined}))}:{})}});
     if(p.startsWith('/lol-ranked/v1/ranked-stats/'))return J({queueMap:{RANKED_SOLO_5x5:{tier:'EMERALD',division:'IV',wins:180,losses:131}}});
-    // Two of them have what hexlite keeps, from before it was there.
+    // Two of them have what Locket keeps, from before it was there.
     if(p.startsWith('/lol-match-history/v1/games/'))return J({participants:[86,254,127,222,412,516,64,157,51,267].map((c,i)=>({championId:c,teamId:i<5?100:200,spell1Id:4,spell2Id:i%5==1?11:14})),participantIdentities:[{player:{gameName:'Someone',puuid:'p-foe9'}}]});
     if(p.startsWith('/lol-match-history/v1/products/lol/'))return J({games:{games:Array.from({length:20},(_,i)=>({...(i<2?{gameId:300-i,gameCreation:Date.now()-(i+1)*864e5,queueId:420,gameType:'MATCHED_GAME',gameVersion:'16.24.1'}:{}),gameMode:'CLASSIC',gameDuration:1800,participants:[{championId:i<2?86:122,teamId:100,stats:{win:i%2==0,totalMinionsKilled:200,neutralMinionsKilled:4}}]}))}});
     if(p.startsWith('/lol-matchmaking/v1/ready-check')){if(phase!='ReadyCheck')return J({message:'Not attached to a matchmaking queue.'},404);if(q.method=='POST'){ready.playerResponse='Accepted';return J(undefined,204)}return J(ready)}

@@ -6,7 +6,7 @@ let saved={};try{saved=JSON.parse(fs.readFileSync(FILE,'utf8'))}catch{}
 // The fields asked for are part of the question: with others, a saved answer doesn't have them.
 const question=p=>{const{client_app,...args}=p.arguments;return p.name+' '+JSON.stringify(args)};
 // The same question about someone else. Which matchups are looked up ahead depends on the timing, so one that isn't saved is no
-// mistake: it's answered as when OP.GG is down. Asking in another way is: the saved answers are for what hexlite used to ask.
+// mistake: it's answered as when OP.GG is down. Asking in another way is: the saved answers are for what Locket used to ask.
 const kind=k=>k.replace(/"(\w*champion|\w*position|tier)":"[^"]*"/g,'"$1"'),kinds=()=>Object.keys(saved).map(kind);
 const real=async b=>{const r=await fetch('https://mcp-api.op.gg/mcp',{method:'POST',headers:{'content-type':'application/json',accept:'application/json, text/event-stream'},body:b,signal:AbortSignal.timeout(15000)}),v=await r.json();
   return v.error?{error:v.error.message}:{text:v.result.content[0].text,...(v.result.isError?{isError:true}:{})}};

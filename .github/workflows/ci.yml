@@ -42,15 +42,15 @@ jobs:
           toolchain: 1.99.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo test --locked
-      # The installer and hexlite itself, from the libraries the tests just built.
+      # The installer and Locket itself, from the libraries the tests just built.
       - run: cargo build --locked
-      # Installs, updates and removes a stand-in for hexlite.
+      # Installs, updates and removes a stand-in for Locket.
       - run: node tools/installer-test.js target/debug/installer.exe
       # It presses buttons by place, in a window larger than the runner's usual screen.
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
         shell: powershell
       # The real exe against a fake League, with OP.GG's saved answers. Only Riot's names and pictures are downloaded.
-      - run: node tools/e2e/run.js target/debug/hexlite.exe
+      - run: node tools/e2e/run.js target/debug/locket.exe
         timeout-minutes: 10
 
   site:

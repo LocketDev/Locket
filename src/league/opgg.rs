@@ -97,7 +97,7 @@ pub struct OpGg {
     pub resting: Mutex<Option<Instant>>,
 }
 
-const SHARED: &str = "https://gspil.dev/hexlite";
+const SHARED: &str = "https://gspil.dev/locket";
 /// The cache gets this long, so OP.GG itself can still answer within `limit`.
 const SHARED_LIMIT: Duration = Duration::from_millis(2000);
 /// A matchup nobody asked for lately takes OP.GG 2.5 s, also when it's asked by the cache, which waits 4 s for it. Asking again from here would only start over.
@@ -107,8 +107,8 @@ const REST: Duration = Duration::from_secs(300);
 impl OpGg {
     pub fn new(agent: ureq::Agent) -> OpGg {
         // A test server for OP.GG means no real cache either.
-        let url = std::env::var("HEXLITE_OPGG_URL").ok();
-        let shared = std::env::var("HEXLITE_SHARED_URL").unwrap_or_else(|_| if url.is_some() { String::new() } else { SHARED.into() });
+        let url = std::env::var("LOCKET_OPGG_URL").ok();
+        let shared = std::env::var("LOCKET_SHARED_URL").unwrap_or_else(|_| if url.is_some() { String::new() } else { SHARED.into() });
         OpGg { agent, url: url.unwrap_or_else(|| URL.into()), limit: Duration::from_secs(5), shared, resting: Mutex::new(None) }
     }
 
@@ -118,7 +118,7 @@ impl OpGg {
         if self.shared.is_empty() || resting().is_some_and(|t| Instant::now() < t) { return None }
         let left = until.saturating_duration_since(Instant::now()).min(most).max(Duration::from_millis(1));
         let answer = self.agent.get(format!("{}/v1/{path}", self.shared)).config().timeout_global(Some(left)).timeout_connect(Some(left.min(SHARED_LIMIT))).http_status_as_error(false).build()
-            .header("user-agent", concat!("hexlite/", env!("CARGO_PKG_VERSION"))).call();
+            .header("user-agent", concat!("locket/", env!("CARGO_PKG_VERSION"))).call();
         match answer {
             Ok(mut r) if r.status() == 200 => r.body_mut().read_to_string().ok(),
             // It knows nothing about this one, or couldn't reach OP.GG, but it works.
@@ -140,7 +140,7 @@ impl OpGg {
     fn call(&self, tool: &str, mut args: Value, until: Instant) -> Result<String, Fail> {
         let later = |e: String| Fail::Later(e, None);
         let left = until.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
-        args["client_app"] = concat!("hexlite/", env!("CARGO_PKG_VERSION")).into();
+        args["client_app"] = concat!("locket/", env!("CARGO_PKG_VERSION")).into();
         let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}});
         let mut res = self.agent.post(&self.url).config().timeout_global(Some(left)).timeout_connect(Some(left.min(Duration::from_millis(2500)))).http_status_as_error(false).build()
             .header("accept", "application/json, text/event-stream")

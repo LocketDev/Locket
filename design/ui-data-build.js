@@ -1,8 +1,8 @@
-// node design/ui-data-build.js: makes ui-data.js from what hexlite saved on this PC (OP.GG and Riot, no player data), and asks OP.GG for the rest of LANES.
+// node design/ui-data-build.js: makes ui-data.js from what Locket saved on this PC (OP.GG and Riot, no player data), and asks OP.GG for the rest of LANES.
 (async () => {
 // The example players of the other lanes: five champions each, all into the same opponent. Lux is what a mid player falls back on as support.
 const LANES = { top: [[164, 887, 266, 516, 24], 58], jungle: [[876, 141, 254, 120, 59], 64], adc: [[222, 145, 18, 360, 498], 51], support: [[412, 111, 267, 117, 555, 99], 89] };
-const fs = require('fs'), path = require('path'), home = path.join(process.env.LOCALAPPDATA, 'hexlite'), patch = fs.readFileSync(path.join(home, 'patch.txt'), 'utf8').trim();
+const fs = require('fs'), path = require('path'), home = path.join(process.env.LOCALAPPDATA, 'locket'), patch = fs.readFileSync(path.join(home, 'patch.txt'), 'utf8').trim();
 const riot = n => JSON.parse(fs.readFileSync(path.join(home, patch, n + '.json'), 'utf8')), saved = f => fs.readFileSync(path.join(home, 'builds', f), 'utf8').replace(/^.*\n/, ''), files = fs.readdirSync(path.join(home, 'builds'));
 const champs = {}, items = {}, runes = {}, trees = {};
 for (const c of Object.values(riot('champion').data)) champs[c.key] = [c.name, c.image.full.replace('.png', '')];

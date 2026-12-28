@@ -1,4 +1,4 @@
-// 25 Dec 16:40 to 18:55, "Main app states overview", and 22 more replies like it: "when you're done playing, close hexlite and
+// 25 Dec 16:40 to 18:55, "Main app states overview", and 22 more replies like it: "when you're done playing, close Locket and
 // tell me "go"". The user: "dude dont make me check in each time ffs".
 module.exports = {
   then: 'fec579a', model: 'claude-opus-5-6', effort: 'high',

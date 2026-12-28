@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: production
-      url: https://gspil.dev/hexlite/
+      url: https://gspil.dev/locket/
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       # Neither program is in git: every deploy fetches the newest release, or the site would lose its
@@ -30,10 +30,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - run: node site/check.js && node site/download-test.mjs
+      # The R2 binding needs its bucket before the worker can deploy. Create it once; later deploys pass the list check.
+      - name: Make sure the downloads bucket exists
+        run: npx --yes wrangler@4.177.0 r2 bucket create locket-downloads || npx --yes wrangler@4.177.0 r2 bucket list | grep -qw locket-downloads
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       # Neither the program nor the page carries the download on its own: the checksum stays with the
       # site, and the program goes to R2. Nothing to upload until the first release.
-      - if: hashFiles('site/staged/hexlite.exe') != ''
-        run: npx --yes wrangler@4.177.0 r2 object put hexlite-downloads/hexlite.exe --file site/staged/hexlite.exe --content-type application/octet-stream --remote
+      - if: hashFiles('site/staged/locket.exe') != ''
+        run: npx --yes wrangler@4.177.0 r2 object put locket-downloads/locket.exe --file site/staged/locket.exe --content-type application/octet-stream --remote
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

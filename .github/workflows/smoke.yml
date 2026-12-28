@@ -27,7 +27,7 @@ jobs:
             -H 'Upgrade-Insecure-Requests: 1' \
             --max-time 20 "$@"; }
 
-          code=$(curl -D headers.txt -o index.html -w '%{http_code}' --retry 3 --retry-delay 5 https://gspil.dev/hexlite/ || true)
+          code=$(curl -D headers.txt -o index.html -w '%{http_code}' --retry 3 --retry-delay 5 https://gspil.dev/locket/ || true)
           # Say which of the two went wrong: the site, or Cloudflare in front of it.
           if [ -f headers.txt ] && grep -qi '^cf-mitigated: challenge' headers.txt; then
             echo "::error::Cloudflare answered with its challenge ($code, 'Just a moment...'), so the site was not checked. Its bot protection is refusing GitHub's addresses again; see docs/PIPELINE.md."
@@ -35,27 +35,27 @@ jobs:
           fi
           test "$code" = 200 || { echo "::error::the site answered $code"; exit 1; }
 
-          grep -q '<title>hexlite' index.html
+          grep -q '<title>Locket' index.html
           grep -q 'Legal Jibber Jabber' index.html
           grep -qi '^content-security-policy:' headers.txt
           grep -qi '^x-content-type-options: nosniff' headers.txt
           grep -qi '^cache-control: public, max-age=300' headers.txt
 
-          curl -fsS https://gspil.dev/hexlite/favicon.svg -o favicon.svg
-          test "$(curl -sS -o /dev/null -w '%{http_code}' https://gspil.dev/hexlite/not-found)" = 404
-          test "$(curl -fsS https://hexlite.gspil.dev/riot.txt)" = "$(curl -fsS https://gspil.dev/hexlite/riot.txt)"
+          curl -fsS https://gspil.dev/locket/favicon.svg -o favicon.svg
+          test "$(curl -sS -o /dev/null -w '%{http_code}' https://gspil.dev/locket/not-found)" = 404
+          test "$(curl -fsS https://locket.gspil.dev/riot.txt)" = "$(curl -fsS https://gspil.dev/locket/riot.txt)"
 
           # The programs aren't in the site's own files any more: R2 hands them out, through the Worker.
           # Fetch it as a player does and hold it against its checksum, so a file that never reached R2,
           # or only half did, fails here and not in a player's browser.
-          json=$(curl -sS -o version.json -w '%{http_code}' https://gspil.dev/hexlite/version.json || true)
+          json=$(curl -sS -o version.json -w '%{http_code}' https://gspil.dev/locket/version.json || true)
           if [ "$json" = 200 ]; then
-            curl -fsS -o hexlite.exe.sha256 https://gspil.dev/hexlite/hexlite.exe.sha256
-            code=$(curl --max-time 60 -o hexlite.exe -w '%{http_code}' https://gspil.dev/hexlite/hexlite.exe)
+            curl -fsS -o locket.exe.sha256 https://gspil.dev/locket/locket.exe.sha256
+            code=$(curl --max-time 60 -o locket.exe -w '%{http_code}' https://gspil.dev/locket/locket.exe)
             test "$code" = 200 || { echo "::error::the download answered $code"; exit 1; }
-            sha256sum -c hexlite.exe.sha256 || { echo "::error::the download isn't the file its checksum is for"; exit 1; }
+            sha256sum -c locket.exe.sha256 || { echo "::error::the download isn't the file its checksum is for"; exit 1; }
             # On a bad line the browser asks for the rest only.
-            code=$(curl -r 0-1 -o start -w '%{http_code}' https://gspil.dev/hexlite/hexlite.exe)
+            code=$(curl -r 0-1 -o start -w '%{http_code}' https://gspil.dev/locket/locket.exe)
             test "$code $(cat start)" = "206 MZ" || { echo "::error::a download that stopped can't go on: $code"; exit 1; }
           else
             echo "no release on the site yet, so there is no download to check"

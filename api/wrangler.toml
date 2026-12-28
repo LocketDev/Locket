@@ -1,4 +1,4 @@
-name = "hexlite-api"
+name = "locket-api"
 main = "worker.mjs"
 compatibility_date = "2026-12-23"
 # Saved answers only work on our own domain, not on workers.dev.
@@ -6,9 +6,9 @@ workers_dev = false
 
 # More specific than the website's route on the same path, so the app needs no extra DNS name.
 routes = [
-  { pattern = "gspil.dev/hexlite/v1/*", zone_id = "f051689931581d646536131a4d062b9b" },
-  # The old address, for copies of the app from before 25 December 2026.
-  { pattern = "hexlite.gspil.dev/v1/*", zone_id = "f051689931581d646536131a4d062b9b" }
+  { pattern = "gspil.dev/locket/v1/*", zone_id = "f051689931581d646536131a4d062b9b" },
+  # The same lookup on the custom domain.
+  { pattern = "locket.gspil.dev/v1/*", zone_id = "f051689931581d646536131a4d062b9b" }
 ]
 
 # No request logs: they would hold players' IP addresses.

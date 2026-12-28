@@ -43,7 +43,7 @@ for (const [f, who] of [['../THIRD_PARTY_NOTICES.md', 'in Rune'], ['rune-a11y/TH
 if (missing.length) { console.error('no licence text found for:\n  ' + missing.join('\n  ')); process.exit(1) }
 
 const line = '-'.repeat(78);
-const all = `hexlite is made with the work of others. These are their licences.\nMade by tools/notices.js from Cargo.lock.\n\nhexlite itself:\n\n${tidy(fs.readFileSync('LICENSE', 'utf8'))}\n\n`
+const all = `Locket is made with the work of others. These are their licences.\nMade by tools/notices.js from Cargo.lock.\n\nLocket itself:\n\n${tidy(fs.readFileSync('LICENSE', 'utf8'))}\n\n`
   + [...texts.values()].map(({ text, who }) => `${line}\n${[...who].join(', ')}\n${line}\n\n${text}\n`).join('\n');
 if (check) {
   if (tidy(fs.readFileSync(OUT, 'utf8')) != tidy(all)) { console.error(`${OUT} is out of date: run node tools/notices.js`); process.exit(1) }

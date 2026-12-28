@@ -19,7 +19,7 @@ impl Engine {
     /// What the player really took into games.
     fn played(&self) -> Vec<pool::Played> { pool::real(pool::load(&self.home), &history::load(&self.home)) }
 
-    /// The player's last games from the client's own list, also those from before hexlite or while it wasn't running.
+    /// The player's last games from the client's own list, also those from before Locket or while it wasn't running.
     /// The list doesn't say who the enemy was, so each new game is asked for once.
     pub(super) fn learn_games(&self, lcu: &Lcu, idle: &dyn Fn() -> bool) {
         let Ok(list) = lcu.get("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19") else { return };

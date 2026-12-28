@@ -58,8 +58,8 @@ Each agent works in a git worktree of its own, not the shared checkout. Changes 
 | A maximised window (1920x1040) with its icons saved took 82 MB instead of 72 in 2 of 7 runs, over the 80 MB limit. Why isn't known | `src/ui/` |
 | Icons on disk are never deleted (spec section 6), nor is `hud/` with League's fonts (0.3 MB) | `src/league/statics.rs` |
 | `drift.js` has only run against stand-ins. The next time the League client is open, run it with `watch` and correct `fake.js` where the real one differs | `tools/e2e/fake.js` |
-| Every test run leaves about 30 small folders (`hexlite-test-…`) in Windows' Temp; 9,577 had piled up. The tests should delete their own | `src/league/cache.rs` |
-| With hexlite closed, measure `./x.cmd release` and lower its limit if it uses less than 1.8 GB. Its linker is still Microsoft's | `tools/x.ps1` |
+| Every test run leaves about 30 small folders (`locket-test-…`) in Windows' Temp; 9,577 had piled up. The tests should delete their own | `src/league/cache.rs` |
+| With Locket closed, measure `./x.cmd release` and lower its limit if it uses less than 1.8 GB. Its linker is still Microsoft's | `tools/x.ps1` |
 
 ## Only a real game can tell
 
@@ -68,7 +68,7 @@ Never ask the user to play for these. When they send a picture or say how a game
 - **Accept matches for me (F11):** that the real client takes it, in a normal queue and Swiftplay.
 - **The objective timers (F16):** whether anything of League's sits under the kills and score at the top right, that Swiftplay calls itself something other than `CLASSIC`, and that each Voidgrub comes as its own `HordeKill`.
 - **The marks (F16):** size and place now that `GlobalScale=0.0000` draws at 66% (measured on the ability bar only), and with the slider anywhere else; the loading screen's lower row, the scoreboard while Tab is held (its rows, a mirrored one, another key for it, Borderless at 1920x1080 on a 1920x1200 screen, and the blue side on the left also for a player on the red side), where the next item sits on the inventory's edge, that the curve at the top left clears the unit you clicked and its buffs, dragging it with Tab, frame rate, Vanguard, focus.
-- **The window during a game:** its memory and CPU on their PC, that it stays behind League, and that it still has the game after the client or hexlite restarts.
+- **The window during a game:** its memory and CPU on their PC, that it stays behind League, and that it still has the game after the client or Locket restarts.
 - **Skins:** that the first screen shows ones they own, without a game played since.
 - **Import:** that every build of the champion shows in the rune menu and the shop with the chosen one selected, every rune slot full, a page they edited, "Import again", and whether League keeps Borderless. That League lists our page as selected and valid, so "imported" shows, and whether the log ever says "League hung up, and is back".
 - **League's rune menu (F2):** that the client tells of a page selected, changed, renamed or deleted there (`/lol-perks/v1/pages`), and in which order it lists the nine runes.
@@ -86,7 +86,7 @@ Never ask the user to play for these. When they send a picture or say how a game
 |---|---|
 | Game running | Read, write docs and HTML. `x.cmd` refuses builds |
 | Only the League client open | Everything. Prefer `test` over `release` |
-| hexlite open | Everything except `release`, which would replace it. `e2e` then tests a debug build, without its speed |
+| Locket open | Everything except `release`, which would replace it. `e2e` then tests a debug build, without its speed |
 
 ## GitHub and hosting
 
@@ -99,16 +99,16 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
 | Push of a `v*` tag | `release.yml` | Tests, clean release build, the installer and its test, signed checksums, draft release. By hand on a branch: only a build |
 | Publishing a release | `release.yml`, then `deploy-site.yml` | The website gets the download, and `version.json`, which the app asks for new versions |
 | Every day | `smoke.yml` | Fetches the live site, checks required text, headers, a 404, and the download against its checksum |
-| Push touching `site/` | `deploy-site.yml` | Checks the site, then deploys `hexlite-site` to https://gspil.dev/hexlite/ |
-| By hand | `deploy-api.yml` | Tests the shared cache in `api/`, then deploys `hexlite-api`, which answers on `gspil.dev/hexlite/v1/` |
+| Push touching `site/` | `deploy-site.yml` | Checks the site, then deploys `locket-site` to https://gspil.dev/locket/ |
+| By hand | `deploy-api.yml` | Tests the shared cache in `api/`, then deploys `locket-api`, which answers on `gspil.dev/locket/v1/` |
 
-- **Cloudflare:** `hexlite-site` only has the route `gspil.dev/hexlite*`. The rest of `gspil.dev` is the user's own site on GitHub Pages: never route more than that. The old address `hexlite.gspil.dev`
-  sends visitors on, and keeps `riot.txt` (Riot checks it there) and `/v1/` (older copies of the app).
+- **Cloudflare:** `locket-site` only has the route `gspil.dev/locket*`. The rest of `gspil.dev` is the user's own site on GitHub Pages: never route more than that. The address `locket.gspil.dev`
+  sends visitors on, and keeps `riot.txt` (Riot checks it there) and `/v1/` for the shared cache.
 - **The daily check asks the way a browser does.** Cloudflare's Bot Fight Mode blocks plain `curl` from GitHub, and on the free plan no rule can exempt it. Decided on 26 December: leave it on.
   When the check is challenged anyway it fails with that said outright.
 - **Deployments** use the `production` environment, only from `master`. Its `CLOUDFLARE_API_TOKEN` covers this account's Workers and `gspil.dev`'s routes and DNS, and has no expiry; rotate it if it leaks.
 - **CI stays small,** as private repos have a monthly allowance. A new folder the build reads has to be added to `ci.yml`. Checks never call OP.GG; they use saved answers.
-- **`e2e` and `game` get OP.GG's answers from `tests/opgg/e2e.json`,** here and on GitHub. When hexlite asks something new, they fail and say so: run `RECORD=1 ./x.cmd e2e` once (PowerShell: `$env:RECORD=1`, and take it away after),
+- **`e2e` and `game` get OP.GG's answers from `tests/opgg/e2e.json`,** here and on GitHub. When Locket asks something new, they fail and say so: run `RECORD=1 ./x.cmd e2e` once (PowerShell: `$env:RECORD=1`, and take it away after),
   which asks the real OP.GG and saves what it says. A champion that isn't saved is answered as if OP.GG is down. On GitHub `e2e` runs a debug build, without the speed numbers. `game` stays on this PC.
 - **Clippy** warns in dozens of places, so there's no `-D warnings`. There's no `cargo fmt --check` either: it would rewrite the compact style.
 - **Shared cache:** `node --test api/test.mjs` tests it without internet; `node api/local.mjs` runs it against the real OP.GG. Any status but 200 means the app asks OP.GG itself.
@@ -117,11 +117,11 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
   signature don't belong together. If the key is lost or leaks: delete `tools/release.pem`, run `node tools/release.js key` and make a new release.
   The app checks the same signature before it updates itself, with the public half it was built with. So after a new key, everyone's "Update" fails once and sends them to the website.
 - **The download is not in the site's own files.** Cloudflare takes 25 MiB (26,214,400 bytes) for one file in `site/public`, which the exe passed on 26 December at 25,991,680, so the program lives in the R2 bucket
-  `hexlite-downloads` and `site/download.js` streams it out of it, with ranges, on the same `gspil.dev/hexlite*` route. `deploy-site.yml` fills the bucket from the release. Nothing the exe does can hit a size limit now;
+  `locket-downloads` and `site/download.js` streams it out of it, with ranges, on the same `gspil.dev/locket*` route. `deploy-site.yml` fills the bucket from the release. Nothing the exe does can hit a size limit now;
   `tools/release.js` only refuses anything over 200 MB, which would be a build gone wrong.
-- **Players download `hexlite.exe`, and it is an installer**, 9.6 MB: the small program in `src/installer/` with the app behind it, put there by `tools/pack.ps1`. What it does is in F11 of the spec.
-  If hexlite is open it asks, then has it quit through the event `Local\hexlite-quit`. It never stops programs by name: it's called `hexlite.exe` itself.
-  `tools/installer-test.js` installs, updates and removes it for real, as `hexlite-test`. Run it after `./x.cmd release` when you change `src/installer/`; how is at the top of the file.
+- **Players download `locket.exe`, and it is an installer**, 9.6 MB: the small program in `src/installer/` with the app behind it, put there by `tools/pack.ps1`. What it does is in F11 of the spec.
+  If Locket is open it asks, then has it quit through the event `Local\locket-quit`. It never stops programs by name: it's called `locket.exe` itself.
+  `tools/installer-test.js` installs, updates and removes it for real, as `locket-test`. Run it after `./x.cmd release` when you change `src/installer/`; how is at the top of the file.
 - **A bad release:** every version stays on GitHub. Run `gh release edit v0.1.0 --latest` with the good one, then `deploy-site.yml` by hand: the website hands that one out again. Players who run it are asked if they want to go back.
   The three Barlow fonts only have ASCII, Europe's Latin letters and the few other signs our texts use. A new sign needs them cut again from the full ones, else Windows' own font shows it.
   `node tools/release.js test` checks the rules without a release.

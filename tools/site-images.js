@@ -1,8 +1,8 @@
 // node tools/site-images.js, after site-app.js: clicks through the website's windows in a browser, then fetches every
-// picture they asked for from Riot, shrinks it and saves it in site/public/hexlite/img. Needs internet.
+// picture they asked for from Riot, shrinks it and saves it in site/public/locket/img. Needs internet.
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http'), { spawn } = require('child_process');
-const root = path.join(__dirname, '../site/public'), img = path.join(root, 'hexlite/img'), CDN = 'https://ddragon.leagueoflegends.com/cdn/';
-const browser = process.env.HEXLITE_BROWSER || path.join(process.env.LOCALAPPDATA, 'imput/Helium/Application/chrome.exe');
+const root = path.join(__dirname, '../site/public'), img = path.join(root, 'locket/img'), CDN = 'https://ddragon.leagueoflegends.com/cdn/';
+const browser = process.env.LOCKET_BROWSER || path.join(process.env.LOCALAPPDATA, 'imput/Helium/Application/chrome.exe');
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' }, sleep = ms => new Promise(r => setTimeout(r, ms));
 const server = http.createServer((q, s) => {
   let f = path.join(root, q.url.split('?')[0]); if (f.endsWith(path.sep)) f += 'index.html';
@@ -10,11 +10,11 @@ const server = http.createServer((q, s) => {
   s.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' }).end(fs.readFileSync(f));
 });
 server.listen(0, '127.0.0.1', async () => {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'hexlite-')), port = 9300 + Math.floor(Math.random() * 600);
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'locket-')), port = 9300 + Math.floor(Math.random() * 600);
   const child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
   let page; for (let i = 0; i < 60 && !page; i++) { await sleep(200); page = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json()).then(l => l.find(t => t.type == 'page'), () => null) }
   const ws = new WebSocket(page.webSocketDebuggerUrl), wait = new Map, wanted = new Set; let id = 0;
-  ws.onmessage = e => { const m = JSON.parse(e.data); wait.get(m.id)?.(m.error ? { error: m.error } : m.result); const u = m.params?.request?.url; if (u?.includes('/hexlite/img/') && u.endsWith('.webp')) wanted.add(decodeURIComponent(u.split('/hexlite/img/')[1])) };
+  ws.onmessage = e => { const m = JSON.parse(e.data); wait.get(m.id)?.(m.error ? { error: m.error } : m.result); const u = m.params?.request?.url; if (u?.includes('/locket/img/') && u.endsWith('.webp')) wanted.add(decodeURIComponent(u.split('/locket/img/')[1])) };
   await new Promise(r => ws.onopen = r);
   const send = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })) });
   const run = async expression => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.error || r.exceptionDetails) throw Error(JSON.stringify(r).slice(0, 500)); return r.result.value };
@@ -22,7 +22,7 @@ server.listen(0, '127.0.0.1', async () => {
   for (const [width, height] of [[1200, 650], [640, 720]]) for (const screen of ['locked', 'ban']) {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: 'about:blank' });
-    await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/hexlite/app/#${screen}` });
+    await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/locket/app/#${screen}` });
     await sleep(1500);
     // Press everything that changes what's shown.
     const count = q => run(`document.querySelectorAll('${q}').length`), press = async (q, i) => { await run(`document.querySelectorAll('${q}')[${i}]?.click()`); await sleep(120) };

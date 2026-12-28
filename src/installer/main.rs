@@ -1,12 +1,12 @@
-//! What players download: this small program with hexlite packed behind it (tools/pack.ps1). It starts installing as
+//! What players download: this small program with Locket packed behind it (tools/pack.ps1). It starts installing as
 //! its window shows, so there's nothing to wait for by the time the player has read it. The same program without
-//! hexlite behind it is the uninstaller. For this Windows account only, so Windows never asks for an administrator.
+//! Locket behind it is the uninstaller. For this Windows account only, so Windows never asks for an administrator.
 //!
-//!   hexlite.exe [/S [/OPEN]] [/D=folder]    /S asks nothing: 0 done, 2 failed, 3 a newer one is there already.
-//!                                           With /OPEN hexlite opens after it: that's how the app updates itself
-//!   Uninstall.exe [/S]                      /S keeps the settings
+//!   locket.exe [/S [/OPEN]] [/D=folder]    /S asks nothing: 0 done, 2 failed, 3 a newer one is there already.
+//!                                          With /OPEN Locket opens after it: that's how the app updates itself
+//!   Uninstall.exe [/S]                     /S keeps the settings
 //!
-//! It never stops programs by name: it's called hexlite.exe itself. HEXLITE_TEST gives it other names throughout, as in win.rs.
+//! It never stops programs by name: it's called locket.exe itself. LOCKET_TEST gives it other names throughout, as in win.rs.
 
 #![windows_subsystem = "windows"]
 
@@ -21,20 +21,23 @@ use std::time::{Duration, Instant};
 
 pub type Done = Result<(), &'static str>;
 
-pub fn app() -> &'static str { if std::env::var_os("HEXLITE_TEST").is_some() { "hexlite-test" } else { "hexlite" } }
-/// The settings, and hexlite itself unless the player once put it somewhere else.
+fn test() -> bool { std::env::var_os("LOCKET_TEST").is_some() }
+pub fn app() -> &'static str { if test() { "locket-test" } else { "locket" } }
+/// What Windows' list of apps shows: the brand for players, and the test copy's own name.
+fn name() -> &'static str { if test() { "locket-test" } else { "Locket" } }
+/// The settings, and Locket itself unless the player once put it somewhere else.
 fn home() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join(app()) }
 fn own_key() -> String { format!("Software\\{}", app()) }
 fn list_key() -> String { format!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}", app()) }
 const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
-/// What tools/pack.ps1 puts behind this program: hexlite, then how long it is packed and unpacked, its version and a mark.
+/// What tools/pack.ps1 puts behind this program: Locket, then how long it is packed and unpacked, its version and a mark.
 pub struct Payload { packed: Vec<u8>, raw: usize, bare: Vec<u8>, pub version: String }
 
 fn payload(mut exe: Vec<u8>) -> Option<Payload> {
     let end = exe.len().checked_sub(40)?;
     let foot = exe[end..].to_vec();
-    if &foot[32..] != b"HEXLITE1" { return None }
+    if &foot[32..] != b"LOCKET01" { return None }
     let n = |at: usize| u64::from_le_bytes(foot[at..at + 8].try_into().unwrap()) as usize;
     let packed = exe.get(end.checked_sub(n(0))?..end)?.to_vec();
     let version = String::from_utf8(foot[16..32].to_vec()).ok()?.trim_end_matches('\0').to_string();
@@ -49,57 +52,57 @@ pub struct Install { pub payload: Payload, pub dir: PathBuf, /** The version tha
 impl Install {
     fn new(payload: Payload, dir: Option<PathBuf>) -> Install {
         let dir = dir.or_else(|| sys::read(&own_key(), "InstallDir").map(PathBuf::from)).unwrap_or_else(home);
-        let have = sys::read(&list_key(), "DisplayVersion").filter(|_| dir.join("hexlite.exe").exists());
+        let have = sys::read(&list_key(), "DisplayVersion").filter(|_| dir.join("locket.exe").exists());
         Install { payload, dir, have, unpacked: Mutex::new(false) }
     }
     pub fn older(&self) -> bool { self.have.as_ref().is_some_and(|h| parts(h) > parts(&self.payload.version)) }
 
-    /// hexlite.new beside the old one, which may still be running. Once is enough.
+    /// locket.new beside the old one, which may still be running. Once is enough.
     pub fn unpack(&self) -> Done {
         const FULL: &str = "Can't write there. Is the disk full?";
         let mut there = self.unpacked.lock().unwrap_or_else(|p| p.into_inner());
         if *there { return Ok(()) }
         let raw = sys::unpack(&self.payload.packed, self.payload.raw).ok_or("The download is broken. Get it again")?;
-        std::fs::create_dir_all(&self.dir).and_then(|()| std::fs::write(self.dir.join("hexlite.new"), raw)).map_err(|_| FULL)?;
+        std::fs::create_dir_all(&self.dir).and_then(|()| std::fs::write(self.dir.join("locket.new"), raw)).map_err(|_| FULL)?;
         *there = true;
         Ok(())
     }
     /// The player thought better of it.
     pub fn forget(&self) {
         let mut there = self.unpacked.lock().unwrap_or_else(|p| p.into_inner());
-        if std::mem::take(&mut *there) { let _ = std::fs::remove_file(self.dir.join("hexlite.new")); let _ = std::fs::remove_dir(&self.dir); }
+        if std::mem::take(&mut *there) { let _ = std::fs::remove_file(self.dir.join("locket.new")); let _ = std::fs::remove_dir(&self.dir); }
     }
 
     pub fn run(&self) -> Done {
         self.unpack()?;
         close()?;
-        let exe = self.dir.join("hexlite.exe");
-        // Windows holds the old file a moment longer than its program runs. This way there is always a whole hexlite.
-        patiently(|| std::fs::rename(self.dir.join("hexlite.new"), &exe).is_ok()).then_some(()).ok_or("Windows still holds the old one")?;
+        let exe = self.dir.join("locket.exe");
+        // Windows holds the old file a moment longer than its program runs. This way there is always a whole Locket.
+        patiently(|| std::fs::rename(self.dir.join("locket.new"), &exe).is_ok()).then_some(()).ok_or("Windows still holds the old one")?;
         *self.unpacked.lock().unwrap_or_else(|p| p.into_inner()) = false;
         let off = self.dir.join("Uninstall.exe");
         patiently(|| std::fs::write(&off, &self.payload.bare).is_ok()).then_some(()).ok_or("Can't write the uninstaller")?;
         let (list, at, off) = (list_key(), self.dir.display().to_string(), off.display());
         sys::write(&own_key(), "InstallDir", &at);
-        for (name, value) in [("DisplayName", app()), ("DisplayVersion", &self.payload.version), ("Publisher", "hexlite"), ("InstallLocation", &at),
+        for (name, value) in [("DisplayName", name()), ("DisplayVersion", &self.payload.version), ("Publisher", "Locket"), ("InstallLocation", &at),
             ("DisplayIcon", &format!("\"{}\"", exe.display())), ("UninstallString", &format!("\"{off}\"")), ("QuietUninstallString", &format!("\"{off}\" /S"))] { sys::write(&list, name, value); }
         for (name, value) in [("EstimatedSize", self.payload.raw as u32 / 1024), ("NoModify", 1), ("NoRepair", 1)] { sys::write_number(&list, name, value); }
-        // On is on, wherever hexlite is now.
+        // On is on, wherever Locket is now.
         if starts() { self.start(true) }
         Ok(())
     }
-    /// The slowest part, up to a second, so it comes after hexlite can be opened: Windows opens the new exe for it, and
-    /// the antivirus reads all of it. Read by then, hexlite opens that much faster.
-    pub fn finish(&self) { if let Some(to) = shortcut() { let exe = self.dir.join("hexlite.exe"); sys::shortcut(&to, &exe, "--open"); sys::new_icon([&exe, &to]); } }
+    /// The slowest part, up to a second, so it comes after Locket can be opened: Windows opens the new exe for it, and
+    /// the antivirus reads all of it. Read by then, Locket opens that much faster.
+    pub fn finish(&self) { if let Some(to) = shortcut() { let exe = self.dir.join("locket.exe"); sys::shortcut(&to, &exe, "--open"); sys::new_icon([&exe, &to]); } }
     pub fn start(&self, on: bool) {
-        if on { sys::write(RUN, app(), &format!("\"{}\" --tray", self.dir.join("hexlite.exe").display())) } else { sys::erase(RUN, app()) }
+        if on { sys::write(RUN, app(), &format!("\"{}\" --tray", self.dir.join("locket.exe").display())) } else { sys::erase(RUN, app()) }
     }
-    pub fn open(&self) { sys::let_it_come_forward(); let _ = std::process::Command::new(self.dir.join("hexlite.exe")).arg("--open").current_dir(&self.dir).spawn(); }
+    pub fn open(&self) { sys::let_it_come_forward(); let _ = std::process::Command::new(self.dir.join("locket.exe")).arg("--open").current_dir(&self.dir).spawn(); }
 }
 
 fn shortcut() -> Option<PathBuf> { Some(sys::programs()?.join(format!("{}.lnk", app()))) }
 
-/// Whether hexlite starts with Windows now.
+/// Whether Locket starts with Windows now.
 pub fn starts() -> bool { sys::read(RUN, app()).is_some() }
 
 /// Tries for up to 5 seconds.
@@ -108,20 +111,20 @@ fn patiently(mut f: impl FnMut() -> bool) -> bool {
     loop { if f() { return true } if from.elapsed() > Duration::from_secs(5) { return false } std::thread::sleep(Duration::from_millis(15)) }
 }
 
-/// hexlite holds this event open for as long as it runs, and quits when it's set: see win.rs.
+/// Locket holds this event open for as long as it runs, and quits when it's set: see win.rs.
 fn quit_event() -> String { format!("Local\\{}-quit", app()) }
 pub fn running() -> bool { sys::event(&quit_event(), false) }
 fn close() -> Done {
     sys::event(&quit_event(), true);
-    (patiently(|| !running()) || patiently(|| !running())).then_some(()).ok_or("Quit hexlite from the tray first")
+    (patiently(|| !running()) || patiently(|| !running())).then_some(()).ok_or("Quit Locket from the tray first")
 }
 
 const NO_WINDOW: u32 = 0x0800_0000;
 
-/// hexlite itself takes its rune page and item sets out of League, as this program can't talk to it. False when
+/// Locket itself takes its rune page and item sets out of League, as this program can't talk to it. False when
 /// League isn't open: then they stay.
 fn forget(dir: &Path) -> bool {
-    let Ok(mut p) = std::process::Command::new(dir.join("hexlite.exe")).arg("--forget").creation_flags(NO_WINDOW).spawn() else { return false };
+    let Ok(mut p) = std::process::Command::new(dir.join("locket.exe")).arg("--forget").creation_flags(NO_WINDOW).spawn() else { return false };
     let from = Instant::now();
     loop {
         if let Ok(Some(code)) = p.try_wait() { return code.success() }
@@ -130,14 +133,14 @@ fn forget(dir: &Path) -> bool {
     }
 }
 
-/// Takes hexlite off this PC, and says whether it's out of League too. What the player made stays, unless they say so:
+/// Takes Locket off this PC, and says whether it's out of League too. What the player made stays, unless they say so:
 /// people also uninstall to fix something.
 pub fn remove(dir: &Path, keep: bool) -> Result<bool, &'static str> {
     close()?;
     let out = forget(dir);
     // Only ever our own files: the folder may be one the player picked.
-    for file in ["hexlite.exe", "Uninstall.exe", "hexlite.new"].map(|n| dir.join(n)).into_iter().chain([home().join("hexlite-update.exe")]) {
-        patiently(|| std::fs::remove_file(&file).is_ok() || !file.exists()).then_some(()).ok_or("Windows still holds hexlite")?;
+    for file in ["locket.exe", "Uninstall.exe", "locket.new"].map(|n| dir.join(n)).into_iter().chain([home().join("locket-update.exe")]) {
+        patiently(|| std::fs::remove_file(&file).is_ok() || !file.exists()).then_some(()).ok_or("Windows still holds Locket")?;
     }
     sys::erase(RUN, app());
     if let Some(to) = shortcut() { let _ = std::fs::remove_file(to); }
@@ -204,12 +207,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hexlite_is_found_behind_the_installer_and_nothing_else_is() {
+    fn locket_is_found_behind_the_installer_and_nothing_else_is() {
         let mut exe = b"MZ stub".to_vec();
         assert!(payload(exe.clone()).is_none() && payload(vec![]).is_none());
         exe.extend(b"packed");
         exe.extend(6u64.to_le_bytes()); exe.extend(99u64.to_le_bytes());
-        exe.extend(b"0.10.0\0\0\0\0\0\0\0\0\0\0"); exe.extend(b"HEXLITE1");
+        exe.extend(b"0.10.0\0\0\0\0\0\0\0\0\0\0"); exe.extend(b"LOCKET01");
         let p = payload(exe.clone()).unwrap();
         assert_eq!((&p.packed[..], p.raw, &p.bare[..], p.version.as_str()), (&b"packed"[..], 99, &b"MZ stub"[..], "0.10.0"));
         let at = exe.len() - 40;

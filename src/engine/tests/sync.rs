@@ -1,7 +1,7 @@
 use super::*;
 
 const COMET: [i64; 9] = [8229, 8226, 8210, 8237, 8139, 8106, 5008, 5008, 5001];
-const SPARE: &str = "Hexlite: Champ 266 Arcane Comet";
+const SPARE: &str = "Locket: Champ 266 Arcane Comet";
 
 fn comet() -> Page { Page { games: 300, wins: 150, ..styles::own_page(8200, 8100, &COMET).unwrap() } }
 
@@ -13,7 +13,7 @@ fn locked(name: &str) -> (Arc<Engine>, Lcu, Arc<Mutex<Client>>, PathBuf) {
     (e, lcu, c, d)
 }
 
-/// The same champion in another game, by a hexlite that was just started.
+/// The same champion in another game, by a Locket that was just started.
 fn again(d: &Path, lcu: &Lcu) -> Arc<Engine> {
     save_old(d, &key(266, "ranked", "top"), "16.24.1", AATROX, 60);
     // Without looking into matchups, so that the pages below stay.
@@ -38,12 +38,12 @@ fn keystone(e: &Engine) -> i64 { e.lock().view.shown().unwrap().primary[0] }
 fn on(c: &Mutex<Client>) -> String { c.lock().unwrap().pages.iter().find(|p| p["current"] == true).unwrap()["name"].as_str().unwrap().into() }
 
 #[test]
-fn another_build_selected_in_league_is_the_one_hexlite_shows_and_remembers() {
+fn another_build_selected_in_league_is_the_one_locket_shows_and_remembers() {
     let (e, _, c, d) = locked("sync-select");
     assert_eq!((names(&c), on(&c)), (vec!["Mine".into(), TITLE.into(), SPARE.into()], TITLE.into()));
     c.lock().unwrap().log.clear();
     e.follow(false);
-    assert!(e.lock().league.pages.len() == 2 && c.lock().unwrap().log.is_empty(), "what hexlite did itself is nothing new");
+    assert!(e.lock().league.pages.len() == 2 && c.lock().unwrap().log.is_empty(), "what Locket did itself is nothing new");
     select(&c, SPARE);
     e.follow(false);
     assert_eq!((keystone(&e), styles::chosen(&d, 266, "top")), (8229, Some(Chosen::Page(8229, 8100))));
@@ -63,16 +63,16 @@ fn runes_changed_in_league_are_your_own_build_from_then_on() {
     change(&c, TITLE, |p| p["selectedPerkIds"][1] = json!(9101));
     e.follow(false);
     { let v = e.lock().view.clone(); assert!(v.mine && v.shown().unwrap().primary == [8010, 9101, 9105, 8299]); }
-    until("the usual build has a page again", || names(&c) == ["Mine", TITLE, SPARE, "Hexlite: Champ 266 Conqueror"]);
+    until("the usual build has a page again", || names(&c) == ["Mine", TITLE, SPARE, "Locket: Champ 266 Conqueror"]);
     assert_eq!(on(&c), TITLE);
     // Next game, with everything of ours gone in between.
     c.lock().unwrap().pages.truncate(1);
     let e = again(&d, &lcu);
     assert!(e.lock().view.mine);
     assert_eq!((on(&c), c.lock().unwrap().pages.iter().find(|p| p["name"] == TITLE).unwrap()["selectedPerkIds"][1].clone()), (TITLE.into(), json!(9101)));
-    // The usual one again, from hexlite: theirs stays beside it.
+    // The usual one again, from Locket: theirs stays beside it.
     e.set_page(None);
-    until("they changed places", || names(&c).contains(&"Hexlite: Champ 266 Yours".into()) && on(&c) == TITLE);
+    until("they changed places", || names(&c).contains(&"Locket: Champ 266 Yours".into()) && on(&c) == TITLE);
     let v = e.lock().view.clone();
     assert_eq!((v.shown().unwrap().primary[0], v.mine, v.own.is_some()), (8010, false, true));
 }
@@ -80,7 +80,7 @@ fn runes_changed_in_league_are_your_own_build_from_then_on() {
 #[test]
 fn a_name_given_in_league_is_the_builds_name() {
     let (e, lcu, c, d) = locked("sync-name");
-    change(&c, SPARE, |p| p["name"] = json!("Hexlite: Zed killer"));
+    change(&c, SPARE, |p| p["name"] = json!("Locket: Zed killer"));
     e.follow(false);
     assert_eq!(styles::own(&d, 266, "top").unwrap().name, "Zed killer");
     // Once it has a name, runes changed on another build leave it alone.
@@ -89,14 +89,14 @@ fn a_name_given_in_league_is_the_builds_name() {
     assert_eq!(styles::own(&d, 266, "top").unwrap().page.primary[0], 8229);
     assert_eq!(e.lock().view.shown().unwrap().primary[1], 9101, "but the window shows what's really on");
     // Without our mark it's the player's page: it's selected, and never written or doubled.
-    change(&c, "Hexlite: Zed killer", |p| p["name"] = json!("My Zed"));
+    change(&c, "Locket: Zed killer", |p| p["name"] = json!("My Zed"));
     e.follow(false);
     select(&c, "My Zed");
     e.follow(false);
     assert_eq!((styles::own(&d, 266, "top").unwrap().name.as_str(), styles::chosen(&d, 266, "top")), ("My Zed", Some(Chosen::Yours)));
     std::thread::sleep(RETRY * 2); // That game's last import is over.
     select(&c, "Mine");
-    c.lock().unwrap().pages.retain(|p| !p["name"].as_str().unwrap().starts_with("Hexlite"));
+    c.lock().unwrap().pages.retain(|p| !p["name"].as_str().unwrap().starts_with("Locket"));
     let e = again(&d, &lcu);
     assert_eq!((on(&c), e.lock().view.mine), ("My Zed".into(), true));
     assert!(names(&c).iter().filter(|n| n.contains("Zed")).count() == 1);
@@ -109,12 +109,12 @@ fn a_page_deleted_in_league_is_deleted() {
     e.follow(false);
     until("the usual build has a page again", || names(&c).len() == 4 && e.lock().league.pages.len() == 3);
     c.lock().unwrap().pages.retain(|p| p["name"] != TITLE && p["name"] != SPARE);
-    select(&c, "Hexlite: Champ 266 Conqueror");
+    select(&c, "Locket: Champ 266 Conqueror");
     e.follow(false);
     assert_eq!((styles::own(&d, 266, "top"), styles::chosen(&d, 266, "top"), e.lock().view.mine), (None, None, false));
     std::thread::sleep(RETRY);
     e.import(Import::Items);
-    assert_eq!(names(&c), ["Mine", "Hexlite: Champ 266 Conqueror"], "not put back while you're still choosing");
+    assert_eq!(names(&c), ["Mine", "Locket: Champ 266 Conqueror"], "not put back while you're still choosing");
     again(&d, &lcu);
     assert_eq!(names(&c).iter().filter(|n| *n == SPARE).count(), 1, "the next game has the usual ones again");
 }
@@ -153,14 +153,14 @@ fn a_build_made_here_goes_into_league_when_you_pause_and_the_next_game_has_it() 
     e.follow(false);
     { let v = e.lock().view.clone(); assert!(v.hand.is_none() && v.shown().unwrap().primary[1] == 9101); }
     let perks = |name: &str| c.lock().unwrap().pages.iter().find(|p| p["name"] == name).map(|p| p["selectedPerkIds"][1].as_i64().unwrap());
-    until("it's in League, beside the build it was made from", || perks(TITLE) == Some(9101) && names(&c).contains(&"Hexlite: Champ 266 Conqueror".into()));
+    until("it's in League, beside the build it was made from", || perks(TITLE) == Some(9101) && names(&c).contains(&"Locket: Champ 266 Conqueror".into()));
     own(&|o| o.name = "Zed killer".into());
-    until("its page has the name", || perks("Hexlite: Zed killer") == Some(9101) && names(&c).len() == 4);
-    until("and is on", || on(&c) == "Hexlite: Zed killer");
+    until("its page has the name", || perks("Locket: Zed killer") == Some(9101) && names(&c).len() == 4);
+    until("and is on", || on(&c) == "Locket: Zed killer");
     c.lock().unwrap().pages.truncate(1);
     let e = again(&d, &lcu);
     let v = e.lock().view.clone();
-    assert_eq!((v.own.as_ref().unwrap().name.as_str(), v.mine, on(&c).as_str()), ("Zed killer", true, "Hexlite: Zed killer"));
+    assert_eq!((v.own.as_ref().unwrap().name.as_str(), v.mine, on(&c).as_str()), ("Zed killer", true, "Locket: Zed killer"));
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn a_build_deleted_here_leaves_league_too_and_a_page_of_the_players_never_does()
     let mut o = e.lock().view.copy().unwrap();
     (o.page.primary[1], o.name) = (9101, "Zed killer".into());
     e.change_own(o.clone());
-    until("it's on", || on(&c) == "Hexlite: Zed killer");
+    until("it's on", || on(&c) == "Locket: Zed killer");
     // A change that hasn't gone in yet goes with it.
     e.change_own(Own { name: "Other".into(), ..o.clone() });
     e.drop_own();
@@ -178,11 +178,11 @@ fn a_build_deleted_here_leaves_league_too_and_a_page_of_the_players_never_does()
     assert_eq!((on(&c), names(&c).len(), styles::own(&d, 266, "top"), styles::chosen(&d, 266, "top")), (TITLE.into(), 3, None, None));
     // While another one is on, that one stays.
     e.change_own(o);
-    until("made again", || on(&c) == "Hexlite: Zed killer");
+    until("made again", || on(&c) == "Locket: Zed killer");
     e.set_page(Some(comet()));
     until("Comet is on", || keystone(&e) == 8229 && on(&c) == TITLE);
-    until("yours is beside it", || names(&c).contains(&"Hexlite: Zed killer".into()));
+    until("yours is beside it", || names(&c).contains(&"Locket: Zed killer".into()));
     e.drop_own();
-    until("only yours goes", || !names(&c).contains(&"Hexlite: Zed killer".into()));
+    until("only yours goes", || !names(&c).contains(&"Locket: Zed killer".into()));
     assert_eq!((keystone(&e), styles::chosen(&d, 266, "top"), names(&c)[0].as_str()), (8229, Some(Chosen::Page(8229, 8100)), "Mine"));
 }

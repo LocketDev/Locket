@@ -278,7 +278,7 @@ fn small(src: *mut c_void, z: i32) -> Option<Small> {
     Some(Small { image, _pixels: pixels })
 }
 
-/// GDI+ started once and never shut down, as Microsoft asks: the token stays for as long as hexlite runs.
+/// GDI+ started once and never shut down, as Microsoft asks: the token stays for as long as Locket runs.
 fn gdiplus() -> Option<usize> {
     static TOKEN: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
     *TOKEN.get_or_init(|| {
@@ -346,7 +346,7 @@ fn decode(bytes: &[u8]) -> Option<GpImage> {
 /// Barlow Regular, Medium and SemiBold, for the window too: `include_bytes!` in two places puts a font in the exe twice.
 pub static BARLOW: [&[u8]; 3] = [include_bytes!("../../assets/Barlow-Regular.ttf"), include_bytes!("../../assets/Barlow-Medium.ttf"), include_bytes!("../../assets/Barlow-SemiBold.ttf")];
 
-/// GDI+ with these fonts loaded, and Barlow. They stay for as long as hexlite runs: taking a font away makes the same font
+/// GDI+ with these fonts loaded, and Barlow. They stay for as long as Locket runs: taking a font away makes the same font
 /// loaded again write nothing, so text would vanish once League's own fonts arrive.
 fn faces(files: Fonts) -> Option<*mut c_void> {
     static LOADED: std::sync::Mutex<Vec<(&'static Fonts, usize)>> = std::sync::Mutex::new(vec![]);
@@ -774,8 +774,8 @@ impl Panel {
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
         // SAFETY: GetModuleHandleW(null) just returns this exe's module handle.
         let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
-        let class = wide("hexlite-panel");
-        let title = wide("hexlite");
+        let class = wide("locket-panel");
+        let title = wide("Locket");
         let wc = WndClassEx {
             cb_size: size_of::<WndClassEx>() as u32,
             style: CS_DBLCLKS,
