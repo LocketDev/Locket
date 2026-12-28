@@ -112,6 +112,8 @@ On the user's own GitHub and Cloudflare accounts, on free plans. The repo is **p
   which asks the real OP.GG and saves what it says. A champion that isn't saved is answered as if OP.GG is down. On GitHub `e2e` runs a debug build, without the speed numbers. `game` stays on this PC.
 - **Clippy** warns in dozens of places, so there's no `-D warnings`. There's no `cargo fmt --check` either: it would rewrite the compact style.
 - **Shared cache:** `node --test api/test.mjs` tests it without internet; `node api/local.mjs` runs it against the real OP.GG. Any status but 200 means the app asks OP.GG itself.
+- **To release:** change the version in `Cargo.toml`, run `node tools/logo.js` (it writes the version Windows shows) and get both onto `master`. Then `git tag v0.2.0` and `git push origin v0.2.0`.
+  After changing a dependency, run `node tools/notices.js` too.
 - **Releases stay drafts until Riot has answered** (`SHARING.md`). After that, set the repository variable `RELEASE_LIVE` to `yes`: a tag then publishes and reaches the website by itself.
 - **The checksum** is SHA-256, signed with an Ed25519 key. The secret half is only in the GitHub secret `RELEASE_KEY`, the public half is `tools/release.pem`. Every site deploy stops if the file, checksum and
   signature don't belong together. If the key is lost or leaks: delete `tools/release.pem`, run `node tools/release.js key` and make a new release.

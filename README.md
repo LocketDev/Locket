@@ -1,73 +1,163 @@
+<div align="center">
+
+<img src="assets/logo/64.png" width="64" height="64" alt="">
+
 # Locket
 
-Imports runes, items and summoner spells into League of Legends when you lock in, like Blitz,
-without a browser running behind your game. Written in Rust with [Rune](https://github.com/anomalyco/rune).
-Builds come from OP.GG.
+**Lock in, and your runes and items are already there.**
 
-## Use
+A light League of Legends companion for Windows. No ads, no account, no browser running behind your game.
 
-Run `locket.exe`. It installs Locket for your account, without admin rights. Switch on "Start with League"
-if it should start with Windows. When a new version is out, press "Update" in the app. To remove it, use Windows' list of installed apps.
+[![CI](https://github.com/giocld/locket/actions/workflows/ci.yml/badge.svg)](https://github.com/giocld/locket/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+![Windows](https://img.shields.io/badge/platform-Windows-0078D4)
+![Rust](https://img.shields.io/badge/made_with-Rust-B7410E)
 
-Pick a champion, lock in, and the build is imported. The window shows how to play
-the matchup and what to buy. Closing it leaves Locket in the tray; quit from Settings or the tray menu.
+### [Download for Windows](https://gspil.dev/locket/)
 
-In game it adds a few marks to League's own screen: everyone's rank while it loads, then when to fight,
-your next skill, and who's ahead while you hold Tab. This needs League's Window Mode on Borderless,
-which fills the screen too. If League is in full screen, Locket offers to switch it: press **Use Borderless**.
+[Features](#features) · [Build it](#build-from-source) · [Report a problem](https://github.com/giocld/locket/issues/new/choose) · [Privacy](https://gspil.dev/locket/privacy)
 
-- Rune pages and item sets it makes start with `locket`. It only ever replaces those, never yours.
-  Rune pages and item sets Blitz left behind are removed when Locket imports, and so is an empty "New Item Set".
-  If all your rune pages are in use, delete one to make room.
-- Flash stays on the key you have it on.
-- The window opens when League starts and in champ select. In Settings, under Champ select, turn off
-  "Open by itself" to import from the tray without a window.
-  Under In game, turn each mark over the game on or off. Under Look, pick a theme.
+<img src="docs/images/build.jpg" width="100%" alt="The build screen for Ahri against Zed: when to be careful, what to do about Zed, runes, skills and items in buying order">
+
+</div>
+
+## Features
+
+- **Imports your build when you lock in:** runes, items and summoner spells. Flash stays on the key you have it on.
+- **Tells you how to play the lane:** when you're strong, when to be careful, and what to do about the enemy's key ability.
+- **Helps you ban and pick** from the champions you play, by your own games and the enemy laner.
+- **Shows how far to trust a number.** Win rates come with their game count, and too few games get no verdict.
+- **Adds a few quiet marks to the game,** each of which you can turn off.
+- **Works in** ranked, draft, Swiftplay and ARAM.
+
+### Pick
+
+Your champions against the enemy laner, both teams' damage, and the build you'd get.
+
+<img src="docs/images/pick.jpg" width="100%" alt="The pick screen: Ahri into Zed, with the best picks from your champions and the build">
+
+### Ban, and between games
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/ban.jpg" alt="The ban screen: Katarina, who beat you 3 of 4 times, and your safest picks"></td>
+<td width="50%"><img src="docs/images/home.jpg" alt="The first screen: your profile, your champions, your last games and who beats you"></td>
+</tr>
+<tr>
+<td align="center">Who ruins your games</td>
+<td align="center">Your champions and last games</td>
+</tr>
+</table>
+
+### In game
+
+While the game loads: everyone's rank, one thing about them, and what to do about your opponent.
+
+<img src="docs/images/loading.jpg" width="100%" alt="The loading screen with a rank above each champion's name, and a tip for the lane on Zed">
+
+While you play: when to fight, which objective is next, and when you can afford your next item. Holding Tab adds your minions against your usual, and who's ahead in gold.
+
+<img src="docs/images/marks.png" width="100%" alt="Three marks: the lane's strength curve, the objective timers and the next item">
+
+<sub>Pictures are from the app, with made-up players and games. The in-game ones are over a stand-in for League.</sub>
+
+## Using it
+
+1. [Download](https://gspil.dev/locket/) and run `locket.exe`. It needs no admin rights. If Windows warns you, press More info, then Run anyway.
+2. Open League. Locket opens with it, and again in champ select.
+3. Lock in. The build is in League, and the window shows how to play it.
+
+Closing the window leaves Locket in the tray. Quit from Settings or the tray menu.
+
+<details>
+<summary><b>What does it change in League?</b></summary>
+
+- It makes rune pages and item sets whose names start with `Locket`, and only ever replaces those, never yours.
+- It deletes the rune pages and item sets Blitz left behind (`Blitz: …`), and empty sets still called "New Item Set".
+- If all your rune pages are in use, delete one to make room.
+- Marks can't show over full screen, so the first time its window opens Locket sets League to Borderless, which fills the screen too. It does that once; change it back and it stays.
+
+</details>
+
+<details>
+<summary><b>Can I use it without the window?</b></summary>
+
+Yes. In Settings, under Champ select, turn off "Open by itself". Locket then imports from the tray.
+
+</details>
+
+<details>
+<summary><b>How do I update or remove it?</b></summary>
+
+When a new version is out, press "Update" in the app. To remove it, use Windows' list of installed apps.
+
+</details>
+
+<details>
+<summary><b>Something doesn't work</b></summary>
+
+Press **Report a problem** in Settings. It copies what Locket did lately and opens a page to paste it in. Nothing is sent by itself.
+
+If League isn't found, set `LOCKET_LEAGUE_DIR` to its install folder.
+
+</details>
 
 ## Why it's light
 
-One exe with two modes, and only one runs at a time: the window, and once you close it a tray watcher without
-a GPU. Between games it sleeps on the League client's socket. In a game either runs in efficiency mode at
-below-normal priority and draws the marks, each only when it changes.
+| | Measured |
+|---|---|
+| Memory in the tray | about 7 MB |
+| Memory with the window open | 64–76 MB, up to 82 MB maximised |
+| Processor use while idle in the tray | none measurable |
+| Installer | 9.6 MB |
 
-## Build
+It's one program with two modes, and only one runs at a time: the window, or a tray watcher without a GPU. Between games it sleeps until League says something. In a game it runs in Windows' efficiency mode, and each mark is drawn only when it changes.
 
-    cargo build --release
-    cargo test
-    cargo test live -- --ignored --nocapture    # asks OP.GG and Riot for real
+It reads League's own local APIs, never the game's memory.
 
-Rune is pinned to a git revision; the first fetch is large.
-Try every screen without League: `cargo run --features dev -- --demo` (a random matchup, imports nothing).
-Save one as a picture: `cargo run --features dev -- --snap out.png --scene build --settle`.
+## Build from source
 
-The logo and the version Windows shows come from `node tools/logo.js`; run it after changing the version in `Cargo.toml`.
+You need Windows, [Rust](https://rustup.rs) (CI uses 1.99.1) and Microsoft's C++ build tools. The first build downloads [Rune](https://github.com/anomalyco/rune), which is large, and takes several minutes.
 
-Settings and icons are kept in `%LOCALAPPDATA%\locket`. If League isn't found, set
-`LOCKET_LEAGUE_DIR` to its install folder.
+```sh
+git clone https://github.com/giocld/locket
+cd locket
+cargo build --release
+```
 
-## Release
+| Command | Does |
+|---|---|
+| `cargo test` | Runs the tests, without internet or League |
+| `cargo run --features dev -- --demo` | Opens the window with a random matchup. Imports nothing |
+| `cargo run --features dev -- --snap out.png --scene build --settle` | Saves one screen as a picture |
+| `cargo test live -- --ignored --nocapture` | Asks OP.GG and Riot for real |
 
-Change the version in `Cargo.toml`, run `node tools/logo.js`, and get both onto `master`. Then:
+Settings and icons are kept in `%LOCALAPPDATA%\locket`.
 
-    git tag v0.2.0
-    git push origin v0.2.0
+### Where things are
 
-GitHub builds it, signs its checksum and drafts a release. Publishing that puts it on the
-[website](https://gspil.dev/locket/), and copies already out there say there's a new version.
-More in `docs/PIPELINE.md`.
+| Folder | Holds |
+|---|---|
+| `src/advice/` | The decisions: matchups, picks, bans, items. No network, no window |
+| `src/league/` | League's client, OP.GG and saved data |
+| `src/game/` | The marks over the game |
+| `src/ui/` | The window, one file per screen |
+| `src/installer/` | The installer |
+| `design/` | Every screen in HTML, where the look is worked out first |
+| `api/`, `site/` | The shared cache and the website, on Cloudflare |
 
-## Something doesn't work
+More: [what Locket does and why](docs/SPEC.md), [how it's built, tested and released](docs/PIPELINE.md), [the marks over the game](docs/OVERLAYS.md), and [Riot's and OP.GG's terms](docs/SHARING.md).
 
-Press **Report a problem** in Settings. It copies what Locket did lately, from
-`%LOCALAPPDATA%\locket\log.txt`, and opens a page to paste it in. Nothing is sent by itself.
-What Locket sends and keeps is on the [privacy page](https://gspil.dev/locket/privacy).
+## Contributing
 
-## Legal
+Found a bug? [Open an issue](https://github.com/giocld/locket/issues/new/choose). For a new feature, open one before you write code, and look at [what's been turned down](docs/SPEC.md#2-not-built-and-turned-down). Run `cargo test` before a pull request.
 
-The code is under the [MIT licence](LICENSE). It's built on the work in
-[THIRD_PARTY_NOTICES.txt](assets/THIRD_PARTY_NOTICES.txt), made by `node tools/notices.js`. Run that after changing
-a dependency. Pictures from League, such as those in `assets/riot`, belong to Riot Games and aren't under that licence.
+## Credits and legal
 
-Locket isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially
-involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks
-or registered trademarks of Riot Games, Inc. OP.GG doesn't endorse Locket either.
+Builds and matchup numbers come from [OP.GG](https://op.gg). The window is made with [Rune](https://github.com/anomalyco/rune).
+
+The code is under the [MIT licence](LICENSE), and builds on the work in [THIRD_PARTY_NOTICES.txt](assets/THIRD_PARTY_NOTICES.txt). Pictures from League, such as those in `assets/riot` and `docs/images`, belong to Riot Games and aren't under that licence.
+
+Locket was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.
+
+Locket isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. OP.GG doesn't endorse Locket either.
