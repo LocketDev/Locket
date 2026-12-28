@@ -12,7 +12,7 @@ use crate::players::{self, Teams};
 use crate::riot;
 use crate::statics::{self, Statics};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -39,7 +39,7 @@ pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, want: Want) {
     tune(want);
     // League's fonts, the first time: long before a game, so that its loading screen has them.
     static EARLY: std::sync::Once = std::sync::Once::new();
-    if !playing && statics.is_some() && fonts().iter().any(Option::is_none) { EARLY.call_once(|| { std::thread::spawn(|| { let web = statics::web(); for f in statics::FONTS { statics::font(&web, f); } }); }) }
+    if !playing && statics.is_some() && fonts().iter().any(Option::is_none) { EARLY.call_once(|| { std::thread::spawn(|| { let web = statics::web(); std::thread::scope(|t| for f in statics::FONTS { let web = &web; t.spawn(move || { statics::font(web, f); }); }); }); }) }
     if !playing && let Some(st) = statics && !crate::win::test() { measure(&st.version) }
     PLAYING.store(playing, SeqCst);
     let Some(st) = statics.filter(|s| playing && s.items.get().is_some()).cloned() else { return };
@@ -65,7 +65,12 @@ fn measure(version: &str) {
     std::thread::spawn(move || {
         let web = statics::web();
         let mut all = [const { Value::Null }; 4];
-        for (v, name) in all.iter_mut().zip(Places::FILES) { let Some(new) = statics::layout(&web, &patch, name) else { return }; *v = new }
+        // The four files are independent questions: together, not one after another.
+        let got: Vec<Option<Value>> = std::thread::scope(|t| Places::FILES.into_iter().map(|name| {
+            let (web, patch) = (&web, &patch);
+            t.spawn(move || statics::layout(web, patch, name))
+        }).collect::<Vec<_>>().into_iter().map(|h| h.join().ok().flatten()).collect());
+        for (v, new) in all.iter_mut().zip(got) { let Some(new) = new else { return }; *v = new }
         // One we can't make sense of is no better in an hour.
         if Places::read(&all).is_none_or(|p| crate::cache::write(&file, &p.pack()).is_ok()) { let _ = crate::cache::write(&mark, &patch); }
     });
@@ -245,7 +250,22 @@ fn fetch(plan: &Plan, st: &Statics) -> Option<std::thread::JoinHandle<()>> {
         let web = statics::web();
         // The three fonts are independent questions: together, so the marks' text is there sooner.
         if letters { std::thread::scope(|t| for f in statics::FONTS { let web = &web; t.spawn(move || { statics::font(web, f); }); }); }
-        for p in icons { if statics::icon(&web, &p).is_none() { break } }
+        // The icons too, a few at a time; a shared part is asked for once, and a miss stops the rest, as before.
+        if !icons.is_empty() {
+            let mut seen = HashSet::new();
+            let icons: Vec<String> = icons.into_iter().filter(|p| seen.insert(p.clone())).collect();
+            let next = Mutex::new(icons.into_iter());
+            let stop = AtomicBool::new(false);
+            std::thread::scope(|t| for _ in 0..statics::AT_ONCE / 2 {
+                let (next, stop) = (&next, &stop);
+                let web = &web;
+                t.spawn(move || loop {
+                    if stop.load(SeqCst) { return }
+                    let Some(p) = next.lock().unwrap_or_else(|p| p.into_inner()).next() else { return };
+                    if statics::icon(web, &p).is_none() { stop.store(true, SeqCst); return }
+                });
+            });
+        }
     }))
 }
 

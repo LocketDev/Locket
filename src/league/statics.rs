@@ -252,30 +252,34 @@ pub fn renew_icons(agent: &ureq::Agent, version: &str, idle: &(dyn Fn() -> bool 
             if now.modified().ok() > since { continue }
             todo.push((f.path(), path, now.len()));
         }
-        let next = Mutex::new(todo.into_iter());
-        let stopped = AtomicBool::new(false);
-        std::thread::scope(|t| for _ in 0..AT_ONCE / 2 {
-            let (next, stopped) = (&next, &stopped);
-            t.spawn(move || loop {
-                if stopped.load(SeqCst) { return }
-                if !idle() { stopped.store(true, SeqCst); return }
-                let Some((file, path, len)) = next.lock().unwrap_or_else(|p| p.into_inner()).next() else { return };
-                let changed = match is_other(agent, &path, len) {
-                    Err(()) => { stopped.store(true, SeqCst); return }
-                    // Looked at: the next time starts after it.
-                    Ok(false) => { let _ = std::fs::File::options().write(true).open(&file).and_then(|f| f.set_modified(std::time::SystemTime::now())); false }
-                    Ok(true) => true,
-                };
-                if changed {
-                    // As it's drawn it's in there too.
-                    let _ = std::fs::remove_file(icons().join("ready.bin"));
-                    match new_icon(agent, &path) { Err(()) => { stopped.store(true, SeqCst); return } Ok(None) => { let _ = std::fs::remove_file(&file); } Ok(Some(_)) => {} }
-                }
-                std::thread::sleep(std::time::Duration::from_millis(20));
+        if !todo.is_empty() {
+            let next = Mutex::new(todo.into_iter());
+            let stopped = AtomicBool::new(false);
+            std::thread::scope(|t| for _ in 0..AT_ONCE / 2 {
+                let (next, stopped) = (&next, &stopped);
+                t.spawn(move || loop {
+                    if stopped.load(SeqCst) { return }
+                    if !idle() { stopped.store(true, SeqCst); return }
+                    let Some((file, path, len)) = next.lock().unwrap_or_else(|p| p.into_inner()).next() else { return };
+                    let changed = match is_other(agent, &path, len) {
+                        Err(()) => { stopped.store(true, SeqCst); return }
+                        // Looked at: the next time starts after it.
+                        Ok(false) => { let _ = std::fs::File::options().write(true).open(&file).and_then(|f| f.set_modified(std::time::SystemTime::now())); false }
+                        Ok(true) => true,
+                    };
+                    if changed {
+                        // Another worker may have stopped the pass while this one was asking.
+                        if stopped.load(SeqCst) || !idle() { stopped.store(true, SeqCst); return }
+                        // As it's drawn it's in there too.
+                        let _ = std::fs::remove_file(icons().join("ready.bin"));
+                        match new_icon(agent, &path) { Err(()) => { stopped.store(true, SeqCst); return } Ok(None) => { let _ = std::fs::remove_file(&file); } Ok(Some(_)) => {} }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                });
             });
-        });
-        // The mark says all were looked at, so a pass cut short leaves it for the next one.
-        if stopped.load(SeqCst) { return }
+            // The mark says all were looked at, so a pass cut short leaves it for the next one.
+            if stopped.load(SeqCst) { return }
+        }
     }
     let _ = cache::write(&mark, version);
 }
