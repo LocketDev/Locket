@@ -69,18 +69,27 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
     let need = rows_high(known.len().min(5)).max(HEAD + ROW + GAP + b.as_deref().zip(list.as_ref()).map_or(0.0, |(b, l)| build::list_high(st, b, l, true, 6)));
     if let Some(line) = teams(s, st, room, half, me) { page = page.child(line); taken += TEAMS + gap }
     let rest = everyone(s, &known);
-    let tall = (high - taken - need - if rest.is_empty() { 0.0 } else { SHUT }).clamp(if small { 200.0 } else { 196.0 }, 460.0);
+    // A full screen shows everyone at once, in a column of their own; else they're in the drawer.
+    let open = room == Room::Full && width >= 1240.0 && !rest.is_empty();
+    let (first, second) = if open { ((width - 2.0 * apart) * 0.3, (width - 2.0 * apart) * 0.32) } else { (half, half) };
+    let third = width - 2.0 * apart - first - second;
+    let across = (third / 50.0).floor().max(1.0) as usize;
+    let need = if open { need.max(HEAD + rest.len().div_ceil(across) as f32 * (CELL.1 + CELL.2)) } else { need };
+    let tall = (high - taken - need - if rest.is_empty() || open { 0.0 } else { SHUT }).clamp(if small { 200.0 } else { 196.0 }, 460.0);
     let head = face(s, st, room, full, tall, &now, &known);
-    let drawer = (!rest.is_empty()).then(|| drawer(s, st, room, full, high, &rest));
+    let drawer = (!rest.is_empty() && !open).then(|| drawer(s, st, room, full, high, &rest));
     // Whose build it is, and how often its runes win.
     let won = b.as_deref().filter(|b| b.rune_games >= lane::FEW).map(|b| row().items_center().gap(5.0).child(label(percent(b.rune_games, b.rune_wins), 14.0, 600.0, ink())).child(label(format!("of {}", thousands(b.rune_games)), 14.0, 400.0, dim())).help("Games won with these runes"));
     let name = heading("Build", won);
     let play = match (&b, list) {
-        (Some(b), Some(list)) => col().w_full().child(name).child(keystone(s, st, room, half, b)).child(build::list(s, st, b, &list, me, room, true, 6).mt(GAP)),
+        (Some(b), Some(list)) => col().w_full().child(name).child(keystone(s, st, room, second, b)).child(build::list(s, st, b, &list, me, room, true, 6).mt(GAP)),
         _ if v.loading => col().w_full().child(name).child(el().w_full().h(200.0).radius(18.0).fill(card())),
         _ => col().w_full().child(name).child(label(format!("Hover {} in League to see it", st.champion(me)), 14.0, 400.0, dim()).wrap().w_full()),
     };
-    (head, page.child(two(mine(s, st, room, half, &known, me, None), play)), drawer)
+    let mine = mine(s, st, room, first, &known, me, None);
+    if !open { return (head, page.child(two(mine, play)), drawer) }
+    let others = col().w(third).child(heading("Everyone else", None)).child(columns(rest.iter().map(|o| other(s, st, o, true)).collect(), across, 0.0).gap(CELL.2));
+    (head, page.child(row().w_full().items_start().gap(apart).child(col().w(first).child(mine)).child(col().w(second).child(play)).child(others)), None)
 }
 
 /// The one thing you can do in League right now, with whom, and what stands in the way of it.
@@ -320,30 +329,32 @@ fn everyone<'a>(s: &'a State, known: &[(Choice, Record)]) -> Vec<&'a Odds> {
 /// How wide one of them stands at least, how high with the number under it, and what's between two lines of them.
 const CELL: (f32, f32, f32) = (41.0, 47.0, 9.0);
 
+fn number(s: &State, o: &Odds, size: f32, weight: f32) -> Option<El> { rate(s, o.champion, o.matchup).map(|(n, colour)| label(n, size, weight, colour).max_lines(1)) }
+
+/// One of them: the face over its number. In a shut drawer, below the window's edge, there's nothing to press.
+fn other(s: &State, st: &Statics, o: &Odds, open: bool) -> El {
+    let c = o.champion;
+    let e = col().w_full().h(CELL.1).gap(4.0).items_center().child(super::kit::face(s, c, 30.0)).children(number(s, o, 11.5, 500.0));
+    if !open { return e }
+    let e = button(e, format!("else-{c}"), st.champion(c)).radius(round(30.0)).on_press(move |s: &mut State| if to_choose(s, c) { s.choose(c) } else { let (lane, foe) = (here(&s.view).to_string(), s.enemy()); s.browse(c, &lane, foe) });
+    if s.enemy() > 0 { e.help_row(out_of(o.matchup)) } else { e }
+}
+
 /// They're in a drawer at the window's foot: low rows of faces on the page itself, so your picks and the build stay in view. Shut, its bar shows the best three.
 fn drawer(s: &State, st: &Statics, room: Room, width: f32, high: f32, all: &[&Odds]) -> (El, f32) {
     let (small, open, c) = (room == Room::Small, s.drawer == Some(true), dim());
     let (pad, gap) = if small { (16.0, 12.0) } else { (28.0, 16.0) };
     let (tip, end) = if open { (9.5, 4.5) } else { (4.5, 9.5) };
     let arrow = Shape::new().line([2.0, end], [7.0, tip], 1.8, LineCap::Round, c).line([7.0, tip], [12.0, end], 1.8, LineCap::Round, c);
-    let number = |o: &Odds, size: f32, weight: f32| rate(s, o.champion, o.matchup).map(|(n, colour)| label(n, size, weight, colour).max_lines(1));
-    let best = (!open).then(|| row().gap(gap).children(all.iter().take(3).map(|o| row().items_center().gap(7.0).child(bare(s, o.champion, 26.0)).children(number(o, 14.0, 600.0))).collect::<Vec<_>>()));
+    let best = (!open).then(|| row().gap(gap).children(all.iter().take(3).map(|o| row().items_center().gap(7.0).child(bare(s, o.champion, 26.0)).children(number(s, o, 14.0, 600.0))).collect::<Vec<_>>()));
     let bar = button(row(), "drawer", "Everyone else").expanded(open).w_full().h(if open { OPEN } else { SHUT }).px(pad).gap(gap).items_center()
         .on_press(move |s: &mut State| { s.disarm(); (s.drawer, s.news) = (Some(!open), s.news + 1) })
         .child(label("Everyone else", 13.0, 500.0, dim()).group_color(ink())).child(el().grow(1.0)).children(best).child(el().size(14.0, 14.0).shape(arrow));
-    let one = |o: &&Odds| {
-        let c = o.champion;
-        let e = col().w_full().h(CELL.1).gap(4.0).items_center().child(super::kit::face(s, c, 30.0)).children(number(o, 11.5, 500.0));
-        // Below the window's edge there's nothing to press.
-        if !open { return e }
-        let e = button(e, format!("else-{c}"), st.champion(c)).radius(round(30.0)).on_press(move |s: &mut State| if to_choose(s, c) { s.choose(c) } else { let (lane, foe) = (here(&s.view).to_string(), s.enemy()); s.browse(c, &lane, foe) });
-        if s.enemy() > 0 { e.help_row(out_of(o.matchup)) } else { e }
-    };
     let across = ((width - 2.0 * pad + 10.0) / CELL.0).floor().max(1.0) as usize;
     let lines = all.len().div_ceil(across) as f32;
     let tall = (OPEN + 2.0 + lines * (CELL.1 + CELL.2) - CELL.2 + 15.0).min(high * 0.6);
     // Filled the first time it's opened: most drafts never need those faces.
-    let rest = s.drawer.is_some().then(|| col().key("else").w_full().grow(1.0).min_h(0.0).scroll(Default::default()).child(col().w_full().px(pad - 5.0).pt(2.0).pb(15.0).child(columns(all.iter().map(one).collect(), across, 0.0).gap(CELL.2))));
+    let rest = s.drawer.is_some().then(|| col().key("else").w_full().grow(1.0).min_h(0.0).scroll(Default::default()).child(col().w_full().px(pad - 5.0).pt(2.0).pb(15.0).child(columns(all.iter().map(|o| other(s, st, o, open)).collect(), across, 0.0).gap(CELL.2))));
     // The page fades out over it.
     let fade = open.then(|| el().absolute(0.0, -46.0).size(width, 46.0).gradient(theme().bg.alpha(0.0), theme().bg));
     (col().w(width).h(tall).fill(theme().bg).children(fade).child(bar).children(rest), if open { tall } else { SHUT })
@@ -437,7 +448,7 @@ fn choice(s: &State, st: &Statics, room: Room, w: f32, c: &Choice, on: i64) -> E
     let tough = a.tough.contains(&me).then(|| shield(18.0).help("Your team has nobody who can take hits"));
     let mut end: Vec<El> = tough.into_iter().collect();
     // A narrower curve leaves the words their room: a long plan wraps onto a second line instead of clipping mid-sentence.
-    let curve_w = match room { Room::Small => 44.0, Room::Half => 64.0, Room::Full => 88.0 };
+    let curve_w = match room { Room::Small => 44.0, Room::Full if w > 480.0 => 88.0, _ => 64.0 };
     if let Some(v) = curve_of(me, s.enemy(), c.matchup) { end.push(spark(s, &v, curve_w, 36.0)) }
     if s.enemy() > 0 || !a.chances.is_empty() {
         end.push(row().w(if small { 44.0 } else { 50.0 }).justify_end().children(rate(s, me, c.matchup).map(|(n, colour)| label(n, if small { 15.5 } else { 17.0 }, 600.0, colour).max_lines(1))));

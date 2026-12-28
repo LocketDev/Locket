@@ -15,14 +15,14 @@ pub fn lane_name(lane: &str) -> &'static str { LANES.iter().find(|l| l.0 == lane
 pub enum Room { Small, Half, Full }
 
 impl Room {
-    /// Three columns only once they needn't be smaller than two would be: a tall window has room for larger type first.
+    /// Three columns as soon as a wide window has them, as filling the screen is to see more. A tall one has room for larger type first.
     pub fn of(w: f32, h: f32) -> Room {
-        if w < 760.0 { Room::Small } else if w < 1180.0 || Room::Full.zoom(w, h) < Room::Half.zoom(w, h) { Room::Half } else { Room::Full }
+        if w < 760.0 { Room::Small } else if w < 1180.0 || w < 1.25 * h - 0.5 && Room::Full.zoom(w, h) < Room::Half.zoom(w, h) { Room::Half } else { Room::Full }
     }
 
-    /// Bigger windows are for looking from further away, so everything grows until the screen fills them.
+    /// Bigger windows are for looking from further away, so everything grows, but in a full screen only once a whole page fits.
     pub fn zoom(self, w: f32, h: f32) -> f32 {
-        let (fits_w, fits_h) = match self { Room::Small => return 1.0, Room::Half => (780.0, 780.0), Room::Full => (1240.0, 640.0) };
+        let (fits_w, fits_h) = match self { Room::Small => return 1.0, Room::Half => (780.0, 780.0), Room::Full => (1480.0, 860.0) };
         ((w / fits_w).min(h / fits_h).clamp(1.0, 1.8) * 20.0 + 0.01).floor() / 20.0 // A hair more, so 1.19999 stays 1.2.
     }
 }
@@ -361,7 +361,10 @@ mod tests {
             let k = room.zoom(w, h);
             assert!((1.0..=1.8).contains(&k), "{w}: {k}");
         }
-        assert!(Room::Full.zoom(1920.0, 1040.0) > 1.3);
+        for (w, h) in [(1920.0, 1032.0), (1920.0, 1152.0), (2560.0, 1392.0)] {
+            let k = Room::of(w, h).zoom(w, h);
+            assert!(k >= Room::Half.zoom(960.0, h).min(1.2) && w / k >= 1480.0 && h / k >= 859.0, "a full screen has larger type and a whole page: {w} x {h}, {k}");
+        }
     }
 
     #[test]
@@ -377,14 +380,15 @@ mod tests {
     }
 
     #[test]
-    fn a_wider_window_never_makes_the_text_smaller() {
+    fn a_wider_window_makes_the_text_smaller_only_for_a_third_column() {
         for h in (440..2160).step_by(20) {
-            let mut last = 0.0;
+            let (mut last, mut was) = (0.0, Room::Small);
             for w in 600..2600 {
                 let (w, h) = (w as f32, h as f32);
-                let k = Room::of(w, h).zoom(w, h);
-                assert!(k >= last, "{w} x {h}: {last} to {k}");
-                last = k;
+                let room = Room::of(w, h);
+                let k = room.zoom(w, h);
+                assert!(room > was || room == was && k >= last, "{w} x {h}: {last} to {k}");
+                (last, was) = (k, room);
             }
         }
         assert_eq!(Room::of(1180.0, 1000.0), Room::Half, "tall and narrow");

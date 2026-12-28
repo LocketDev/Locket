@@ -318,10 +318,13 @@ fn extremes(s: &State, st: &Statics, room: Room, width: f32) -> Option<El> {
     let [best, worst] = picks::extremes(table, 4);
     if best.is_empty() { return None }
     let gap = if room == Room::Small { 14.0 } else { 28.0 };
-    let side = |name: &str, all: &[(i64, i64, i64)], colour| col().grow(1.0).flex_basis(0.0).min_w(0.0).gap(GAP).child(heading(name, None).mb(-GAP)).children(all.iter().map(|&(c, games, wins)| {
+    // A full screen has them two by two, so they fit under the build.
+    let across = if room == Room::Full { 2 } else { 1 };
+    let w = ((width - gap) / 2.0 - GAP * (across as f32 - 1.0)) / across as f32;
+    let side = |name: &str, all: &[(i64, i64, i64)], colour| col().w((width - gap) / 2.0).child(heading(name, None)).child(columns(all.iter().map(|&(c, games, wins)| {
         let end = vec![label(percent(games, wins), 16.0, 600.0, colour)];
-        button(home::rival(s, room, c, under(format!("{} games", thousands(games))), end, (width - gap) / 2.0), format!("into-{c}"), format!("{} into {}", st.champion(v.pick.champion), st.champion(c))).on_press(move |s: &mut State| s.look_into(c))
-    }).collect::<Vec<_>>());
+        button(home::rival(s, room, c, under(format!("{} games", thousands(games))), end, w), format!("into-{c}"), format!("{} into {}", st.champion(v.pick.champion), st.champion(c))).on_press(move |s: &mut State| s.look_into(c))
+    }).collect(), across, GAP));
     Some(row().w_full().gap(gap).child(side("Best against", &best, good())).child(side("Hardest against", &worst, bad())))
 }
 

@@ -484,6 +484,9 @@ impl State {
         (self.scrolled, self.moved) = (0.0, false);
     }
 
+    /// A window near the size of a screen takes long to draw.
+    fn large(&self) -> bool { let (w, h) = self.size.get(); w * h > 1_100_000.0 }
+
     /// The page this screen scrolls. Each one opened is new, so it starts at its top.
     fn page(&self) -> String { format!("body-{}-{:?}", self.trail.len(), self.screen()) }
 
@@ -912,7 +915,7 @@ fn play(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let since = clock - s.playing.1;
     let end = now.and_then(|((me, foe), i)| s.answers(me, foe).get(i).map(|a| (PLAY_LOOPS - 1.0 + play::still(a)) * play::SECONDS)).unwrap_or(0.0);
     let moving = !s.calm.get() && tx.window_visible() && since < end as f64;
-    let (at, wait) = frame(since.max(0.0), FRAMES[(s.zoom.get() > 1.3) as usize]);
+    let (at, wait) = frame(since.max(0.0), FRAMES[s.large() as usize]);
     // Where nobody moves the last drawing stays.
     let stands = |from: &f32| same && now.is_some_and(|((me, foe), i)| s.answers(me, foe).get(i).is_some_and(|a| play::stands(a, *from, at, s.stage.get().0, s.stage.get().1)));
     let next = moving.then(|| s.loop_at.filter(stands).unwrap_or(at));
@@ -927,7 +930,7 @@ fn play(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 fn moment(s: &mut State, clock: f64, tx: &mut Tx) -> Option<(Moment, f32)> {
     let foe = s.enemy() * 1000;
     let here = s.art.get_mut().iter().any(|a| a.0 == foe && a.1.is_some());
-    let each = FRAMES[(s.zoom.get() > 1.3) as usize];
+    let each = FRAMES[s.large() as usize];
     let m = s.moment.as_mut().filter(|_| !s.calm.get() && tx.window_visible())?;
     let asked = *m.asked.get_or_insert(clock);
     if m.what == Moment::Foe && m.began.is_none() && !here && clock < asked + 1.0 { tx.wake_at_key(BEAT_WAKE, asked + 1.0); return Some((m.what, 0.0)) }
@@ -1042,7 +1045,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.buttons.set(cx.chrome_insets().trailing);
     let width = w / k;
     // Wider than this and the eye has to travel too far.
-    let inner = (width - if room == Room::Small { 32.0 } else { 56.0 }).min(1400.0);
+    let inner = (width - if room == Room::Small { 32.0 } else { 56.0 }).min(1560.0);
     // The top reaches both edges of the window; the rest keeps its margins.
     let st = s.view.statics.as_deref();
     let demo = if s.demo.is_some() { BAR } else { 0.0 };
@@ -1054,19 +1057,21 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         (Screen::Find, Some(st)) => (el(), find::view(s, st, room, inner)),
         (Screen::Draft, Some(st)) => { let (top, body, d) = draft::view(s, st, room, width, inner, high); drawer = d; (top, body) }
         (Screen::Build, Some(st)) => build::view(s, st, room, width, inner, lane::tall(room, high)),
-        _ => home::view(s, room, width, inner, high, if room == Room::Small { 232.0 } else if room == Room::Half { 236.0 } else { 250.0 }),
+        _ => home::view(s, room, width, inner, high, if room == Room::Small { 232.0 } else if room == Room::Half { 236.0 } else { 240.0 }),
     };
     let body = col().w(inner).pt(if screen == Screen::Find && st.is_some() { 7.0 } else if room == Room::Small { 10.0 } else { 14.0 }).pb(14.0).children(warn).child(body);
     // The page ends where the drawer's bar starts.
     let foot = if drawer.is_some() { draft::SHUT } else { 0.0 };
     let mut page = col().w_full().h_full().pb(foot).fill(theme().bg);
+    // The top line moves the window wherever nothing on the page is to be pressed, also once the page has moved under it.
+    if s.demo.is_none() { page = page.child(el().absolute(0.0, 0.0).size(width, BAR).window_drag()) }
     if s.demo.is_some() { page = page.child(demo_bar(s)) }
     let card = tip::card(s, cx, width, h / k);
     // Contained: else Rune moves the page as one sheet, and then draws every picture on it pixel by pixel instead of copying it.
     let page = page.child(col().key(s.page()).w_full().grow(1.0).min_h(0.0).items_center().paint_contained_self().scroll(Default::default()).on_scroll_offset_state(|s: &mut State, at, tx| { let now = (at.offset[1] > 8.0, at.max[1] - at.offset[1] > 8.0); if now == (s.moved, s.more) { tx.live_only() } (s.moved, s.more, s.scrolled) = (now.0, now.1, at.offset[1]) })
         .child(el().absolute(0.0, 0.0).size(width, BAR).window_drag()).child(top).child(body));
-    // Once the page moves under the window's buttons, their line is solid.
-    let page = if s.moved && s.demo.is_none() { page.child(el().absolute(0.0, 0.0).size(width, BAR).fill(theme().bg).window_drag()) } else { page };
+    // Whatever moves under the window's buttons is only darkened behind them, as the art is.
+    let page = if s.moved && s.demo.is_none() { page.children(lane::corner(s, width)) } else { page };
     // While there's more below, the page fades out there instead of ending in half a row.
     let page = if s.more { page.child(el().absolute(0.0, h / k - FADE - foot).size(width, FADE).gradient(theme().bg.alpha(0.0), theme().bg)) } else { page };
     // It hangs under a gap that shrinks, which Rune does by itself: the page isn't built again for it.
@@ -1285,6 +1290,23 @@ mod tests {
         rt.frame(0.5);
         rt.frame(0.6);
         assert_eq!((rt.state.screen(), far(&rt)), (Screen::Home, (90.0, 90.0)));
+    }
+
+    #[test]
+    fn the_top_line_still_moves_the_window_once_the_page_has_moved_under_it() {
+        let mut s = finding();
+        s.find = None;
+        let game = |id| crate::history::Game { id, champion: 103, enemy: 1, lane: "mid".into(), ..Default::default() };
+        s.show(View { recent: Arc::new((1..=6).map(game).collect()), ..s.view.clone() });
+        let mut rt = rune::Runtime::new(s, view, (600.0, 440.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        // The topmost thing there says what a press does.
+        let moves = |rt: &rune::Runtime<State>, x: f32, y: f32| rt.core().window_drag_hits().iter().find(|h| h.rect[0] <= x && x < h.rect[2] && h.rect[1] <= y && y < h.rect[3]).is_some_and(|h| h.drag);
+        assert!(moves(&rt, 400.0, 3.0));
+        rt.update(|s, tx| { let p = s.page(); tx.scroll_to_instant(p, 0.0, 90.0) });
+        rt.frame(0.1);
+        rt.frame(0.2);
+        assert!(rt.state.moved && moves(&rt, 5.0, 20.0), "beside the page's own things");
     }
 
     #[test]
