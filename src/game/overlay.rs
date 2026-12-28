@@ -45,7 +45,7 @@ pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, want: Want) {
     tune(want);
     // League's fonts, the first time: long before a game, so that its loading screen has them.
     static EARLY: std::sync::Once = std::sync::Once::new();
-    if !playing && statics.is_some() && fonts().iter().any(Option::is_none) { EARLY.call_once(|| { std::thread::spawn(|| { let web = web(); std::thread::scope(|t| for f in statics::FONTS { let web = &web; t.spawn(move || { statics::font(web, f); }); }); }); }) }
+    if !playing && statics.is_some() && statics::FONTS.iter().any(|f| !statics::has_font(f)) { EARLY.call_once(|| { std::thread::spawn(|| { let web = web(); std::thread::scope(|t| for f in statics::FONTS { let web = &web; t.spawn(move || { statics::font(web, f); }); }); }); }) }
     if !playing && let Some(st) = statics && !crate::win::test() { measure(&st.version) }
     PLAYING.store(playing, SeqCst);
     let Some(st) = statics.filter(|s| playing && s.items.get().is_some()).cloned() else { return };
@@ -253,7 +253,7 @@ fn fetch(plan: &Plan, st: &Statics) -> Option<std::thread::JoinHandle<()>> {
     // A shared part is asked for once, and only what's not on disk: a stat, not a read of every picture.
     let mut seen = HashSet::new();
     let icons: Vec<String> = abilities.chain(items).filter(|p| seen.insert(p.clone())).filter(|p| !statics::has_icon(p)).collect();
-    let letters = fonts().iter().any(Option::is_none);
+    let letters = statics::FONTS.iter().any(|f| !statics::has_font(f));
     (letters || !icons.is_empty()).then(|| std::thread::spawn(move || {
         let web = web();
         // The three fonts are independent questions: together, so the marks' text is there sooner.

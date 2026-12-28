@@ -24,7 +24,7 @@ pub struct Statics {
     pub item_gold: OnceLock<HashMap<i64, i64>>,
     pub item_parts: OnceLock<HashMap<i64, Vec<i64>>>,
     /// The item.json download started beside the other three files, which `load_items` joins.
-    pub items_inflight: Mutex<Option<std::thread::JoinHandle<Result<Value, String>>>>,
+    pub(crate) items_inflight: Mutex<Option<std::thread::JoinHandle<Result<Value, String>>>>,
     /// Rune or style id → (name, icon path, slot row).
     pub runes: HashMap<i64, (String, String, usize)>,
     /// Rune id → its place in the row, as League draws it.
@@ -304,6 +304,9 @@ pub const AT_ONCE: usize = 8;
 pub const FONTS: [&str; 3] = ["beaufortforlol-bold.otf", "spiegel-semibold.otf", "spiegel-regular.otf"];
 
 pub fn saved_font(name: &str) -> Option<Vec<u8>> { std::fs::read(dir().join("hud").join(name)).ok() }
+
+/// Whether a font is on disk, without reading it.
+pub fn has_font(name: &str) -> bool { dir().join("hud").join(name).is_file() }
 
 /// One of those, from disk or else CommunityDragon, which publishes the game's files.
 pub fn font(agent: &ureq::Agent, name: &str) -> Option<Vec<u8>> {
