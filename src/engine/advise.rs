@@ -174,6 +174,7 @@ impl Engine {
         let (view, versus, partner, chances, enemies, board, pool, pickable, lanes, played) = { let i = self.lock();
             (i.view.clone(), i.versus.clone(), i.partner, i.chances.clone(), i.enemies.clone(), i.board.clone(), i.pool.clone(), i.pickable.clone(), i.lanes.clone(), i.played.clone()) };
         let me = view.pick.champion;
+        let from = (versus.clone(), enemies.clone());
         let mut a = Advice { versus: versus.as_deref().cloned(), partner, ..Default::default() };
         if view.phase == Phase::Select && view.mode == "ranked" { (a.board, a.own) = (board.clone(), pickable.clone()) }
         if let (Some(lane), "ranked", true) = (draft::lane(&view.position), view.mode.as_str(), view.open()) {
@@ -281,7 +282,8 @@ impl Engine {
         let again = styles::chosen(&self.home, me, &view.position).filter(|_| view.mode == "ranked");
         let (told, items, recalled) = {
             let mut i = self.lock();
-            if i.view.pick.champion != me || i.view.position != view.position { return } // Their own call has the answer.
+            // Another pick, or an enemy who showed meanwhile: their own call has the answer.
+            if i.view.pick.champion != me || i.view.position != view.position || (&i.versus, &i.enemies) != (&from.0, &from.1) { return }
             // Start with what you chose last time, unless something is in League already.
             let mut recalled = false;
             // Read only now, so that a change you make meanwhile isn't taken back.

@@ -186,6 +186,23 @@ fn a_guess_shows_the_chances_and_changes_nothing_in_the_build() {
     assert!(a.versus.is_none() && a.chances.is_empty() && a.pages == before.advice.pages);
 }
 
+/// Zed locks in while hexlite is still putting together what it knew without him.
+#[test]
+fn what_was_known_before_the_enemy_never_replaces_what_is_known_after() {
+    let e = mids(&home("overtaken"), &real(Arc::new(Mutex::new(vec![]))));
+    e.picked(Pick { locked: true, ..at_mid(AHRI) });
+    e.drafted(with_others(&[ZED]), Board::default());
+    assert_eq!(advice(&e).versus.as_ref().map(|v| v.enemy), Some(ZED), "clearly the one in your lane");
+    for n in 0..60 {
+        e.drafted(vec![], Board::default());
+        let slow: Vec<_> = (0..4).map(|_| { let e = e.clone(); std::thread::spawn(move || for _ in 0..3 { e.advise() }) }).collect();
+        std::thread::sleep(Duration::from_micros(n * 150));
+        e.drafted(with_others(&[ZED]), Board::default());
+        for s in slow { s.join().unwrap() }
+        assert_eq!(advice(&e).versus.as_ref().map(|v| v.enemy), Some(ZED), "{n}");
+    }
+}
+
 /// A first pick with a champion never played here: no enemy has shown when the game is about to start.
 #[test]
 fn locked_in_before_any_enemy_there_are_still_other_pages() {
