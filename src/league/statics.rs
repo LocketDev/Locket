@@ -204,8 +204,11 @@ fn icons() -> PathBuf { dir().join("icons") }
 /// An icon that's already on disk.
 pub fn saved_icon(path: &str) -> Option<Vec<u8>> {
     let file = icons().join(icon_name(path));
-    // One from before they lost their patch gets its new name on the way.
-    std::fs::read(&file).ok().or_else(|| { let old = icons().join(flat(path)); if old != file { let _ = std::fs::rename(old, &file); } std::fs::read(&file).ok() })
+    // One from before they lost their patch gets its new name on the way; the second read only when the rename brought it.
+    std::fs::read(&file).ok().or_else(|| {
+        let old = icons().join(flat(path));
+        (old != file && std::fs::rename(old, &file).is_ok()).then(|| std::fs::read(&file).ok()).flatten()
+    })
 }
 
 pub fn has_icon(path: &str) -> bool { icons().join(icon_name(path)).is_file() || icons().join(flat(path)).is_file() }
