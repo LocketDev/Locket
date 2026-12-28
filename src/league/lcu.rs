@@ -36,6 +36,9 @@ pub fn install_dir() -> PathBuf {
         .unwrap_or_else(|| "C:/Riot Games/League of Legends".into())
 }
 
+/// Another one each time League starts, and none while it's closed.
+pub fn lockfile(dir: &std::path::Path) -> Option<String> { std::fs::read_to_string(dir.join("lockfile")).ok() }
+
 /// `LeagueClient:pid:port:password:https`
 fn parse_lockfile(t: &str) -> Option<(u16, String)> {
     let mut p = t.trim().split(':').skip(2);
@@ -54,7 +57,7 @@ fn base64(b: &[u8]) -> String {
 impl Lcu {
     /// The running client, if there is one. The lockfile exists only while it runs.
     pub fn find(dir: &std::path::Path) -> Option<Lcu> {
-        let (port, auth) = parse_lockfile(&std::fs::read_to_string(dir.join("lockfile")).ok()?)?;
+        let (port, auth) = parse_lockfile(&lockfile(dir)?)?;
         // The client signs its own certificate. This agent only ever talks to 127.0.0.1.
         let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).disable_verification(true).build();
         let agent = ureq::Agent::config_builder().tls_config(tls).proxy(None).http_status_as_error(false)

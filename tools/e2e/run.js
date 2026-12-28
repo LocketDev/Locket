@@ -66,8 +66,19 @@ const own=async()=>{
   await press(902,472);check('the second does, here and in League, and the usual build is back',await want(async()=>!read('yours.json')&&!mine(await step('state')).some(p=>p.name.includes('Darius killer'))&&String((await on()).selectedPerkIds)==usual),{own:read('yours.json'),on:await on()});await pic('own-gone');
   await stop();
 };
+// League starts while the tray waits: the window opens. Closed by the player, it stays closed until League starts again.
+const launch=async()=>{
+  await halt();fs.writeFileSync('data/hexlite/settings.json','{"show":true}');await step('lobby');await step('close');
+  start();await untilPs(p=>p.length==1);await sleep(2000);let p=await ps();check('without League: only the tray',p.length==1&&p[0].mode=='--tray',p);
+  await step('launch');p=await untilPs(p=>p.length==1&&p[0].mode=='--open',10000);check('League starts: the window opens',p.length==1&&p[0].mode=='--open',p);
+  await halt();start();await until(s=>s.clients==1);await step('cut');await sleep(500);await until(s=>s.clients==1);await sleep(1500);p=await ps();
+  check('League was open already, or hung up: the tray stays',p.length==1&&p[0].mode=='--tray',p);
+  await step('close');await sleep(5000);await step('launch');p=await untilPs(p=>p.length==1&&p[0].mode=='--open',10000);check('League starts again: so does the window',p.length==1&&p[0].mode=='--open',p);
+  await halt();
+};
 t.run(async()=>{
-  // ONLY=act, ONLY=menu or ONLY=own skips the rest.
+  // ONLY=launch, ONLY=act, ONLY=menu or ONLY=own skips the rest.
+  if(process.env.ONLY=='launch')return launch();
   if(process.env.ONLY=='act')return act();
   if(process.env.ONLY=='menu')return menu();
   if(process.env.ONLY=='own')return own();
@@ -179,5 +190,5 @@ t.run(async()=>{
    await tray(true);await step('found?said=Declined');await sleep(4500);s=await step('state');check('F: declined stays declined',!took(s),s.log);
    await step('lobby');await step('found');await sleep(1000);s=await step('state');check('F: the player has a moment to answer',!took(s),s.log);
    s=await until(took,5000);check('F: then it is accepted, once',took(s)==1,s.log)}
-  await menu();await own();await act();
+  await launch();await menu();await own();await act();
 });
