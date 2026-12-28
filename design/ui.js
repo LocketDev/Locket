@@ -104,8 +104,8 @@ function gameCard(i){const[a,b,w,k,n]=side().last[i],g=played(i),cs=+n,line=(x,y
 
 const LOGO='<svg width="34" height="34" viewBox="0 0 32 32" style="flex:none"><path d="M16 .32L29.58 8.16V23.84L16 31.68L2.42 23.84V8.16Z" fill="#f3f4f5"/><path d="M16 6.08L24.59 11.04V20.96L16 25.92L7.41 20.96V11.04Z" fill="#101214"/><path d="M16 11.2L20.16 13.6V18.4L16 20.8L11.84 18.4V13.6Z" fill="#f3f4f5"/></svg>';
 // Between games the search is glass in the middle of the art. It grows into the search page's own field, and back.
-const TOP=()=>`<div class="over mid">${LOGO}${search()}${GEAR}</div>`,flies=(a,k)=>{const e=$('.search'),b=e.getBoundingClientRect(),mid=e.closest('.mid'),x=r=>mid?r.left+r.width/2:r.left,at=(w,d)=>({minWidth:w/k+'px',maxWidth:w/k+'px',translate:d/k+'px'});if(!matchMedia('(prefers-reduced-motion:reduce)').matches)e.animate([at(a.width,x(a)-x(b)),at(b.width,0)],{duration:320,easing:'cubic-bezier(.2,.8,.2,1)'})};
-addEventListener('click',e=>{if(!e.target.closest('.mid .search'))return;enter();s.screen='find';draw(0);typing()});
+const TOP=()=>`<div class="over bar1">${LOGO}${search()}${GEAR}</div>`,flies=(a,k)=>{const e=$('.search'),b=e.getBoundingClientRect(),mid=e.closest('.bar1'),x=r=>mid?r.left+r.width/2:r.left,at=(w,d)=>({minWidth:w/k+'px',maxWidth:w/k+'px',translate:d/k+'px'});if(!matchMedia('(prefers-reduced-motion:reduce)').matches)e.animate([at(a.width,x(a)-x(b)),at(b.width,0)],{duration:320,easing:'cubic-bezier(.2,.8,.2,1)'})};
+addEventListener('click',e=>{if(!e.target.closest('.bar1 .search'))return;enter();s.screen='find';draw(0);typing()});
 // One of yours as a picture on the wall: its art in your skin, your games with it, and its curve along the foot.
 const poster=(c,sub,data,more='')=>`<button class="pt" data-lit="${c}" ${data}>${wide(c,skin(c))}${medal(c,30)}<span class="tx"><b class="cut">${name(c)}</b><span class="dim cut">${sub}</span></span>${more}</button>`;
 // Somebody to look out for: the row, with their art behind its end.
