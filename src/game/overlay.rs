@@ -1,7 +1,8 @@
-//! Keeps the marks over the game up to date (F16): one game, one thread, inside the tray process.
+//! Keeps the marks over the game up to date (F16): one game, one thread, in whichever of the window and the tray is running.
 //! A second thread asks Riot's local API, because an answer can take its time, and a third looks up
 //! who's playing while the game loads.
 
+use crate::draft::Lanes;
 use crate::history;
 use crate::hud::{self, Piece};
 use crate::lcu::{Lcu, install_dir};
@@ -16,18 +17,18 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::sleep;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 static PLAYING: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// The size set by hand, or 0 to go by League's own settings, which marks show, and the theme's light colour. All can change during a game.
 #[derive(Clone, Copy)]
-pub struct Want { pub size: f32, pub marks: [bool; 7], pub light: u32 }
-static WANT: Mutex<Want> = Mutex::new(Want { size: 0.0, marks: [true; 7], light: 0xFFDFE2E5 });
+pub struct Want { pub size: f32, pub marks: [bool; 6], pub light: u32 }
+static WANT: Mutex<Want> = Mutex::new(Want { size: 0.0, marks: [true; 6], light: 0xFFDFE2E5 });
 pub fn tune(want: Want) { *lock(&WANT) = want }
 /// Whether this mark shows: the loading screen's ten have the first switch, the others one each.
-fn on(key: u8, marks: &[bool; 7]) -> bool { marks[(key as usize).saturating_sub(19).min(6)] }
+fn on(key: u8, marks: &[bool; 6]) -> bool { marks[(key as usize).saturating_sub(19).min(5)] }
 /// How large League itself draws its HUD.
 pub fn usual_size() -> f32 { Screen::now().hud }
 
@@ -53,7 +54,12 @@ struct Found { now: Mutex<Option<Now>>, teams: Mutex<Teams>, usual: Mutex<Option
 
 fn run(st: &Arc<Statics>) {
     let home = statics::dir();
-    let Some(plan) = Plan::load(&home) else { return };
+    // Opened after champ select, it takes a moment until there's one.
+    let plan = loop {
+        if let Some(p) = Plan::load(&home) { break p }
+        if !PLAYING.load(SeqCst) { return }
+        sleep(Duration::from_secs(2));
+    };
     let found: Arc<Found> = Arc::default();
     let mut screen = Screen::now();
     // A plan left over from another game must not show on the loading screen.
@@ -63,7 +69,7 @@ fn run(st: &Arc<Statics>) {
     std::thread::spawn(move || look_up(&st2, &found2, &plan2, fresh, &home));
     // It can be changed during a game, and then the marks come right away.
     while !screen.shows && PLAYING.load(SeqCst) { sleep(Duration::from_secs(5)); screen = Screen::now() }
-    if screen.shows { draw(st, plan, &screen, fresh, &found) }
+    if screen.shows { draw(st, plan, screen, fresh, &found) }
     let _ = asking.join();
 }
 
@@ -76,19 +82,26 @@ fn ask(st: &Statics, found: &Found, home: &Path) {
             let new = (n.early.clone(), first.seen(n, st));
             if kept.as_ref() != Some(&new) && remember(home, n, new.1) { kept = Some(new) }
         }
-        let wait = wait(now.as_ref());
+        let wait = if now.is_none() { 500 } else { 1000 };
         // One missed answer is no reason to blink.
         if now.is_some() { *lock(&found.now) = now }
         sleep(Duration::from_millis(wait));
     }
 }
 
-/// Once a point is spent League's buttons go at once, so a waiting point is read four times a second for as long as
-/// it waits. That also keeps the mark on it from lingering after it's spent.
-fn wait(now: Option<&Now>) -> u64 { match now { None => 500, Some(n) if n.unspent() => 250, _ => 1000 } }
-
 /// Everyone's rank for the loading screen, and how many minions you usually get.
 fn look_up(st: &Statics, found: &Found, plan: &Plan, fresh: bool, home: &Path) {
+    // An old one may be of another game; which champion it is comes from this one then.
+    let of_now = if fresh { None } else {
+        let me = loop {
+            if let Some(n) = &*lock(&found.now) { break n.champion }
+            if !PLAYING.load(SeqCst) { return }
+            sleep(Duration::from_secs(1));
+        };
+        let Some(p) = Plan::load(home).filter(|p| p.champion == me) else { return };
+        Some(p)
+    };
+    let plan = of_now.as_ref().unwrap_or(plan);
     let lane = !matches!(plan.lane.as_str(), "" | "support");
     if lane { *lock(&found.usual) = usual(&history::load(home), plan.champion, &plan.lane) }
     let Some(lcu) = Lcu::find(&install_dir()) else { return };
@@ -108,21 +121,32 @@ fn usual(games: &[history::Game], champion: i64, lane: &str) -> Option<f64> {
     of(true).or_else(|| of(false))
 }
 
-fn draw(st: &Statics, mut plan: Plan, screen: &Screen, fresh: bool, found: &Found) {
+fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &Found) {
     let Some(mut brush) = Painter::new() else { return };
     let mut coming = fetch(&plan, st);
-    let bytes = |p: Pic| match p { Pic::Item(i) => statics::saved_icon(&st.item_icon(i)), Pic::Ability(c, key) => statics::saved_icon(&st.ability(c, key)?), Pic::Crest(rank) => riot::icon(rank).map(<[u8]>::to_vec) };
+    let bytes = |p: Pic| match p { Pic::Ability(c, key) => statics::saved_icon(&st.ability(c, key)?), Pic::Item(id) => statics::saved_icon(&st.item_icon(id)), Pic::Crest(rank) => riot::icon(rank).map(<[u8]>::to_vec) };
     let mut windows: HashMap<u8, (Panel, Option<(Piece, (i32, i32))>)> = HashMap::new();
     let (mut lane, mut pace, mut ahead, mut at) = (Lane::of(&plan), Pace::default(), None, 0.0);
     let home = statics::dir();
+    let pos_file = home.join("graph-pos.json");
+    let mut graph_pos: Option<(f32, f32)> = std::fs::read_to_string(&pos_file).ok().and_then(|t| serde_json::from_str(&t).ok());
+    // Without any saved the ones counted beforehand have to do.
+    let lanes = crate::cache::load(&home, "lanes").and_then(|s| Lanes::load(&s.text)).unwrap_or_default();
+    let mut looked = Instant::now();
     while PLAYING.load(SeqCst) {
+        // The size of the HUD can be changed during a game too.
+        if looked.elapsed() > Duration::from_secs(3) { (looked, screen) = (Instant::now(), Screen::now()) }
         let now = lock(&found.now).clone();
-        // In Swiftplay the enemies, and which of your two champions it is, come only while the game loads.
-        let other = match &now { None if fresh && plan.enemy == 0 => Plan::load(&home), Some(n) if at == 0.0 => Plan::playing(&home, n), _ => None };
+        // The enemies, and in Swiftplay which of your two champions it is, can come only while the game loads.
+        let other = match &now {
+            None if fresh && plan.enemy == 0 => Plan::load(&home),
+            Some(n) if at == 0.0 || n.champion != plan.champion && n.time != at => Plan::playing(&home, n).or_else(|| Plan::load(&home).filter(|p| p.champion == n.champion)),
+            _ => None,
+        };
         if let Some(p) = other.filter(|p| *p != plan) { (lane, coming) = (Lane::of(&p), fetch(&p, st)); plan = p }
         if let Some(n) = now.as_ref().filter(|n| n.time != at) {
             let faced = (plan.enemy, plan.partner);
-            plan.seen(n);
+            plan.seen(n, &lanes);
             if (plan.enemy, plan.partner) != faced { lane = Lane::of(&plan) }
             (at, ahead) = (n.time, lock(&found.usual).and_then(|u| pace.ahead(n, u)));
         }
@@ -132,35 +156,59 @@ fn draw(st: &Statics, mut plan: Plan, screen: &Screen, fresh: bool, found: &Foun
         }
         // Only over League itself: never over a browser or a chat the player went to.
         let game = panel::game().filter(|_| now.as_ref().map_or(fresh, |n| n.champion == plan.champion));
+        let tab = game.is_some() && now.is_some() && panel::tab();
         let Want { size: by_hand, marks, light } = *lock(&WANT);
         let (mut pieces, from) = game.map_or_else(Default::default, |(left, top, right, bottom)| {
             let size = ((right - left) as f32, (bottom - top) as f32);
             (match &now {
-                Some(n) => hud::playing(size, if by_hand > 0.0 { by_hand.clamp(0.5, 1.5) } else { screen.hud }, &live::look(&plan, &lane, n, panel::tab(), ahead, st), light),
+                Some(n) => hud::playing(size, if by_hand > 0.0 { by_hand.clamp(0.5, 1.5) } else { screen.hud }, &live::look(&plan, &lane, n, tab, ahead, st), light),
                 None => hud::loading(size, &lock(&found.teams), &plan, &lane, light),
             }, (left, top))
         });
         pieces.retain(|p| on(p.key, &marks));
-        for (key, w) in &mut windows { if !pieces.iter().any(|p| p.key == *key) && w.1.take().is_some() { w.0.hide() } }
+        if let Some(w) = windows.get_mut(&20) {
+            w.0.set_movable(tab && pieces.iter().any(|p| p.key == 20), game);
+            let (moved, reset) = w.0.take_drag();
+            if reset {
+                graph_pos = None;
+                let _ = std::fs::remove_file(&pos_file);
+            } else if let (Some((sx, sy)), Some((l, t, r, b)), Some(p)) = (moved, game, pieces.iter().find(|p| p.key == 20)) {
+                let (mw, mh) = ((r - l - p.w).max(1) as f32, (b - t - p.h).max(1) as f32);
+                let pos = (((sx - l) as f32 / mw).clamp(0.0, 1.0), ((sy - t) as f32 / mh).clamp(0.0, 1.0));
+                graph_pos = Some(pos);
+                let _ = crate::cache::write(&pos_file, &json!(pos).to_string());
+            }
+        }
+        if let (Some((fx, fy)), Some((l, t, r, b)), Some(p)) = (graph_pos, game, pieces.iter_mut().find(|p| p.key == 20)) {
+            p.x = ((r - l - p.w).max(0) as f32 * fx).round() as i32;
+            p.y = ((b - t - p.h).max(0) as f32 * fy).round() as i32;
+        }
+        for (key, w) in &mut windows { if !pieces.iter().any(|p| p.key == *key) && w.1.take().is_some() { if *key == 20 { w.0.set_movable(false, None); } w.0.hide() } }
+        let mut dragging = false;
         for p in pieces {
             let Some(w) = (match windows.entry(p.key) {
                 std::collections::hash_map::Entry::Occupied(e) => Some(e.into_mut()),
                 std::collections::hash_map::Entry::Vacant(e) => Panel::new().map(|w| e.insert((w, None))),
             }) else { continue };
+            if p.key == 20 {
+                w.0.set_movable(tab, game);
+                if w.0.dragging() { dragging = true; continue; }
+            }
             let new = Some((p, from));
             if w.1 != new { let p = &new.as_ref().unwrap().0; w.0.show(&brush.draw(p, &bytes), from.0 + p.x, from.1 + p.y); w.1 = new }
         }
         Panel::pump();
-        sleep(Duration::from_millis(if game.is_some() { 100 } else { 500 }));
+        sleep(Duration::from_millis(if tab || dragging { 16 } else if game.is_some() { 100 } else { 500 }));
     }
 }
 
 /// Pictures the window hasn't shown before, now that the game is still loading. Later nothing is asked for.
 fn fetch(plan: &Plan, st: &Statics) -> Option<std::thread::JoinHandle<()>> {
-    // The two of each tip on the loading screen come first: it can be short.
+    // The two of each tip on the loading screen come first: it can be short. Then what there is to buy.
     let tips = [plan.enemy, plan.partner].into_iter().filter(|e| *e > 0).filter_map(|e| Some((e, crate::duels::answers(plan.champion, e).into_iter().next()?)));
     let abilities = tips.flat_map(|(e, a)| a.yours.iter().map(|t| (plan.champion, t.key)).chain([(e, a.theirs.key)]).collect::<Vec<_>>()).filter_map(|(c, key)| st.ability(c, key));
-    let icons: Vec<String> = abilities.chain(plan.items.iter().map(|&i| st.item_icon(i))).filter(|p| statics::saved_icon(p).is_none()).collect();
+    let items = plan.items.iter().flat_map(|i| std::iter::once(i).chain(st.parts(*i))).map(|&i| st.item_icon(i));
+    let icons: Vec<String> = abilities.chain(items).filter(|p| statics::saved_icon(p).is_none()).collect();
     (!icons.is_empty()).then(|| std::thread::spawn(move || { let web = statics::web(); for p in icons { if statics::icon(&web, &p).is_none() { break } } }))
 }
 
@@ -213,17 +261,9 @@ mod tests {
     fn the_size_of_the_hud_comes_from_leagues_own_settings() {
         let s = Screen::read("[General]\nWindowMode=1\n[HUD]\nGlobalScale=1.0000\n");
         assert!((s.hud - 1.0).abs() < 1e-3 && s.shows);
-        assert_eq!(Screen::read("GlobalScale=0.0000\r\nMinimapScale=1.2").hud, 1.0, "unset/old 0 is League's 100%");
-        assert_eq!(Screen::read("GlobalScale=0.8000").hud, 0.8);
+        assert_eq!(Screen::read("GlobalScale=0.0000\r\nMinimapScale=1.2").hud, 0.66, "the smallest it goes");
+        assert_eq!(Screen::read("").hud, 1.0);
         assert!(!Screen::read("WindowMode=0\r\n").shows);
-    }
-
-    #[test]
-    fn a_waiting_point_is_read_four_times_a_second_for_as_long_as_it_waits() {
-        let spent = Now { champion: 266, level: 3, ranks: [1, 1, 1, 0], ..Default::default() };
-        let waiting = Now { level: 4, ..spent.clone() };
-        assert!(!spent.unspent() && waiting.unspent());
-        assert_eq!([wait(None), wait(Some(&spent)), wait(Some(&waiting))], [500, 1000, 250]);
     }
 
     #[test]
@@ -237,8 +277,8 @@ mod tests {
 
     #[test]
     fn each_mark_has_its_own_switch() {
-        let shown = |off: usize| { let mut m = [true; 7]; m[off] = false; [0, 9, 20, 21, 22, 23, 24, 25].into_iter().filter(|&k| !on(k, &m)).collect::<Vec<u8>>() };
-        assert_eq!([0, 1, 2, 3, 4, 5, 6].map(shown), [vec![0, 9], vec![20], vec![21], vec![22], vec![23], vec![24], vec![25]]);
+        let shown = |off: usize| { let mut m = [true; 6]; m[off] = false; [0, 9, 20, 21, 22, 23, 24].into_iter().filter(|&k| !on(k, &m)).collect::<Vec<u8>>() };
+        assert_eq!([0, 1, 2, 3, 4, 5].map(shown), [vec![0, 9], vec![20], vec![21], vec![22], vec![23], vec![24]]);
     }
 
     #[test]

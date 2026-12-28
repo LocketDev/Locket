@@ -67,20 +67,24 @@ impl Lcu {
 
     pub fn get(&self, path: &str) -> Result<Value, String> { self.send("GET", path, None) }
 
+    fn select(&self, page: i64) -> Result<Value, String> { self.send("PUT", "/lol-perks/v1/currentpage", Some(&json!(page))) }
+
     /// Make this the hexlite rune page and select it; gives the runes now on it. With `ours`, the runes
     /// hexlite last put on this page, a page the player has changed since is only selected: `None`.
     /// The old page goes last, so a failure never leaves the player without one, and only pages this app made are touched.
-    pub fn set_runes(&self, name: &str, primary: i64, sub: i64, perks: &[i64], ours: Option<&[i64]>) -> Result<Option<Vec<i64>>, String> {
+    /// Those named in `spare` are for `set_spares`, and one of them stays selected if the player chose it in League.
+    pub fn set_runes(&self, name: &str, primary: i64, sub: i64, perks: &[i64], ours: Option<&[i64]>, spare: &[String]) -> Result<Option<Vec<i64>>, String> {
         let pages = self.get("/lol-perks/v1/pages")?;
         let mine: Vec<(i64, &Value)> = pages.as_array().into_iter().flatten()
             .filter(|p| made_here(&p["name"]) && p["isDeletable"] != false)
             .filter_map(|p| Some((p["id"].as_i64()?, p))).collect();
-        let tidy = |keep: i64| for (id, _) in &mine { if *id != keep { let _ = self.send("DELETE", &format!("/lol-perks/v1/pages/{id}"), None); } };
-        let select = |id: i64| self.send("PUT", "/lol-perks/v1/currentpage", Some(&json!(id)));
+        let is_spare = |p: &Value| spare.iter().any(|s| p["name"] == s.as_str());
+        let tidy = |keep: i64| for (id, p) in &mine { if *id != keep && !is_spare(p) { let _ = self.send("DELETE", &format!("/lol-perks/v1/pages/{id}"), None); } };
         if let Some((id, p)) = mine.iter().find(|(_, p)| p["name"] == name) {
             let has = ids(&p["selectedPerkIds"]);
             let (done, changed) = (same(&has, perks), ours.is_some_and(|o| !same(&has, o)));
-            if done || changed { select(*id)?; tidy(*id); return Ok(done.then_some(has)) }
+            let theirs = ours.is_some() && mine.iter().any(|(_, p)| p["current"] == true && is_spare(p));
+            if done || changed { if !theirs { self.select(*id)?; } tidy(*id); return Ok(done.then_some(has)) }
         }
         let room = self.get("/lol-perks/v1/inventory").map_or(true, |i| i["canAddCustomPage"] != false);
         if !room && mine.is_empty() { return Err("all your rune pages are in use. Delete one and hexlite will use that slot from then on".into()) }
@@ -89,12 +93,41 @@ impl Lcu {
         let (made, id) = match (made, mine.first()) {
             (Ok(v), _) => { let id = v["id"].as_i64(); (v, id) }
             // No room after all: write over the page we have.
-            (Err(_), Some(&(id, _))) => { let v = self.send("PUT", &format!("/lol-perks/v1/pages/{id}"), Some(&page))?; select(id)?; (v, Some(id)) }
+            (Err(_), Some(&(id, _))) => { let v = self.send("PUT", &format!("/lol-perks/v1/pages/{id}"), Some(&page))?; self.select(id)?; (v, Some(id)) }
             (Err(e), None) => return Err(e),
         };
         if let Some(id) = id { tidy(id) }
         let has = ids(&made["selectedPerkIds"]);
         Ok(Some(if has.is_empty() { perks.to_vec() } else { has }))
+    }
+
+    /// The champion's other builds, as pages beside `main` for as many as there's room. What was selected stays selected, and a
+    /// page the player changed since stays as it is. Gives what's on the pages this app wrote.
+    pub fn set_spares(&self, main: &str, want: &[Spare]) -> Result<Vec<(String, Vec<i64>)>, String> {
+        let pages = self.get("/lol-perks/v1/pages")?;
+        let all: Vec<&Value> = pages.as_array().into_iter().flatten().collect();
+        let Some(first) = all.iter().find(|p| p["name"] == main).and_then(|p| p["id"].as_i64()) else { return Ok(vec![]) };
+        let mut selected = all.iter().find(|p| p["current"] == true).and_then(|p| p["id"].as_i64()).unwrap_or(first);
+        let (mut have, mut made) = (vec![], false);
+        let mut gone = |id: i64| { if selected == id { selected = first } self.send("DELETE", &format!("/lol-perks/v1/pages/{id}"), None).is_ok() };
+        for p in all.iter().filter(|p| made_here(&p["name"]) && p["isDeletable"] != false && p["name"] != main) {
+            let (Some(id), has) = (p["id"].as_i64(), ids(&p["selectedPerkIds"])) else { continue };
+            match want.iter().find(|w| p["name"] == w.name.as_str()) {
+                Some(w) if same(&has, &w.perks) => have.push((w.name.clone(), has)),
+                Some(w) if w.ours.as_ref().is_some_and(|o| !same(o, &has)) => have.push((w.name.clone(), w.ours.clone().unwrap_or_default())),
+                _ => made |= gone(id),
+            }
+        }
+        for w in want {
+            if have.iter().any(|h| h.0 == w.name) { continue }
+            if self.get("/lol-perks/v1/inventory")?["canAddCustomPage"] == false { break }
+            let v = self.send("POST", "/lol-perks/v1/pages", Some(&json!({"name": w.name, "primaryStyleId": w.primary, "subStyleId": w.sub, "selectedPerkIds": w.perks, "current": false})))?;
+            let has = ids(&v["selectedPerkIds"]);
+            have.push((w.name.clone(), if has.is_empty() { w.perks.clone() } else { has }));
+            made = true;
+        }
+        if made { self.send("PUT", "/lol-perks/v1/currentpage", Some(&json!(selected)))?; }
+        Ok(have)
     }
 
     /// Put runes and spells into the Swiftplay champions they're for, and read back what's there now.
@@ -181,6 +214,9 @@ impl Lcu {
         Ok(Events(ws))
     }
 }
+
+/// Another build's rune page. `ours` is what this app last put on it.
+pub struct Spare { pub name: String, pub primary: i64, pub sub: i64, pub perks: Vec<i64>, pub ours: Option<Vec<i64>> }
 
 pub struct Events(WebSocket<native_tls::TlsStream<TcpStream>>);
 
@@ -351,11 +387,11 @@ pub mod tests {
     }
 
     /// A League client with rune pages, item sets and spells.
-    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, /** The two Swiftplay champions. */ pub two: Value, pub phase: &'static str, pub flow: Value, pub settings: Value, /** What its game data says about a champion. */ pub skins: Value, pub log: Vec<String> }
+    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, /** The two Swiftplay champions. */ pub two: Value, pub phase: &'static str, pub flow: Value, pub settings: Value, /** What its game data says about a champion. */ pub skins: Value, /** The skins the player owns. */ pub inventory: Value, /** The player's last games, and one of them whole. */ pub games: Value, pub whole: Value, pub log: Vec<String> }
 
     impl Client {
         pub fn start(pages: Vec<Value>, slots: usize) -> (Lcu, Arc<Mutex<Client>>) {
-            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, two: Value::Null, phase: "Lobby", flow: Value::Null, settings: Value::Null, skins: Value::Null, log: vec![] }));
+            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, two: Value::Null, phase: "Lobby", flow: Value::Null, settings: Value::Null, skins: Value::Null, inventory: Value::Null, games: Value::Null, whole: Value::Null, log: vec![] }));
             let me = c.clone();
             let base = serve(move |what, body| { let (code, v) = me.lock().unwrap().answer(what, serde_json::from_str(body).unwrap_or_default()); (code, "", v.to_string()) });
             (Lcu::test(base), c)
@@ -381,6 +417,9 @@ pub mod tests {
                 ("GET", "champion-mastery/v1/local-player/champion-mastery") => (200, self.mastery.clone()),
                 ("GET", "summoner/v1/current-summoner") => (200, json!({"summonerId": 42, "puuid": "me", "gameName": "Me", "profileIconId": 4568, "summonerLevel": 214})),
                 ("GET", p) if p.starts_with("game-data/assets/v1/champions/") => (200, self.skins.clone()),
+                ("GET", "inventory/v2/inventory/CHAMPION_SKIN") => (200, self.inventory.clone()),
+                ("GET", p) if p.starts_with("match-history/v1/products/lol/current-summoner/") => (200, self.games.clone()),
+                ("GET", p) if p.starts_with("match-history/v1/games/") => (200, self.whole.clone()),
                 ("GET", "gameflow/v1/gameflow-phase") => (200, self.phase.into()),
                 ("GET", "gameflow/v1/session") => (200, self.flow.clone()),
                 ("GET", "lobby/v1/lobby/members/localMember/player-slots") => (200, self.two.clone()),
@@ -407,11 +446,11 @@ pub mod tests {
     fn the_old_rune_page_goes_only_once_the_new_one_is_there() {
         let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "hexlite Ashe adc", &[8])], 3);
         c.lock().unwrap().no_runes = true;
-        assert_eq!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None), Err("League client: Perks service down".into()));
+        assert_eq!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None, &[]), Err("League client: Perks service down".into()));
         assert_eq!(c.lock().unwrap().names(), ["Mine", "hexlite Ashe adc"]);
         c.lock().unwrap().no_runes = false;
         c.lock().unwrap().log.clear();
-        assert_eq!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None), Ok(Some(vec![3, 4])));
+        assert_eq!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None, &[]), Ok(Some(vec![3, 4])));
         let c = c.lock().unwrap();
         assert_eq!(c.names(), ["Mine", "hexlite Jinx adc"]);
         assert_eq!(c.log, ["POST /lol-perks/v1/pages", "DELETE /lol-perks/v1/pages/2"]);
@@ -420,11 +459,11 @@ pub mod tests {
     #[test]
     fn with_every_slot_used_our_page_is_written_over_and_the_players_never() {
         let (lcu, c) = Client::start(vec![page(1, "Mine", &[7]), page(2, "hexlite Ashe adc", &[8])], 2);
-        assert!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None).is_ok());
+        assert!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None, &[]).is_ok());
         assert_eq!(c.lock().unwrap().names(), ["Mine", "hexlite Jinx adc"]);
         assert!(!c.lock().unwrap().log.iter().any(|l| l.starts_with("DELETE")));
         let (lcu, c) = Client::start(vec![page(1, "Mine", &[7])], 1);
-        assert!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None).unwrap_err().starts_with("all your rune pages"));
+        assert!(lcu.set_runes("hexlite Jinx adc", 1, 2, &[3, 4], None, &[]).unwrap_err().starts_with("all your rune pages"));
         let c = c.lock().unwrap();
         assert_eq!((c.names(), c.log.len()), (vec!["Mine"], 0));
     }

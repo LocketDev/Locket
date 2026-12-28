@@ -10,7 +10,7 @@ use crate::words::What;
 use crate::{draft, farm, picks};
 use rune::{Color, El, col, el, row};
 
-pub fn view(s: &State, room: Room, width: f32, inner: f32, tall: f32) -> (El, El) {
+pub fn view(s: &State, room: Room, width: f32, inner: f32, high: f32, tall: f32) -> (El, El) {
     let v = &s.view;
     let page = col().w_full().gap(if room == Room::Small { 16.0 } else { 20.0 });
     let pad = if room == Room::Small { 16.0 } else { 28.0 };
@@ -31,14 +31,16 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, tall: f32) -> (El, El
     let known = v.phase != Phase::Game && !v.you.me.name.is_empty();
     let say = if v.phase == Phase::Game { "In game".into() } else if me > 0 { st.champion(me).to_string() } else if v.phase == Phase::NoClient { "Waiting for League".into() } else { "Ready".into() };
     let under = match &v.you.me.rank {
-        _ if v.phase == Phase::Game => under("No plan: hexlite opened after champ select"),
+        _ if v.phase == Phase::Game => under("No builds for this game mode"),
         Some(_) => rank(s),
         None if me == 0 => under("Your build shows up here in champ select"),
         None => under(lane_name(&v.ready[0].1)),
     };
     let few = v.recent.is_empty();
     // The one you play most is at the top already. All you added are there, in full lines.
-    let rest: Vec<_> = v.ready.iter().skip(1).take(v.added.max(if few { 8 } else { 4 }).next_multiple_of(4)).collect();
+    // One you play in two lanes has one card, unless you added the other lane yourself.
+    let twice = |n: usize| n > v.added && v.ready[..n].iter().any(|r| r.0 == v.ready[n].0);
+    let rest: Vec<_> = v.ready.iter().enumerate().skip(1).filter(|(n, _)| !twice(*n)).map(|(_, r)| r).take(v.added.max(if few { 8 } else { 4 }).next_multiple_of(4)).collect();
     let across = if few && room == Room::Full { rest.len().clamp(4, 8) } else { rest.len().clamp(2, 4) };
     let (gap, half) = (if room == Room::Small { 6.0 } else { 8.0 }, (inner - GAP) / 2.0);
     let wide = (inner - gap * (across as f32 - 1.0)) / across as f32;
@@ -52,15 +54,20 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, tall: f32) -> (El, El
     let at = v.ready.first().map_or("", |r| &r.1);
     let hard = v.you.hard.iter().take(4).map(|h| {
         let (foe, lane) = (h.0, at.to_string());
-        threat(s, room, foe, format!("You'd win {} of {} games", lane::percent(h.1, h.2), thousands(h.1)), met(s, foe, at), half, format!("hard-{foe}"), format!("{} into {}", st.champion(me), st.champion(foe))).on_press(move |s: &mut State| s.browse(me, &lane, foe))
+        let win = format!("{:.0}% · {} games", 100.0 * h.2 as f64 / h.1.max(1) as f64, thousands(h.1));
+        let often = draft::lane(at).and_then(|l| s.view.lanes.as_deref().and_then(|ls| picks::met(foe, l, ls))).filter(|_| room != Room::Small).map(|n| label(format!("1 in {n}"), 13.5, 500.0, ink()));
+        button(person(s, room, half, foe, label(win, 13.5, 400.0, bad()), often.into_iter().collect(), false), format!("hard-{foe}"), format!("{} into {}", st.champion(me), st.champion(foe))).on_press(move |s: &mut State| s.browse(me, &lane, foe))
     }).collect::<Vec<_>>();
     if few && !hard.is_empty() { page = page.child(group("Hardest matchups", columns(hard, 2, GAP))) }
-    if !few { page = page.child(group("Last games", col().w_full().gap(GAP).children(v.recent.iter().take(5).map(|g| game(s, room, st, g)).collect::<Vec<_>>()))) }
+    // As many as there's room for, so that a tall window isn't half empty.
+    let above = tall + 60.0 + if v.ready.len() > 1 { 190.0 } else { 0.0 } + if v.you.beats.is_empty() { 0.0 } else { ROW + 54.0 } + if v.two.is_empty() { 0.0 } else { ROW + 54.0 };
+    let fit = ((high - above) / (if room == Room::Small { 54.0 } else { 58.0 } + GAP)).clamp(5.0, 10.0) as usize;
+    if !few { page = page.child(group("Last games", col().w_full().gap(GAP).children(v.recent.iter().take(fit).map(|g| game(s, room, st, g)).collect::<Vec<_>>()))) }
     if v.ready.is_empty() { page = page.child(find::champions(s, st, room, inner)) }
     if !known { return (top(&say, under, skin), page) }
-    let high = if skin == 0 { 150.0 } else { tall };
-    let foot = row().absolute(pad, high - 92.0).size(width - 2.0 * pad, 76.0).items_end().gap(14.0).child(you(s)).child(el().grow(1.0)).children(v.ready.first().map(|r| main(s, st, r.0, &r.1)));
-    (over(lane::stage(s, width, high, skin).child(foot)), page)
+    let tall = if skin == 0 { 150.0 } else { tall };
+    let foot = row().absolute(pad, tall - 84.0).size((width - 2.0 * pad).min(720.0), 68.0).items_center().gap(14.0).child(you(s)).child(el().grow(1.0)).children(v.ready.first().map(|r| main(s, st, r.0, &r.1)));
+    (over(lane::stage(s, width, tall, skin).child(foot)), page)
 }
 
 /// The skin at the top: yours, or what's strong in the lane listed while nobody's known.
@@ -78,8 +85,8 @@ fn you(s: &State) -> El {
     let me = &s.view.you.me;
     let face = pic(s, s.view.statics.as_ref().filter(|_| me.icon > 0).map(|st| st.profile_icon(me.icon)), 68.0, 20.0).outline(2.0, 0.0, accent().alpha(0.75));
     let level = row().absolute(0.0, 59.0).size(68.0, 17.0).justify_center().child(row().h(17.0).px(7.0).radius(9.0).items_center().fill(accent()).child(label(me.level.to_string(), 12.0, 600.0, theme().bg)));
-    let face = el().size(68.0, 68.0).mb(8.0).children(lane::around(s, 68.0, 20.0, 30.0, accent())).child(face);
-    row().items_end().gap(14.0).child(if me.level > 0 { face.child(level) } else { face }).child(col().pb(8.0).gap(3.0).child(label(me.name.clone(), 28.0, 600.0, ink()).max_lines(1)).child(rank(s)))
+    let face = el().size(68.0, 68.0).children(lane::around(s, 68.0, 20.0, 30.0, accent())).child(face);
+    row().items_center().gap(14.0).child(if me.level > 0 { face.child(level) } else { face }).child(col().gap(3.0).child(label(me.name.clone(), 28.0, 600.0, ink()).max_lines(1)).child(rank(s)))
 }
 
 /// The champion you play most: your mastery and how the last games went. A press opens it.

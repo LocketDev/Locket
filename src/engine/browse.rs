@@ -69,12 +69,103 @@ impl Engine {
         self.change(|i| if i.view.phase != Phase::Select { i.asked += 1; i.enemies.clear(); (i.versus, i.partner, i.chances) = (None, None, vec![]); i.curious = false; i.view = i.view.afresh() });
     }
 
-    /// Opened during a game: show what was decided in champ select, unless that was another game.
-    pub(super) fn resume(self: &Arc<Self>) {
+    /// What was decided in the last champ select, unless its game must be over by now.
+    pub(super) fn plan(&self) -> Option<Plan> {
         let fresh = std::fs::metadata(self.home.join("plan.json")).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d < Duration::from_secs(90 * 60));
-        let Some(p) = Plan::load(&self.home).filter(|p| fresh && p.champion > 0) else { return };
-        let mut foes = p.foes.clone();
-        foes.sort_by_key(|&c| c != p.enemy);
-        self.show(Look::Game, p.champion, &p.lane, Some(p.enemy).filter(|e| *e > 0), foes);
+        Plan::load(&self.home).filter(|p| fresh && p.champion > 0)
+    }
+
+    /// In a game without having seen its champ select: show what was decided there, or else the build for what League says you play.
+    /// `sure`: the plan is taken for this game's also when League doesn't say.
+    pub(super) fn resume(self: &Arc<Self>, sure: bool) {
+        let lcu = self.lock().lcu.clone();
+        let said = lcu.and_then(|l| self.said(&l));
+        // TFT, say.
+        if said.as_ref().is_some_and(|s| s.0.is_empty()) { return }
+        if let Some(p) = self.plan().filter(|p| said.as_ref().map_or(sure, |s| s.1.0 == p.champion)) {
+            self.show(Look::Game, p.champion, &p.lane, Some(p.enemy).filter(|e| *e > 0), first(p.foes, p.enemy));
+        } else if let Some((mode, (champion, lane), _)) = said { self.show_in(mode, Look::Game, champion, &lane, None, vec![]) }
+        self.meet();
+    }
+
+    /// The game that's on, as League's client has it.
+    fn said(&self, lcu: &Lcu) -> Option<Met> {
+        let flow = lcu.get("/lol-gameflow/v1/session").ok()?;
+        let mode = mode(flow["gameData"]["queue"]["gameMode"].as_str().unwrap_or("CLASSIC"));
+        if mode.is_empty() { return Some((mode, Default::default(), vec![])) }
+        let (mine, foes) = players::dealt(&flow, &puuid(lcu))?;
+        Some((mode, mine, foes))
+    }
+
+    /// Find out whom you really face: champ select shows nobody in a custom game, and can only guess who goes where in others.
+    pub(super) fn meet(self: &Arc<Self>) {
+        { let mut i = self.lock(); if i.meeting || i.demo || i.view.look == Look::Game && i.view.mode != "ranked" { return } i.meeting = true }
+        let me = self.clone();
+        std::thread::spawn(move || { me.look_round(); me.lock().meeting = false });
+    }
+
+    /// The client knows it first, the game itself for certain. Nothing is asked any more once that has said it.
+    fn look_round(self: &Arc<Self>) {
+        let mut told = false;
+        while self.lock().view.phase == Phase::Game {
+            let now = self.statics().ok().and_then(|st| self.game.now(&st));
+            let on = now.is_some();
+            let lcu = self.lock().lcu.clone().filter(|_| !told && !on);
+            let met = now.map(|n| (mode(&n.mode), (n.champion, n.lane), n.foes)).or_else(|| self.said(&lcu?));
+            if let Some((mode, mine, foes)) = met {
+                if mode.is_empty() { return }
+                told |= !foes.is_empty();
+                self.faced(mode, &mine, &foes);
+                if on && !foes.is_empty() { return }
+            }
+            // Alone in the Practice Tool, a bot can still join.
+            std::thread::sleep(if on { 2 * RETRY } else { RETRY / 2 });
+        }
+    }
+
+    /// You play this against these: show it, and leave it for the marks and the result.
+    fn faced(self: &Arc<Self>, mode: &str, mine: &(i64, String), foes: &[(i64, String)]) {
+        let v = self.lock().view.clone();
+        if mine.0 <= 0 || v.phase != Phase::Game || v.look == Look::Browse { return }
+        let other = v.look != Look::Game || v.pick.champion != mine.0;
+        if other { self.show_in(mode, Look::Game, mine.0, &mine.1, None, vec![]) }
+        let lanes = self.known_lanes().map(|l| l.0).unwrap_or_default();
+        let plan = || {
+            self.settle();
+            let (v, chosen) = { let i = self.lock(); (i.view.clone(), i.chosen_enemy) };
+            if v.phase != Phase::Game || v.look != Look::Game || v.pick.champion != mine.0 { return None }
+            let mut p = plan_of(&v);
+            // Its build can't be reached: what was decided before still counts.
+            if v.build.is_none() && let Some(old) = self.plan().filter(|p| p.champion == mine.0) { p = old }
+            if p.enemy == 0 { p.enemy = chosen.unwrap_or(0) }
+            let before = (p.enemy, p.foes.clone());
+            p.facing(foes, &lanes);
+            let new = p.enemy != before.0 || !lcu::same(&p.foes, &before.1);
+            Some((v, p, new))
+        };
+        let Some((_, p, new)) = plan() else { return };
+        if !other && !new { return }
+        { let mut i = self.lock(); (i.chosen_enemy, i.enemies) = (Some(p.enemy).filter(|e| *e > 0), first(p.foes, p.enemy)) }
+        self.face(true);
+        let Some((v, p, _)) = plan() else { return };
+        p.save(&self.home);
+        self.note_enemy(&v, p.enemy);
+    }
+
+    /// Wait for the build and the matchup that are being asked for, but not for ever.
+    fn settle(&self) {
+        for _ in 0..300 {
+            { let i = self.lock(); if !(i.view.loading || i.working || i.studying || i.curious) { return } }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
+
+/// The mode, you with your lane, and the enemies with theirs. A mode without builds has no name.
+type Met = (&'static str, (i64, String), Vec<(i64, String)>);
+
+/// Your opponent before the others.
+fn first(mut foes: Vec<i64>, enemy: i64) -> Vec<i64> { foes.sort_by_key(|&c| c != enemy); foes }
+
+/// Your account, by which the client tells who is who.
+pub(super) fn puuid(lcu: &Lcu) -> String { lcu.get("/lol-summoner/v1/current-summoner").unwrap_or_default()["puuid"].as_str().unwrap_or("").to_string() }

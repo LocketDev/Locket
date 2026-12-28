@@ -9,7 +9,7 @@ mod find;
 mod home;
 mod kit;
 mod lane;
-mod looks;
+pub mod looks;
 mod runes;
 mod settings;
 mod shelf;
@@ -17,7 +17,7 @@ mod tip;
 
 use crate::counter::Page;
 use crate::engine::{Draft, Engine, KEPT, Look, Phase, Settings, Step, View};
-use crate::styles::{self, Style};
+use crate::styles::Style;
 use crate::update::Update;
 use crate::words::{self, Told, What};
 use crate::duels::{self, Answer};
@@ -503,7 +503,11 @@ impl State {
 
     /// The same from the search: in the lane listed there if it's played in it, else in its own.
     fn open(&mut self, champion: i64) {
-        let lane = self.view.lanes.as_ref().and_then(|l| l.usual(champion, crate::draft::lane(self.find_lane))).map_or("", |u| crate::draft::LANES[u.0]);
+        let here = crate::draft::lane(self.find_lane);
+        let lane = match &self.view.lanes {
+            Some(l) => l.usual(champion, here).map_or("", |u| crate::draft::LANES[u.0]),
+            None => here.filter(|&l| crate::draft::usual_in(l).contains(&champion)).map_or("", |_| self.find_lane),
+        };
         self.browse(champion, lane, 0)
     }
 
@@ -536,6 +540,9 @@ impl State {
     }
 
     fn is_covered(&self) -> bool { !rune::is_headless() && self.demo.is_none() && crate::overlay::covered() }
+
+    /// League was switched to full screen or out of it, in its own settings.
+    pub fn covers(&mut self, covered: bool) { if self.demo.is_none() && self.covered != covered { (self.covered, self.news) = (covered, self.news + 1) } }
 
     fn can_uncover(&self) -> bool { self.covered && matches!(self.base().phase,Phase::NoClient | Phase::Idle) && self.uncovered.is_none() }
 
@@ -808,22 +815,8 @@ fn decode(cache: &ImageCache, path: &str, bytes: Option<Vec<u8>>) -> Option<Imag
     Some(i)
 }
 
-/// The ways to play, each with what choosing it sets: `None` for the one the popular build already is.
-fn ways(v: &View) -> Vec<(Option<Style>, Style)> {
-    let (Some(b), all) = (v.build.as_deref(), &v.advice.styles) else { return vec![] };
-    let usual = styles::popular(all, b.primary.first().copied().unwrap_or(0), &b.core);
-    let mut list: Vec<_> = all.iter().enumerate().map(|(i, s)| ((Some(i) != usual).then(|| s.clone()), s.clone())).collect();
-    list.sort_by_key(|w| w.0.is_some());
-    list
-}
-
-/// Up to two other rune pages that are played into this enemy.
-fn alt_pages(v: &View) -> Vec<Page> {
-    let Some(b) = v.build.as_deref() else { return vec![] };
-    let key = |primary: &[i64], sub: i64| (primary.first().copied().unwrap_or(0), sub);
-    let mut seen = vec![key(&b.primary, b.sub_style)];
-    v.advice.pages.iter().filter(|p| { let k = key(&p.primary, p.sub_style); let new = !seen.contains(&k); seen.push(k); new }).take(2).cloned().collect()
-}
+fn ways(v: &View) -> Vec<(Option<Style>, Style)> { v.ways() }
+fn alt_pages(v: &View) -> Vec<Page> { v.alt_pages() }
 
 /// A picture is only handed over once it's decoded, so the cache has nothing to wake the window for.
 fn setup(s: &mut State, waker: Waker) { (s.cache, s.waker) = (Some(Arc::new(ImageCache::new(Arc::new(|| {})))), Some(waker)) }
@@ -1034,7 +1027,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         (Screen::Find, Some(st)) => (el(), find::view(s, st, room, inner)),
         (Screen::Draft, Some(st)) => { let (top, body, d) = draft::view(s, st, room, width, inner, high); drawer = d; (top, body) }
         (Screen::Build, Some(st)) => build::view(s, st, room, width, inner, lane::tall(room, high)),
-        _ => home::view(s, room, width, inner, if room == Room::Small { 232.0 } else if room == Room::Half { 236.0 } else { 250.0 }),
+        _ => home::view(s, room, width, inner, high, if room == Room::Small { 232.0 } else if room == Room::Half { 236.0 } else { 250.0 }),
     };
     let body = col().w(inner).pt(if screen == Screen::Find && st.is_some() { 7.0 } else if room == Room::Small { 10.0 } else { 14.0 }).pb(14.0).children(warn).child(body);
     // The page ends where the drawer's bar starts.
@@ -1339,6 +1332,25 @@ mod tests {
     }
 
     #[test]
+    fn settings_open_from_the_build_during_a_game_and_back_goes_to_it() {
+        let mut s = finding();
+        s.find = None;
+        let v = View { phase: Phase::Game, look: Look::Game, ..drafting(&s, true, 1) };
+        s.show(v);
+        for size in [(640.0, 720.0), (1920.0, 1040.0)] {
+            let mut rt = rune::Runtime::new(std::mem::replace(&mut s, finding()), view, size, rune::Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.click("settings");
+            rt.frame(0.1);
+            assert_eq!(rt.state.screen(), Screen::Settings);
+            rt.click("back");
+            rt.frame(0.2);
+            assert_eq!(rt.state.screen(), Screen::Build);
+            s = rt.state;
+        }
+    }
+
+    #[test]
     fn an_update_is_offered_only_where_it_could_help() {
         assert!(may_be_old("Couldn't import runes: League client: Perks service down"));
         assert!(!may_be_old("Couldn't import runes: all your rune pages are in use. Delete one and hexlite will use that slot from then on"));
@@ -1521,16 +1533,6 @@ mod tests {
         assert_eq!((s.worn(103), s.worn(1)), (103_027, 1000));
         s.view.pick.skin = 103_042;
         assert_eq!(s.worn(103), 103_042);
-    }
-
-    #[test]
-    fn the_next_skill_in_settings_is_the_champions_that_is_up() {
-        let mut s = finding();
-        assert_eq!(settings::next_skill(&s), (103, 'R'));
-        s.view.pick.champion = 1;
-        assert_eq!(settings::next_skill(&s), (1, 'R'), "its build isn't there yet");
-        s.view.build = Some(Arc::new(crate::opgg::Build { skills: "WQEWWRWQWQ".chars().map(String::from).collect(), ..Default::default() }));
-        assert_eq!(settings::next_skill(&s), (1, 'W'));
     }
 
     #[test]

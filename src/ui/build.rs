@@ -75,10 +75,12 @@ fn mode_name(mode: &str) -> &'static str { match mode { "aram" => "ARAM", "urf" 
 fn head<'a>(s: &State, st: &Statics, b: &dyn Fn() -> Option<&'a Build>, room: Room, width: f32, tall: f32) -> El {
     let v = &s.view;
     let me = v.pick.champion;
+    // As on the first screen, beside the window's own buttons. A champion looked up is on top of one that has it.
+    let gear = |e: El| if v.look == Look::Browse { e } else { e.child(gear().absolute(width - s.buttons.get() - 6.0 - 28.0, 10.0)) };
     let back = |e: El| match v.look {
         Look::Browse => e.child(back_button().absolute(10.0, 7.0)).children(s.is_mine().map(|on| star(on, move |s| s.keep(!on)).absolute(50.0, 7.0))),
-        Look::Lobby => e.child(back_button().absolute(10.0, 7.0)),
-        _ => e,
+        Look::Lobby => gear(e.child(back_button().absolute(10.0, 7.0))),
+        _ => gear(e),
     };
     if v.mode != "ranked" {
         // ARAM has no lane to win, so there's only you. It's the number the bench has, or without it how often these runes win.

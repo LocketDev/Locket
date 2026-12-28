@@ -48,12 +48,12 @@ impl Engine {
         let Some((l, e)) = draft::lane(lane).and_then(|l| Some((l, self.guide(champion, l)?))) else { return v };
         let styles = styles::of(champion, draft::LANES[l], &e.slots, &e.firsts, &e.buys, &e.pages);
         match styles::chosen(&self.home, champion, lane) {
-            Some(Chosen::Style(name)) => v.style = styles.into_iter().find(|s| s.name == name),
+            Some(Chosen::Style(name)) => v.style = styles.iter().find(|s| s.name == name).cloned(),
             Some(Chosen::Page(key, sub)) if !styles.is_empty() => v.style = styles::with(&styles, key, sub),
             Some(Chosen::Page(key, sub)) => v.page = e.pages.iter().find(|p| p.primary.first() == Some(&key) && p.sub_style == sub).cloned(),
             None => {}
         }
-        v.advice = Arc::new(Advice { shoes: styles::shoes(&e.buys), pages: e.pages, slots: e.slots, ..Default::default() });
+        v.advice = Arc::new(Advice { shoes: styles::shoes(&e.buys), pages: e.pages, slots: e.slots, styles, ..Default::default() });
         v
     }
 
@@ -108,11 +108,12 @@ impl Engine {
             let (last, p) = (put[key(s)].as_array().map(|_| lcu::ids(&put[key(s)])), perks(&b, &st));
             let theirs = last.as_ref().is_some_and(|l| !lcu::same(l, &s.perks)) && !(asked && shown == (s.champion, s.lane.clone()));
             if !theirs { want.push(Fill { champion: s.champion, lane: s.lane.clone(), runes: (settings.runes && p.len() == 9).then_some((b.primary_style, b.sub_style, p)), spells: if settings.spells && last.is_none() { b.spells.clone() } else { vec![] } }) }
-            sets.push(item_set(&title(st.champion(s.champion), &v.position), s.champion, 11, &b, &[], &v.slots(), &st, v.quest()));
+            let set = |name: &str, v: &View, b: &Build| item_set(name, s.champion, 11, b, &[], &v.slots(), &st, v.quest());
+            sets.extend(with_others(set(&title(st.champion(s.champion), &v.position), &v, &b), v.others().iter().filter_map(|(name, v)| Some(set(&format!("{}: {} {name}", lcu::TAG, st.champion(s.champion)), v, &v.shown()?)))));
         }
         if settings.items {
             let what = json!(sets.iter().map(|s| (&s["title"], &s["blocks"])).collect::<Vec<_>>());
-            if put["sets"] != what { lcu.set_items(sets)?; put["sets"] = what }
+            if put["sets"] != what { put_items(&lcu, sets)?; put["sets"] = what }
         }
         if !want.is_empty() {
             let now = lcu.fill_slots(&want)?;
@@ -133,19 +134,22 @@ impl Engine {
     }
 
     /// Which of the two champions it is, and against whom, from the game that's loading.
-    pub(super) fn dealt(&self, lcu: &Lcu) {
-        let me = lcu.get("/lol-summoner/v1/current-summoner").unwrap_or_default()["puuid"].as_str().unwrap_or("").to_string();
+    pub(super) fn dealt(self: &Arc<Self>, lcu: &Lcu) {
+        let me = browse::puuid(lcu);
         for _ in 0..15 {
             let found = lcu.get("/lol-gameflow/v1/session").ok().and_then(|f| players::dealt(&f, &me)).filter(|d| !d.1.is_empty());
             if let Some(((champion, lane), foes)) = found {
                 let skin = self.lock().slots.iter().find(|s| s.champion == champion).map_or(0, |s| s.skin);
                 let skin = if skin % 1000 == 0 { skin } else { me::arts(lcu, champion).get(&skin).copied().unwrap_or(skin) };
                 self.know(|m| m.wear(skin));
-                return self.play_one(champion, &lane, &foes)
+                self.play_one(champion, &lane, &foes);
+                // The window had one of the two up, or neither.
+                return if self.lock().view.phase == Phase::Game { self.resume(true) }
             }
             std::thread::sleep(Duration::from_secs(2));
             if self.lock().view.phase != Phase::Game { return }
         }
+        self.meet()
     }
 
     fn play_one(&self, champion: i64, lane: &str, foes: &[(i64, String)]) {

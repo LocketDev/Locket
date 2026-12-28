@@ -65,9 +65,6 @@ const RUST_TABLES=[
   ['src/advice/counter.rs','quest','items','return'],
   ['src/advice/styles.rs','DORANS','items','array'],
   ['src/advice/styles.rs','BOOTS','items','array'],
-  ['src/game/live.rs','FORMS','champions','array'],
-  ['src/game/live.rs','JAYCE','champions','scalar'],
-  ['src/game/live.rs','UDYR','champions','scalar'],
   ['src/game/live.rs','GROWN','items','pairs'],
 ];
 

@@ -7,12 +7,32 @@ impl Engine {
     pub(super) fn know_pool(self: &Arc<Self>, lcu: &Lcu) {
         let mut pool = self.saved_pool();
         let mastery = mastery(lcu);
-        if pool.is_empty() { pool = pool::likely(&pool::load(&self.home), &mastery, cache::now(), READY) }
+        if pool.is_empty() { pool = pool::likely(&self.played(), &mastery, cache::now(), READY) }
         let played = mastery.as_array().into_iter().flatten().filter_map(|m| Some((m["championId"].as_i64()?, pool::games(m["championPoints"].as_i64()?)))).collect();
         let pool = self.yours(pool).into_iter().filter(|p| !p.1.is_empty()).collect();
         let pickable = lcu.pickable();
         { let mut i = self.lock(); (i.pool, i.pickable, i.played) = (pool, pickable, played) }
         self.face(true);
+    }
+
+    /// What the player really took into games.
+    fn played(&self) -> Vec<pool::Played> { pool::real(pool::load(&self.home), &history::load(&self.home)) }
+
+    /// The player's last games from the client's own list, also those from before hexlite or while it wasn't running.
+    /// The list doesn't say who the enemy was, so each new game is asked for once.
+    pub(super) fn learn_games(&self, lcu: &Lcu, idle: &dyn Fn() -> bool) {
+        let Ok(list) = lcu.get("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19") else { return };
+        let (picks, lanes) = (pool::load(&self.home), self.known_lanes().map(|l| l.0).unwrap_or_default());
+        let mut all = vec![];
+        for (mut g, team) in history::unknown(&self.home, &list) {
+            if !idle() { break }
+            let whole = lcu.get(&format!("/lol-match-history/v1/games/{}", g.id)).unwrap_or_default();
+            let start = g.at.saturating_sub(g.minutes.unwrap_or(0) as u64 * 60 + 600);
+            let lane = picks.iter().rev().find(|p| p.champion == g.champion && (start..=g.at).contains(&p.at)).map_or("", |p| &p.lane);
+            history::place(&mut g, team, lane, &whole, &lanes);
+            all.push(g);
+        }
+        history::merge(&self.home, all);
     }
 
     fn saved_pool(&self) -> Vec<(i64, String)> { cache::load(&self.home, "pool").and_then(|s| serde_json::from_str(&s.text).ok()).unwrap_or_default() }
@@ -58,7 +78,7 @@ impl Engine {
         let hard = main.filter(|_| recent.is_empty()).and_then(|m| { let l = draft::lane(&m.1)?; Some(picks::hardest(m.0, l, &self.table(m.0, l)?, &lanes.as_ref()?.0, 4)) }).unwrap_or_default();
         let me = Me::load(&self.home);
         recent.sort_by_key(|g| std::cmp::Reverse(g.at));
-        recent.truncate(6);
+        recent.truncate(10);
         self.change(|i| {
             (i.view.ready, i.view.added, i.view.recent) = (Arc::new(list), added, Arc::new(recent));
             i.view.you = Arc::new(You { me, records, beats, first, form, hard });
@@ -82,13 +102,23 @@ impl Engine {
                 if !idle() { return Ok(()) }
                 me.statics()?; // Decides which patch counts as current.
                 let lcu = me.lock().lcu.clone();
-                let list = lcu.as_ref().map(mastery).unwrap_or_default();
-                if let Some(l) = &lcu { let rank = l.rank(); me.know(|m| { m.meet(l, rank); m.master(&list) }) }
+                // A client that just started can take a while to know who you are, and the next look is ten minutes away.
+                let list = lcu.as_ref().and_then(|l| (0..10).take_while(|_| idle()).find_map(|n| { if n > 0 { std::thread::sleep(pause) } Some(mastery(l)).filter(Value::is_array) })).unwrap_or_default();
+                if let Some(l) = &lcu {
+                    let rank = l.rank();
+                    me.know(|m| { m.meet(l, rank); m.master(&list) });
+                    let worn = me.lock().view.you.me.skins.clone();
+                    let skins = me::owned(l, &worn);
+                    // Shown at once: the rest of getting ready can take minutes the first time.
+                    if !skins.is_empty() { me.know(|m| m.own(&skins)); me.change(|_| {}) }
+                    me.learn_games(l, &idle);
+                }
                 // Some more, to take the place of those the player took off.
-                let pool = pool::likely(&pool::load(&me.home), &list, cache::now(), READY + pool::own(&me.home).len());
+                let pool = pool::likely(&me.played(), &list, cache::now(), READY + pool::own(&me.home).len());
                 let patch = me.patch();
                 cache::save(&me.home, "pool", &patch, &json!(pool).to_string());
                 let pool = me.yours(pool);
+                me.list_ready();
                 for (champion, lane) in &pool {
                     if me.saved(*champion, "ranked", lane).is_some_and(|s| s.old.is_none()) { continue }
                     if !idle() { return Ok(()) }
@@ -175,7 +205,7 @@ impl Engine {
     }
 
     /// The lane for a champion when League didn't assign one: where this player plays it, else (`None`) where most do.
-    pub(super) fn usual_lane(&self, champion: i64) -> Option<String> { pool::usual_lane(&pool::load(&self.home), champion, cache::now()) }
+    pub(super) fn usual_lane(&self, champion: i64) -> Option<String> { pool::usual_lane(&self.played(), champion, cache::now()) }
 
     /// Where most people play it, if that was asked before.
     pub(super) fn saved_lane(&self, champion: i64) -> Option<String> { cache::load(&self.home, &format!("lane-{champion}")).map(|s| s.text) }
