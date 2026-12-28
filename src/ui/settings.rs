@@ -105,7 +105,9 @@ fn select(s: &State, room: f32) -> Vec<El> {
     ])).w_full(), section("Builds from", columns(ranks, 3, gap)).w_full(), section("hexlite opens", rows(vec![
         switch("popup", "Open in champ select", "Off: imports from the tray", (None, None), set.popup, |s, _| { s.settings.popup = !s.settings.popup; s.push_settings() }),
         switch("windows", "Start with League", "Waits in the tray once Windows starts", (None, None), s.boot, |s, _| { let want = !s.boot; if crate::win::start_with_windows(want) { s.boot = want } }),
-    ])).w_full()]
+    ])).w_full(), rows(vec![
+        switch("accept", "Accept matches for me", "Riot may not allow it. Your risk", (None, None), set.accept, |s, _| { s.settings.accept = !s.settings.accept; s.push_settings() }),
+    ])]
 }
 
 fn game(s: &State) -> Vec<El> {

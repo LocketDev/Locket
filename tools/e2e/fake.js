@@ -5,7 +5,7 @@ let phase='None',socks=[],log=[],nextId=100;
 let pages=[{id:1,name:'My own page',isDeletable:true}],sets={accountId:7,timestamp:0,itemSets:[{title:'My own set',uid:'x'}]};
 let champ=0,done=false,pos='top',spells=[4,14],mode='CLASSIC',owned=3,norunes=false,foes=[],mates=[],banning=false,gameId=500;
 // What it's the player's turn for (declare, ban, lock or nothing), whom a teammate shows, who's banned, and everything hexlite ever did about it.
-let turn='',wanted=0,banned=[],acts=[];
+let turn='',wanted=0,banned=[],acts=[],ready=null;
 // A Swiftplay lobby: two champions, their runes as text inside the text.
 const DEALT={145:'Kaisa',222:'Jinx',412:'Thresh'};
 let two=null;const slot=(championId,positionPreference)=>({championId,skinId:championId*1000,positionPreference,perks:JSON.stringify({perkIds:[8112],perkStyle:8100,perkSubStyle:8300}),spell1:4,spell2:14});
@@ -28,6 +28,8 @@ const steps={
   foe(q){foes=q.get('c').split(',').map(Number);emit('/lol-champ-select/v1/session',session())},
   // Your jungler and bot laner have locked in.
   mates(q){mates=q.get('c').split(',').map(Number);emit('/lol-champ-select/v1/session',session())},
+  // A match is found; `said` is what the player answered themselves.
+  found(q){ready={state:'InProgress',playerResponse:q.get('said')||'None'};phase='ReadyCheck';emit('/lol-gameflow/v1/gameflow-phase',phase)},
   over(){phase='EndOfGame';emit('/lol-gameflow/v1/gameflow-phase',phase)},
   spam(){for(let i=0;i<50;i++)emit('/lol-champ-select/v1/session',session())},
   game(){phase='InProgress';emit('/lol-gameflow/v1/gameflow-phase',phase)},
@@ -63,6 +65,7 @@ const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSyn
     // Two of them have what hexlite keeps, from before it was there.
     if(p.startsWith('/lol-match-history/v1/games/'))return J({participants:[86,254,127,222,412,516,64,157,51,267].map((c,i)=>({championId:c,teamId:i<5?100:200,spell1Id:4,spell2Id:i%5==1?11:14})),participantIdentities:[{player:{gameName:'Someone',puuid:'p-foe9'}}]});
     if(p.startsWith('/lol-match-history/v1/products/lol/'))return J({games:{games:Array.from({length:20},(_,i)=>({...(i<2?{gameId:300-i,gameCreation:Date.now()-(i+1)*864e5,queueId:420,gameType:'MATCHED_GAME',gameVersion:'16.24.1'}:{}),gameMode:'CLASSIC',gameDuration:1800,participants:[{championId:i<2?86:122,teamId:100,stats:{win:i%2==0,totalMinionsKilled:200,neutralMinionsKilled:4}}]}))}});
+    if(p.startsWith('/lol-matchmaking/v1/ready-check')){if(phase!='ReadyCheck')return J({message:'Not attached to a matchmaking queue.'},404);if(q.method=='POST'){ready.playerResponse='Accepted';return J(undefined,204)}return J(ready)}
     if(p=='/lol-champ-select/v1/session')return phase=='ChampSelect'?J(session()):J({message:'No active delegate'},404);
     if(p.startsWith('/lol-champ-select/v1/session/actions/')&&q.method=='PATCH'){const id=+p.split('/').pop(),c=body.championId;acts.push([id==1?'ban':'pick',c,!!body.completed]);
       if(turn!=(id==1?'ban':body.completed?'lock':'declare')||banned.includes(c)||id==1&&c==wanted)return J({message:'Unable to process action change'},500);

@@ -132,5 +132,11 @@ t.run(async()=>{
   await step('lobby');for(const x of (await step('state')).pages.filter(p=>p.name.startsWith('Hexlite')))await step('drop?id='+x.id);
   start(['--tray'],{HEXLITE_OPGG_URL:'http://127.0.0.1:1'});await until(s=>s.clients==1);
   await step('select');await step('hover?c=22');await step('lock');s=await until(s=>mine(s).length);check('OP.GG down: imports the saved build',mine(s).length==1&&mine(s)[0].name=='Hexlite: Ashe Top',s.pages);
+  // F: accepting matches, from the tray.
+  {const took=s=>s.log.filter(l=>l=='POST /lol-matchmaking/v1/ready-check/accept').length,tray=async on=>{stop();await until(s=>!s.clients);fs.writeFileSync('data/hexlite/settings.json',`{"popup":false,"accept":${on}}`);await step('lobby');await step('clear');start();await until(s=>s.clients==1)};
+   await tray(false);await step('found');await sleep(4500);s=await step('state');check('F: off: a match is left to the player',!took(s),s.log);
+   await tray(true);await step('found?said=Declined');await sleep(4500);s=await step('state');check('F: declined stays declined',!took(s),s.log);
+   await step('lobby');await step('found');await sleep(1000);s=await step('state');check('F: the player has a moment to answer',!took(s),s.log);
+   s=await until(took,5000);check('F: then it is accepted, once',took(s)==1,s.log)}
   await act();
 });
