@@ -91,6 +91,22 @@ fn every_build_of_your_champion_goes_into_league() {
     });
 }
 
+/// The same matchup as yesterday: everything is saved, so the enemy's pages are known while the first import still runs.
+#[test]
+fn pages_that_come_during_the_import_go_in_after_it() {
+    let (lcu, c) = Client::start(vec![], 5);
+    let (e, _) = lock_in(&home("during"), &lcu);
+    let p = Page { primary_style: 8200, sub_style: 8100, primary: vec![8229, 8226, 8210, 8237], secondary: vec![8139, 8106], shards: vec![5008, 5008, 5001], games: 300, wins: 150 };
+    let st = Statics { version: "16.24.1".into(), champions: [(266, ("Champ 266".to_string(), String::new()))].into(), runes: [(8229, ("Arcane Comet".to_string(), String::new(), 0))].into(), ..Default::default() };
+    e.lock().view.statics = Some(Arc::new(st));
+    let going_on = c.lock().unwrap(); // League takes its time.
+    e.import_later(Import::Auto);
+    std::thread::sleep(Duration::from_millis(80));
+    e.lock().view.advice = Arc::new(Advice { pages: vec![p], ..Default::default() });
+    drop(going_on);
+    until("the other page is there too", || c.lock().unwrap().names() == [TITLE, "Hexlite: Champ 266 Arcane Comet"]);
+}
+
 /// Locked in on Aatrox with a fresh saved build, so no OP.GG is needed.
 fn lock_in(home: &std::path::Path, lcu: &Lcu) -> (Arc<Engine>, View) {
     save_old(home, &key(266, "ranked", "top"), "16.24.1", AATROX, 60);

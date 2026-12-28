@@ -72,6 +72,17 @@ impl Lcu {
 
     fn select(&self, page: i64) -> Result<Value, String> { self.send("PUT", "/lol-perks/v1/currentpage", Some(&json!(page))) }
 
+    /// The rune pages as they are now.
+    pub fn pages(&self) -> Result<Vec<RunePage>, String> {
+        Ok(self.get("/lol-perks/v1/pages")?.as_array().into_iter().flatten().filter_map(|p| Some(RunePage {
+            id: p["id"].as_i64()?, name: p["name"].as_str()?.into(), primary: p["primaryStyleId"].as_i64().unwrap_or(0), sub: p["subStyleId"].as_i64().unwrap_or(0),
+            perks: ids(&p["selectedPerkIds"]), current: p["current"] == true, valid: p["isValid"] != false, ours: made_here(&p["name"]) && p["isDeletable"] != false,
+        })).collect())
+    }
+
+    /// Select a page that's there already, the player's own too.
+    pub fn use_page(&self, id: i64) -> Result<(), String> { self.select(id)?; self.took(id) }
+
     /// League can refuse with "Page is not deletable" what it lists as deletable, until the page is given another name
     /// (RiotGames/developer-relations#1013). This one is still known as ours, should it stay all the same.
     fn delete_page(&self, id: i64) -> Result<(), String> {
@@ -152,7 +163,9 @@ impl Lcu {
             have.push((w.name.clone(), if has.is_empty() { w.perks.clone() } else { has }));
             made = true;
         }
-        if made { self.send("PUT", "/lol-perks/v1/currentpage", Some(&json!(selected)))?; }
+        // Unless the player went to another page meanwhile: only from one that wasn't there before, or from nowhere, it goes back.
+        let known: Vec<i64> = all.iter().filter_map(|p| p["id"].as_i64()).collect();
+        if made && !self.pages()?.iter().any(|p| p.current && known.contains(&p.id)) { self.select(selected)?; }
         Ok(have)
     }
 
@@ -239,7 +252,7 @@ impl Lcu {
         self.get("/lol-end-of-game/v1/eog-stats-block").ok().filter(|v| v.is_object())
     }
 
-    /// Subscribe to the lobby, champ select and game phase changes, and nothing else.
+    /// Subscribe to the lobby, champ select, rune page and game phase changes, and nothing else.
     pub fn listen(&self) -> Result<Events, String> {
         let e = |e: &dyn std::fmt::Display| format!("League client: {e}");
         let mut req = format!("wss://127.0.0.1:{}/", self.port).into_client_request().map_err(|x| e(&x))?;
@@ -250,7 +263,7 @@ impl Lcu {
             .build().map_err(|x| e(&x))?.connect("127.0.0.1", tcp).map_err(|x| e(&x))?;
         let (mut ws, _) = tungstenite::client(req, tls).map_err(|x| e(&x))?;
         let _ = ws.get_ref().get_ref().set_read_timeout(None);
-        for topic in ["OnJsonApiEvent_lol-champ-select_v1_session", "OnJsonApiEvent_lol-gameflow_v1_gameflow-phase", "OnJsonApiEvent_lol-lobby_v2_lobby"] {
+        for topic in ["OnJsonApiEvent_lol-champ-select_v1_session", "OnJsonApiEvent_lol-gameflow_v1_gameflow-phase", "OnJsonApiEvent_lol-lobby_v2_lobby", "OnJsonApiEvent_lol-perks_v1_pages", "OnJsonApiEvent_lol-perks_v1_currentpage"] {
             ws.send(Message::text(json!([5, topic]).to_string())).map_err(|x| e(&x))?;
         }
         Ok(Events(ws))
@@ -259,6 +272,10 @@ impl Lcu {
 
 /// Another build's rune page. `ours` is what this app last put on it.
 pub struct Spare { pub name: String, pub primary: i64, pub sub: i64, pub perks: Vec<i64>, pub ours: Option<Vec<i64>> }
+
+/// A rune page in League. `ours`: this app made it, and may replace it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunePage { pub id: i64, pub name: String, pub primary: i64, pub sub: i64, pub perks: Vec<i64>, pub current: bool, pub valid: bool, pub ours: bool }
 
 pub struct Events(WebSocket<native_tls::TlsStream<TcpStream>>);
 
@@ -450,10 +467,11 @@ pub mod tests {
                 ("POST", "perks/v1/pages") => {
                     if self.pages.len() >= self.slots { return (400, json!({"message": "Max pages reached"})) }
                     body["id"] = json!(100 + self.log.len());
+                    if body["current"] == true { for p in &mut self.pages { p["current"] = json!(false) } }
                     self.pages.push(body.clone());
                     (200, body)
                 }
-                ("PUT", "perks/v1/currentpage") => (if at.is_some() { 201 } else { 404 }, Value::Null),
+                ("PUT", "perks/v1/currentpage") => { if at.is_some() { for (n, p) in self.pages.iter_mut().enumerate() { p["current"] = json!(Some(n) == at) } } (if at.is_some() { 201 } else { 404 }, Value::Null) }
                 ("PUT", p) if p.starts_with("perks/v1/pages/") => { let i = at.unwrap(); body["id"] = json!(id); self.pages[i] = body.clone(); (200, body) }
                 ("DELETE", _) => { self.pages.remove(at.unwrap()); (204, Value::Null) }
                 ("GET", "champion-mastery/v1/local-player/champion-mastery") => (200, self.mastery.clone()),
@@ -529,7 +547,7 @@ pub mod tests {
         assert_eq!(names(&c), ["Mine", "Hexlite: Ekko Mid"], "nothing of the last champion stays");
         assert_eq!(lcu.set_spares("Hexlite: Ekko Mid", &want).unwrap().len(), 2);
         assert_eq!(names(&c), ["Mine", "Hexlite: Ekko Mid", "Hexlite: Ekko Comet", "Hexlite: Ekko Conqueror"]);
-        assert!(c.lock().unwrap().log.last().unwrap().ends_with("/currentpage"), "adding them doesn't change what's selected");
+        assert_eq!(lcu.pages().unwrap().iter().find(|p| p.current).unwrap().name, "Hexlite: Ekko Mid", "adding them doesn't change what's selected");
         c.lock().unwrap().log.clear();
         lcu.set_spares("Hexlite: Ekko Mid", &want).unwrap();
         assert!(c.lock().unwrap().log.is_empty(), "all there already");

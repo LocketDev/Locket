@@ -21,7 +21,7 @@ impl Engine {
         let mut what = Import::Runes;
         self.change(|i| {
             let had = items(&i.view);
-            (i.view.page, i.view.style) = (page, None);
+            (i.view.page, i.view.style, i.view.mine, i.view.hand) = (page, None, false, None);
             // What you put in the place of an item belonged to the other build.
             if items(&i.view) != had { (i.view.swaps, what) = (vec![], Import::Style) }
         });
@@ -36,12 +36,23 @@ impl Engine {
     }
 
     /// Put the rune page back as it's shown, over what the player changed on it.
-    pub fn import_again(self: &Arc<Self>) { if self.lock().view.pick.locked { self.import_later(Import::Runes) } }
+    pub fn import_again(self: &Arc<Self>) {
+        self.change(|i| i.view.hand = None);
+        if self.lock().view.pick.locked { self.import_later(Import::Runes) }
+    }
+
+    /// Play the build you made for this champion and lane.
+    pub fn set_own(self: &Arc<Self>) {
+        self.choose(Some(Chosen::Yours));
+        self.change(|i| { let styles = i.view.advice.styles.clone(); i.view.take_own(&styles); (i.view.hand, i.view.swaps) = (None, vec![]) });
+        self.advise();
+        self.put(Import::Style);
+    }
 
     /// Play it this way, or with `None` the popular way, and import it if you're locked in.
     pub fn set_style(self: &Arc<Self>, style: Option<Style>) {
         self.choose(style.as_ref().map(|s| Chosen::Style(s.name.into())));
-        self.change(|i| (i.view.page, i.view.style, i.view.swaps) = (None, style, vec![]));
+        self.change(|i| (i.view.page, i.view.style, i.view.swaps, i.view.mine, i.view.hand) = (None, style, vec![], false, None));
         self.advise();
         self.put(Import::Style);
     }
@@ -63,7 +74,12 @@ impl Engine {
     pub(super) fn import_later(self: &Arc<Self>, what: Import) {
         let me = self.clone();
         std::thread::spawn(move || {
+            let known = |me: &Self| me.lock().view.advice.clone();
+            let before = known(&me);
             me.import(what);
+            // The enemy's items and pages came while that was going on.
+            let now = known(&me);
+            if what != Import::Items && (&before.good, &before.pages, &before.styles) != (&now.good, &now.pages, &now.styles) && { let i = me.lock(); i.view.phase == Phase::Select && i.view.pick.locked } { me.import(Import::Items) }
             let failed = |i: &Inner| i.view.phase == Phase::Select && i.view.pick.locked && i.view.build.is_some() && matches!(i.view.note, Some((false, _)));
             { let mut i = me.lock(); if i.retrying || !failed(&i) { return } i.retrying = true }
             loop {
@@ -77,22 +93,46 @@ impl Engine {
     pub(super) fn import(&self, what: Import) {
         let by_hand = matches!(what, Import::Runes | Import::Style);
         let _one = self.importing.lock().unwrap_or_else(|p| p.into_inner());
-        let (lcu, view, settings, map, spelled, asked, before) = { let i = self.lock(); (i.lcu.clone(), i.view.clone(), i.settings, i.map, i.spelled.clone(), i.asked, i.undone.clone()) };
+        let (lcu, mut view, settings, map, spelled, asked, before) = { let i = self.lock(); (i.lcu.clone(), i.view.clone(), i.settings, i.map, i.spelled.clone(), i.asked, i.undone.clone()) };
         let before = if before.asked == asked { before } else { Undone::default() };
         let force = by_hand || before.force;
         if self.lock().demo { return self.change(|i| i.view.note = Some((true, "Runes, items and spells imported".into()))) }
+        // A page of the player's own that they selected in League stays selected, beside the build it's played with.
+        let hand = view.hand.take().is_some();
         let slots = view.slots();
         let (Some(lcu), Some(b), Some(st)) = (lcu, view.shown(), view.statics.clone()) else { return };
-        let lane = if view.mode == "ranked" { view.position.as_str() } else { view.mode.as_str() };
+        let ranked = view.mode == "ranked";
+        let lane = if ranked { view.position.as_str() } else { view.mode.as_str() };
         let title = title(st.champion(view.pick.champion), lane);
+        let (key, at) = (view.key(), (view.pick.champion, view.position.clone()));
+        let there = {
+            let mut i = self.lock();
+            if i.league.at != at { i.league = sync::There { at: at.clone(), ..Default::default() } }
+            if by_hand { i.league.dropped.retain(|k| *k != key) }
+            i.league.clone()
+        };
+        // A build keeps the page it's on, also once another one was selected in League.
+        let named = |key: &str, usual: String| there.pages.iter().find(|p| !by_hand && p.key == key).map_or(usual, |p| p.name.clone());
+        let own = view.own.clone().filter(|_| ranked);
+        // Given a name without ours in League, it's the player's page: it's selected and never written.
+        let theirs = own.as_ref().filter(|_| settings.runes).and_then(|o| lcu.pages().ok()?.into_iter().find(|p| !p.ours && lcu::same(&p.perks, &styles::runes(&o.page))));
+        let own_name = |usual: String| match (&theirs, &own) { (Some(p), _) => p.name.clone(), (_, Some(o)) if !o.name.is_empty() => format!("{TAG}: {}", o.name), _ => named(YOURS, usual) };
+        let main = if view.mine { own_name(title.clone()) } else { named(&key, title.clone()) };
         let a = &view.advice;
         let extra: Vec<i64> = a.versus.as_ref().filter(|_| !a.good.is_empty()).map(|_| a.good.iter().map(|g| g.item).collect()).unwrap_or_default();
         let quest = view.quest();
         // Every build there is to choose from, so that League's own menus have them too.
-        let others: Vec<(String, View, Build)> = if view.mode == "ranked" { view.others().into_iter().filter_map(|(name, v)| { let b = v.shown()?; Some((format!("{TAG}: {} {name}", st.champion(view.pick.champion)), v, b)) }).collect() } else { vec![] };
-        let set = || with_others(item_set(&title, view.pick.champion, map, &b, &extra, &slots, &st, quest), others.iter().map(|(name, v, b)| {
+        let mut others: Vec<(String, View, Build)> = vec![];
+        for (name, v) in if ranked { view.others() } else { vec![] } {
+            let (Some(b), k) = (v.shown(), v.key()) else { continue };
+            let usual = format!("{TAG}: {} {name}", st.champion(view.pick.champion));
+            let name = if v.mine { own_name(usual) } else { named(&k, usual) };
+            if !there.dropped.contains(&k) && name != main && !others.iter().any(|o| o.0 == name) { others.push((name, v, b)) }
+        }
+        let shop = |name: &str| if name.starts_with(TAG) { name.to_string() } else { format!("{TAG}: {name}") };
+        let set = || with_others(item_set(&shop(&main), view.pick.champion, map, &b, &extra, &slots, &st, quest), others.iter().map(|(name, v, b)| {
             let extra: Vec<i64> = if v.style.is_some() || view.style.is_some() { vec![] } else { let times = v.times(v.chosen()); extra.iter().copied().filter(|i| times.allows(*i)).collect() };
-            item_set(name, view.pick.champion, map, b, &extra, &v.slots(), &st, quest)
+            item_set(&shop(name), view.pick.champion, map, b, &extra, &v.slots(), &st, quest)
         }));
         // What we last put on the pages, to see whether the player changed them.
         let file = self.home.join("page.json");
@@ -100,22 +140,27 @@ impl Engine {
         let names: Vec<String> = others.iter().map(|o| o.0.clone()).collect();
         // One that doesn't fit is no failure: the build you play is there.
         let spares = |note: &mut Value| {
-            let want: Vec<lcu::Spare> = others.iter().map(|(name, _, b)| lcu::Spare { name: name.clone(), primary: b.primary_style, sub: b.sub_style, perks: perks(b, &st), ours: last["spares"][name].as_array().map(|_| lcu::ids(&last["spares"][name])) }).filter(|s| s.perks.len() == 9).collect();
-            if let Ok(all) = lcu.set_spares(&title, &want) { note["spares"] = json!(all.into_iter().collect::<HashMap<_, _>>()); let _ = cache::write(&file, &note.to_string()); }
+            let want: Vec<lcu::Spare> = others.iter().filter(|o| !(o.1.mine && theirs.is_some())).map(|(name, _, b)| lcu::Spare { name: name.clone(), primary: b.primary_style, sub: b.sub_style, perks: perks(b, &st), ours: last["spares"][name].as_array().map(|_| lcu::ids(&last["spares"][name])) }).filter(|s| s.perks.len() == 9).collect();
+            if let Ok(all) = lcu.set_spares(&main, &want) { note["spares"] = json!(all.into_iter().collect::<HashMap<_, _>>()); let _ = cache::write(&file, &note.to_string()); }
         };
+        let look = || if ranked { self.note_pages(&lcu, at.clone(), &[(key.clone(), main.clone())].into_iter().chain(others.iter().map(|o| (o.1.key(), o.0.clone()))).collect::<Vec<_>>()) };
         // Only the block for this enemy or another build is new, so there is nothing to report.
         if what == Import::Items {
             if settings.items { let _ = put_items(&lcu, set()); }
-            if settings.runes && last["title"] == title.as_str() { spares(&mut last.clone()) }
+            if settings.runes && last["title"] == main.as_str() { spares(&mut last.clone()); look() }
             return
         }
         let (mut done, mut failed, mut kept) = (vec![], vec![], false);
         let mut tally = |what: &'static str, r: Result<(), String>| { let ok = r.is_ok(); match r { Ok(()) => done.push(what), Err(e) => failed.push((what, e)) } ok };
-        if settings.runes {
-            let ours: Option<Vec<i64>> = (!force && last["title"] == title.as_str()).then(|| last["perks"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect());
-            match lcu.set_runes(&title, b.primary_style, b.sub_style, &perks(&b, &st), ours.as_deref(), &names) {
+        if settings.runes && !hand {
+            let ours: Option<Vec<i64>> = (!force && last["title"] == main.as_str()).then(|| last["perks"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect());
+            let put = match &theirs {
+                Some(p) if view.mine => lcu.use_page(p.id).map(|_| Some(p.perks.clone())),
+                _ => lcu.set_runes(&main, b.primary_style, b.sub_style, &perks(&b, &st), ours.as_deref(), &names),
+            };
+            match put {
                 Ok(Some(perks)) => {
-                    let mut note = json!({"title": title, "perks": perks});
+                    let mut note = json!({"title": main, "perks": perks});
                     let _ = cache::write(&file, &note.to_string());
                     spares(&mut note);
                     tally("runes", Ok(()));
@@ -123,6 +168,7 @@ impl Engine {
                 Ok(None) => { spares(&mut last.clone()); kept = true }
                 Err(e) => { tally("runes", Err(e)); }
             }
+            look();
         }
         if settings.items && what != Import::Runes { tally("items", put_items(&lcu, set())); }
         if settings.spells && !by_hand && !b.spells.is_empty() && spelled != title && tally("spells", lcu.set_spells(&b.spells, view.pick.spells)) { self.lock().spelled = title }

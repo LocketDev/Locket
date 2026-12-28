@@ -277,13 +277,19 @@ impl Engine {
         a.bench = self.bench().into_iter().filter_map(|c| { let (games, won) = self.saved(c, "aram", "")?.build.overall?; Some((c, games, won)) }).collect();
         a.bench.sort_by(|a, b| b.2.total_cmp(&a.2));
         let again = styles::chosen(&self.home, me, &view.position).filter(|_| view.mode == "ranked");
+        let own = if view.mode == "ranked" && me > 0 { styles::own(&self.home, me, &view.position) } else { None };
         let (told, items, recalled) = {
             let mut i = self.lock();
             if i.view.pick.champion != me || i.view.position != view.position { return } // Their own call has the answer.
             // Start with what you chose last time, unless something is in League already.
             let mut recalled = false;
+            let made = i.view.own != own;
+            i.view.own = own;
+            // The items it belongs to may only be known now.
+            if i.view.mine && i.view.style.is_none() { i.view.take_own(&a.styles) }
             if i.view.style.is_none() && i.view.page.is_none() && !(i.view.pick.locked && i.view.note.is_some()) {
                 match &again {
+                    Some(Chosen::Yours) => i.view.take_own(&a.styles),
                     Some(Chosen::Style(name)) => i.view.style = a.styles.iter().find(|s| s.name == name).cloned(),
                     // Chosen before its builds had names.
                     Some(Chosen::Page(key, sub)) if !a.styles.is_empty() => i.view.style = styles::with(&a.styles, *key, *sub),
@@ -294,7 +300,7 @@ impl Engine {
             }
             // Items for this enemy, or other builds, came after the import: add them. The runes you have on never change by themselves.
             let items = (i.view.advice.good != a.good || i.view.advice.pages != a.pages || i.view.advice.styles != a.styles) &&i.view.pick.locked && i.view.note.is_some() && i.view.phase == Phase::Select;
-            if *i.view.advice == a { (recalled, false, recalled) } else { i.view.advice = Arc::new(a); (true, items, recalled) }
+            if *i.view.advice == a { (recalled || made, false, recalled) } else { i.view.advice = Arc::new(a); (true, items, recalled) }
         };
         // Items for this enemy are worked out beside the build that is there now.
         if recalled { self.advise() }

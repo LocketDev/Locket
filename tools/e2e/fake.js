@@ -17,6 +17,8 @@ const session=()=>({localPlayerCellId:1,timer:{phase:turn=='declare'?'PLANNING':
   actions:mode=='ARAM'?[]:[[{id:1,actorCellId:1,type:'ban',completed:!banning,isInProgress:turn=='ban',championId:0}],[{id:2,actorCellId:1,type:'pick',completed:done,isInProgress:turn=='lock',championId:champ},...mates.map((c,i)=>({actorCellId:2+i,type:'pick',completed:true,championId:c}))]]});
 function frame(s){const b=Buffer.from(s);let h;if(b.length<126)h=Buffer.from([0x81,b.length]);else{h=Buffer.alloc(4);h[0]=0x81;h[1]=126;h.writeUInt16BE(b.length,2)}return Buffer.concat([h,b])}
 const emit=(uri,data)=>socks.forEach(s=>s.write(frame(JSON.stringify([8,'x',{uri,eventType:'Update',data}]))));
+// The client tells of every change to rune pages, whoever made it.
+const told=()=>emit('/lol-perks/v1/pages',pages);
 const steps={
   ten(){ten=true;began=0}, /* you and your jungler can have swapped */ start(q){jungle=q.get('lane')=='jungle';began=Date.now()},
   select(q){mode=q.get('mode')||'CLASSIC';pos=q.has('pos')?q.get('pos'):'top';champ=0;foes=[];mates=[];banning=q.has('ban');done=false;turn='';wanted=0;banned=[];phase='ChampSelect';emit('/lol-gameflow/v1/gameflow-phase',phase);emit('/lol-champ-select/v1/session',session())},
@@ -37,7 +39,11 @@ const steps={
   swift(){mode='SWIFTPLAY';two=[slot(266,'TOP'),slot(145,'BOTTOM')];phase='Lobby';emit('/lol-gameflow/v1/gameflow-phase',phase);emit('/lol-lobby/v2/lobby',lobby())},
   // The queue is over: the second champion it is, and champ select lasts a moment.
   deal(q){champ=two[1].championId;foes=q.get('c').split(',').map(Number);phase='ChampSelect';emit('/lol-gameflow/v1/gameflow-phase',phase);emit('/lol-champ-select/v1/session',session());emit('/lol-lobby/v2/lobby',null)},
-  drop(q){pages=pages.filter(p=>p.id!=q.get('id'))},
+  drop(q){pages=pages.filter(p=>p.id!=q.get('id'));told()},
+  // What a player does in League's rune menu: select a page, change a rune on it, name it.
+  use(q){pages.forEach(p=>p.current=p.id==q.get('id'));told()},
+  tune(q){pages.find(p=>p.id==q.get('id')).selectedPerkIds[+q.get('at')]=+q.get('to');told()},
+  name(q){pages.find(p=>p.id==q.get('id')).name=q.get('to');told()},
   room(){owned=3}, full(){owned=1;pages=pages.filter(p=>p.id==1)}, pack(){owned=pages.length},
   edit(){const p=pages.find(x=>x.name.startsWith('Hexlite'));if(p)p.selectedPerkIds[1]=9999},
   norunes(){norunes=true}, runes(){norunes=false}, clear(){log=[]}, state(){},
@@ -85,7 +91,7 @@ const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSyn
       if(norunes)return J({message:'Perks service down'},500);
       if(pages.length>=owned)return J({message:'Max pages reached'},400);
       body.id=nextId++;body.isDeletable=true;body.isValid=true;if(body.current)pages.forEach(x=>x.current=false);
-      pages.push(body);return J(body);
+      pages.push(body);told();return J(body);
     }
     if(p.startsWith('/lol-perks/v1/pages/')&&q.method=='PUT'){
       if(norunes)return J({message:'Perks service down'},500);
@@ -93,15 +99,15 @@ const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSyn
       if(!pg)return J({message:'No such page'},404);
       Object.assign(pg,body,{id:pg.id,isDeletable:pg.isDeletable,isValid:true});
       if(body.current)pages.forEach(x=>{if(x!==pg)x.current=false});
-      return J(pg);
+      told();return J(pg);
     }
     if(p=='/lol-perks/v1/currentpage'&&q.method=='PUT'){
       const pg=pages.find(x=>x.id===body);
       if(!pg)return J({message:'No such page'},404);
-      pages.forEach(x=>x.current=x===pg);
+      pages.forEach(x=>x.current=x===pg);told();
       return J(undefined,201);
     }
-    if(q.method=='DELETE'){pages=pages.filter(x=>x.id!=+p.split('/').pop());return J(undefined,204)}
+    if(q.method=='DELETE'){pages=pages.filter(x=>x.id!=+p.split('/').pop());told();return J(undefined,204)}
     if(p=='/lol-item-sets/v1/item-sets/42/sets'){if(q.method=='PUT'){sets=body;return J(undefined,201)}return J(sets)}
     if(p.endsWith('/my-selection')){spells=[body.spell1Id,body.spell2Id];emit('/lol-champ-select/v1/session',session());return J(undefined,204)}
     J({message:'not found'},404)})});

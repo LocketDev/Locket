@@ -263,7 +263,7 @@ pub fn meaning(all: &[(i64, i64)], n: usize) -> &'static str {
 
 /// What the player last chose for a champion and lane, so the next game starts with it.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Chosen { Style(String), /** Keystone and second tree. */ Page(i64, i64) }
+pub enum Chosen { Style(String), /** Keystone and second tree. */ Page(i64, i64), /** The build they made themselves. */ Yours }
 
 pub const FILE: &str = "chosen.json";
 
@@ -274,6 +274,7 @@ fn all_chosen(home: &Path) -> Map<String, Value> {
 pub fn chosen(home: &Path, champion: i64, lane: &str) -> Option<Chosen> {
     match all_chosen(home).get(&format!("{champion}-{lane}"))? {
         Value::String(s) => Some(Chosen::Style(s.clone())),
+        Value::Bool(_) => Some(Chosen::Yours),
         v => Some(Chosen::Page(v[0].as_i64()?, v[1].as_i64()?)),
     }
 }
@@ -285,9 +286,42 @@ pub fn choose(home: &Path, champion: i64, lane: &str, what: Option<Chosen>) {
     match what {
         Some(Chosen::Style(s)) => { all.insert(key, json!(s)); }
         Some(Chosen::Page(a, b)) => { all.insert(key, json!([a, b])); }
+        Some(Chosen::Yours) => { all.insert(key, json!(true)); }
         None => if all.remove(&key).is_none() { return },
     }
     let _ = crate::cache::write(&home.join(FILE), &Value::Object(all).to_string());
+}
+
+/// A build the player made: their runes, and the items of the way to play it came from. One for each champion and lane.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Own { /** Empty until they give it one. */ pub name: String, pub page: Page, pub style: Option<String> }
+
+const OWN: &str = "yours.json";
+
+fn all_own(home: &Path) -> Map<String, Value> { std::fs::read_to_string(home.join(OWN)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
+
+pub fn own(home: &Path, champion: i64, lane: &str) -> Option<Own> {
+    let v = all_own(home).remove(&format!("{champion}-{lane}"))?;
+    let page = own_page(v["trees"][0].as_i64()?, v["trees"][1].as_i64()?, &crate::lcu::ids(&v["runes"]))?;
+    Some(Own { name: v["name"].as_str().unwrap_or("").into(), page, style: v["style"].as_str().map(Into::into) })
+}
+
+/// `None` deletes it.
+pub fn keep(home: &Path, champion: i64, lane: &str, own: Option<&Own>) {
+    let (mut all, key) = (all_own(home), format!("{champion}-{lane}"));
+    match own {
+        Some(o) => { all.insert(key, json!({"name": o.name, "trees": [o.page.primary_style, o.page.sub_style], "runes": runes(&o.page), "style": o.style})); }
+        None => if all.remove(&key).is_none() { return },
+    }
+    let _ = crate::cache::write(&home.join(OWN), &Value::Object(all).to_string());
+}
+
+/// The nine as League lists them: four, two and the shards.
+pub fn runes(p: &Page) -> Vec<i64> { [&p.primary[..], &p.secondary, &p.shards].concat() }
+
+/// Only a whole page is one.
+pub fn own_page(tree: i64, second: i64, runes: &[i64]) -> Option<Page> {
+    (runes.len() == 9 && !runes.contains(&0)).then(|| Page { primary_style: tree, sub_style: second, primary: runes[..4].into(), secondary: runes[4..6].into(), shards: runes[6..].into(), games: 0, wins: 0 })
 }
 
 /// Real numbers for Kayn into Lee Sin (OP.GG, patch 16.24), cut to what matters.
@@ -410,6 +444,13 @@ mod tests {
         assert_eq!((chosen(&d, 103, "mid"), chosen(&d, 103, "top")), (Some(Chosen::Page(8112, 8200)), None));
         choose(&d, 141, "jungle", None);
         assert_eq!(chosen(&d, 141, "jungle"), None);
+        let mine = Own { name: "Zed killer".into(), page: own_page(8100, 8200, &[8112, 8126, 8140, 8106, 8226, 8237, 5008, 5008, 5001]).unwrap(), style: None };
+        choose(&d, 103, "mid", Some(Chosen::Yours));
+        keep(&d, 103, "mid", Some(&mine));
+        assert_eq!((chosen(&d, 103, "mid"), own(&d, 103, "mid"), own(&d, 103, "top")), (Some(Chosen::Yours), Some(mine), None));
+        keep(&d, 103, "mid", None);
+        assert_eq!(own(&d, 103, "mid"), None);
+        assert_eq!(own_page(8100, 8200, &[8112, 8126, 0, 8106, 8226, 8237, 5008, 5008, 5001]), None, "a rune still to be filled in");
         let _ = std::fs::remove_dir_all(&d);
     }
 }
