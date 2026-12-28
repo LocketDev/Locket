@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 /// What the marks over the game go by.
-pub fn over(s: &Settings) -> crate::overlay::Want { crate::overlay::Want { size: s.hud, marks: s.marks, light: 0xFF00_0000 | THEMES[s.theme.min(THEMES.len() - 1)].1[4] } }
+pub fn over(s: &Settings) -> crate::overlay::Want { crate::overlay::Want { size: s.hud, marks: s.marks } }
 
 const RETRY_SECS: [f64; 3] = [5.0, 15.0, 60.0];
 const RETRY_WAKE: WakeKey = WakeKey::new(1);
@@ -376,7 +376,10 @@ impl State {
         let moved = locked || v.pick.champion != old.champion;
         if moved { self.ask_lane = false }
         if locked { self.drawer = None }
-        if v.phase != phase { (self.covered, self.uncovered) = (self.is_covered(), None) }
+        let quiet = |p: Phase| matches!(p, Phase::NoClient | Phase::Idle);
+        // That it was switched stays to be read when League's client opens.
+        if v.phase != phase { (self.covered, self.uncovered) = (self.is_covered(), self.uncovered.filter(|ok| *ok && quiet(phase) && quiet(v.phase))) }
+        if quiet(v.phase) && self.settings.show && !rune::is_headless() && self.demo.is_none() && crate::overlay::uncover_once() { (self.covered, self.uncovered) = (self.is_covered(), Some(true)) }
         // A draft begins, or you hover another champion in League, lock in or are dealt one: that's what you want to see now.
         if moved && (phase == Phase::Select || matches!(v.phase, Phase::Select | Phase::Game)) { self.close() }
         if v.phase == Phase::Select && phase != Phase::Select { self.settings_open = false }

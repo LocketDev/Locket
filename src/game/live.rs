@@ -88,10 +88,6 @@ impl Plan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Beast { Dragon, Elder, Grubs, Herald, Baron }
 
-impl Beast {
-    pub fn name(self) -> &'static str { match self { Beast::Dragon => "Dragon", Beast::Elder => "Elder", Beast::Grubs => "Grubs", Beast::Herald => "Herald", Beast::Baron => "Baron" } }
-}
-
 /// When a camp holds its monster, in seconds from the start of the game: `first` is its first one, `again` the next
 /// one after a kill, and `gone` the moment the camp is empty for the rest of the game.
 struct Times { first: f64, again: Option<f64>, gone: Option<f64> }

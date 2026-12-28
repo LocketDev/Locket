@@ -4,16 +4,16 @@
 
 use crate::draft::Lanes;
 use crate::history;
-use crate::hud::{self, Piece};
+use crate::hud::{self, Hud, Piece, Places};
 use crate::lcu::{Lcu, install_dir};
 use crate::live::{self, Client, Lane, Now, Pace, Plan};
-use crate::panel::{self, Painter, Panel, Pic};
+use crate::panel::{self, Fonts, Painter, Panel, Pic};
 use crate::players::{self, Teams};
 use crate::riot;
 use crate::statics::{self, Statics};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::sleep;
@@ -22,10 +22,10 @@ use std::time::{Duration, Instant, SystemTime};
 static PLAYING: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// The size set by hand, or 0 to go by League's own settings, which marks show, and the theme's light colour. All can change during a game.
+/// The size set by hand, or 0 to go by League's own settings, and which marks show. Both can change during a game.
 #[derive(Clone, Copy)]
-pub struct Want { pub size: f32, pub marks: [bool; 6], pub light: u32 }
-static WANT: Mutex<Want> = Mutex::new(Want { size: 0.0, marks: [true; 6], light: 0xFFDFE2E5 });
+pub struct Want { pub size: f32, pub marks: [bool; 6] }
+static WANT: Mutex<Want> = Mutex::new(Want { size: 0.0, marks: [true; 6] });
 pub fn tune(want: Want) { *lock(&WANT) = want }
 /// Whether this mark shows: the loading screen's ten have the first switch, the others one each.
 fn on(key: u8, marks: &[bool; 6]) -> bool { marks[(key as usize).saturating_sub(19).min(5)] }
@@ -37,6 +37,10 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|p| p.in
 /// Call this with everything the engine says; the marks come and go by themselves.
 pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, want: Want) {
     tune(want);
+    // League's fonts, the first time: long before a game, so that its loading screen has them.
+    static EARLY: std::sync::Once = std::sync::Once::new();
+    if !playing && statics.is_some() && fonts().iter().any(Option::is_none) { EARLY.call_once(|| { std::thread::spawn(|| { let web = statics::web(); for f in statics::FONTS { statics::font(&web, f); } }); }) }
+    if !playing && let Some(st) = statics && !crate::win::test() { measure(&st.version) }
     PLAYING.store(playing, SeqCst);
     let Some(st) = statics.filter(|s| playing && s.items.get().is_some()).cloned() else { return };
     if RUNNING.swap(true, SeqCst) { return }
@@ -47,6 +51,27 @@ pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, want: Want) {
         RUNNING.store(false, SeqCst);
     });
 }
+
+/// Where League has its own things in this patch, ahead of a game: after a patch the marks move along by themselves. While
+/// that isn't out yet or the line is down, it's tried again after an hour, and the last ones count.
+fn measure(version: &str) {
+    static TRIED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+    let patch = version.split('.').take(2).collect::<Vec<_>>().join(".");
+    let mut tried = lock(&TRIED);
+    if tried.as_ref().is_some_and(|t| t.0 == patch && t.1.elapsed() < Duration::from_secs(3600)) { return }
+    *tried = Some((patch.clone(), Instant::now()));
+    let (file, mark) = (places_file(), places_file().with_extension("txt"));
+    if std::fs::read_to_string(&mark).is_ok_and(|t| t == patch) { return }
+    std::thread::spawn(move || {
+        let web = statics::web();
+        let mut all = [const { Value::Null }; 4];
+        for (v, name) in all.iter_mut().zip(Places::FILES) { let Some(new) = statics::layout(&web, &patch, name) else { return }; *v = new }
+        // One we can't make sense of is no better in an hour.
+        if Places::read(&all).is_none_or(|p| crate::cache::write(&file, &p.pack()).is_ok()) { let _ = crate::cache::write(&mark, &patch); }
+    });
+}
+
+fn places_file() -> PathBuf { statics::dir().join("hud/places.json") }
 
 /// What the other threads found out.
 #[derive(Default)]
@@ -121,10 +146,12 @@ fn usual(games: &[history::Game], champion: i64, lane: &str) -> Option<f64> {
     of(true).or_else(|| of(false))
 }
 
+fn fonts() -> Fonts { statics::FONTS.map(statics::saved_font) }
+
 fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &Found) {
-    let Some(mut brush) = Painter::new() else { return };
+    let Some(mut brush) = Painter::new(fonts()) else { return };
     let mut coming = fetch(&plan, st);
-    let bytes = |p: Pic| match p { Pic::Ability(c, key) => statics::saved_icon(&st.ability(c, key)?), Pic::Item(id) => statics::saved_icon(&st.item_icon(id)), Pic::Crest(rank) => riot::icon(rank).map(<[u8]>::to_vec) };
+    let bytes = |p: Pic| match p { Pic::Ability(c, key) => statics::saved_icon(&st.ability(c, key)?), Pic::Item(id) => statics::saved_icon(&st.item_icon(id)), Pic::Own(name) => riot::icon(name).map(<[u8]>::to_vec) };
     let mut windows: HashMap<u8, (Panel, Option<(Piece, (i32, i32))>)> = HashMap::new();
     let (mut lane, mut pace, mut ahead, mut at) = (Lane::of(&plan), Pace::default(), None, 0.0);
     let home = statics::dir();
@@ -132,6 +159,7 @@ fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &F
     let mut graph_pos: Option<(f32, f32)> = std::fs::read_to_string(&pos_file).ok().and_then(|t| serde_json::from_str(&t).ok());
     // Without any saved the ones counted beforehand have to do.
     let lanes = crate::cache::load(&home, "lanes").and_then(|s| Lanes::load(&s.text)).unwrap_or_default();
+    let places = std::fs::read_to_string(places_file()).ok().and_then(|t| Places::unpack(&t)).unwrap_or_default();
     let mut looked = Instant::now();
     while PLAYING.load(SeqCst) {
         // The size of the HUD can be changed during a game too.
@@ -152,18 +180,19 @@ fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &F
         }
         if coming.as_ref().is_some_and(|c| c.is_finished()) {
             coming = None;
+            if let Some(b) = Painter::new(fonts()) { brush = b }
             for w in windows.values_mut() { w.1 = None }
         }
         // Only over League itself: never over a browser or a chat the player went to.
-        let game = panel::game().filter(|_| now.as_ref().map_or(fresh, |n| n.champion == plan.champion));
-        let tab = game.is_some() && now.is_some() && panel::tab();
-        let Want { size: by_hand, marks, light } = *lock(&WANT);
+        let game = panel::game().filter(|_| screen.shows && now.as_ref().map_or(fresh, |n| n.champion == plan.champion));
+        let tab = game.is_some() && now.is_some() && panel::held(&screen.board);
+        let Want { size: by_hand, marks } = *lock(&WANT);
         let (mut pieces, from) = game.map_or_else(Default::default, |(left, top, right, bottom)| {
             let size = ((right - left) as f32, (bottom - top) as f32);
-            (match &now {
-                Some(n) => hud::playing(size, if by_hand > 0.0 { by_hand.clamp(0.5, 1.5) } else { screen.hud }, &live::look(&plan, &lane, n, tab, ahead, st), light),
-                None => hud::loading(size, &lock(&found.teams), &plan, &lane, light),
-            }, (left, top))
+            (hud::stretched(size, screen.picture, |size| match &now {
+                Some(n) => hud::playing(size, Hud { size: if by_hand > 0.0 { by_hand.clamp(0.5, 1.5) } else { screen.hud }, at: places, mirrored: screen.mirrored }, &live::look(&plan, &lane, n, tab, ahead, st)),
+                None => hud::loading(size, &lock(&found.teams), &plan, &lane),
+            }), (left, top))
         });
         pieces.retain(|p| on(p.key, &marks));
         if let Some(w) = windows.get_mut(&20) {
@@ -209,7 +238,8 @@ fn fetch(plan: &Plan, st: &Statics) -> Option<std::thread::JoinHandle<()>> {
     let abilities = tips.flat_map(|(e, a)| a.yours.iter().map(|t| (plan.champion, t.key)).chain([(e, a.theirs.key)]).collect::<Vec<_>>()).filter_map(|(c, key)| st.ability(c, key));
     let items = plan.items.iter().flat_map(|i| std::iter::once(i).chain(st.parts(*i))).map(|&i| st.item_icon(i));
     let icons: Vec<String> = abilities.chain(items).filter(|p| statics::saved_icon(p).is_none()).collect();
-    (!icons.is_empty()).then(|| std::thread::spawn(move || { let web = statics::web(); for p in icons { if statics::icon(&web, &p).is_none() { break } } }))
+    let letters = fonts().iter().any(Option::is_none);
+    (letters || !icons.is_empty()).then(|| std::thread::spawn(move || { let web = statics::web(); if letters { for f in statics::FONTS { statics::font(&web, f); } } for p in icons { if statics::icon(&web, &p).is_none() { break } } }))
 }
 
 /// Leave the early deaths and the first big item where the result will find them.
@@ -227,8 +257,20 @@ fn remember(home: &Path, now: &Now, first: Option<(i64, i64)>) -> bool {
 /// monitor then, and drawing from inside League is what cheats do.
 pub fn covered() -> bool { !Screen::now().shows }
 
-/// Set League to Borderless, which fills the screen too. Only when the player asks, and not during a game:
-/// League writes this file itself when one ends.
+/// The first time hexlite opens beside an installed League it sees to that by itself, and never again: full screen after that is
+/// what the player chose, and then there's a button. Says whether it switched.
+pub fn uncover_once() -> bool {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.load(SeqCst) || panel::running() || !install_dir().join("Config/game.cfg").is_file() { return false }
+    DONE.store(true, SeqCst);
+    // Noted before it's done: rather not at all than at every start.
+    first(&statics::dir().join("borderless.txt")) && uncover()
+}
+
+/// Whether this is the first time, which it isn't from then on.
+fn first(mark: &Path) -> bool { !mark.exists() && crate::cache::write(mark, "1").is_ok() }
+
+/// Set League to Borderless, which fills the screen too. Not during a game: League writes this file itself when one ends.
 pub fn uncover() -> bool {
     let file = install_dir().join("Config/game.cfg");
     std::fs::read_to_string(&file).ok().and_then(|t| borderless(&t)).is_some_and(|t| crate::cache::write(&file, &t).is_ok()) && !covered()
@@ -241,15 +283,56 @@ fn borderless(cfg: &str) -> Option<String> {
     found.then_some(all)
 }
 
-/// How League shows its game, from its own settings file.
+/// How League shows its game, from its own settings files.
 #[derive(Debug, PartialEq)]
-struct Screen { /** See `hud::size`. */ hud: f32, /** Nothing can be shown over a game in full screen. */ shows: bool }
+struct Screen {
+    /// See `hud::size`.
+    hud: f32,
+    /// Nothing can be shown over a game in full screen.
+    shows: bool,
+    /// What League draws at when it's borderless, which can have another shape than the screen it then fills.
+    picture: Option<(f32, f32)>,
+    /// The blue side of the scoreboard is the other way round.
+    mirrored: bool,
+    /// What holds the scoreboard open: any of these, each with all its keys.
+    board: Vec<Vec<i32>>,
+}
+
+/// What League's files say for this setting: `Name=value`, or `"name": "Name"` with its `"value"` after it.
+fn setting<'a>(file: &'a str, name: &str) -> Option<&'a str> {
+    if let Some(v) = file.lines().find_map(|l| l.trim().strip_prefix(name)?.strip_prefix('=')) { return Some(v.trim()) }
+    let rest = &file[file.find(&format!("\"{name}\""))? + name.len() + 2..];
+    let rest = rest[..rest.find('}').unwrap_or(rest.len())].split_once("\"value\"")?.1.split_once('"')?.1;
+    Some(rest.split_once('"')?.0)
+}
+
+/// The keys in `[Tab]` or `[Shift][x],[F1]`, as Windows numbers them. A way with one we don't know is left out.
+fn keys(bound: &str) -> Vec<Vec<i32>> {
+    let key = |k: &str| Some(match k.to_ascii_lowercase().as_str() {
+        "tab" => 0x09, "shift" => 0x10, "ctrl" => 0x11, "alt" => 0x12, "space" | " " => 0x20, "`" => 0xC0,
+        k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.as_bytes()[0].to_ascii_uppercase() as i32,
+        k => 0x6F + k.strip_prefix('f')?.parse::<i32>().ok().filter(|n| (1..=12).contains(n))?,
+    });
+    bound.split("],[").filter_map(|way| way.trim_matches(['[', ']']).split("][").map(key).collect()).collect()
+}
 
 impl Screen {
-    fn now() -> Screen { Screen::read(&std::fs::read_to_string(install_dir().join("Config/game.cfg")).unwrap_or_default()) }
-    fn read(cfg: &str) -> Screen {
-        let get = |k: &str| cfg.lines().find_map(|l| l.trim().strip_prefix(k)?.strip_prefix('=')?.trim().parse::<f32>().ok());
-        Screen { hud: hud::size(get("GlobalScale").unwrap_or(1.0)), shows: get("WindowMode") != Some(0.0) }
+    fn now() -> Screen {
+        let dir = install_dir().join("Config");
+        let [cfg, input, saved] = ["game.cfg", "input.ini", "PersistedSettings.json"].map(|f| { let f = dir.join(f); (std::fs::read_to_string(&f).unwrap_or_default(), std::fs::metadata(&f).and_then(|m| m.modified()).ok()) });
+        Screen::read(&cfg.0, &input.0, &saved.0, [saved.1 > cfg.1, saved.1 > input.1])
+    }
+    /// The account's settings are in `saved` too. `newer` says whether that's from after `cfg`, and after `input`. Which window it is
+    /// belongs to this PC, and is in `cfg` alone. What's in neither is as League comes: the smallest HUD, and Tab.
+    fn read(cfg: &str, input: &str, saved: &str, newer: [bool; 2]) -> Screen {
+        let either = |own: &str, newer: bool, k: &str| { let all = if newer { [saved, own] } else { [own, saved] }; all.into_iter().find_map(|f| setting(f, k)).map(str::to_string) };
+        let number = |k: &str| either(cfg, newer[0], k).and_then(|v| v.parse::<f32>().ok()).filter(|n| n.is_finite());
+        let side = |k: &str| setting(cfg, k).and_then(|v| v.parse::<f32>().ok()).filter(|n| (200.0..20000.0).contains(n));
+        Screen {
+            picture: side("Width").zip(side("Height")).filter(|_| setting(cfg, "WindowMode") == Some("2")),
+            hud: hud::size(number("GlobalScale").unwrap_or(0.0)), shows: setting(cfg, "WindowMode") != Some("0"), mirrored: number("MirroredScoreboard") == Some(1.0),
+            board: either(input, newer[1], "evtHoldShowScoreBoard").map_or_else(|| vec![vec![0x09]], |b| keys(&b)),
+        }
     }
 }
 
@@ -259,11 +342,32 @@ mod tests {
 
     #[test]
     fn the_size_of_the_hud_comes_from_leagues_own_settings() {
-        let s = Screen::read("[General]\nWindowMode=1\n[HUD]\nGlobalScale=1.0000\n");
-        assert!((s.hud - 1.0).abs() < 1e-3 && s.shows);
-        assert_eq!(Screen::read("GlobalScale=0.0000\r\nMinimapScale=1.2").hud, 0.66, "the smallest it goes");
-        assert_eq!(Screen::read("").hud, 1.0);
-        assert!(!Screen::read("WindowMode=0\r\n").shows);
+        let read = |cfg: &str| Screen::read(cfg, "", "", [false; 2]);
+        let s = read("[General]\nWindowMode=1\n[HUD]\nGlobalScale=1.0000\n");
+        assert!((s.hud - 1.0).abs() < 1e-3 && s.shows && !s.mirrored);
+        assert_eq!(read("GlobalScale=0.0000\r\nMinimapScale=1.2").hud, 0.66, "the smallest it goes");
+        assert_eq!(read(""), Screen { hud: 0.66, shows: true, picture: None, mirrored: false, board: vec![vec![9]] }, "as League comes");
+        assert!(!read("WindowMode=0\r\n").shows);
+        assert_eq!(["2", "1"].map(|m| read(&format!("Height=1080\r\nWidth=1920\r\nWindowMode={m}")).picture), [Some((1920.0, 1080.0)), None], "a window is as large as its picture");
+        // The account's own copy counts when it's newer, or when the other doesn't say.
+        let saved = r#"{"files": [{"sections": [{"settings": [{"name": "GlobalScale", "value": "1.0000"}, {"name": "MirroredScoreboard", "value": "1"}, {"name": "evtHoldShowScoreBoard", "value": "[Shift][x],[F1]"}]}]}]}"#;
+        let both = |newer| Screen::read("GlobalScale=0.0000", "evtHoldShowScoreBoard=[z]", saved, [newer; 2]);
+        assert_eq!((both(true).hud, both(true).board), (1.0, vec![vec![0x10, 0x58], vec![0x70]]));
+        assert_eq!((both(false).hud, both(false).board, both(false).mirrored), (0.66, vec![vec![0x5A]], true));
+    }
+
+    #[test]
+    fn the_scoreboard_can_be_on_any_key() {
+        assert_eq!([keys("[Tab]"), keys("[`],[Space]"), keys("[f12]")], [vec![vec![9]], vec![vec![0xC0], vec![0x20]], vec![vec![0x7B]]]);
+        assert_eq!([keys("[<Unbound>]"), keys("[Shift][Odd]"), keys("")], [const { Vec::<Vec<i32>>::new() }; 3], "none we know, so no marks without a scoreboard");
+    }
+
+    #[test]
+    fn league_is_switched_by_itself_only_once() {
+        let d = crate::cache::tests::home("borderless");
+        let mark = d.join("borderless.txt");
+        assert_eq!([first(&mark), first(&mark)], [true, false]);
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
@@ -271,7 +375,7 @@ mod tests {
         let cfg = "[General]\r\nWidth=1920\r\nWindowMode=0\r\n[HUD]\nGlobalScale=0.0000";
         let new = borderless(cfg).unwrap();
         assert_eq!(new, "[General]\r\nWidth=1920\r\nWindowMode=2\r\n[HUD]\nGlobalScale=0.0000");
-        assert!(Screen::read(&new).shows);
+        assert!(Screen::read(&new, "", "", [false; 2]).shows);
         assert_eq!([borderless(&new), borderless("")], [None, None], "nothing to change");
     }
 

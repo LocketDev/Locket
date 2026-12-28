@@ -56,7 +56,7 @@ Each agent works in a git worktree of its own, not the shared checkout. Changes 
 |---|---|
 | The design page's in-game screen only follows a mid player and a jungler | `design/ui.js` |
 | A maximised window (1920x1040) with its icons saved took 82 MB instead of 72 in 2 of 7 runs, over the 80 MB limit. Why isn't known | `src/ui/` |
-| Icons on disk are never deleted (spec section 6), nor is `hud/` with League's fonts (0.5 MB), which nothing uses since the marks have their own look | `src/league/statics.rs` |
+| Icons on disk are never deleted (spec section 6), nor is `hud/` with League's fonts (0.3 MB) | `src/league/statics.rs` |
 | `drift.js` has only run against stand-ins. The next time the League client is open, run it with `watch` and correct `fake.js` where the real one differs | `tools/e2e/fake.js` |
 | Every test run leaves about 30 small folders (`hexlite-test-…`) in Windows' Temp; 9,577 had piled up. The tests should delete their own | `src/league/cache.rs` |
 | With hexlite closed, measure `./x.cmd release` and lower its limit if it uses less than 1.8 GB. Its linker is still Microsoft's | `tools/x.ps1` |
@@ -67,7 +67,7 @@ Never ask the user to play for these. When they send a picture or say how a game
 
 - **Accept matches for me (F11):** that the real client takes it, in a normal queue and Swiftplay.
 - **The objective timers (F16):** whether anything of League's sits under the kills and score at the top right, that Swiftplay calls itself something other than `CLASSIC`, and that each Voidgrub comes as its own `HordeKill`.
-- **The marks (F16):** size and place now that `GlobalScale=0.0000` draws at 66% (measured on the ability bar only), and with the slider anywhere else; the loading screen's lower row, the scoreboard while Tab is held (its rows, and the blue side on the left also for a player on the red side), where the next item sits above the inventory, dragging the curve with Tab, frame rate, Vanguard, focus.
+- **The marks (F16):** size and place now that `GlobalScale=0.0000` draws at 66% (measured on the ability bar only), and with the slider anywhere else; the loading screen's lower row, the scoreboard while Tab is held (its rows, a mirrored one, another key for it, Borderless at 1920x1080 on a 1920x1200 screen, and the blue side on the left also for a player on the red side), where the next item sits on the inventory's edge, that the curve at the top left clears the unit you clicked and its buffs, dragging it with Tab, frame rate, Vanguard, focus.
 - **The window during a game:** its memory and CPU on their PC, that it stays behind League, and that it still has the game after the client or hexlite restarts.
 - **Skins:** that the first screen shows ones they own, without a game played since.
 - **Import:** that every build of the champion shows in the rune menu and the shop with the chosen one selected, every rune slot full, a page they edited, "Import again", and whether League keeps Borderless. That League lists our page as selected and valid, so "imported" shows, and whether the log ever says "League hung up, and is back".

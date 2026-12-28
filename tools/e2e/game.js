@@ -5,11 +5,14 @@ const fs=require('fs'),path=require('path'),t=require('./kit.js')('data-game',tr
 const cfg=mode=>fs.writeFileSync('League/Config/game.cfg',`[General]\nWindowMode=${mode}\n[HUD]\nGlobalScale=0.6732\n`);
 const out=path.resolve('../../target/x'),back=n=>fs.existsSync(`${t.seed}/${n}.png`)?path.resolve(`${t.seed}/${n}.png`):null;
 t.run(async()=>{
-  for(const f of ['plan.json','playing.json','history.json','picks.json'])fs.rmSync(t.home+'/'+f,{force:true});
+  for(const f of ['plan.json','playing.json','history.json','picks.json','borderless.txt'])fs.rmSync(t.home+'/'+f,{force:true});
   fs.writeFileSync(t.home+'/settings.json','{"show":true,"popup":true}');cfg(0);
   const mode=()=>fs.readFileSync('League/Config/game.cfg','utf8').match(/WindowMode=(\d)/)[1];
   const stage=await t.stage(),marks=l=>l.filter(w=>w.what=='hexlite-panel'&&w.lit>20);
   const see=async(name,bg,f,ms=8000)=>{const file=path.join(out,`game-${name}.png`),from=Date.now();let l;do{await sleep(300);l=marks(await stage('shot',file,...(bg?[bg]:[])))}while(!f(l)&&Date.now()-from<ms);console.log('picture:',file,l.length,'marks');return l};
+  // Before any game: the first start takes League out of full screen by itself, and the second leaves what the player chose.
+  start([]);await until(s=>s.clients==1);for(let i=0;i<60&&mode()!='2';i++)await sleep(50);check('the first start sets League to Borderless',mode()=='2',mode());
+  await t.stop();await until(s=>!s.clients);cfg(0);start([]);await until(s=>s.clients==1);await sleep(2000);check('only once',mode()=='0',mode());await t.stop();await until(s=>!s.clients);
   check('a stand-in game opens',await stage('open',1920,1080)=='ok');
   // The very first run: once your champions are ready, the first screen is laid out as it is from then on.
   if(!fs.existsSync(t.home+'/builds/pool.txt')){start();const asked=async()=>(await t.opgg()).asked.length;for(let i=0,n=0,quiet=0;i<80&&quiet<8;i++){await sleep(500);const now=await asked();quiet=now&&now==n?quiet+1:0;n=now}await t.stop();await until(s=>!s.clients)}
@@ -26,8 +29,8 @@ t.run(async()=>{
   cfg(2);l=await see('loading',back('loading'),l=>l.length>=5,12000);check('loading screen: marks once it is Borderless',l.length>=5,l);
   check('they are inside the game',l.every(w=>w.x>=0&&w.y>=0&&w.x+w.w<=1920&&w.y+w.h<=1080),l);
   // Told apart by place, not by number: the loading screen's ten can still be up for a moment. While playing nothing is in
-  // the middle, a jungler's objective timers are a short strip at the top, and with Tab the tall column of gold leads and your minions are in the middle.
-  const strip=l=>l.filter(w=>w.y<60&&w.w>=150&&w.h<40),middle=l=>l.filter(w=>w.y>100&&w.y<850),hud=l=>l.length>=3&&strip(l).length==1&&!middle(l).length,board=l=>middle(l).length==2&&middle(l).some(w=>w.h>300)&&middle(l).some(w=>w.h<40&&w.x<800)/* minions, once they've been counted twice */;
+  // the middle, the objective timers are a short strip at the top, the curve is at the top left, and with Tab the tall column of gold leads and your minions are in the middle.
+  const strip=l=>l.filter(w=>w.y<60&&w.w>=120&&w.h<40),middle=l=>l.filter(w=>w.x>300&&w.y>100&&w.y<850),hud=l=>l.length>=3&&strip(l).length==1&&!middle(l).length,board=l=>middle(l).length==2&&middle(l).some(w=>w.h>300)&&middle(l).some(w=>w.h<40&&w.x<800)/* minions, once they've been counted twice */;
   await step('start?lane=jungle');l=await see('playing',null,hud);check('playing: marks, and the loading screen\'s are gone',hud(l),l);
   check('the objective timers sit under the score',strip(l).length==1&&strip(l)[0].y>=34&&strip(l)[0].x>1492&&strip(l)[0].x+strip(l)[0].w<=1767,strip(l));
   await stage('title','Tab');l=await see('tab',back('tab'),board);check('Tab brings the scoreboard marks',board(l),l);

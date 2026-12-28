@@ -2,7 +2,7 @@
 //! GPU or Rune. They never take focus, never take a click, never play a sound and never hook.
 //! Whichever of the window and the tray is running shows them. What they show and where is decided in `hud`.
 
-use crate::hud::{Bit, Face, Op, Piece, Side};
+use crate::hud::{Bit, Face, Op, Piece, Side, Under};
 use crate::ui::looks;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -11,7 +11,7 @@ use std::path::Path;
 
 /// A picture a mark needs; the caller hands back the file's bytes, or `None` while it has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Pic { /** A champion's, by its key. */ Ability(i64, char), /** An item's icon. */ Item(i64), /** By its name in `riot`. */ Crest(&'static str) }
+pub enum Pic { /** A champion's, by its key. */ Ability(i64, char), /** An item's icon. */ Item(i64), /** By its name in `riot`. */ Own(&'static str) }
 
 /// Premultiplied BGRA pixels, top row first.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,13 +19,16 @@ pub struct Image { pub width: i32, pub height: i32, pub pixels: Vec<u32> }
 
 struct Family { family: GpFontFamily, /** How high letters stand, for a size of 1. */ up: f32 }
 
+/// League's own fonts by `statics::FONTS`: Beaufort, Spiegel SemiBold and Spiegel. The window's stand in for one that isn't here yet.
+pub type Fonts = [Option<Vec<u8>>; 3];
+
 pub struct Painter {
     fonts: HashMap<(i32, Face), GpFont>,
     /// Pictures at the size they're drawn.
     pics: HashMap<(Pic, i32), Small>,
     format: GpStringFormat,
-    bold: Family,
-    medium: Family,
+    /// By `Face`.
+    families: [Family; 3],
 }
 
 pub struct Panel {
@@ -90,7 +93,6 @@ const SWP_NOACTIVATE: u32 = 0x0010;
 const IDC_SIZEALL: usize = 32646;
 const PM_REMOVE: u32 = 1;
 const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
-const VK_TAB: i32 = 0x09;
 #[cfg(test)]
 const GR_GDIOBJECTS: u32 = 0;
 
@@ -208,12 +210,7 @@ unsafe extern "system" {
     fn GdipSetPenLineCap197819(pen: *mut c_void, start: i32, end: i32, dash: i32) -> i32;
     fn GdipSetPenLineJoin(pen: *mut c_void, join: i32) -> i32;
     fn GdipDrawLines(graphics: *mut c_void, pen: *mut c_void, points: *const PointF, count: i32) -> i32;
-    fn GdipCreatePath(fill: i32, path: *mut *mut c_void) -> i32;
-    fn GdipDeletePath(path: *mut c_void) -> i32;
-    fn GdipAddPathArc(path: *mut c_void, x: f32, y: f32, width: f32, height: f32, start: f32, sweep: f32) -> i32;
-    fn GdipClosePathFigure(path: *mut c_void) -> i32;
-    fn GdipDrawPath(graphics: *mut c_void, pen: *mut c_void, path: *mut c_void) -> i32;
-    fn GdipFillPath(graphics: *mut c_void, brush: *mut c_void, path: *mut c_void) -> i32;
+    fn GdipFillPolygon(graphics: *mut c_void, brush: *mut c_void, points: *const PointF, count: i32, fill: i32) -> i32;
     fn GdipFillRectangle(graphics: *mut c_void, brush: *mut c_void, x: f32, y: f32, width: f32, height: f32) -> i32;
     fn GdipDrawImageRectRectI(graphics: *mut c_void, image: *mut c_void, dx: i32, dy: i32, dw: i32, dh: i32, sx: i32, sy: i32, sw: i32, sh: i32, unit: i32, attrs: *mut c_void, callback: *mut c_void, data: *mut c_void) -> i32;
     fn GdipCreateFontFamilyFromName(name: *const u16, collection: *mut c_void, family: *mut *mut c_void) -> i32;
@@ -244,8 +241,6 @@ struct GpBrush(*mut c_void);
 impl Drop for GpBrush { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ brush, deleted once. */ unsafe { GdipDeleteBrush(self.0); } } } }
 struct GpPen(*mut c_void);
 impl Drop for GpPen { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ pen, deleted once. */ unsafe { GdipDeletePen(self.0); } } } }
-struct GpPath(*mut c_void);
-impl Drop for GpPath { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ path, deleted once. */ unsafe { GdipDeletePath(self.0); } } } }
 struct GpFont(*mut c_void);
 impl Drop for GpFont { fn drop(&mut self) { if !self.0.is_null() { /* SAFETY: live GDI+ font, deleted once. */ unsafe { GdipDeleteFont(self.0); } } } }
 struct GpFontFamily(*mut c_void);
@@ -262,8 +257,8 @@ fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 /// A picture at the size it's drawn. The bitmap borrows the pixels, so it goes first.
 struct Small { image: GpImage, _pixels: Vec<u32> }
 
-/// All of `src`, `z` pixels wide and high, its corners rounded by `round` of that.
-fn small(src: *mut c_void, z: i32, round: f32) -> Option<Small> {
+/// All of `src`, `z` pixels wide and high.
+fn small(src: *mut c_void, z: i32) -> Option<Small> {
     let (mut sw, mut sh, mut raw, mut gfx): (u32, u32, *mut c_void, *mut c_void) = (0, 0, std::ptr::null_mut(), std::ptr::null_mut());
     let mut pixels = vec![0u32; (z * z) as usize];
     // SAFETY: src is a live bitmap and the out-pointers are valid; the new bitmap borrows `pixels`, which stay where they are
@@ -280,14 +275,6 @@ fn small(src: *mut c_void, z: i32, round: f32) -> Option<Small> {
         GdipFlush(gfx.0, FLUSH_SYNC);
         dst
     };
-    if round > 0.0 {
-        let (half, r) = (z as f32 / 2.0, z as f32 * round);
-        for (i, p) in pixels.iter_mut().enumerate() {
-            let [x, y] = [i as i32 % z, i as i32 / z].map(|n| ((n as f32 + 0.5 - half).abs() - half + r).max(0.0));
-            let seen = (r + 0.5 - x.hypot(y)).clamp(0.0, 1.0);
-            if seen < 1.0 { *p = (0..4).fold(0, |all, n| all | (((*p >> (8 * n) & 255) as f32 * seen) as u32) << (8 * n)) }
-        }
-    }
     Some(Small { image, _pixels: pixels })
 }
 
@@ -359,25 +346,27 @@ fn decode(bytes: &[u8]) -> Option<GpImage> {
 /// Barlow Regular, Medium and SemiBold, for the window too: `include_bytes!` in two places puts a font in the exe twice.
 pub static BARLOW: [&[u8]; 3] = [include_bytes!("../../assets/Barlow-Regular.ttf"), include_bytes!("../../assets/Barlow-Medium.ttf"), include_bytes!("../../assets/Barlow-SemiBold.ttf")];
 
-/// GDI+ with Barlow loaded, once: both stay for as long as hexlite runs. Taking a font away makes the same font loaded
-/// again write nothing.
-fn faces() -> Option<*mut c_void> {
-    static LOADED: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
-    LOADED.get_or_init(|| {
-        let (mut token, mut faces) = (0usize, std::ptr::null_mut());
-        let input = StartupInput { version: 1, debug_callback: std::ptr::null(), suppress_bg: 0, suppress_ext: 0 };
-        // SAFETY: input is the documented 1.0 startup struct; null output is allowed. The fonts are part of the exe.
-        unsafe {
-            if GdiplusStartup(&mut token, &input, std::ptr::null_mut()) != 0 || GdipNewPrivateFontCollection(&mut faces) != 0 || faces.is_null() { return None }
-            for f in &BARLOW[1..] { GdipPrivateAddMemoryFont(faces, f.as_ptr().cast(), f.len() as i32); }
-        }
-        Some(faces as usize)
-    }).map(|f| f as *mut c_void)
+/// GDI+ with these fonts loaded, and Barlow. They stay for as long as hexlite runs: taking a font away makes the same font
+/// loaded again write nothing, so text would vanish once League's own fonts arrive.
+fn faces(files: Fonts) -> Option<*mut c_void> {
+    static LOADED: std::sync::Mutex<Vec<(&'static Fonts, usize)>> = std::sync::Mutex::new(vec![]);
+    gdiplus()?;
+    let mut loaded = LOADED.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((_, faces)) = loaded.iter().find(|l| *l.0 == files) { return Some(*faces as *mut c_void) }
+    let mut faces = std::ptr::null_mut();
+    // SAFETY: a valid out-pointer. The bytes of the fonts are never freed.
+    unsafe {
+        if GdipNewPrivateFontCollection(&mut faces) != 0 || faces.is_null() { return None }
+        let files: &'static Fonts = Box::leak(Box::new(files));
+        for f in files.iter().flatten().map(|f| &f[..]).chain(BARLOW[1..].iter().copied()) { GdipPrivateAddMemoryFont(faces, f.as_ptr().cast(), f.len() as i32); }
+        loaded.push((files, faces as usize));
+    }
+    Some(faces)
 }
 
 impl Painter {
-    pub fn new() -> Option<Painter> {
-        let faces = faces()?;
+    pub fn new(files: Fonts) -> Option<Painter> {
+        let faces = faces(files)?;
         let family = |name: &str, from: *mut c_void| -> Option<Family> {
             let w = wide(name);
             let mut raw: *mut c_void = std::ptr::null_mut();
@@ -390,21 +379,21 @@ impl Painter {
             unsafe { GdipGetCellAscent(family.0, 0, &mut up); GdipGetEmHeight(family.0, 0, &mut em); }
             Some(Family { family, up: up as f32 / em.max(1) as f32 })
         };
-        let of = |name: &str| family(name, faces).or_else(|| family("Segoe UI", std::ptr::null_mut()));
-        let (bold, medium) = (of("Barlow SemiBold")?, of("Barlow Medium")?);
+        let of = |name: &str, own: &str| family(name, faces).or_else(|| family(own, faces)).or_else(|| family("Segoe UI", std::ptr::null_mut()));
+        let families = [of("Beaufort for LOL", "Barlow SemiBold")?, of("Spiegel SemiBold", "Barlow SemiBold")?, of("Spiegel Regular", "Barlow Medium")?];
         let (mut generic, mut format): (*mut c_void, *mut c_void) = (std::ptr::null_mut(), std::ptr::null_mut());
         // SAFETY: GDI+ keeps its shared format; the clone is ours and deleted by GpStringFormat. NoWrap, NoClip, and spaces at the end count.
         unsafe {
             if GdipStringFormatGetGenericTypographic(&mut generic) != 0 || GdipCloneStringFormat(generic, &mut format) != 0 || format.is_null() { return None }
             GdipSetStringFormatFlags(format, 0x1000 | 0x4000 | 0x800);
         }
-        Some(Painter { fonts: HashMap::new(), pics: HashMap::new(), format: GpStringFormat(format), bold, medium })
+        Some(Painter { fonts: HashMap::new(), pics: HashMap::new(), format: GpStringFormat(format), families })
     }
 
     fn font(&mut self, face: Face, px: f32) -> Option<*mut c_void> {
         let key = ((px * 100.0).round() as i32, face);
         if !self.fonts.contains_key(&key) {
-            let family = match face { Face::Bold => &self.bold, Face::Medium => &self.medium };
+            let family = &self.families[face as usize];
             let mut raw: *mut c_void = std::ptr::null_mut();
             // SAFETY: family is live, the size positive, unit Pixel; owned and freed by GpFont.
             if px <= 0.0 || unsafe { GdipCreateFont(family.family.0, px, 0, UNIT_PIXEL, &mut raw) } != 0 || raw.is_null() { return None }
@@ -418,7 +407,7 @@ impl Painter {
         if !self.pics.contains_key(&(pic, z)) {
             // One that's missing may still be on its way, so only good ones are remembered.
             let src = decode(&bytes(pic)?)?;
-            self.pics.insert((pic, z), small(src.0, z, match pic { Pic::Crest(_) => 0.0, Pic::Ability(..) | Pic::Item(_) => 0.19 })?);
+            self.pics.insert((pic, z), small(src.0, z)?);
         }
         self.pics.get(&(pic, z)).map(|i| i.image.0)
     }
@@ -467,70 +456,85 @@ impl Painter {
                 lay(g, &looks::light(light, *w as u32, *h as u32, *line, true, rgb), *x, *y, 1.0);
             }
             Op::Dot { x, y, r, color } => dot(g, *color, (*x, *y), *r),
-            Op::Ring { x, y, w, h, r, wide, color } => ring(g, *color, [*x, *y, *w, *h], *r, *wide),
-            Op::Plate { x, y, w, h, r, color } => plate(g, *color, [*x, *y, *w, *h], *r),
+            Op::Card { x, y, w, h, lit } => {
+                let [x, y, w, h] = [*x, *y, *w, *h].map(f32::round);
+                for i in 1..5 { let i = i as f32; fill(g, 0x10000000, [x - i, y + 2.0 - i, w + 2.0 * i, h + 2.0 * i]) }
+                card(g, [x, y, w, h], *lit);
+            }
+            Op::Bar { x, to, y, h, colors: [a, b], edge } => {
+                let (l, r, high) = (x.min(*to).round(), x.max(*to).round(), h.round().max(1.0));
+                let top = (y - high / 2.0).round();
+                if *edge { fill(g, 0xCC02080A, [l - 1.0, top - 1.0, r - l + 2.0, high + 2.0]) }
+                let wide = (r - l) as i32;
+                for i in 0..wide { let t = (i as f32 + 0.5) / wide as f32; fill(g, blend(*a, *b, if to > x { t } else { 1.0 - t }), [l + i as f32, top, 1.0, high]) }
+            }
+            Op::Gem { x, y, r } => { gem(g, 0xFF040A0C, (*x, *y), r + 1.2); gem(g, 0xFF8C6F39, (*x, *y), *r) }
             Op::Shade { x, y, w, h } => {
                 let (top, rows) = (px(*y), px(*h));
                 for i in 0..rows {
                     let t = (i as f32 + 0.5) / rows as f32;
-                    let a = 200.0 * if t < 0.6 { t / 0.6 } else { (1.0 - t) / 0.4 };
+                    let a = 216.0 * if t < 0.58 { t / 0.58 } else { (1.0 - t) / 0.42 };
                     fill(g, (a.round() as u32) << 24 | 0x02060A, [x.round(), (top + i) as f32, w.round(), 1.0]);
                 }
             }
             Op::Row { bits, x, y, w, size, side, face, under } => {
                 let mut size = *size;
-                let Some(mut font) = self.font(*face, size) else { return };
-                let all = |p: &Painter, font, size: f32| bits.iter().map(|b| p.bit(g, font, b, size)).sum::<f32>();
-                let mut wide = all(self, font, size);
+                let mut wide = bits.iter().map(|b| self.bit(g, *face, b, size)).sum::<f32>();
                 if wide > *w {
                     size *= w / wide;
-                    let Some(f) = self.font(*face, size) else { return };
-                    (font, wide) = (f, all(self, f, size));
+                    wide = bits.iter().map(|b| self.bit(g, *face, b, size)).sum();
                 }
                 let from = match side { Side::Left => *x, Side::Centre => x - wide / 2.0, Side::Right => x - wide };
-                if let Some(color) = under { for (thick, c) in [(size * 0.24, 0xD0101214), (size * 0.12, *color)] { self.op(g, &Op::Line { at: vec![(from + 1.0, y + size * 0.36), (from + wide - 1.0, y + size * 0.36)], wide: thick, color: c }, bytes) } }
+                if let Some(Under { left, right, y, h, lit }) = under { let l = (from - left).round(); card(g, [l, y.round(), (from + wide + right).round() - l, h.round()], *lit) }
                 let mut at = from;
                 for b in bits {
                     // Icons stand around the middle of the letters.
                     let (high, middle) = (icon(b) * size, y - 0.35 * size);
                     let square = [px(at), px(middle - high / 2.0), px(high), px(high)];
                     match b {
-                        Bit::Say(say, color) => self.say(g, font, say, at, *y, size, *face, *color),
+                        Bit::Say(say, color) => self.say(g, *face, say, at, *y, size, *color),
+                        Bit::Number(say, color) => self.say(g, Face::League, say, at, *y, size, *color),
+                        Bit::Rule => fill(g, 0x775B4A28, [(at + self.bit(g, *face, b, size) / 2.0).round(), (middle - 0.8 * size).round(), 1.0, (1.6 * size).round()]),
                         // Without its picture there's nothing to show: a grey box would only be in the way.
-                        Bit::Crest(rank) => if let Some(p) = self.pic(Pic::Crest(rank), square[2], bytes) { paste(g, p, square) },
-                        Bit::Item(id) => if let Some(p) = self.pic(Pic::Item(*id), square[2], bytes) { paste(g, p, square); ring(g, 0x59FFFFFF, square.map(|n| n as f32), high * 0.19, 1.0) },
-                        Bit::Key { champion, key, light } => {
+                        Bit::Icon(name) => if let Some(p) = self.pic(Pic::Own(name), square[2], bytes) { paste(g, p, square) },
+                        Bit::Item(id) => if let Some(p) = self.pic(Pic::Item(*id), square[2], bytes) { paste(g, p, square); frame(g, 0xFF5B4A28, square.map(|n| n as f32)) },
+                        Bit::Key { champion, key } => {
                             let here = self.pic(Pic::Ability(*champion, *key), square[2], bytes);
-                            if let Some(p) = here { paste(g, p, square); ring(g, 0x59FFFFFF, square.map(|n| n as f32), high * 0.19, 1.5) }
-                            // The key at its corner. Without the picture it stands alone, as large as the words.
-                            let (z, right, foot) = if here.is_some() { (size * 0.62, at + high + size * 0.24, middle + high / 2.0 + size * 0.2) } else { (size * 0.9, at + high, y + size * 0.16) };
-                            let Some(small) = self.font(Face::Bold, z) else { continue };
-                            let (letter, up) = (self.wide(g, small, &key.to_string()), self.bold.up);
-                            let (w, h) = (letter + z * 0.7, z * 1.2);
-                            plate(g, *light, [right - w, foot - h, w, h], z * 0.28);
-                            self.write(g, small, &key.to_string(), right - w + z * 0.35, foot - z * 0.25 - up * z, 0xFF141517);
+                            if let Some(p) = here { paste(g, p, square); frame(g, 0xFF6B5A33, square.map(|n| n as f32)) }
+                            // The key at its lower left corner, as on League's own bar. Without the picture it stands alone, as large as the words.
+                            let (key, z) = (key.to_string(), if here.is_some() { size * 0.66 } else { size * 0.9 });
+                            let w = (self.wide(g, Face::League, z, &key) + z * 0.55).round();
+                            let (h, foot) = ((z * 1.2).round(), if here.is_some() { (square[1] + square[3]) as f32 } else { (y + size * 0.2).round() });
+                            let tag = [square[0] as f32, foot - h, w, h];
+                            fill(g, 0xFF081214, tag);
+                            frame(g, 0xFF6B5A33, tag);
+                            let left = tag[0] + (w - self.wide(g, Face::League, z, &key)) / 2.0;
+                            let top = foot - h / 2.0 + 0.33 * z - self.families[0].up * z;
+                            self.write(g, Face::League, z, &key, left, top, 0xFFF0E6D2);
                         }
                     }
-                    at += self.bit(g, font, b, size);
+                    at += self.bit(g, *face, b, size);
                 }
             }
         }
     }
 
     /// How much room one part of a row takes.
-    fn bit(&self, g: *mut c_void, font: *mut c_void, b: &Bit, size: f32) -> f32 {
-        match b { Bit::Say(say, _) => self.wide(g, font, say), Bit::Key { .. } => (icon(b) + 0.24) * size, Bit::Item(_) => (icon(b) + 0.18) * size, Bit::Crest(_) => (icon(b) + 0.26) * size }
+    fn bit(&mut self, g: *mut c_void, face: Face, b: &Bit, size: f32) -> f32 {
+        match b { Bit::Say(say, _) => self.wide(g, face, size, say), Bit::Number(say, _) => self.wide(g, Face::League, size, say), Bit::Rule => 1.6 * size, Bit::Icon("coin") => (icon(b) + 0.2) * size, Bit::Key { .. } => (icon(b) + 0.12) * size, _ => (icon(b) + 0.35) * size }
     }
 
-    /// Words with a dark edge all around and a soft one outside it: they're read on snow, lava and river alike, without a box.
+    /// Words with League's own small shadow, and a soft edge outside it.
     #[allow(clippy::too_many_arguments)]
-    fn say(&self, g: *mut c_void, font: *mut c_void, say: &str, left: f32, y: f32, size: f32, face: Face, color: u32) {
-        let top = y - match face { Face::Bold => self.bold.up, Face::Medium => self.medium.up } * size;
-        for (far, dark) in [(2.2, 0x30), (1.0, 0xB0)] { for i in 0..8 { let a = i as f32 * std::f32::consts::TAU / 8.0; self.write(g, font, say, left + far * a.cos(), top + far * a.sin(), dark << 24) } }
-        self.write(g, font, say, left, top, color);
+    fn say(&mut self, g: *mut c_void, face: Face, say: &str, left: f32, y: f32, size: f32, color: u32) {
+        let top = y - self.families[face as usize].up * size;
+        for i in 0..8 { let a = i as f32 * std::f32::consts::TAU / 8.0; self.write(g, face, size, say, left + 1.4 * a.cos(), top + 1.4 * a.sin(), 0x48000000) }
+        self.write(g, face, size, say, left + 1.0, top + 1.0, 0xFF000000);
+        self.write(g, face, size, say, left, top, color);
     }
 
-    fn wide(&self, g: *mut c_void, font: *mut c_void, say: &str) -> f32 {
+    fn wide(&mut self, g: *mut c_void, face: Face, size: f32, say: &str) -> f32 {
+        let Some(font) = self.font(face, size) else { return 0.0 };
         let w: Vec<u16> = say.encode_utf16().collect();
         let layout = RectF { x: 0.0, y: 0.0, width: 100000.0, height: 100000.0 };
         let mut bounds = RectF { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
@@ -539,10 +543,11 @@ impl Painter {
         bounds.width
     }
 
-    fn write(&self, g: *mut c_void, font: *mut c_void, say: &str, x: f32, y: f32, color: u32) {
+    #[allow(clippy::too_many_arguments)]
+    fn write(&mut self, g: *mut c_void, face: Face, size: f32, say: &str, x: f32, y: f32, color: u32) {
         let w: Vec<u16> = say.encode_utf16().collect();
         let layout = RectF { x, y, width: 100000.0, height: 100000.0 };
-        let Some(b) = brush(color) else { return };
+        let (Some(font), Some(b)) = (self.font(face, size), brush(color)) else { return };
         // SAFETY: live graphics, font, format and brush; w and layout outlive the call.
         unsafe { GdipDrawString(g, w.as_ptr(), w.len() as i32, font, &layout, self.format.0, b.0); }
     }
@@ -593,30 +598,31 @@ fn dot(g: *mut c_void, color: u32, (x, y): (f32, f32), r: f32) {
 }
 
 /// How high an icon in a row is, for a size of 1.
-fn icon(b: &Bit) -> f32 { match b { Bit::Say(..) => 0.0, Bit::Key { .. } => 1.57, Bit::Item(_) => 1.35, Bit::Crest(_) => 1.36 } }
+fn icon(b: &Bit) -> f32 { match b { Bit::Say(..) | Bit::Number(..) | Bit::Rule => 0.0, Bit::Key { .. } => 1.65, Bit::Item(_) => 1.27, Bit::Icon("coin") => 0.85, Bit::Icon(_) => 1.2 } }
 
-/// A rectangle with round corners.
-fn rounded([x, y, w, h]: [f32; 4], r: f32) -> Option<GpPath> {
-    let mut raw: *mut c_void = std::ptr::null_mut();
-    // SAFETY: a new path or a failure; freed by GpPath.
-    if unsafe { GdipCreatePath(0, &mut raw) } != 0 || raw.is_null() { return None }
-    let (path, d) = (GpPath(raw), (2.0 * r).min(w).min(h));
-    // SAFETY: a live path; GDI+ joins the four corners with straight lines.
-    unsafe {
-        for (x, y, from) in [(x, y, 180.0), (x + w - d, y, 270.0), (x + w - d, y + h - d, 0.0), (x, y + h - d, 90.0)] { GdipAddPathArc(path.0, x, y, d, d, from, 90.0); }
-        GdipClosePathFigure(path.0);
-    }
-    Some(path)
+/// Between two colours, `t` from 0 to 1.
+fn blend(a: u32, b: u32, t: f32) -> u32 { (0..4).fold(0, |all, n| { let of = |c: u32| (c >> (8 * n) & 255) as f32; all | ((of(a) + (of(b) - of(a)) * t).round() as u32) << (8 * n) }) }
+
+/// A line of one pixel along the inside of a rectangle's edge.
+fn frame(g: *mut c_void, color: u32, [x, y, w, h]: [f32; 4]) {
+    for side in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y + 1.0, 1.0, h - 2.0], [x + w - 1.0, y + 1.0, 1.0, h - 2.0]] { fill(g, color, side) }
 }
 
-fn ring(g: *mut c_void, color: u32, at: [f32; 4], r: f32, wide: f32) {
-    // SAFETY: live graphics, pen and path.
-    if let (Some(p), Some(way)) = (pen(color, wide), rounded(at, r)) { unsafe { GdipDrawPath(g, p.0, way.0); } }
+/// League's plate on whole pixels: dark teal, a brass edge with its corners cut, and a dark line around it.
+fn card(g: *mut c_void, [x, y, w, h]: [f32; 4], lit: bool) {
+    for side in [[x + 1.0, y - 1.0, w - 2.0, 1.0], [x + 1.0, y + h, w - 2.0, 1.0], [x - 1.0, y + 1.0, 1.0, h - 2.0], [x + w, y + 1.0, 1.0, h - 2.0]] { fill(g, 0xE001080A, side) }
+    for i in 1..h as i32 - 1 { fill(g, blend(0xEC0B1B1E, 0xF4061114, i as f32 / h), [x + 1.0, y + i as f32, w - 2.0, 1.0]) }
+    if lit { for i in 1..6 { let i = i as f32; frame(g, ((0x30 as f32 * (1.0 - i / 6.0)) as u32) << 24 | 0xC8AA6E, [x + i, y + i, w - 2.0 * i, h - 2.0 * i]) } }
+    let edge = if lit { 0xFFC8AA6E } else { 0xFF5B4A28 };
+    for side in [[x + 1.0, y, w - 2.0, 1.0], [x + 1.0, y + h - 1.0, w - 2.0, 1.0], [x, y + 1.0, 1.0, h - 2.0], [x + w - 1.0, y + 1.0, 1.0, h - 2.0]] { fill(g, edge, side) }
+    fill(g, 0x22C8AA6E, [x + 1.0, y + 1.0, w - 2.0, 1.0]);
 }
 
-fn plate(g: *mut c_void, color: u32, at: [f32; 4], r: f32) {
-    // SAFETY: live graphics, brush and path.
-    if let (Some(b), Some(way)) = (brush(color), rounded(at, r)) { unsafe { GdipFillPath(g, b.0, way.0); } }
+/// A square standing on its corner.
+fn gem(g: *mut c_void, color: u32, (x, y): (f32, f32), r: f32) {
+    let at = [(0.0, -r), (r, 0.0), (0.0, r), (-r, 0.0)].map(|(dx, dy)| PointF { x: x + dx, y: y + dy });
+    // SAFETY: live graphics and brush; the four points outlive the call.
+    if let Some(b) = brush(color) { unsafe { GdipFillPolygon(g, b.0, at.as_ptr(), 4, 0); } }
 }
 
 fn fill(g: *mut c_void, color: u32, [x, y, w, h]: [f32; 4]) {
@@ -685,12 +691,12 @@ pub fn game() -> Option<(i32, i32, i32, i32)> {
     }
 }
 
-/// True while Tab is held. Reads the key's state only; no hook, and League still sees the key.
-pub fn tab() -> bool {
+/// True while the scoreboard's key is held, usually Tab. Reads the key's state only; no hook, and League still sees the key.
+pub fn held(any: &[Vec<i32>]) -> bool {
     // Nor does it have a keyboard: there the stand-in's title says it.
     if crate::win::test() { let mut b = [0u16; 4]; return unsafe { GetWindowTextW(stand_in(), b.as_mut_ptr(), 4) } == 3 && b[..3] == [84, 97, 98] }
     // SAFETY: GetAsyncKeyState just reads global key state and cannot fail the process.
-    ((unsafe { GetAsyncKeyState(VK_TAB) } as u16) & 0x8000) != 0
+    any.iter().any(|all| !all.is_empty() && all.iter().all(|&k| ((unsafe { GetAsyncKeyState(k) } as u16) & 0x8000) != 0))
 }
 
 #[derive(Default)]
@@ -894,7 +900,7 @@ impl Drop for Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hud::{self, tests::{LIGHT, full, ten}};
+    use crate::hud::{self, tests::{full, ten}};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
     /// The window test and the handle-count test must not overlap: a window is a USER object.
@@ -902,25 +908,25 @@ mod tests {
 
     fn all(w: i32, h: i32, size: f32) -> [(&'static str, Vec<Piece>); 2] {
         let ((teams, plan, lane), at) = (ten(), (w as f32, h as f32));
-        [("playing", hud::playing(at, size, &full(), LIGHT)), ("loading", hud::loading(at, &teams, &plan, &lane, LIGHT))]
+        [("playing", hud::playing(at, size, &full())), ("loading", hud::loading(at, &teams, &plan, &lane))]
     }
 
     /// What this PC already has of Riot's pictures; a test never fetches any.
     fn here(pic: Pic) -> Option<Vec<u8>> {
         let version = || Some(std::fs::read_to_string(crate::statics::dir().join("patch.txt")).ok()?.trim().to_string());
         match pic {
-            Pic::Crest(rank) => crate::riot::icon(rank).map(<[u8]>::to_vec),
+            Pic::Own(rank) => crate::riot::icon(rank).map(<[u8]>::to_vec),
             Pic::Ability(c, key) => crate::statics::saved_icon(&crate::cards::icon(&version()?, c, key)?),
             Pic::Item(id) => crate::statics::saved_icon(&format!("cdn/{}/img/item/{id}.png", version()?)),
         }
     }
-    fn painter() -> Painter { Painter::new().expect("GDI+ did not start") }
+    fn painter() -> Painter { Painter::new(crate::statics::FONTS.map(crate::statics::saved_font)).expect("GDI+ did not start") }
 
     #[test]
     fn pieces_are_drawn_the_same_every_time_and_premultiplied() {
-        // With what this PC has, and before any picture has arrived.
-        for bytes in [&here as &dyn Fn(Pic) -> Option<Vec<u8>>, &|_| None] {
-            let mut p = painter();
+        // With what this PC has, before any picture or font has arrived, and with a broken font.
+        let bad = [Some(vec![1, 2, 3]), None, None];
+        for (bytes, mut p) in [(&here as &dyn Fn(Pic) -> Option<Vec<u8>>, painter()), (&|_| None, Painter::new(Fonts::default()).unwrap()), (&here, Painter::new(bad).unwrap())] {
             for piece in all(1920, 1080, 1.0).iter().flat_map(|a| &a.1) {
                 let a = p.draw(piece, bytes);
                 assert_eq!((a.width, a.height, a.pixels.len()), (piece.w, piece.h, (piece.w * piece.h) as usize));
@@ -971,7 +977,7 @@ mod tests {
 
     #[test]
     fn missing_and_damaged_pictures_leave_no_box() {
-        let piece = Piece { key: 0, x: 0, y: 0, w: 60, h: 60, ops: vec![Op::Row { bits: vec![Bit::Crest("rank-gold")], x: 5.0, y: 40.0, w: 50.0, size: 30.0, side: Side::Left, face: Face::Bold, under: None }] };
+        let piece = Piece { key: 0, x: 0, y: 0, w: 60, h: 60, ops: vec![Op::Row { bits: vec![Bit::Icon("rank-gold")], x: 5.0, y: 40.0, w: 50.0, size: 30.0, side: Side::Left, face: Face::League, under: None }] };
         for bytes in [None, Some(vec![]), Some(vec![0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 1, 2])] {
             assert!(painter().draw(&piece, &|_| bytes.clone()).pixels.iter().all(|p| *p == 0));
         }
@@ -980,7 +986,7 @@ mod tests {
     #[test]
     fn long_words_get_smaller_and_never_leave_their_card() {
         let mut p = painter();
-        for face in [Face::Bold, Face::Medium] {
+        for face in [Face::League, Face::Label, Face::Small] {
             let say = "Only plays Aurelion Sol and says so at length to everyone who asks".to_string();
             let i = p.draw(&Piece { key: 0, x: 0, y: 0, w: 260, h: 40, ops: vec![Op::Row { bits: vec![Bit::Say(say, 0xFFFFFFFF)], x: 130.0, y: 26.0, w: 240.0, size: 20.0, side: Side::Centre, face, under: None }] }, &here);
             assert!((0..40).all(|y| [0, 5, 254, 259].iter().all(|x| i.pixels[y * 260 + x] >> 24 == 0)));
