@@ -34,12 +34,18 @@ pub fn usual_size() -> f32 { Screen::now().hud }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|p| p.into_inner()) }
 
+/// One client for all of the overlay's fetches, so a connection stays warm between them.
+fn web() -> ureq::Agent {
+    static WEB: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    WEB.get_or_init(statics::web).clone()
+}
+
 /// Call this with everything the engine says; the marks come and go by themselves.
 pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, want: Want) {
     tune(want);
     // League's fonts, the first time: long before a game, so that its loading screen has them.
     static EARLY: std::sync::Once = std::sync::Once::new();
-    if !playing && statics.is_some() && fonts().iter().any(Option::is_none) { EARLY.call_once(|| { std::thread::spawn(|| { let web = statics::web(); std::thread::scope(|t| for f in statics::FONTS { let web = &web; t.spawn(move || { statics::font(web, f); }); }); }); }) }
+    if !playing && statics.is_some() && fonts().iter().any(Option::is_none) { EARLY.call_once(|| { std::thread::spawn(|| { let web = web(); std::thread::scope(|t| for f in statics::FONTS { let web = &web; t.spawn(move || { statics::font(web, f); }); }); }); }) }
     if !playing && let Some(st) = statics && !crate::win::test() { measure(&st.version) }
     PLAYING.store(playing, SeqCst);
     let Some(st) = statics.filter(|s| playing && s.items.get().is_some()).cloned() else { return };
@@ -63,7 +69,7 @@ fn measure(version: &str) {
     let (file, mark) = (places_file(), places_file().with_extension("txt"));
     if std::fs::read_to_string(&mark).is_ok_and(|t| t == patch) { return }
     std::thread::spawn(move || {
-        let web = statics::web();
+        let web = web();
         let mut all = [const { Value::Null }; 4];
         // The four files are independent questions: together, not one after another.
         let got: Vec<Option<Value>> = std::thread::scope(|t| Places::FILES.into_iter().map(|name| {
@@ -244,19 +250,20 @@ fn fetch(plan: &Plan, st: &Statics) -> Option<std::thread::JoinHandle<()>> {
     let tips = [plan.enemy, plan.partner].into_iter().filter(|e| *e > 0).filter_map(|e| Some((e, crate::duels::answers(plan.champion, e).into_iter().next()?)));
     let abilities = tips.flat_map(|(e, a)| a.yours.iter().map(|t| (plan.champion, t.key)).chain([(e, a.theirs.key)]).collect::<Vec<_>>()).filter_map(|(c, key)| st.ability(c, key));
     let items = plan.items.iter().flat_map(|i| std::iter::once(i).chain(st.parts(*i))).map(|&i| st.item_icon(i));
-    let icons: Vec<String> = abilities.chain(items).filter(|p| statics::saved_icon(p).is_none()).collect();
+    // A shared part is asked for once, and only what's not on disk: a stat, not a read of every picture.
+    let mut seen = HashSet::new();
+    let icons: Vec<String> = abilities.chain(items).filter(|p| seen.insert(p.clone())).filter(|p| !statics::has_icon(p)).collect();
     let letters = fonts().iter().any(Option::is_none);
     (letters || !icons.is_empty()).then(|| std::thread::spawn(move || {
-        let web = statics::web();
+        let web = web();
         // The three fonts are independent questions: together, so the marks' text is there sooner.
         if letters { std::thread::scope(|t| for f in statics::FONTS { let web = &web; t.spawn(move || { statics::font(web, f); }); }); }
-        // The icons too, a few at a time; a shared part is asked for once, and a miss stops the rest, as before.
+        // The icons too, a few at a time, and a miss stops the rest, as before.
         if !icons.is_empty() {
-            let mut seen = HashSet::new();
-            let icons: Vec<String> = icons.into_iter().filter(|p| seen.insert(p.clone())).collect();
+            let many = icons.len().min(statics::AT_ONCE / 2);
             let next = Mutex::new(icons.into_iter());
             let stop = AtomicBool::new(false);
-            std::thread::scope(|t| for _ in 0..statics::AT_ONCE / 2 {
+            std::thread::scope(|t| for _ in 0..many {
                 let (next, stop) = (&next, &stop);
                 let web = &web;
                 t.spawn(move || loop {

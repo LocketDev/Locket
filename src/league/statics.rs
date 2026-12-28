@@ -265,9 +265,10 @@ pub fn renew_icons(agent: &ureq::Agent, version: &str, idle: &(dyn Fn() -> bool 
             todo.push((f.path(), path, now.len()));
         }
         if !todo.is_empty() {
+            let many = todo.len().min(AT_ONCE / 2);
             let next = Mutex::new(todo.into_iter());
             let stopped = AtomicBool::new(false);
-            std::thread::scope(|t| for _ in 0..AT_ONCE / 2 {
+            std::thread::scope(|t| for _ in 0..many {
                 let (next, stopped) = (&next, &stopped);
                 t.spawn(move || loop {
                     if stopped.load(SeqCst) { return }
@@ -342,6 +343,19 @@ mod tests {
         }
         for path in ["cdn/img/champion/centered/Aatrox_0.jpg", "cdn/img/perk-images/Styles/7201_Precision.png"] { assert_eq!((icon_name(path), icon_path(&icon_name(path), "17.1.1")), (flat(path), None)) }
         assert_eq!(icon_path("patch.txt", "17.1.1"), None);
+    }
+
+    #[test]
+    fn items_come_from_the_download_started_beside_the_others() {
+        let s = Statics { version: "16.24.1".into(), ..Default::default() };
+        *s.items_inflight.lock().unwrap() = Some(std::thread::spawn(|| Ok(json!({"data": {"1055": {"name": "Doran's Blade", "gold": {"total": 450}, "tags": ["Armor"], "from": ["1036"]}}}))));
+        s.load_items(&web());
+        assert_eq!((s.item(1055), s.gold(1055), s.parts(1055)), ("Doran's Blade", Some(450), &[1036][..]));
+        // A failed download says nothing, as before.
+        let s = Statics { version: "16.24.1".into(), ..Default::default() };
+        *s.items_inflight.lock().unwrap() = Some(std::thread::spawn(|| Err("line down".into())));
+        s.load_items(&web());
+        assert_eq!(s.item(1055), "Item");
     }
 
     #[test]
