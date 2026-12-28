@@ -261,7 +261,8 @@ pub fn covered() -> bool { !Screen::now().shows }
 /// what the player chose, and then there's a button. Says whether it switched.
 pub fn uncover_once() -> bool {
     static DONE: AtomicBool = AtomicBool::new(false);
-    if DONE.load(SeqCst) || panel::running() || !install_dir().join("Config/game.cfg").is_file() { return false }
+    // Unit tests run beside the real League and the player's own settings.
+    if cfg!(test) || DONE.load(SeqCst) || panel::running() || !install_dir().join("Config/game.cfg").is_file() { return false }
     DONE.store(true, SeqCst);
     // Noted before it's done: rather not at all than at every start.
     first(&statics::dir().join("borderless.txt")) && uncover()
