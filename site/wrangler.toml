@@ -20,6 +20,8 @@ directory = "./public"
 # download.js needs this to hand a page back when it doesn't recognise the path.
 binding = "ASSETS"
 not_found_handling = "404-page"
+# Without this a click in a browser gets the 404 page: Cloudflare answers page visits from ./public alone.
+run_worker_first = ["/locket/locket.exe"]
 
 # deployment: for the newest release's two programs, which deploy-site.yml puts there.
 [[r2_buckets]]
