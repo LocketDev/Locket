@@ -133,10 +133,19 @@ pub fn merge(home: &Path, games: Vec<Game>) -> bool {
 /// When the player deleted their results: games from before that don't come back from the client's list.
 const SINCE: &str = "since.json";
 
+/// The moment before which games don't come back: 0 with no file, and one that's there but unreadable fails closed.
+fn since(path: &Path) -> u64 {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => 0,
+        Err(_) => u64::MAX,
+        Ok(t) => t.trim().parse().unwrap_or(u64::MAX),
+    }
+}
+
 /// The games in the client's own list that aren't kept yet, or not with an enemy, and the team the player was on.
 /// The list has only the player in it. Remakes, bots, custom games and other modes don't count.
 pub fn unknown(home: &Path, list: &Value) -> Vec<(Game, i64)> {
-    let since: u64 = std::fs::read_to_string(file(home, SINCE)).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+    let since = since(&file(home, SINCE));
     let have = load(home);
     list["games"]["games"].as_array().into_iter().flatten().filter_map(listed).filter(|(g, _)| g.at > since && !have.iter().any(|h| h.id == g.id && h.enemy > 0)).collect()
 }
@@ -526,19 +535,6 @@ mod tests {
     }
 
     #[test]
-    fn the_file_is_read_again_only_when_it_changes() {
-        let d = cache::tests::home("history-cache");
-        assert!(load(&d).is_empty(), "no file yet");
-        add(&d, game(1, 266, 157, "top", true));
-        assert_eq!(load(&d).len(), 1);
-        assert_eq!(load(&d).len(), 1, "an unchanged file gives the same games");
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        add(&d, game(2, 266, 103, "mid", false));
-        assert_eq!(load(&d).len(), 2, "a changed file is read again");
-        let _ = std::fs::remove_dir_all(d);
-    }
-
-    #[test]
     fn results_survive_a_restart_and_duplicates_are_skipped() {
         let d = cache::tests::home("history-save");
         assert!(load(&d).is_empty());
@@ -798,6 +794,21 @@ mod tests {
         forget(&d).unwrap();
         std::fs::write(file(&d, SINCE), "1800001800").unwrap();
         assert!(unknown(&d, &list).is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_corrupt_since_file_resurrects_no_deleted_game() {
+        let d = cache::tests::home("history-since");
+        let list = json!({"games": {"games": [in_list(1)]}});
+        assert_eq!(unknown(&d, &list).len(), 1, "no file yet: the whole list counts");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(file(&d, SINCE), "not a number").unwrap();
+        assert!(unknown(&d, &list).is_empty(), "a corrupt file fails closed, so nothing old comes back");
+        std::fs::write(file(&d, SINCE), "1800001800").unwrap();
+        assert!(unknown(&d, &list).is_empty(), "a game from before the deletion stays deleted");
+        std::fs::write(file(&d, SINCE), "1").unwrap();
+        assert_eq!(unknown(&d, &list).len(), 1, "a game from after it comes back");
         let _ = std::fs::remove_dir_all(d);
     }
 

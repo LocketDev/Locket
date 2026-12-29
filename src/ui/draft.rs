@@ -66,7 +66,7 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
     let me = now.0.champion;
     let b = build_of(s, me);
     let list = b.as_deref().map(|b| build::order(s, me, b));
-    let need = rows_high(known.len().min(5)).max(HEAD + ROW + GAP + b.as_deref().zip(list.as_ref()).map_or(0.0, |(b, l)| build::list_high(st, b, l, true, 6)));
+    let need = rows_high(known.len().min(5)).max(HEAD + ROW + GAP + b.as_deref().zip(list.as_ref()).map_or(0.0, |(b, l)| build::list_high(st, b, l, true, 6, build::upgrade(s, me))));
     if let Some(line) = teams(s, st, room, half, me) { page = page.child(line); taken += TEAMS + gap }
     let rest = everyone(s, &known);
     // A full screen shows everyone at once, in a column of their own; else they're in the drawer.
@@ -392,7 +392,7 @@ fn reason(why: &Why, name: &dyn Fn(i64) -> String) -> (String, String) {
     }
 }
 
-fn one_decimal(x: f64) -> String { let s = format!("{x:.1}"); s.strip_suffix(".0").map_or(s.clone(), str::to_string) }
+fn one_decimal(x: f64) -> String { let s = format!("{x:.1}"); s.strip_suffix(".0").map_or_else(|| s.clone(), str::to_string) }
 
 /// Your champions, the best for this draft first. Never empty while anything is known about you.
 fn known(s: &State) -> Vec<(Choice, Record)> {
