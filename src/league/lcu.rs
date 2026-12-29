@@ -465,11 +465,11 @@ pub mod tests {
     }
 
     /// A League client with rune pages, item sets and spells.
-    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, /** The two Swiftplay champions. */ pub two: Value, pub phase: &'static str, pub flow: Value, pub settings: Value, /** What its game data says about a champion. */ pub skins: Value, /** The skins the player owns. */ pub inventory: Value, /** The player's last games, and one of them whole. */ pub games: Value, pub whole: Value, /** Champ select, and whether it refuses what you do there. */ pub session: Value, pub refuses: bool, /** The match that was found. */ pub ready: Value, pub log: Vec<String> }
+    pub struct Client { pub pages: Vec<Value>, pub slots: usize, pub no_runes: bool, pub no_items: bool, pub no_spells: bool, pub sets: Value, pub spells: Value, pub mastery: Value, pub pickable: Value, pub ranked: Value, pub eog: Value, /** The two Swiftplay champions. */ pub two: Value, pub phase: &'static str, pub flow: Value, pub settings: Value, /** What its game data says about a champion. */ pub skins: Value, /** The skins the player owns. */ pub inventory: Value, /** The player's last games, and one of them whole. */ pub games: Value, pub whole: Value, /** Champ select, and whether it refuses what you do there. */ pub session: Value, pub refuses: bool, /** The match that was found. */ pub ready: Value, pub log: Vec<String> }
 
     impl Client {
         pub fn start(pages: Vec<Value>, slots: usize) -> (Lcu, Arc<Mutex<Client>>) {
-            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, two: Value::Null, phase: "Lobby", flow: Value::Null, settings: Value::Null, skins: Value::Null, inventory: Value::Null, games: Value::Null, whole: Value::Null, session: Value::Null, refuses: false, ready: Value::Null, log: vec![] }));
+            let c = Arc::new(Mutex::new(Client { pages, slots, no_runes: false, no_items: false, no_spells: false, sets: json!({"itemSets": [{"title": "My set"}]}), spells: Value::Null, mastery: Value::Null, pickable: Value::Null, ranked: Value::Null, eog: Value::Null, two: Value::Null, phase: "Lobby", flow: Value::Null, settings: Value::Null, skins: Value::Null, inventory: Value::Null, games: Value::Null, whole: Value::Null, session: Value::Null, refuses: false, ready: Value::Null, log: vec![] }));
             let me = c.clone();
             let base = serve(move |what, body| { let (code, v) = me.lock().unwrap().answer(what, serde_json::from_str(body).unwrap_or_default()); (code, "", v.to_string()) });
             (Lcu::test(base), c)
@@ -520,6 +520,7 @@ pub mod tests {
                     if body["type"] == "pick" { for p in self.session["myTeam"].as_array_mut().unwrap().iter_mut().filter(|p| p["cellId"] == body["actorCellId"]) { p["championId"] = body["championId"].clone() } }
                     (204, Value::Null)
                 }
+                ("PATCH", _) if self.no_spells => (500, json!({"message": "Spells service down"})),
                 ("PATCH", _) => { self.spells = body; (204, Value::Null) }
                 _ => (404, Value::Null),
             }
