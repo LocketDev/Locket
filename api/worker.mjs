@@ -153,6 +153,6 @@ export function make(io) {
   };
 }
 
-const answer = make({ fetch, cache: () => caches.default, now: Date.now, oldAfter: 1500, giveUp: 4000 });
+const answer = make({ fetch: (...a) => fetch(...a), cache: () => caches.default, now: Date.now, oldAfter: 1500, giveUp: 4000 });
 export default { fetch: (request, env, ctx) => answer(request, (p) => ctx.waitUntil(p),
   async () => !env.LIMIT || (await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "" })).success) };
