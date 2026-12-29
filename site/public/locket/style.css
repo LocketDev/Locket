@@ -24,4 +24,8 @@ iframe+iframe{margin-top:32px}
 .text:has(h2){padding-bottom:56px}
 footer{margin-top:56px;padding:20px 0 40px;border-top:1px solid var(--up);color:var(--dim);font-size:14px}
 footer p+p{margin-top:6px}
+footer .links{display:flex;align-items:center;gap:12px}
+footer .gh{display:inline-flex;color:var(--dim)}
+footer .gh:hover{color:var(--ink)}
+footer .gh svg{display:block}
 @media (max-width:760px){.top{padding:32px 0 24px}iframe{aspect-ratio:640/720}}

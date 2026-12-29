@@ -39,6 +39,7 @@ const required = {
     "Locket isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.",
     'href="https://op.gg"',
     'href="/locket/privacy"',
+    'href="https://github.com/LocketDev/Locket"',
   ],
   "privacy.html": ['href="/locket/"', "%LOCALAPPDATA%\\locket", "OP.GG", "IP address"],
   "404.html": ['href="/locket/"'],
@@ -48,7 +49,7 @@ for (const [name, texts] of Object.entries(required)) {
   for (const text of texts) if (!html.includes(text)) fail(`${name} is missing: ${text.slice(0, 60)}`);
   if (/<script\b/i.test(html.replace('<script src="/locket/lazy.js" defer></script>', ""))) fail(`${name} must not contain scripts`);
   if (/<style\b|\sstyle=/i.test(html)) fail(`${name} should keep its styles in style.css`);
-  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, ""))) fail(`${name} should only link out to OP.GG`);
+  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, "").replace(/href="https:\/\/github\.com\/LocketDev\/Locket"/g, ""))) fail(`${name} should only link out to OP.GG and GitHub`);
 }
 // The download is only there in a deploy after a release (tools/release.js), and then all of it is.
 // The program itself isn't here: it is far too big for a file in this folder, so download.js hands it

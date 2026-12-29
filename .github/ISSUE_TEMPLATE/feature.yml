@@ -1,0 +1,20 @@
+name: Suggest an idea
+description: Something Locket should do or do differently
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What do you want?
+      description: What should Locket do, and what do you do instead today?
+      placeholder: It would help if Locket...
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why?
+      description: What part of your games would this help with?
+    validations:
+      required: false

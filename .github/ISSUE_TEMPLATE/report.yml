@@ -1,16 +1,31 @@
 name: Report a problem
 description: Something in Locket doesn't work
+title: "[Bug] "
+labels: ["bug"]
 body:
   - type: textarea
     id: what
     attributes:
       label: What went wrong?
       description: What you did, and what you expected instead.
+      placeholder: I locked in as Ahri and...
     validations:
       required: true
   - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you clicked or did before it went wrong.
+      placeholder: |
+        1. Open Locket
+        2. ...
+    validations:
+      required: false
+  - type: textarea
     id: report
     attributes:
-      label: Report
+      label: Report from Locket
       description: In Locket, open Settings and press "Report a problem". Then paste here with Ctrl+V. Read it first; anyone can see it here.
       render: text
+    validations:
+      required: false
