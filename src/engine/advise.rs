@@ -241,13 +241,20 @@ impl Engine {
                 }
             }
             if (view.look.alone(enemy) || view.pick.locked && enemy.is_none()) && let Some(e) = self.guide(me, lane) { (a.shoes, a.pages, a.slots) = (styles::shoes(&e.buys), e.pages, e.slots) }
+            // Every guide of this champion and lane, listed once; the enemy's own comes first.
+            let own = enemy.map(|e| guide_key(me, e, lane));
+            let mut keys = if me > 0 { cache::keys(&self.home, &format!("guide-{me}-{}-", draft::LANES[lane])) } else { vec![] };
+            keys.sort_by_key(|k| Some(k.as_str()) != own.as_deref());
+            // Each guide is read at most once, and only when the enemy's own is there to compare with.
+            let mut guides: Vec<Extra> = vec![];
             if let (Some(enemy), true) = (enemy, me > 0) {
                 a.record = history::record(&games, me, enemy);
                 let guide = guide_key(me, enemy, lane);
-                if let Some(e) = cache::load(&self.home, &guide).and_then(|s| Extra::load(&s.text)) {
+                if let Some(s) = cache::load(&self.home, &guide) && let Some(e) = Extra::load(&s.text) {
                     let patch = self.patch();
-                    let others: Vec<_> = cache::keys(&self.home, &format!("guide-{me}-{}-", draft::LANES[lane])).into_iter().filter(|k| *k != guide)
-                        .filter_map(|k| cache::load(&self.home, &k)).filter(|s| s.patch == patch).filter_map(|s| Extra::load(&s.text)).map(|e| e.buys).collect();
+                    let rest: Vec<(String, Extra)> = keys.iter().filter(|k| **k != guide)
+                        .filter_map(|k| { let s = cache::load(&self.home, k)?; Some((s.patch, Extra::load(&s.text)?)) }).collect();
+                    let others: Vec<_> = rest.iter().filter(|(p, _)| *p == patch).map(|(_, e)| e.buys.clone()).collect();
                     let have: Vec<i64> = view.shown().iter().flat_map(|b| b.core.iter().chain(&b.boots).chain(&b.starter)).copied().collect();
                     let tags = view.statics.as_ref().and_then(|s| s.item_tags.get());
                     let reason = |item: i64| counter::reason(item, tags.and_then(|t| t.get(&item)).map_or(&[][..], |t| t), counter::damage(enemy), &a.team);
@@ -256,7 +263,8 @@ impl Engine {
                     let times = view.times(view.chosen());
                     a.good.retain(|g| times.allows(g.item));
                     a.shoes = styles::shoes(&e.buys);
-                    (a.pages, a.slots) = (e.pages, e.slots);
+                    (a.pages, a.slots) = (e.pages.clone(), e.slots.clone());
+                    guides = std::iter::once(e).chain(rest.into_iter().map(|(_, e)| e)).collect();
                 }
             }
             if view.phase == Phase::Select && !view.pick.locked {
@@ -270,12 +278,13 @@ impl Engine {
             a.mates.sort_by_key(|c| spot(c).unwrap_or(5));
             a.beside = draft::beside(&a.mates, &board.spots, draft::place(lane));
             a.sure = board.allies;
-            // Any guide of this patch tells the styles apart; the enemy's own comes first.
-            let start = format!("guide-{me}-{}-", draft::LANES[lane]);
-            let mut keys = cache::keys(&self.home, &start);
-            keys.sort_by_key(|k| Some(k.as_str()) != enemy.map(|e| guide_key(me, e, lane)).as_deref());
-            a.styles = keys.iter().filter_map(|k| Extra::load(&cache::load(&self.home, k)?.text))
-                .map(|e| styles::of(me, draft::LANES[lane], &e.slots, &e.firsts, &e.buys, &e.pages)).find(|s| !s.is_empty()).unwrap_or_default();
+            // Any guide tells the styles apart; the enemy's own comes first, and until one is loaded the first that answers wins.
+            let styled = |e: &Extra| styles::of(me, draft::LANES[lane], &e.slots, &e.firsts, &e.buys, &e.pages);
+            a.styles = if guides.is_empty() {
+                keys.iter().filter_map(|k| Extra::load(&cache::load(&self.home, k)?.text)).map(|e| styled(&e)).find(|s| !s.is_empty()).unwrap_or_default()
+            } else {
+                guides.iter().map(styled).find(|s| !s.is_empty()).unwrap_or_default()
+            };
         }
         a.bench = self.bench().into_iter().filter_map(|c| { let (games, won) = self.saved(c, "aram", "")?.build.overall?; Some((c, games, won)) }).collect();
         a.bench.sort_by(|a, b| b.2.total_cmp(&a.2));

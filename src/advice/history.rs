@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 /// One finished game. `id` is League's number for it, so that none is counted twice.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -56,9 +57,21 @@ fn value(g: &Game) -> Value {
     json!({"id": g.id, "at": g.at, "champion": g.champion, "lane": g.lane, "enemy": g.enemy, "partner": g.partner, "won": g.won, "keystone": g.keystone, "patch": g.patch, "early": g.early, "score": g.score, "cs": g.cs, "items": g.items, "minutes": g.minutes, "first": g.first})
 }
 
+/// The last read of the history file, so a draft full of events doesn't re-read and re-parse it each time.
+static LAST: Mutex<Option<(PathBuf, Option<SystemTime>, u64, Vec<Game>)>> = Mutex::new(None);
+
 pub fn load(home: &Path) -> Vec<Game> {
-    let text = std::fs::read_to_string(file(home, HISTORY)).unwrap_or_default();
-    serde_json::from_str::<Value>(&text).ok().and_then(|v| v.as_array().map(|l| l.iter().filter_map(parse).collect())).unwrap_or_default()
+    let path = file(home, HISTORY);
+    let meta = std::fs::metadata(&path).ok();
+    let (at, len) = meta.as_ref().map_or((None, 0), |m| (m.modified().ok(), m.len()));
+    let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((f, t, n, games)) = &*last && *f == path && *t == at && *n == len { return games.clone() }
+    let read = std::fs::read_to_string(&path);
+    let ok = read.is_ok();
+    let games: Vec<Game> = serde_json::from_str::<Value>(&read.unwrap_or_default()).ok().and_then(|v| v.as_array().map(|l| l.iter().filter_map(parse).collect())).unwrap_or_default();
+    // One that can't be read just now is tried again next time; a file created between the stat and the read is not cached under the wrong stamp.
+    if ok == meta.is_some() { *last = Some((path, at, len, games.clone())); }
+    games
 }
 
 /// Keep an unreadable file beside the new one, never throw it away.
@@ -97,7 +110,10 @@ pub fn merge(home: &Path, games: Vec<Game>) -> bool {
     }
     if !new { return false }
     let list: Vec<Value> = all.iter().map(value).collect();
-    cache::write(&path, &json!(list).to_string()).is_ok()
+    let done = cache::write(&path, &json!(list).to_string()).is_ok();
+    // The file changed under the last read.
+    if done { *LAST.lock().unwrap_or_else(|p| p.into_inner()) = None; }
+    done
 }
 
 /// When the player deleted their results: games from before that don't come back from the client's list.
@@ -239,6 +255,9 @@ pub fn killers(games: &[Game], lane: &str) -> Vec<Killer> {
 
 /// "Delete my history": every saved personal file, missing ones are fine.
 pub fn forget(home: &Path) -> std::io::Result<()> {
+    // The files changed under the last read.
+    *LAST.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    crate::styles::forget_read();
     let mut first = None;
     for name in [HISTORY, BAD, "picks.json", "plan.json", crate::styles::FILE, crate::pool::OWN, crate::me::FILE] {
         if let Err(e) = std::fs::remove_file(file(home, name)) {
@@ -333,6 +352,19 @@ mod tests {
         assert_eq!(beaten_by(&all, "adc")[..2], [(51, 2, 2), (LEONA, 2, 2)]);
         assert_eq!(beats(&all).iter().map(|b| b.enemy).collect::<Vec<_>>(), [51], "the home screen opens a lane, so only its opponent");
         assert_eq!(parse(&value(&all[2])), Some(all[2].clone()));
+    }
+
+    #[test]
+    fn the_file_is_read_again_only_when_it_changes() {
+        let d = cache::tests::home("history-cache");
+        assert!(load(&d).is_empty(), "no file yet");
+        add(&d, game(1, 266, 157, "top", true));
+        assert_eq!(load(&d).len(), 1);
+        assert_eq!(load(&d).len(), 1, "an unchanged file gives the same games");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        add(&d, game(2, 266, 103, "mid", false));
+        assert_eq!(load(&d).len(), 2, "a changed file is read again");
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
