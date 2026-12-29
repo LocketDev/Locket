@@ -64,9 +64,12 @@ impl Lanes {
         (sum > 0).then(|| (lane, all[lane].0, all[lane].1))
     }
 
+    /// All games played in a lane, 0 for a lane out of range.
+    pub fn total(&self, lane: usize) -> i64 { self.0.values().filter_map(|l| l.get(lane)).map(|x| x.0).sum() }
+
     /// How often this champion is played in `lane`, among all games in that lane.
     pub fn share(&self, champion: i64, lane: usize) -> f64 {
-        let all: i64 = self.0.values().filter_map(|l| l.get(lane)).map(|x| x.0).sum();
+        let all = self.total(lane);
         let games = self.0.get(&champion).and_then(|l| l.get(lane)).map_or(0, |x| x.0);
         if all <= 0 { 0.0 } else { games as f64 / all as f64 }
     }
@@ -456,6 +459,31 @@ pub mod tests {
         assert_eq!((l.share(1, 0), l.share(2, 0)), (0.25, 0.75));
         assert_eq!((l.share(1, 1), l.share(3, 0), l.share(99, 0), l.share(1, 9)), (0.0, 0.0, 0.0, 0.0));
         assert_eq!(Lanes::default().share(1, 0), 0.0);
+    }
+
+    /// The total, added up once, and the share built on it give exactly what the old formula gave.
+    #[test]
+    fn a_lanes_total_and_share_match_the_old_formula() {
+        let old = |l: &Lanes, c: i64, lane: usize| {
+            let all: i64 = l.0.values().filter_map(|x| x.get(lane)).map(|x| x.0).sum();
+            let games = l.0.get(&c).and_then(|x| x.get(lane)).map_or(0, |x| x.0);
+            if all <= 0 { 0.0 } else { games as f64 / all as f64 }
+        };
+        let v: Value = serde_json::from_str(include_str!("../../tests/drafts.json")).unwrap();
+        let lanes = Lanes::load(&v["lanes"].to_string()).unwrap();
+        for lane in 0..5 {
+            let all: i64 = lanes.0.values().filter_map(|x| x.get(lane)).map(|x| x.0).sum();
+            assert_eq!(lanes.total(lane), all, "lane {lane}");
+            for c in [AATROX, YASUO, SYLAS, LEE, AHRI, ZED, JINX, THRESH, 9999] {
+                assert_eq!(lanes.share(c, lane).to_bits(), old(&lanes, c, lane).to_bits(), "{c} in lane {lane}");
+            }
+        }
+        // A lane out of range and an empty list have no games in them.
+        assert_eq!(lanes.total(9), 0);
+        assert_eq!(lanes.share(AHRI, 9).to_bits(), old(&lanes, AHRI, 9).to_bits());
+        let empty = Lanes::default();
+        assert_eq!(empty.total(0), 0);
+        assert_eq!(empty.share(1, 0).to_bits(), old(&empty, 1, 0).to_bits());
     }
 
     #[test]
