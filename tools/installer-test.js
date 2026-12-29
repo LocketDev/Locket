@@ -88,8 +88,12 @@ const hand = async (now, old, running) => {
   if (real) await sleep(2000); // It's opened again: its window is up by then.
   show(path.join(at, 'Uninstall.exe')); s = await says('Remove,');
   check('window: removing asks first', s?.[0] == 'Remove Locket' && s[2] == 'Keep my settings, on' && whole(), s);
-  await eyes('press', 1); s = await says('Close, Removed', 30000);
-  check('window: and then removes it', s?.[1].startsWith('Close, Removed') && !fs.existsSync(at) && reg('query', LIST).status != 0 && !fs.existsSync(shortcut) && fs.existsSync(path.join(data, 'settings.txt')), s);
+  // On GitHub a press gets lost while the window is still coming up. A player would press again; once it's at work that does nothing.
+  const presses = [];
+  do { presses.push(await eyes('press', 1)); for (let i = 0; i < 10 && (s = await eyes('say'))?.[1].startsWith('Remove,'); i++) await sleep(100) } while (s?.[1].startsWith('Remove,') && presses.length < 5);
+  if (presses.length > 1) console.log(`     (took ${presses.length} presses: ${presses})`);
+  s = await says('Close, Removed', 30000);
+  check('window: and then removes it', s?.[1].startsWith('Close, Removed') && !fs.existsSync(at) && reg('query', LIST).status != 0 && !fs.existsSync(shortcut) && fs.existsSync(path.join(data, 'settings.txt')), [s, presses]);
   await eyes('press', 2);
   check('window: no copy of the uninstaller stays behind', await until(() => !copies().length, 10000), copies());
 };
