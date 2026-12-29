@@ -21,6 +21,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 static PLAYING: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
+/// The last read of League's own settings files, so a whole game can go by without reading them again.
+static LAST: Mutex<Option<(PathBuf, [Option<SystemTime>; 3], Screen)>> = Mutex::new(None);
 
 /// The size set by hand, or 0 to go by League's own settings, and which marks show. Both can change during a game.
 #[derive(Clone, Copy)]
@@ -39,7 +41,7 @@ pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, want: Want) {
     tune(want);
     // League's fonts, the first time: long before a game, so that its loading screen has them.
     static EARLY: std::sync::Once = std::sync::Once::new();
-    if !playing && statics.is_some() && fonts().iter().any(Option::is_none) { EARLY.call_once(|| { std::thread::spawn(|| { let web = statics::web(); for f in statics::FONTS { statics::font(&web, f); } }); }) }
+    if !playing && statics.is_some() && statics::FONTS.iter().any(|f| !statics::has_font(f)) { EARLY.call_once(|| { std::thread::spawn(|| { let web = statics::web(); for f in statics::FONTS { statics::font(&web, f); } }); }) }
     if !playing && let Some(st) = statics && !crate::win::test() { measure(&st.version) }
     PLAYING.store(playing, SeqCst);
     let Some(st) = statics.filter(|s| playing && s.items.get().is_some()).cloned() else { return };
@@ -175,8 +177,8 @@ fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &F
         let now = lock(&found.now).clone();
         // The enemies, and in Swiftplay which of your two champions it is, can come only while the game loads.
         let other = match &now {
-            None if fresh && plan.enemy == 0 => plan_fresh(&home, &mut planned),
-            Some(n) if at == 0.0 || n.champion != plan.champion && n.time != at => Plan::playing(&home, n).or_else(|| Plan::load(&home).filter(|p| p.champion == n.champion)),
+            None if fresh && plan.enemy == 0 => plan_text(&home, &mut planned).and_then(|t| Plan::first(&t)),
+            Some(n) if at == 0.0 || n.champion != plan.champion && n.time != at => plan_text(&home, &mut planned).and_then(|t| Plan::choose(&t, n).or_else(|| Plan::first(&t).filter(|p| p.champion == n.champion))),
             _ => None,
         };
         if let Some(p) = other.filter(|p| *p != plan) { (lane, coming) = (Lane::of(&p), fetch(&p, st)); plan = p }
@@ -241,15 +243,20 @@ fn fetch(plan: &Plan, st: &Statics) -> Option<std::thread::JoinHandle<()>> {
     let abilities = tips.flat_map(|(e, a)| a.yours.iter().map(|t| (plan.champion, t.key)).chain([(e, a.theirs.key)]).collect::<Vec<_>>()).filter_map(|(c, key)| st.ability(c, key));
     let items = plan.items.iter().flat_map(|i| std::iter::once(i).chain(st.parts(*i))).map(|&i| st.item_icon(i));
     let icons: Vec<String> = abilities.chain(items).filter(|p| !statics::has_icon(p)).collect();
-    let letters = fonts().iter().any(Option::is_none);
+    let letters = statics::FONTS.iter().any(|f| !statics::has_font(f));
     (letters || !icons.is_empty()).then(|| std::thread::spawn(move || { let web = statics::web(); if letters { for f in statics::FONTS { statics::font(&web, f); } } for p in icons { if statics::icon(&web, &p).is_none() { break } } }))
 }
 
-/// The plan on disk, read again only when plan.json has changed.
-fn plan_fresh(home: &Path, cache: &mut Option<(Option<SystemTime>, Option<Plan>)>) -> Option<Plan> {
-    let at = std::fs::metadata(home.join("plan.json")).and_then(|m| m.modified()).ok();
-    if cache.as_ref().is_none_or(|(t, _)| *t != at) { *cache = Some((at, Plan::load(home))) }
-    cache.as_ref().and_then(|(_, p)| p.clone())
+/// The text of plan.json, read again only when the file has changed; one that can't be read just now is tried again next time.
+fn plan_text(home: &Path, cache: &mut Option<(Option<SystemTime>, Option<String>)>) -> Option<String> {
+    let file = home.join("plan.json");
+    let at = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    if cache.as_ref().is_none_or(|(t, _)| *t != at) {
+        let read = std::fs::read_to_string(&file);
+        let ok = read.is_ok();
+        if ok || at.is_none() { *cache = Some((at, read.ok())); } else { return None; }
+    }
+    cache.as_ref().and_then(|(_, t)| t.clone())
 }
 
 /// Leave the early deaths and the first big item where the result will find them.
@@ -284,7 +291,10 @@ fn first(mark: &Path) -> bool { !mark.exists() && crate::cache::write(mark, "1")
 /// Set League to Borderless, which fills the screen too. Not during a game: League writes this file itself when one ends.
 pub fn uncover() -> bool {
     let file = install_dir().join("Config/game.cfg");
-    std::fs::read_to_string(&file).ok().and_then(|t| borderless(&t)).is_some_and(|t| crate::cache::write(&file, &t).is_ok()) && !covered()
+    let written = std::fs::read_to_string(&file).ok().and_then(|t| borderless(&t)).is_some_and(|t| crate::cache::write(&file, &t).is_ok());
+    // The file changed under the last read: forget it before asking what League shows now.
+    if written { Screen::forget(); }
+    written && !covered()
 }
 
 /// 0 is full screen, 1 a window and 2 borderless. Everything else in the file stays as it is.
@@ -334,7 +344,6 @@ impl Screen {
     fn of(dir: &Path) -> Screen {
         let at = |f: &str| std::fs::metadata(dir.join(f)).and_then(|m| m.modified()).ok();
         let stamp = ["game.cfg", "input.ini", "PersistedSettings.json"].map(|f| at(f));
-        static LAST: Mutex<Option<(PathBuf, [Option<SystemTime>; 3], Screen)>> = Mutex::new(None);
         let mut last = lock(&LAST);
         if let Some((d, t, s)) = &*last && d.as_path() == dir && *t == stamp { return s.clone() }
         let [cfg, input, saved] = ["game.cfg", "input.ini", "PersistedSettings.json"].map(|f| std::fs::read_to_string(dir.join(f)));
@@ -343,6 +352,9 @@ impl Screen {
         if [&cfg, &input, &saved].iter().enumerate().all(|(i, t)| t.is_ok() || stamp[i].is_none()) { *last = Some((dir.to_path_buf(), stamp, s.clone())); }
         s
     }
+
+    /// Forget the last read: one of the files was just written here.
+    fn forget() { *lock(&LAST) = None; }
     /// The account's settings are in `saved` too. `newer` says whether that's from after `cfg`, and after `input`. Which window it is
     /// belongs to this PC, and is in `cfg` alone. What's in neither is as League comes: the smallest HUD, and Tab.
     fn read(cfg: &str, input: &str, saved: &str, newer: [bool; 2]) -> Screen {
@@ -378,16 +390,16 @@ mod tests {
     }
 
     #[test]
-    fn the_plan_is_read_again_only_when_the_file_changes() {
+    fn the_plan_file_is_read_again_only_when_it_changes() {
         let d = crate::cache::tests::home("plan");
         std::fs::create_dir_all(&d).unwrap();
         let mut cache = None;
-        assert_eq!(plan_fresh(&d, &mut cache), None, "no plan yet");
+        assert_eq!(plan_text(&d, &mut cache), None, "no plan yet");
         Plan { champion: 103, ..Default::default() }.save(&d);
-        assert_eq!(plan_fresh(&d, &mut cache).map(|p| p.champion), Some(103));
+        assert_eq!(plan_text(&d, &mut cache).and_then(|t| Plan::first(&t)).map(|p| p.champion), Some(103));
         std::thread::sleep(std::time::Duration::from_millis(20));
         Plan { champion: 266, ..Default::default() }.save(&d);
-        assert_eq!(plan_fresh(&d, &mut cache).map(|p| p.champion), Some(266), "a changed file is read again");
+        assert_eq!(plan_text(&d, &mut cache).and_then(|t| Plan::first(&t)).map(|p| p.champion), Some(266), "a changed file is read again");
         let _ = std::fs::remove_dir_all(d);
     }
 
