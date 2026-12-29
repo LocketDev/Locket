@@ -52,12 +52,12 @@ impl Plan {
         Some(Plan { champion: v["champion"].as_i64()?, lane: v["lane"].as_str()?.into(), enemy: v["enemy"].as_i64()?, partner: v["partner"].as_i64().unwrap_or(0), edge: v["edge"].as_f64().unwrap_or(0.0), foes: crate::lcu::ids(&v["foes"]), skills: keys("skills"), max: keys("max"), items: crate::lcu::ids(&v["items"]) })
     }
 
-    fn file(home: &Path) -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(home.join(FILE)).ok()?).ok() }
-    pub fn load(home: &Path) -> Option<Plan> { Plan::read(&Plan::file(home)?) }
+    /// The first plan in one file's text.
+    pub(crate) fn first(text: &str) -> Option<Plan> { Plan::read(&serde_json::from_str(text).ok()?) }
 
-    /// Of two plans, the one for what's really being played. With one plan there's nothing to choose.
-    pub fn playing(home: &Path, now: &Now) -> Option<Plan> {
-        let v = Plan::file(home)?;
+    /// Of the plans in one file's text, the one for what's really being played. With one plan there's nothing to choose.
+    pub(crate) fn choose(text: &str, now: &Now) -> Option<Plan> {
+        let v: Value = serde_json::from_str(text).ok()?;
         let or = v["or"].as_array().filter(|o| !o.is_empty())?;
         let mut all: Vec<Plan> = [&v].into_iter().chain(or).filter_map(Plan::read).filter(|p| p.champion == now.champion).collect();
         all.sort_by_key(|p| p.lane != now.lane);
@@ -65,6 +65,11 @@ impl Plan {
         if !now.lane.is_empty() { p.lane = now.lane.clone() }
         Some(p)
     }
+
+    pub fn load(home: &Path) -> Option<Plan> { std::fs::read_to_string(home.join(FILE)).ok().and_then(|t| Plan::first(&t)) }
+
+    /// Of two plans, the one for what's really being played. With one plan there's nothing to choose.
+    pub fn playing(home: &Path, now: &Now) -> Option<Plan> { std::fs::read_to_string(home.join(FILE)).ok().and_then(|t| Plan::choose(&t, now)) }
 
     /// The scoreboard shows everyone; champ select may have shown nobody.
     pub fn seen(&mut self, now: &Now, lanes: &Lanes) { if now.champion == self.champion && now.foes.len() >= self.foes.len() { self.facing(&now.foes, lanes) } }
@@ -456,6 +461,20 @@ mod tests {
 
     fn plan() -> Plan { Plan { champion: AATROX, edge: 0.0, lane: "top".into(), enemy: DARIUS, partner: 0, foes: vec![DARIUS, VI, SORAKA], skills: "QEWQQRQEQE".chars().collect(), max: vec!['Q', 'E', 'W'], items: vec![] } }
     fn at(time: f64, items: &[i64]) -> Now { Now { time, items: items.to_vec(), level: 3, champion: AATROX, ..Default::default() } }
+
+    #[test]
+    fn one_text_gives_the_first_plan_and_the_one_being_played() {
+        let d = crate::cache::tests::home("plan-text");
+        let p = Plan { champion: 266, lane: "top".into(), ..plan() };
+        p.save(&d);
+        let text = std::fs::read_to_string(d.join("plan.json")).unwrap();
+        assert_eq!(Plan::first(&text), Some(p.clone()));
+        assert_eq!(Plan::choose(&text, &at(5.0, &[])), None, "one plan, nothing to choose");
+        Plan::save_all(&[p, Plan { champion: 103, lane: "mid".into(), ..plan() }], &d);
+        let text = std::fs::read_to_string(d.join("plan.json")).unwrap();
+        assert_eq!(Plan::choose(&text, &Now { champion: 103, lane: "mid".into(), ..at(5.0, &[]) }).map(|p| p.champion), Some(103));
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     #[test]
     fn the_first_big_item_counts_once_and_only_when_seen_coming() {
