@@ -74,7 +74,10 @@ impl Lcu {
         let (port, auth) = parse_lockfile(&lockfile(dir)?)?;
         // The client signs its own certificate. This agent only ever talks to 127.0.0.1.
         let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).disable_verification(true).build();
+        // Keep the connection through champ select's pauses, as the web agent does: the default 15 s drops it,
+        // and every burst after a pause would pay a fresh TLS handshake before its first answer.
         let agent = ureq::Agent::config_builder().tls_config(tls).proxy(None).http_status_as_error(false)
+            .max_idle_age(Duration::from_secs(180)).max_idle_connections_per_host(8)
             .timeout_global(Some(Duration::from_secs(8))).build().new_agent();
         Some(Lcu { agent, base: format!("https://127.0.0.1:{port}"), port, auth })
     }
