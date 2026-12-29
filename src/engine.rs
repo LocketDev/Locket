@@ -488,7 +488,10 @@ impl Engine {
     }
 
     pub fn statics(&self) -> Result<Arc<Statics>, String> {
+        // Already loaded: answered from memory, so a patch download in `newer_statics` never holds this up.
+        if let Some(s) = self.lock().view.statics.clone() { return Ok(s) }
         let mut failed = self.loading.lock().unwrap_or_else(|p| p.into_inner());
+        // Whoever waited for the first load finds it here.
         if let Some(s) = self.lock().view.statics.clone() { return Ok(s) }
         // Whoever waited for a failed download gets its answer instead of waiting for another.
         if let Some((at, e)) = &*failed && at.elapsed() < Duration::from_secs(2) { return Err(e.clone()) }

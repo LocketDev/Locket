@@ -194,6 +194,46 @@ fn a_saved_build_with_a_shard_for_a_rune_is_asked_for_again() {
     assert_eq!(settled(&e).build.unwrap().primary, [8010, 9111, 9105, 8299]);
 }
 
+/// Patch day: a download in `newer_statics` holds `loading`, and a pick must not wait for it.
+#[test]
+fn a_pick_never_waits_for_a_patch_download() {
+    let (url, _) = fake(|_| (200, "", AATROX.into()));
+    let e = engine(&home("patch-wait"), &url);
+    let me = e.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let download = std::thread::spawn(move || {
+        let _held = me.loading.lock().unwrap_or_else(|p| p.into_inner());
+        tx.send(()).unwrap();
+        // Held until the build is there, as a download is held until its files are saved.
+        for _ in 0..1000 { if me.lock().view.build.is_some() { return } std::thread::sleep(Duration::from_millis(10)) }
+        panic!("the build never came while the download held loading")
+    });
+    rx.recv().unwrap();
+    e.picked(pick(266));
+    download.join().unwrap();
+    assert_eq!(e.lock().view.build.as_ref().unwrap().core[0], 6692);
+}
+
+/// With nothing loaded yet, those who wait for the first load share it, and its failure too, for 2 s.
+#[test]
+fn a_first_load_and_its_failure_are_shared() {
+    let e = with(&home("first-load"), DEAD, false);
+    e.lock().view.statics = None;
+    // The first load, held open as a slow download holds it.
+    let held = e.loading.lock().unwrap_or_else(|p| p.into_inner());
+    let waiters: Vec<_> = (0..2).map(|_| { let e = e.clone(); std::thread::spawn(move || e.statics()) }).collect();
+    std::thread::sleep(Duration::from_millis(100));
+    let s = Arc::new(Statics { version: "16.24.1".into(), ..Default::default() });
+    e.lock().view.statics = Some(s.clone());
+    drop(held);
+    for w in waiters { assert!(Arc::ptr_eq(&w.join().unwrap().unwrap(), &s), "one load is shared") }
+    // One failure is answered to everyone who asks within 2 s, instead of each trying again.
+    e.lock().view.statics = None;
+    *e.loading.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), "Couldn't download game data".into()));
+    let waiters: Vec<_> = (0..2).map(|_| { let e = e.clone(); std::thread::spawn(move || e.statics()) }).collect();
+    for w in waiters { assert_eq!(w.join().unwrap().err().as_deref(), Some("Couldn't download game data")) }
+}
+
 /// Asks OP.GG and Riot for real: `cargo test live -- --ignored --nocapture`
 #[test]
 #[ignore = "uses the network"]
