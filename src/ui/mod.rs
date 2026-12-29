@@ -10,6 +10,7 @@ mod home;
 mod kit;
 mod lane;
 pub mod looks;
+mod past;
 mod runes;
 mod settings;
 mod shelf;
@@ -50,7 +51,7 @@ const FRAMES: [f64; 2] = [24.0, 20.0];
 const ICON_TIME: Duration = Duration::from_millis(8);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Screen { Home, Find, Draft, Build, Settings }
+enum Screen { Home, Find, Past, Draft, Build, Settings }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Delete { #[default] Idle, Confirm, Done(bool) }
@@ -73,7 +74,7 @@ struct Rows { theirs: [i64; 5], ours: [i64; 5], ring: i64, fresh: Vec<i64> }
 
 /// Where you were before you opened something, for going back to it: whom you had looked up and against whom, what was typed, and how far down the page was.
 #[derive(Clone)]
-struct Place { up: Option<(View, i64)>, find: Option<String>, lane: &'static str, top: f32 }
+struct Place { up: Option<(View, i64)>, find: Option<String>, lane: &'static str, top: f32, past: Option<past::Past> }
 
 /// So many steps back are kept.
 const STEPS_BACK: usize = 30;
@@ -220,6 +221,8 @@ pub struct State {
     /// What's typed to find a champion; `None` while you aren't looking for one. And the lane listed there.
     find: Option<String>,
     find_lane: &'static str,
+    /// All your games, while they're open.
+    past: Option<past::Past>,
     /// The drawer with everyone else for your lane: open, shut again, or never opened in this draft.
     drawer: Option<bool>,
     /// Whom you chose here to ban or pick, 0 for nobody. And the ban or lock-in that asks whether you mean it, and until when.
@@ -270,7 +273,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         State {
             view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), drawing: Cell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], artless: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), odd_key: false, uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, icon_time: Cell::new(Duration::ZERO), find: None, find_lane: "mid", drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), odd_key: false, uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, icon_time: Cell::new(Duration::ZERO), find: None, find_lane: "mid", past: None, drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
     }
@@ -281,7 +284,7 @@ impl State {
         else if v.statics.is_none() { Screen::Home }
         else if self.find.is_some() { Screen::Find }
         else if v.look != Look::No { Screen::Build }
-        else if v.phase != Phase::Select { Screen::Home }
+        else if v.phase != Phase::Select { if self.past.is_some() { Screen::Past } else { Screen::Home } }
         // ARAM deals the champions out, so there's nothing to pick there.
         else if v.pick.champion > 0 && (v.pick.locked || v.mode != "ranked") { Screen::Build }
         else { Screen::Draft }
@@ -309,6 +312,7 @@ impl State {
         if let Some((_, _, from)) = self.next.take() {
             if let Some(p) = from { self.step(p) }
             (self.find, self.settings_open, self.against, self.answer, self.ask_lane) = (None, false, foe, 0, false);
+            self.past = None;
         }
         if self.under.is_none() { self.under = Some(self.view.clone()) }
         self.put(v);
@@ -317,7 +321,7 @@ impl State {
 
     fn waits_for_art(&mut self) -> bool {
         let foe = self.lane().map_or(0, |l| l.1 * 1000);
-        for skin in [self.on_top(), foe] { if skin > 0 && self.screen() != Screen::Find { self.art(skin); } }
+        for skin in [self.on_top(), foe] { if skin > 0 && !matches!(self.screen(), Screen::Find | Screen::Past) { self.art(skin); } }
         let coming: Vec<i64> = self.art.borrow().iter().filter(|a| a.1.is_none() && self.soon(a.0)).map(|a| a.0).collect();
         // What has to be downloaded isn't waited for.
         self.held = !coming.is_empty() && coming.iter().all(|c| self.paths(*c).is_some_and(|p| statics::has_icon(&p[0])));
@@ -405,6 +409,11 @@ impl State {
         // A draft begins, or you hover another champion in League, lock in or are dealt one: that's what you want to see now.
         if moved && (phase == Phase::Select || matches!(v.phase, Phase::Select | Phase::Game)) { self.close() }
         if v.phase == Phase::Select && phase != Phase::Select { self.settings_open = false }
+        let recent = !Arc::ptr_eq(&v.recent, &self.view.recent);
+        if recent && self.past.is_some() {
+            let games = Arc::new(self.past_games(&v.recent));
+            if let Some(p) = &mut self.past { p.games = games; }
+        }
         if self.under.is_none() {
             let had = build::went_in(self).is_some();
             self.put(v);
@@ -500,7 +509,22 @@ impl State {
         self.news += 1;
     }
 
-    fn place(&self) -> Place { Place { up: self.under.as_ref().map(|_| (self.view.clone(), self.against)), find: self.find.clone(), lane: self.find_lane, top: self.scrolled } }
+    fn place(&self) -> Place { Place { up: self.under.as_ref().map(|_| (self.view.clone(), self.against)), find: self.find.clone(), lane: self.find_lane, top: self.scrolled, past: self.past.clone() } }
+
+    /// This window's games: every one kept when there's an engine, else the newest few shown.
+    fn past_games(&self, recent: &Arc<Vec<crate::history::Game>>) -> Vec<crate::history::Game> {
+        match (&self.engine, self.demo.is_none()) { (Some(e), true) => e.games(), _ => (**recent).clone() }
+    }
+
+    /// All your games, from the top, with nothing chosen.
+    fn see_past(&mut self) {
+        self.disarm();
+        self.step(self.place());
+        let games = self.past_games(&self.view.recent);
+        (self.find, self.next, self.tip) = (None, None, None);
+        self.past = Some(past::Past { games: Arc::new(games), filter: Default::default(), shown: 30, open: None });
+        self.news += 1;
+    }
 
     /// On from this place to another.
     fn step(&mut self, from: Place) {
@@ -537,7 +561,7 @@ impl State {
 
     /// Close everything on top of what's going on.
     fn close(&mut self) {
-        (self.next, self.find) = (None, None);
+        (self.next, self.find, self.past) = (None, None, None);
         self.trail.clear();
         self.down();
     }
@@ -685,6 +709,7 @@ impl State {
             return self.close()
         };
         (self.find, self.find_lane, self.tip, self.ask_lane) = (p.find, p.lane, None, false);
+        self.past = p.past;
         match p.up {
             Some((v, foe)) => {
                 (self.against, self.answer) = (foe, 0);
@@ -792,7 +817,7 @@ impl State {
 
     /// The skin at the top of this screen, which gives everything on it its colour.
     fn on_top(&self) -> i64 {
-        match self.screen() { Screen::Home => home::on_top(self), Screen::Draft => draft::on_top(self), Screen::Build => self.worn(self.view.pick.champion), Screen::Find | Screen::Settings => self.yours() }
+        match self.screen() { Screen::Home => home::on_top(self), Screen::Draft => draft::on_top(self), Screen::Build => self.worn(self.view.pick.champion), Screen::Find | Screen::Settings | Screen::Past => self.yours() }
     }
 
     /// A new drawing begins. Looking up one champion after another leaves their small pictures behind: with too many, those the last drawing didn't have go.
@@ -853,7 +878,7 @@ impl State {
             ("head" | "rest", Moment::Pick) => Some(t.to_bits()),
             ("top", Moment::Foe) => Some(t.max(0.3).to_bits()),
             ("top", Moment::Lock) => None,
-            (_, Moment::Pick) | ("path" | "cards" | "small" | "skills" | "words" | "versus", _) | ("runes" | "rest", Moment::Foe) => None,
+            (_, Moment::Pick) | ("path" | "cards" | "small" | "skills" | "combos" | "words" | "versus", _) | ("runes" | "rest", Moment::Foe) => None,
             ("runes" | "rest", _) | (_, Moment::Foe) => Some(t.to_bits()),
             _ => Some(lit_up(t) as u32).filter(|l| *l > 0),
         });
@@ -1091,7 +1116,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.turn();
     let top = s.on_top();
     // The search has no art of its own to show.
-    if top > 0 && s.screen() != Screen::Find { s.art(top); }
+    if top > 0 && !matches!(s.screen(), Screen::Find | Screen::Past) { s.art(top); }
     wear(s.settings.theme, s.hue(top, 0.0));
     let (w, h) = cx.window_size();
     let (w, h) = (w * s.zoom.get(), h * s.zoom.get()); // It comes divided by the zoom the last run set.
@@ -1119,11 +1144,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (top, body) = match (screen, st) {
         (Screen::Settings, _) => settings::view(s, width, inner, high),
         (Screen::Find, Some(st)) => (el(), find::view(s, st, room, inner)),
+        (Screen::Past, Some(st)) => (el(), past::view(s, st, room, inner)),
         (Screen::Draft, Some(st)) => { let (top, body, d) = draft::view(s, st, room, width, inner, high); drawer = d; (top, body) }
         (Screen::Build, Some(st)) => build::view(s, st, room, width, inner, lane::tall(room, high)),
         _ => home::view(s, room, width, inner, high, if room == Room::Small { 232.0 } else if room == Room::Half { 236.0 } else { 240.0 }),
     };
-    let body = col().w(inner).pt(if screen == Screen::Find && st.is_some() { 7.0 } else if room == Room::Small { 10.0 } else { 14.0 }).pb(14.0).children(warn).child(body);
+    let body = col().w(inner).pt(if matches!(screen, Screen::Find | Screen::Past) && st.is_some() { 7.0 } else if room == Room::Small { 10.0 } else { 14.0 }).pb(14.0).children(warn).child(body);
     // The page ends where the drawer's bar starts.
     let foot = if drawer.is_some() { draft::SHUT } else { 0.0 };
     let mut page = col().w_full().h_full().pb(foot).fill(theme().bg);
@@ -1197,7 +1223,7 @@ fn notice(s: &State, width: f32) -> Option<El> {
     let again = kept(s) && words.contains(KEPT);
     let colour = if failed || !v.mode.is_empty() && !fine { bad() } else { accent() };
     // There it's as high as the window's own buttons.
-    let w = width - if s.screen() == Screen::Find { s.buttons.get() } else { 0.0 };
+    let w = width - if matches!(s.screen(), Screen::Find | Screen::Past) { s.buttons.get() } else { 0.0 };
     // How far a download is, along the foot.
     let far = if let (Some(_), Update::Getting(n)) = (&going, &s.updating) { Some((w - 2.0 * ROUND) * *n as f32 / 100.0) } else { None };
     let far = far.map(|far| el().absolute(ROUND, 44.0).size(far, 2.0).linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, colour.alpha(0.0)), (1.0, colour)]));
@@ -1372,6 +1398,71 @@ mod tests {
         assert_eq!((rt.state.screen(), far(&rt)), (Screen::Home, (90.0, 90.0)));
     }
 
+    fn kept_games() -> Vec<crate::history::Game> {
+        let game = |id, champion, enemy| crate::history::Game { id, at: 1_800_000_000 + id as u64, champion, enemy, lane: "mid".into(), won: id != 2, patch: "16.24".into(), ..Default::default() };
+        vec![game(1, 103, 1), game(2, 103, 1), game(3, 1, 103)]
+    }
+
+    #[test]
+    fn the_past_opens_from_home_and_back_returns_to_it() {
+        let mut s = finding();
+        s.find = None;
+        s.show(View { recent: Arc::new(kept_games()), ..s.view.clone() });
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.on_key = Some(key);
+        rt.frame(0.0);
+        rt.click("past");
+        rt.frame(0.1);
+        assert_eq!(rt.state.screen(), Screen::Past);
+        assert_eq!(rt.state.past.as_ref().unwrap().games.len(), 3);
+        rt.click("back");
+        rt.frame(0.2);
+        assert_eq!((rt.state.screen(), rt.state.past.is_some()), (Screen::Home, false));
+    }
+
+    #[test]
+    fn a_filter_and_a_game_row_come_back_to_the_filtered_past() {
+        let mut s = finding();
+        s.find = None;
+        s.show(View { recent: Arc::new(kept_games()), ..s.view.clone() });
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.on_key = Some(key);
+        rt.frame(0.0);
+        rt.click("past");
+        rt.frame(0.1);
+        rt.click("past-me-103");
+        rt.frame(0.2);
+        assert_eq!(rt.state.past.as_ref().unwrap().filter.champion, 103);
+        assert!(rt.find("game-3").is_none(), "only games with Ahri are listed");
+        rt.click("game-1");
+        rt.frame(0.3);
+        assert_eq!(rt.state.next.as_ref().map(|n| (n.0, n.1)), Some((103, 1)));
+        assert_eq!(rt.state.next.as_ref().unwrap().2.as_ref().unwrap().past.as_ref().unwrap().filter.champion, 103);
+        rt.update(|s, _| { let v = looked(s, 103, 1); s.read(v); });
+        rt.frame(0.4);
+        assert_eq!((rt.state.screen(), rt.state.past.is_some()), (Screen::Build, false));
+        rt.click("back");
+        rt.frame(0.5);
+        assert_eq!(rt.state.screen(), Screen::Past);
+        assert_eq!(rt.state.past.as_ref().unwrap().filter.champion, 103);
+        assert!(rt.find("game-3").is_none(), "the filter came back with it");
+    }
+
+    #[test]
+    fn a_draft_starting_closes_the_past() {
+        let mut s = finding();
+        s.find = None;
+        s.show(View { recent: Arc::new(kept_games()), ..s.view.clone() });
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.click("past");
+        rt.frame(0.1);
+        assert_eq!(rt.state.screen(), Screen::Past);
+        rt.update(|s, _| see_draft(s, 103, false));
+        assert_eq!(rt.state.screen(), Screen::Draft);
+        assert!(rt.state.past.is_none());
+    }
+
     #[test]
     fn the_top_line_still_moves_the_window_once_the_page_has_moved_under_it() {
         let mut s = finding();
@@ -1464,6 +1555,26 @@ mod tests {
     }
 
     #[test]
+    fn the_longest_combo_fits_beside_what_to_buy_in_the_smallest_window() {
+        let mut st = statics::Statics::default();
+        st.champions.insert(92, ("Riven".into(), String::new()));
+        let mut s = State::new();
+        s.show(View { phase: Phase::Idle, statics: Some(Arc::new(st)), ..View::default() });
+        s.find = None;
+        let mut v = drafting(&s, true, 0);
+        v.pick.champion = 92;
+        v.build = Some(Arc::new(crate::opgg::Build { primary: vec![8010, 9111, 9104, 8299], secondary: vec![8226, 8210], shards: vec![5008, 5008, 5001], primary_style: 8000, sub_style: 8200, spells: vec![4, 14], core: vec![6692], ..Default::default() }));
+        s.show(v);
+        assert_eq!(crate::advice::combos::of(92)[1].steps.len(), 7);
+        let mut rt = rune::Runtime::new(s, view, (640.0, 1400.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let x = |rt: &rune::Runtime<State>, j: usize, k: char| rt.find(&format!("combo 1 {j} Ability(92, {k:?})")).unwrap().0;
+        let (first, last) = (x(&rt, 0, 'E'), x(&rt, 6, 'R'));
+        // The left column is 303 wide and starts at 16; the middle of a step is 17 from its end.
+        assert!(last - first > 180.0 && last + 17.0 <= 16.0 + 304.0, "{first} {last}");
+    }
+
+    #[test]
     fn the_memos_stay_fresh_through_the_moments() {
         let mut st = statics::Statics::default();
         for (id, name) in [(103, "Ahri"), (1, "Annie"), (157, "Yasuo")] { st.champions.insert(id, (name.into(), String::new())); }
@@ -1484,7 +1595,7 @@ mod tests {
         let steps = [Some((Moment::Foe, 0.0)), Some((Moment::Foe, 0.12)), Some((Moment::Foe, 0.4)), Some((Moment::Foe, 0.7)), None, Some((Moment::Pick, 0.0)), Some((Moment::Pick, 0.2)), None, Some((Moment::Lock, 0.0)), Some((Moment::Lock, 0.2)), Some((Moment::Lock, 0.4)), None];
         for step in steps { rt.update(|s, tx| { s.beat = step; tx.instant() }); rt.frame(0.0); }
         // Every part of the build is there, memoised, and the top and the answer can still be pressed.
-        for k in ["cards", "small", "skills", "runes", "path"] { assert!(rt.find(k).is_some(), "{k} is drawn"); }
+        for k in ["cards", "small", "skills", "combos", "runes", "path"] { assert!(rt.find(k).is_some(), "{k} is drawn"); }
         rt.click("foe");
         rt.frame(0.0);
         assert_eq!(rt.state.next.as_ref().map(|n| (n.0, n.1)), Some((157, 0)));

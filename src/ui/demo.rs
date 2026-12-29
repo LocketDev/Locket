@@ -4,7 +4,7 @@ use super::*;
 use crate::counter::{self, Good, Reason};
 use crate::engine::{Advice, Timers, You};
 use super::settings::Part;
-use crate::history::{Beat, Game};
+use crate::history::{Beat, Filter, Game};
 use crate::matchup::{Matchup, Versus};
 use crate::opgg::Build;
 use crate::statics::Statics;
@@ -25,6 +25,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("arrived", |s| arriving(s, 0.42)),
     ("find", find),
     ("typed", typed),
+    ("past", past_games),
+    ("past-matchup", past_matchup),
+    ("past-none", past_none),
     ("pick-no-lane", pick_no_lane),
     ("waiting", waiting),
     ("settings", settings),
@@ -288,6 +291,30 @@ fn ready(s: &mut State) {
 /// Looking for a champion, and with a few letters typed.
 fn find(s: &mut State) { ready(s); s.find = Some(String::new()) }
 fn typed(s: &mut State) { ready(s); s.find = Some("ka".into()) }
+
+const PAST_CHAMPS: [i64; 6] = [AHRI, LISSANDRA, VEX, VEIGAR, XERATH, SYNDRA];
+const PAST_FOES: [i64; 20] = [ZED, YASUO, KATARINA, DARIUS, SYNDRA, LISSANDRA, VEX, VEIGAR, XERATH, 4, 99, 245, 61, 69, 112, 105, 84, 91, 3, 13];
+
+/// About sixty games over three patches, mostly mid, for the past games screen.
+fn past_played() -> Vec<Game> {
+    (0..60usize).map(|i| {
+        let mut g = played(PAST_CHAMPS[i % PAST_CHAMPS.len()], PAST_FOES[i % PAST_FOES.len()], i % 3 != 1, 300 + i as u64 * 9);
+        if i % 11 == 0 { (g.champion, g.enemy) = (AHRI, ZED) }
+        g.lane = match i % 10 { 0..=6 => "mid", 7 => "top", 8 => "jungle", 9 if i % 2 == 0 => "adc", _ => "support" }.into();
+        g.patch = match i { 0..24 => "16.24", 24..46 => "16.23", _ => "16.9" }.into();
+        if i % 2 == 0 { kept(&[3118, 3020, 3157, 4645], 560 + (i % 5) as i64 * 30, 24 + (i % 7) as i64, i % 3, g) } else { g }
+    }).collect()
+}
+
+fn past_screen(s: &mut State, filter: Filter) {
+    ready(s);
+    s.past = Some(past::Past { games: Arc::new(past_played()), filter, shown: 30, open: None });
+    s.news += 1;
+}
+
+fn past_games(s: &mut State) { past_screen(s, Filter::default()) }
+fn past_matchup(s: &mut State) { past_screen(s, Filter { champion: AHRI, enemy: ZED, ..Filter::default() }) }
+fn past_none(s: &mut State) { past_screen(s, Filter { champion: AHRI, enemy: AHRI, ..Filter::default() }) }
 
 /// League is closed, with everything known from before.
 fn closed(s: &mut State) { ready(s); s.view.phase = Phase::NoClient }

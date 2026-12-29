@@ -60,12 +60,15 @@ fn rest(s: &State, st: &Statics, b: &Build, room: Room, width: f32, (gap, apart)
         let all = row().w_full().items_start().gap(apart);
         let all = if first.is_empty() { all } else { all.child(col().w(w1).gap(10.0).children(first)) };
         let more = row().w_full().gap(20.0).child(s.still("small", (32.0, 0.0), || small_things(s, st, b, 32.0))).child(s.still("skills", (32.0, 0.0), || skills(s, st, b, 32.0)));
-        all.child(column(w2, vec![board(w2, 1.12), more])).child(column(space - w1 - w2, vec![buy(space - w1 - w2)]))
+        let mut mid = vec![board(w2, 1.12), more];
+        if !crate::advice::combos::of(v.pick.champion).is_empty() { mid.push(s.still("combos", (32.0, 0.0), || combos(s, st, 32.0).unwrap_or_else(|| el()))) }
+        all.child(column(w2, mid)).child(column(space - w1 - w2, vec![buy(space - w1 - w2)]))
     } else {
         let left = (width - apart) * if small { 0.51 } else { 0.485 };
         let z = if small { 30.0 } else { 34.0 };
         if any || foes.is_some() { top = top.child(col().w_full().child(heading(if any { choose } else { "" }, foes)).children(any.then(|| cards(false, width)))) }
-        let one = vec![board(left, if small { 0.8 } else { 1.04 }), s.still("small", (z, 0.0), || small_things(s, st, b, z)), s.still("skills", (z, 0.0), || skills(s, st, b, z))];
+        let mut one = vec![board(left, if small { 0.8 } else { 1.04 }), s.still("small", (z, 0.0), || small_things(s, st, b, z)), s.still("skills", (z, 0.0), || skills(s, st, b, z))];
+        if !crate::advice::combos::of(v.pick.champion).is_empty() { one.push(s.still("combos", (z, 0.0), || combos(s, st, z).unwrap_or_else(|| el()))) }
         row().w_full().items_start().gap(apart).child(column(left, one)).child(column(width - apart - left, vec![buy(width - apart - left)]))
     };
     top.child(body).children(extremes)
@@ -205,23 +208,47 @@ fn small_things(s: &State, st: &Statics, b: &Build, z: f32) -> El {
     all
 }
 
+/// One ability's icon, with its key when the icon is there.
+fn one(s: &State, st: &Statics, me: i64, k: char, z: f32, place: &str, note: &str) -> El {
+    let key = row().absolute(z - 13.0, z - 12.0).size(16.0, 16.0).radius(5.0).center().fill(light()).child(label(k.to_string(), 12.0, 600.0, theme().bg));
+    // Until its icon is there the letter stands in for it, and once is enough.
+    let e = el().size(z + 4.0, z + 4.0).child(lane::ability(s, st, me, k, z));
+    about(if lane::drawn(s, st, me, k, z) { e.child(key) } else { e }, What::Ability(me, k), place, note)
+}
+
 /// The first three levels, then what to max.
 fn skills(s: &State, st: &Statics, b: &Build, z: f32) -> El {
     if b.skills.len() < 3 { return el() }
     let me = s.view.pick.champion;
-    let one = |k: char, place: &str, note: &str| {
-        let key = row().absolute(z - 13.0, z - 12.0).size(16.0, 16.0).radius(5.0).center().fill(light()).child(label(k.to_string(), 12.0, 600.0, theme().bg));
-        // Until its icon is there the letter stands in for it, and once is enough.
-        let e = el().size(z + 4.0, z + 4.0).child(lane::ability(s, st, me, k, z));
-        about(if lane::drawn(s, st, me, k, z) { e.child(key) } else { e }, What::Ability(me, k), place, note)
-    };
-    let first = b.skills.iter().take(3).enumerate().filter_map(|(i, k)| Some(one(k.chars().next()?, &format!("level {i}"), ""))).collect::<Vec<_>>();
+    let first = b.skills.iter().take(3).enumerate().filter_map(|(i, k)| Some(one(s, st, me, k.chars().next()?, z, &format!("level {i}"), ""))).collect::<Vec<_>>();
     let mut max = row().items_center().gap(4.0);
     for (i, k) in b.max_order().chars().filter(|k| "QWE".contains(*k)).enumerate() {
         if i > 0 { max = max.child(label("›", 15.0, 500.0, dim())) }
-        max = max.child(one(k, "max", ["Max this first", "Max this second", "Max this last"][i.min(2)]));
+        max = max.child(one(s, st, me, k, z, "max", ["Max this first", "Max this second", "Max this last"][i.min(2)]));
     }
     row().gap(if z < 34.0 { 16.0 } else { 22.0 }).role("img").label(format!("Level by level {}", b.skills.join(" "))).child(section("Levels 1 to 3", row().gap(4.0).children(first))).child(section("Max order", max))
+}
+
+/// Short ability combos to press once you're in range.
+fn combos(s: &State, st: &Statics, z: f32) -> Option<El> {
+    let me = s.view.pick.champion;
+    let all = crate::advice::combos::of(me);
+    if all.is_empty() { return None }
+    let rows = all.iter().enumerate().map(|(i, c)| {
+        let steps = c.steps.iter().enumerate().map(|(j, &k)| {
+            let place = format!("combo {i} {j}");
+            match k {
+                // As wide as an ability with its key, so they're evenly apart.
+                'A' => el().size(z + 4.0, z + 4.0).child(row().size(z, z).radius(round(z)).fill(theme().control_off).center().child(mark(s, "stat-attack", z * 0.6))).role("img").label("Attack").help("Attack"),
+                'F' => about(el().size(z + 4.0, z + 4.0).child(pic(s, st.spell_icon(4), z, round(z))).role("img").label(st.spells.get(&4).map_or("", |x| &x.0).to_string()), What::Spell(4), &place, ""),
+                _ => one(s, st, me, k, z, &place, ""),
+            }
+        }).collect::<Vec<_>>();
+        let keys = c.steps.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(" ");
+        // Seven steps have to fit beside what to buy in the smallest window.
+        row().items_center().gap(if z < 32.0 { 0.0 } else { 4.0 }).child(row().w(56.0).child(label(c.name, 13.5, 500.0, ink())).help(c.why)).children(steps).role("img").label(format!("{}: {keys}", c.name))
+    }).collect::<Vec<_>>();
+    Some(section("Combos", col().gap(4.0).children(rows)))
 }
 
 /// The items to get, the first one first, with what this enemy calls for.
