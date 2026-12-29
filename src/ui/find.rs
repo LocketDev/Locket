@@ -69,7 +69,8 @@ pub fn list(st: &Statics, lanes: Option<&Lanes>, lane: &str, typed: &str) -> Vec
     } else if let Some(lane) = draft::lane(lane) {
         // Below this it's somebody trying things out.
         if let Some(l) = lanes {
-            all.retain(|c| l.share(c.0, lane) > 0.005);
+            let total = l.total(lane);
+            all.retain(|c| total > 0 && l.0.get(&c.0).map_or(0, |x| x[lane].0) as f64 / total as f64 > 0.005);
             all.sort_by(|a, b| l.win_rate(b.0, lane).unwrap_or(0.0).total_cmp(&l.win_rate(a.0, lane).unwrap_or(0.0)));
         } else {
             let usual = draft::usual_in(lane);

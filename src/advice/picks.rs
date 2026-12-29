@@ -43,11 +43,11 @@ fn erf(x: f64) -> f64 {
 
 fn normal_below(z: f64) -> f64 { 0.5 * (1.0 + erf(z / std::f64::consts::SQRT_2)) }
 
-fn lane_total(lanes: &Lanes, lane: usize) -> f64 { lanes.0.values().map(|l| l[lane].0).sum::<i64>() as f64 }
+fn lane_total(lanes: &Lanes, lane: usize) -> f64 { lanes.total(lane) as f64 }
 
 fn share_of(enemy: i64, lane: usize, lanes: &Lanes, total: f64) -> f64 {
     if total <= 0.0 { return 0.0 }
-    lanes.0.get(&enemy).map_or(0.0, |l| l[lane].0 as f64 / total)
+    lanes.0.get(&enemy).and_then(|l| l.get(lane)).map_or(0.0, |x| x.0 as f64 / total)
 }
 
 /// How likely a Hard lane is when this champion is picked before the enemy is known (F6).
@@ -85,8 +85,9 @@ pub fn blind(champion: i64, lane: usize, table: &[(i64, i64, i64)], lanes: &Lane
 /// Whom you'd least like to meet with this champion: how often they're met times how badly it goes. The hardest first.
 pub fn hardest(champion: i64, lane: usize, table: &[(i64, i64, i64)], lanes: &Lanes, n: usize) -> Vec<(i64, i64, i64)> {
     let mine = lanes.win_rate(champion, lane);
+    let total = lane_total(lanes, lane);
     let mut all: Vec<_> = table.iter().filter(|t| t.1 >= 30).filter_map(|&t| {
-        let cost = lanes.share(t.0, lane) * (0.5 - matchup::adjusted(t.1, t.2, mine, lanes.win_rate(t.0, lane)));
+        let cost = share_of(t.0, lane, lanes, total) * (0.5 - matchup::adjusted(t.1, t.2, mine, lanes.win_rate(t.0, lane)));
         (cost > 0.0).then_some((t, cost))
     }).collect();
     all.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -149,8 +150,9 @@ pub fn early(pool: &[i64], lane: usize, tables: &Tables, lanes: &Lanes) -> Vec<C
 /// How a champion does in this lane, on average over whoever may turn up there.
 fn usual(champion: i64, lane: usize, table: &[(i64, i64, i64)], lanes: &Lanes) -> Option<f64> {
     let mine = lanes.win_rate(champion, lane)?;
+    let total = lane_total(lanes, lane);
     let (sum, all) = table.iter().fold((0.0, 0.0), |(sum, all), &(enemy, games, wins)| {
-        let often = lanes.share(enemy, lane);
+        let often = share_of(enemy, lane, lanes, total);
         (sum + often * matchup::adjusted(games, wins, Some(mine), lanes.win_rate(enemy, lane)), all + often)
     });
     (all > 0.0).then(|| sum / all)

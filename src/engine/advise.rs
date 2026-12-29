@@ -43,8 +43,11 @@ impl Engine {
     /// The champions met most in a lane.
     pub(super) fn common(&self, but: i64, lane: &str, n: usize) -> Vec<i64> {
         let (Some(lane), Some((lanes, _))) = (draft::lane(lane), self.known_lanes()) else { return vec![] };
-        let mut all: Vec<i64> = lanes.0.keys().copied().filter(|&c| c != but && lanes.share(c, lane) > 0.0).collect();
-        all.sort_by(|a, b| lanes.share(*b, lane).total_cmp(&lanes.share(*a, lane)).then(a.cmp(b)));
+        // By games in the lane, which is the same order as by share: the total is the same for all.
+        let total = lanes.total(lane);
+        let games = |c: i64| lanes.0.get(&c).map_or(0, |l| l[lane].0);
+        let mut all: Vec<i64> = lanes.0.keys().copied().filter(|&c| c != but && total > 0 && games(c) > 0).collect();
+        all.sort_by(|a, b| games(*b).cmp(&games(*a)).then(a.cmp(b)));
         all.truncate(n);
         all
     }
