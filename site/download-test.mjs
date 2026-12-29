@@ -41,4 +41,7 @@ list = `${"cd".repeat(32)}  locket.exe\n`;
 assert.equal((await ask())[0], 404, "never the program of another release");
 list = null;
 assert.deepEqual((await ask()).slice(0, 2), [404, "Not out yet"]);
+// A click in a browser only reaches download.js when wrangler.toml says so. curl gets there either way.
+const first = /^run_worker_first = (\[.*\])/m.exec(fs.readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8"));
+assert.ok(first && JSON.parse(first[1]).includes("/locket/locket.exe"), "a browser's click must reach download.js");
 console.log("download ok");
