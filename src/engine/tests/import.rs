@@ -203,6 +203,162 @@ fn runes_arrive_by_themselves_once_there_is_room() {
 }
 
 #[test]
+fn a_retry_leaves_what_went_in_alone() {
+    let (lcu, c) = Client::start(vec![page(1, "Mine", &[7])], 1);
+    let (e, v) = lock_in(&home("retry-same"), &lcu);
+    assert!(!v.note.unwrap().0);
+    until("it is being retried", || e.lock().retrying);
+    let log = c.lock().unwrap().log.clone();
+    assert_eq!(log.iter().filter(|l| l.starts_with("PUT /lol-item-sets/")).count(), 1, "{log:?}");
+    assert_eq!(log.iter().filter(|l| l.starts_with("PATCH ")).count(), 1, "{log:?}");
+    std::thread::sleep(RETRY * 3);
+    assert_eq!(c.lock().unwrap().log, log, "a retry only asks again for the runes");
+    c.lock().unwrap().slots = 2;
+    until("the page is there", || c.lock().unwrap().names() == ["Mine", TITLE]);
+    until("the retries end", || !e.lock().retrying);
+}
+
+#[test]
+fn a_retry_for_items_leaves_runes_alone() {
+    let (lcu, c) = Client::start(vec![], 3);
+    c.lock().unwrap().no_items = true;
+    let (e, v) = lock_in(&home("retry-items"), &lcu);
+    assert!(!v.note.unwrap().0);
+    until("it is being retried", || e.lock().retrying);
+    let (pages, puts, log) = { let c = c.lock().unwrap(); (c.log.iter().filter(|l| l.starts_with("POST /lol-perks/") || l.starts_with("PUT /lol-perks/")).count(), c.log.iter().filter(|l| l.starts_with("PUT /lol-item-sets/")).count(), c.log.clone()) };
+    assert!(pages >= 1, "{log:?}");
+    until("items are tried again", || c.lock().unwrap().log.iter().filter(|l| l.starts_with("PUT /lol-item-sets/")).count() > puts);
+    let after = c.lock().unwrap().log.clone();
+    assert_eq!(after.iter().filter(|l| l.starts_with("POST /lol-perks/") || l.starts_with("PUT /lol-perks/")).count(), pages, "{after:?}");
+    c.lock().unwrap().no_items = false;
+    until("the items arrive", || c.lock().unwrap().sets["itemSets"].as_array().unwrap().len() == 2);
+    until("the retries end", || !e.lock().retrying);
+}
+
+#[test]
+fn a_retry_keeps_the_kept_page_and_what_went_in() {
+    let (d, (lcu, c)) = (home("retry-kept"), Client::start(vec![page(1, "Mine", &[7])], 3));
+    lock_in(&d, &lcu);
+    c.lock().unwrap().pages[1]["selectedPerkIds"][1] = json!(9999);
+    c.lock().unwrap().no_items = true;
+    let (e, v) = lock_in(&d, &lcu);
+    let note = v.note.unwrap();
+    assert!(!note.0 && note.1.contains(KEPT) && note.1.contains("Couldn't import items"), "{note:?}");
+    let puts = || c.lock().unwrap().log.iter().filter(|l| l.starts_with("PUT /lol-item-sets/")).count();
+    let before = puts();
+    until("items are tried again", || puts() > before);
+    let again = e.lock().view.note.clone().unwrap();
+    assert!(!again.0 && again.1.contains(KEPT), "a failed retry keeps the page note: {again:?}");
+    c.lock().unwrap().no_items = false;
+    until("the items arrive", || c.lock().unwrap().sets["itemSets"].as_array().unwrap().len() == 2);
+    until("it's said", || e.lock().view.note.as_ref().is_some_and(|n| n.0));
+    let note = e.lock().view.note.clone().unwrap();
+    assert!(note.1.contains(KEPT), "and so does a successful one: {note:?}");
+    until("the retries end", || !e.lock().retrying);
+}
+
+#[test]
+fn a_retry_that_fails_again_keeps_what_went_in() {
+    let (lcu, c) = Client::start(vec![page(1, "Mine", &[7])], 1);
+    c.lock().unwrap().no_runes = true;
+    let (e, v) = lock_in(&home("retry-note"), &lcu);
+    assert!(v.note.as_ref().unwrap().1.starts_with("Items and spells imported"), "{:?}", v.note);
+    until("it is being retried", || e.lock().retrying);
+    std::thread::sleep(RETRY * 3);
+    let note = e.lock().view.note.clone().unwrap();
+    assert!(!note.0 && note.1.starts_with("Items and spells imported") && note.1.contains("Couldn't import runes"), "{note:?}");
+    c.lock().unwrap().no_runes = false;
+    c.lock().unwrap().slots = 2;
+    until("the page is there", || c.lock().unwrap().names() == ["Mine", TITLE]);
+    until("the retries end", || !e.lock().retrying);
+    assert!(e.lock().view.note.as_ref().is_some_and(|n| n.0 && n.1.starts_with("Runes, items and spells imported")), "{:?}", e.lock().view.note);
+}
+
+#[test]
+fn a_retry_after_a_success_leaves_the_note_alone() {
+    let (lcu, _) = Client::start(vec![], 3);
+    let (e, v) = lock_in(&home("retry-success"), &lcu);
+    assert_eq!(v.note, Some((true, "Runes, items and spells imported".into())));
+    e.import(Import::Retry);
+    assert_eq!(e.lock().view.note, v.note);
+}
+
+#[test]
+fn a_retry_with_nothing_left_to_try_clears_the_error() {
+    let (lcu, c) = Client::start(vec![], 3);
+    let (e, _) = lock_in(&home("retry-handed"), &lcu);
+    c.lock().unwrap().no_runes = true;
+    // Another rune page is chosen, so the runes do have to be written.
+    let p = Page { primary_style: 8100, sub_style: 8200, primary: vec![8112, 8139, 8140, 8106], secondary: vec![8210, 8237], shards: vec![5008, 5008, 5001], games: 300, wins: 150 };
+    e.lock().view.page = Some(p.clone());
+    e.import(Import::Runes);
+    let failed = e.lock().view.note.clone().unwrap();
+    assert!(!failed.0 && failed.1.starts_with("Couldn't import runes"), "{failed:?}");
+    assert_eq!(e.lock().undone.parts.len(), 1);
+    // The player picks a page of their own in League before the retry comes, so the runes are no longer ours to write.
+    e.lock().view.hand = Some(("My old page".into(), p));
+    e.import(Import::Retry);
+    assert_eq!(e.lock().view.note, None, "nothing is missing any more");
+    assert!(e.lock().undone.parts.is_empty());
+}
+
+#[test]
+fn a_retry_with_runes_off_clears_the_error() {
+    let (lcu, _) = Client::start(vec![], 3);
+    let (e, _) = lock_in(&home("retry-off"), &lcu);
+    { let mut i = e.lock(); i.view.note = Some((false, "Couldn't import runes: down".into())); i.settings.runes = false; i.undone = Undone { asked: i.asked, parts: vec![("runes", "down".into())], ..Default::default() }; }
+    e.import(Import::Retry);
+    assert_eq!(e.lock().view.note, None, "nothing is missing any more");
+    assert!(e.lock().undone.parts.is_empty());
+}
+
+#[test]
+fn a_retry_after_two_failures_keeps_their_order() {
+    let (lcu, c) = Client::start(vec![], 3);
+    { let mut c = c.lock().unwrap(); c.no_items = true; c.no_spells = true; }
+    let (e, v) = lock_in(&home("retry-two"), &lcu);
+    let note = v.note.unwrap();
+    assert!(!note.0 && note.1.starts_with("Runes imported") && note.1.contains("Couldn't import items") && note.1.contains("Couldn't import spells"), "{note:?}");
+    c.lock().unwrap().no_items = false;
+    until("items are in", || c.lock().unwrap().sets["itemSets"].as_array().unwrap().len() == 2);
+    until("the note names what went in", || e.lock().view.note.as_ref().is_some_and(|n| !n.0 && n.1.starts_with("Runes and items imported") && n.1.contains("Couldn't import spells")));
+    c.lock().unwrap().no_spells = false;
+    until("all of it is in", || e.lock().view.note.as_ref().is_some_and(|n| n.0 && n.1.starts_with("Runes, items and spells imported")));
+    until("the retries end", || !e.lock().retrying);
+}
+
+#[test]
+fn a_spells_only_retry_leaves_runes_and_items_alone() {
+    let (lcu, c) = Client::start(vec![], 3);
+    c.lock().unwrap().no_spells = true;
+    let (e, v) = lock_in(&home("retry-spells"), &lcu);
+    assert!(v.note.as_ref().unwrap().1.contains("Couldn't import spells"), "{:?}", v.note);
+    until("it is being retried", || e.lock().retrying);
+    let (pages, items) = { let c = c.lock().unwrap(); (c.log.iter().filter(|l| l.starts_with("POST /lol-perks/") || l.starts_with("PUT /lol-perks/")).count(), c.log.iter().filter(|l| l.starts_with("PUT /lol-item-sets/")).count()) };
+    c.lock().unwrap().no_spells = false;
+    until("spells went in", || e.lock().view.note.as_ref().is_some_and(|n| n.0));
+    let c = c.lock().unwrap();
+    assert_eq!(c.log.iter().filter(|l| l.starts_with("POST /lol-perks/") || l.starts_with("PUT /lol-perks/")).count(), pages);
+    assert_eq!(c.log.iter().filter(|l| l.starts_with("PUT /lol-item-sets/")).count(), items);
+}
+
+#[test]
+fn an_items_retry_leaves_a_pending_rune_edit_alone() {
+    let d = home("retry-tuning");
+    let e = engine(&d, DEAD);
+    { let mut i = e.lock();
+      i.view.pick = Pick { locked: true, ..pick(266) };
+      i.settings = Settings { runes: true, items: true, spells: false, popup: false, show: false, ..Settings::default() };
+      i.tuning = true;
+      i.undone = Undone { asked: i.asked, parts: vec![("items", "down".into())], ..Default::default() }; }
+    e.import(Import::Retry);
+    assert!(e.lock().tuning, "an items-only retry leaves a pending rune edit alone");
+    { let mut i = e.lock(); i.tuning = true; i.undone = Undone { asked: i.asked, parts: vec![("runes", "down".into())], ..Default::default() }; }
+    e.import(Import::Retry);
+    assert!(!e.lock().tuning, "a retry that writes runes settles it");
+}
+
+#[test]
 fn a_swap_while_an_import_is_retried_gets_its_runes_too() {
     let (d, (lcu, c)) = (home("retry-swap"), Client::start(vec![page(1, "Mine", &[7])], 1));
     save_old(&d, &key(267, "ranked", "top"), "16.24.1", AATROX, 60);
