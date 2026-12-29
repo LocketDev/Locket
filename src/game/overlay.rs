@@ -94,7 +94,24 @@ fn places_file() -> PathBuf { statics::dir().join("hud/places.json") }
 
 /// What the other threads found out.
 #[derive(Default)]
-struct Found { now: Mutex<Option<Now>>, teams: Mutex<Teams>, usual: Mutex<Option<f64>> }
+struct Found { now: Mutex<Option<Now>>, teams: Mutex<Teams>, usual: Mutex<Option<f64>>, /** `now` is newer than what was drawn. */ news: AtomicBool }
+
+/// How often the gold is asked for, and everything else.
+const PURSE: Duration = Duration::from_millis(250);
+const ALL: Duration = Duration::from_secs(1);
+
+/// How long to leave League alone after an answer that took this long: three times as long at least, so a slow PC is asked less.
+fn rest(took: Duration) -> Duration { PURSE.saturating_sub(took).max(took * 3).min(ALL) }
+
+/// Until there's news, `other` says so, or `most` is over.
+fn wait(news: &AtomicBool, most: Duration, step: Duration, other: impl Fn() -> bool) {
+    let end = Instant::now() + most;
+    while !news.swap(false, SeqCst) && !other() {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() { return }
+        std::thread::park_timeout(left.min(step));
+    }
+}
 
 fn run(st: &Arc<Statics>) {
     let home = statics::dir();
@@ -108,7 +125,7 @@ fn run(st: &Arc<Statics>) {
     let mut screen = Screen::now();
     // A plan left over from another game must not show on the loading screen.
     let fresh = std::fs::metadata(home.join("plan.json")).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok()).is_some_and(|d| d < Duration::from_secs(600));
-    let asking = { let (st, found, home) = (st.clone(), found.clone(), home.clone()); std::thread::spawn(move || ask(&st, &found, &home)) };
+    let asking = { let (st, found, home, marks) = (st.clone(), found.clone(), home.clone(), std::thread::current()); std::thread::spawn(move || ask(&Client::new(), &st, &found, &home, &marks, &PLAYING)) };
     let (st2, found2, plan2) = (st.clone(), found.clone(), plan.clone());
     std::thread::spawn(move || look_up(&st2, &found2, &plan2, fresh, &home));
     // It can be changed during a game, and then the marks come right away.
@@ -117,19 +134,39 @@ fn run(st: &Arc<Statics>) {
     let _ = asking.join();
 }
 
-fn ask(st: &Statics, found: &Found, home: &Path) {
-    let client = Client::new();
-    let (mut kept, mut first) = (None, live::First::default());
-    while PLAYING.load(SeqCst) {
-        let now = client.now(st);
-        if let Some(n) = &now {
-            let new = (n.early.clone(), first.seen(n, st));
-            if kept.as_ref() != Some(&new) && remember(home, n, new.1) { kept = Some(new) }
+/// `marks` is the thread that draws: it's woken for each answer, so nothing waits for its next look.
+fn ask(client: &Client, st: &Statics, found: &Found, home: &Path, marks: &std::thread::Thread, playing: &AtomicBool) {
+    let tell = || { found.news.store(true, SeqCst); marks.unpark() };
+    let (mut kept, mut first, mut last) = (None, live::First::default(), None::<(Instant, i64)>);
+    while playing.load(SeqCst) {
+        let mut at = Instant::now();
+        if let Some((all, had)) = last && all.elapsed() < ALL {
+            // Only the next item needs it sooner.
+            if !lock(&WANT).marks[2] { sleep(ALL.saturating_sub(all.elapsed())); continue }
+            // No answer to this one alone: everything comes when it's due.
+            let Some((gold, level)) = client.purse() else { sleep(PURSE); continue };
+            // Less than before is something bought: with the old items it would count twice, so those come first.
+            if gold >= had {
+                last = Some((all, gold));
+                if let Some(n) = lock(&found.now).as_mut().filter(|n| (n.gold, n.level) != (gold, level)) { (n.gold, n.level) = (gold, level); tell() }
+                sleep(rest(at.elapsed()));
+                continue;
+            }
+            at = Instant::now();
         }
-        let wait = if now.is_none() { 500 } else { 1000 };
-        // One missed answer is no reason to blink.
-        if now.is_some() { *lock(&found.now) = now }
-        sleep(Duration::from_millis(wait));
+        let Some(n) = client.now(st) else {
+            // One missed answer is no reason to blink.
+            last = None;
+            sleep(Duration::from_millis(500));
+            continue;
+        };
+        last = Some((at, n.gold));
+        *lock(&found.now) = Some(n.clone());
+        tell();
+        let took = at.elapsed();
+        let new = (n.early.clone(), first.seen(&n, st));
+        if kept.as_ref() != Some(&new) && remember(home, &n, new.1) { kept = Some(new) }
+        sleep(rest(took));
     }
 }
 
@@ -211,7 +248,8 @@ fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &F
             for w in windows.values_mut() { w.1 = None }
         }
         // Only over League itself: never over a browser or a chat the player went to.
-        let game = panel::game().filter(|_| screen.shows && now.as_ref().map_or(fresh, |n| n.champion == plan.champion));
+        let there = panel::game();
+        let game = there.filter(|_| screen.shows && now.as_ref().map_or(fresh, |n| n.champion == plan.champion));
         let tab = game.is_some() && now.is_some() && panel::held(&screen.board);
         let Want { size: by_hand, marks } = *lock(&WANT);
         let (mut pieces, from) = game.map_or_else(Default::default, |(left, top, right, bottom)| {
@@ -249,7 +287,10 @@ fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &F
             if w.1 != new { let p = &new.as_ref().unwrap().0; w.0.show(&brush.draw(p, &bytes), from.0 + p.x, from.1 + p.y); w.1 = new }
         }
         Panel::pump();
-        sleep(Duration::from_millis(if tab || dragging { 16 } else if game.is_some() { 100 } else { 500 }));
+        // An answer wakes this, and so do the scoreboard's key, whose marks should come up with League's own, and League coming or going.
+        let most = match &now { _ if tab || dragging => 16, _ if game.is_none() => 500, None => 100, Some(_) => 250 };
+        let step = Duration::from_millis(if game.is_some() { 50 } else { 250 });
+        wait(&found.news, Duration::from_millis(most), step, || panel::game() != there || game.is_some() && now.is_some() && panel::held(&screen.board) != tab);
     }
 }
 
@@ -413,6 +454,65 @@ impl Screen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Asks a League whose player has this much gold and these items until `f` is content, and says what was asked.
+    fn asked(purse: bool, purses: [i64; 2], f: impl Fn(&Now) -> bool) -> (Now, Vec<String>) {
+        let log = Arc::new(Mutex::new(vec![]));
+        let seen = log.clone();
+        let url = crate::lcu::tests::serve(move |what, _| {
+            let name = what.rsplit('/').next().unwrap().to_string();
+            let mut log = lock(&seen);
+            log.push(name.clone());
+            let at = log.iter().filter(|n| **n == "activeplayer").count();
+            // The second time it's asked for, the player has been to the shop, or killed someone.
+            let gold = if at < 2 { purses[0] } else { purses[1] };
+            let items = if gold < purses[0] { json!([{"itemID": 1055, "count": 1, "slot": 0}]) } else { json!([]) };
+            let me = json!({"riotId": "me", "level": 3 + at.min(2), "currentGold": gold});
+            if name == "activeplayer" { return if purse { (200, "", me.to_string()) } else { (404, "", "{}".into()) } }
+            (200, "", json!({"activePlayer": me, "allPlayers": [{"riotId": "me", "team": "ORDER", "rawChampionName": "x_Ahri", "items": items}], "gameData": {"gameTime": 20.0, "gameMode": "CLASSIC", "mapNumber": 11}}).to_string())
+        });
+        let (found, playing) = (Found::default(), AtomicBool::new(true));
+        let me = std::thread::current();
+        let now = std::thread::scope(|t| {
+            t.spawn(|| ask(&Client::at(url), &Statics::default(), &found, Path::new("no such folder"), &me, &playing));
+            let end = Instant::now() + Duration::from_secs(10);
+            let now = loop {
+                wait(&found.news, Duration::from_secs(1), Duration::from_millis(50), || false);
+                if let Some(n) = lock(&found.now).clone() {
+                    assert!(n.gold >= purses[0] || !n.items.is_empty(), "the gold is spent and the item isn't there");
+                    if f(&n) { break Some(n) }
+                }
+                if Instant::now() > end { break None }
+            };
+            playing.store(false, SeqCst);
+            now
+        });
+        let log = lock(&log).clone();
+        (now.expect("it never came"), log)
+    }
+
+    #[test]
+    fn gold_and_level_come_between_two_looks_at_everything() {
+        let (now, log) = asked(true, [500, 800], |n| n.gold == 800);
+        assert_eq!((now.level, log), (5, ["allgamedata", "activeplayer", "activeplayer"].map(String::from).to_vec()), "before everything is asked again");
+    }
+
+    #[test]
+    fn something_bought_shows_with_the_gold_it_cost() {
+        let (now, log) = asked(true, [500, 50], |n| n.gold == 50);
+        assert_eq!((now.items, &log[..4]), (vec![1055], &["allgamedata", "activeplayer", "activeplayer", "allgamedata"].map(String::from)[..]), "not a second later");
+    }
+
+    #[test]
+    fn without_the_small_answer_everything_is_still_asked_once_a_second() {
+        let (_, log) = asked(false, [500, 800], |n| n.gold == 800);
+        assert!(log.iter().filter(|n| *n == "allgamedata").count() == 2 && log.len() >= 4, "{log:?}");
+    }
+
+    #[test]
+    fn a_slow_league_is_asked_less() {
+        assert_eq!([0, 50, 100, 200, 2000].map(|ms| rest(Duration::from_millis(ms)).as_millis()), [250, 200, 300, 600, 1000]);
+    }
 
     #[test]
     fn leagues_own_files_are_read_again_only_when_they_change() {

@@ -208,6 +208,8 @@ pub struct Now {
     pub buffs: Vec<Buff>,
 }
 
+fn gold(me: &Value) -> Option<i64> { me["currentGold"].as_f64().map(|g| g.floor() as i64) }
+
 /// Names are only compared here to tell who is who, and never kept.
 pub fn read(v: &Value, champion: &dyn Fn(&str) -> Option<i64>) -> Option<Now> {
     let me = &v["activePlayer"];
@@ -263,7 +265,7 @@ pub fn read(v: &Value, champion: &dyn Fn(&str) -> Option<i64>) -> Option<Now> {
         level: me["level"].as_u64().unwrap_or(1) as usize,
         right,
         cs: mine["scores"]["creepScore"].as_i64().unwrap_or(0),
-        gold: me["currentGold"].as_f64().unwrap_or(0.0).floor() as i64,
+        gold: gold(me).unwrap_or(0),
         slots: mine["items"].as_array().into_iter().flatten().filter(|i| i["itemID"].as_i64().is_some_and(|id| id > 0) && i["slot"].as_i64().is_none_or(|s| (0..6).contains(&s))).count().min(6),
         dead: mine["isDead"] == true,
         items: items(mine),
@@ -569,11 +571,16 @@ impl Client {
         Client { agent, url }
     }
 
-    /// `None` while the game is still loading, or over.
-    pub fn now(&self, statics: &Statics) -> Option<Now> {
-        let text = self.agent.get(format!("{}/liveclientdata/allgamedata", self.url)).call().ok()?.body_mut().with_config().limit(4 << 20).read_to_string().ok()?;
-        read(&serde_json::from_str(&text).ok()?, &|key| statics.champion_key(key)).filter(|n| n.time > 0.0)
+    fn get(&self, what: &str) -> Option<Value> {
+        let text = self.agent.get(format!("{}/liveclientdata/{what}", self.url)).call().ok()?.body_mut().with_config().limit(4 << 20).read_to_string().ok()?;
+        serde_json::from_str(&text).ok()
     }
+
+    /// `None` while the game is still loading, or over.
+    pub fn now(&self, statics: &Statics) -> Option<Now> { read(&self.get("allgamedata")?, &|key| statics.champion_key(key)).filter(|n| n.time > 0.0) }
+
+    /// What moves between two of those, in a far smaller answer: your gold and your level.
+    pub fn purse(&self) -> Option<(i64, usize)> { let v = self.get("activeplayer")?; Some((gold(&v)?, v["level"].as_u64()? as usize)) }
 }
 
 #[cfg(test)]

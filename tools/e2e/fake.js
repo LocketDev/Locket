@@ -69,6 +69,8 @@ const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSyn
       return J({activePlayer:{riotId:'Me#1',summonerName:'Me#1',currentGold:500,level:3,abilities:{Q:{abilityLevel:1},W:{abilityLevel:0},E:{abilityLevel:1},R:{abilityLevel:0}}},// In Swiftplay it's whoever was dealt, as the client says too.
         allPlayers:mode=='SWIFTPLAY'?[P('Me',DEALT[champ],'ORDER','BOTTOM'),...foes.map((c,i)=>P('Someone '+i,DEALT[c],'CHAOS',LANES[4-i]))]:[P('Me','Aatrox','ORDER','TOP'),P('Someone','Darius','CHAOS','TOP')],
         events:{Events:[{EventName:'ChampionKill',EventTime:200,KillerName:mode=='SWIFTPLAY'?'Someone 0':'Someone',VictimName:'Me'}]},gameData:{gameTime:300,gameMode:mode=='SWIFTPLAY'?mode:'CLASSIC',mapNumber:11}})}
+    // The same player alone, asked for between two of those.
+    if(u.pathname=='/liveclientdata/activeplayer')return phase!='InProgress'||ten&&!began?J({message:'no game'},404):J(ten?{currentGold:late?3300:850,level:late?14:6}:{currentGold:500,level:3});
     if(q.headers.authorization!==AUTH)return J({message:'no auth'},403);
     log.push(q.method+' '+u.pathname);const body=b?JSON.parse(b):null,p=u.pathname;
     if(p=='/lol-gameflow/v1/gameflow-phase')return J(phase);

@@ -296,7 +296,7 @@ Each one's build comes along, so after a swap it shows at once. A press shows it
 
 Section 3 says what shows and when, [OVERLAYS.md](OVERLAYS.md) why. The design is in `design/overlay.js`. On by default: the user decided on 25 December not to wait for Riot, as other apps have the same. Registration still comes before a public release (section 9).
 
-**Data.** Riot's Live Client Data API once a second: your levels, gold and minions, who is in your lane, and everyone's items from the scoreboard. While the game loads, the
+**Data.** Riot's Live Client Data API once a second: your levels, gold and minions, who is in your lane, and everyone's items from the scoreboard. In between your own gold and level alone, four times a second, and everything at once when the gold drops, as something was bought. A League that's slow to answer is asked less. While the game loads, the
 League client on this PC gives each player's rank and last 20 games. No memory reading, no screen reading, no injection.
 
 - **People.** Names are never read or shown. Accounts and ranks stay in memory and are gone after the loading screen. Someone without an account in the client's answer gets no marks.

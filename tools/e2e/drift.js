@@ -43,7 +43,7 @@ const PHASES={
   Lobby:{ask:['/lol-lobby/v2/lobby'],steps:['lobby']},
   Swiftplay:{ask:['/lol-lobby/v2/lobby','/lol-lobby/v1/lobby/members/localMember/player-slots'],steps:['swift']},
   ChampSelect:{ask:['/lol-champ-select/v1/session','/lol-champ-select/v1/pickable-champion-ids'],steps:['select','hover?c=266','foe?c=122']},
-  InProgress:{ask:['/lol-gameflow/v1/session','/liveclientdata/allgamedata'],steps:['ten','start','game']},
+  InProgress:{ask:['/lol-gameflow/v1/session','/liveclientdata/allgamedata','/liveclientdata/activeplayer'],steps:['ten','start','game']},
   EndOfGame:{ask:['/lol-end-of-game/v1/eog-stats-block'],steps:['select','hover?c=266','foe?c=122','over']}};
 
 (async()=>{
