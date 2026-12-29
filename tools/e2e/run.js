@@ -1,5 +1,6 @@
 // End to end: drives fake.js and the real exe, checks what the client received. Run it with `./x.cmd e2e`.
 const fs=require('fs'),t=require('./kit.js')('data'),{step,sleep,until,untilPs,check,ps,stop,start}=t;
+const readJson=(f,fb)=>{try{return JSON.parse(fs.readFileSync('data/locket/'+f))}catch{return fb}};
 // A debug build is much slower, so its CPU numbers say nothing, and nor do those of GitHub's machines; only release runs here measure them.
 const fast=!/debug/.test(process.argv[2])&&!process.env.CI;
 let clock,now;const used=async()=>{const w=(await ps())[0];return{...w,cpu:await clock(w.id)}};
@@ -19,9 +20,9 @@ const act=async()=>{
   await stage('open',1920,1080);await step('lobby');start();await until(s=>s.clients==1);await step('select?ban');await step('turn?for=declare');await untilPs(p=>p.length==1&&p[0].mode=='--open');await until(s=>s.clients==1);await sleep(3000);
   await step('hover?c=266');await sleep(4000);await step('hover?c=0');await sleep(1500);
   const box=(await pic('declare')).find(w=>w.what=='RuneWindow');if(!box||box.w<960||box.h<1000)throw Error('The presses need a window of 960x1000, so a screen of 1920x1080: '+JSON.stringify(box));
-  check('hovering and your turn send nothing',!(await acts()).length,await acts());await press(60,430);let a=await acts();check('one press declares, and locks nothing in',String(a)=='pick,266,false',a);
-  await step('turn?for=ban');await sleep(1500);await press(60,512);await pic('ban-ask');check('one press bans nobody',(await acts()).length==1,await acts());
-  await press(60,512);check('Cancel stands where the first press was',(await acts()).length==1,await acts());
+  let a=await acts();check('hovering and your turn send nothing',!a.length,a);await press(60,430);a=await acts();check('one press declares, and locks nothing in',String(a)=='pick,266,false',a);
+  await step('turn?for=ban');await sleep(1500);await press(60,512);await pic('ban-ask');a=await acts();check('one press bans nobody',a.length==1,a);
+  await press(60,512);a=await acts();check('Cancel stands where the first press was',a.length==1,a);
   await press(60,512);await press(200,512);await pic('banned');a=await acts();check('asked and answered: one ban, of the one it named',a.length==2&&String(a[1])=='ban,122,true',a);
   await step('turn?for=lock');await sleep(1500);await press(60,430);await pic('lock-ask');await step('gone?c=266');await sleep(100);await press(200,430);await pic('lost');a=await acts();check('banned under your finger: nothing is locked in',a.length==2,a);
   await step('lobby');await step('select');await step('hover?c=266');await step('turn?for=lock');await sleep(2500);await press(60,430);await press(200,430);a=await acts();check('asked and answered: locked in',a.length==3&&String(a[2])=='pick,266,true',a);
@@ -88,7 +89,7 @@ t.run(async()=>{
   let s=await until(s=>s.clients==1);check('tray watcher connects',s.clients==1,s);
   let p=await ps();check('one process, tray mode',p.length==1&&p[0].mode=='--tray',p);
   {const has=()=>{try{return fs.readdirSync('data/locket/builds').some(f=>f.startsWith('ranked-86-'))}catch{return false}};for(let i=0;i<75&&!has();i++)await sleep(200);check('idle: the mastery champion is ready before any pick',has());
-   let h=[];try{h=JSON.parse(fs.readFileSync('data/locket/history.json'))}catch{}check('games from before Locket are there, with lane and enemy',h.length==2&&h.every(g=>g.champion==86&&g.lane=='top'&&g.enemy==516),h)}
+   const h=readJson('history.json',[]);check('games from before Locket are there, with lane and enemy',h.length==2&&h.every(g=>g.champion==86&&g.lane=='top'&&g.enemy==516),h)}
   await step('select');p=await untilPs(p=>p.length==1&&p[0].mode=='--open');check('champ select opens the window, watcher gone',p.length==1&&p[0].mode=='--open',p);now=(p[0]||{}).id;await mark('open');
   await until(s=>s.clients==1);await step('hover?c=266');await sleep(2500);s=await step('state');check('hovering imports nothing',mine(s).length==0,s.pages);await mark('hover');
   const shop='League/Config/Global/Recommended/';fs.mkdirSync(shop,{recursive:true});fs.writeFileSync(shop+'!!!blitz-0.json','{"title":"Blitz: AP Mel"}');fs.writeFileSync(shop+'RIOT_ItemSet_1.json','{"title":"New Item Set"}');
@@ -118,8 +119,8 @@ t.run(async()=>{
   // The first pick of a champion downloads its pictures, which costs more.
   if(got<5)check('opening and importing takes under 0.7 s of processor time',opened<0.7,opened);check('the window rests once the lane scenes have played',c.cpu-b.cpu<0.05,c.cpu-b.cpu)}
   await step('game');await sleep(1500);p=await ps();check('game start: the window stays',p.length==1&&p[0].mode=='--open',p);
-  {let l=[];try{l=JSON.parse(fs.readFileSync('data/locket/picks.json'))}catch{}check('the game is remembered',l.length==1&&l[0][0]==266&&l[0][1]=='top',l)}
-  {let p={};try{p=JSON.parse(fs.readFileSync('data/locket/plan.json'))}catch{}check('the plan for the panel is saved',p.champion==266&&p.enemy==122&&p.max.length==3,p)}
+  {const l=readJson('picks.json',[]);check('the game is remembered',l.length==1&&l[0][0]==266&&l[0][1]=='top',l)}
+  {const p=readJson('plan.json',{});check('the plan for the panel is saved',p.champion==266&&p.enemy==122&&p.max.length==3,p)}
   s=await until(s=>['ranked-stats/p-me','ranked-stats/p-foe0','lol/p-foe0/matches','lol/current-summoner/matches'].every(x=>s.log.some(l=>l.endsWith(x))),8000);check('ranks for the loading screen are looked up',s.log.some(l=>l.endsWith('ranked-stats/p-foe0')),s.log);
   {const seen=fs.readdirSync('data/locket',{recursive:true}).filter(f=>/json|txt/.test(f)).some(f=>{try{return /p-foe|Someone/.test(fs.readFileSync('data/locket/'+f,'utf8'))}catch{return false}});check('nobody else is written down',!seen)}
   await until(s=>s.clients==1);const quiet=async who=>{if(!fast)return;const a=await used();await sleep(15000);const b=await used();console.log('in game ('+who+')',b,'cpu seconds used over 15 s:',(b.cpu-a.cpu).toFixed(3))};await quiet('window');
@@ -136,7 +137,7 @@ t.run(async()=>{
   check('full rune pages: own page untouched, items still set',s.pages.length==1&&s.pages[0].id==1&&s.sets.itemSets.some(x=>x.title.includes("Kai'Sa")),s);
   // A custom game: champ select shows no enemy, and the running game says who it is.
   fs.rmSync('data/locket/plan.json',{force:true});await step('room');await step('lobby');await step('select');await step('hover?c=266');await step('lock');await until(s=>mine(s).length);await step('game');
-  {const plan=()=>{try{return JSON.parse(fs.readFileSync('data/locket/plan.json'))}catch{return{}}};for(let i=0;i<60&&!(plan().champion==266&&plan().enemy==122);i++)await sleep(200);check('an enemy champ select never showed is in the plan once the game is',plan().champion==266&&plan().enemy==122,plan())}
+  {const plan=()=>readJson('plan.json',{});for(let i=0;i<60&&!(plan().champion==266&&plan().enemy==122);i++)await sleep(200);check('an enemy champ select never showed is in the plan once the game is',plan().champion==266&&plan().enemy==122,plan())}
   for(const p of mine(await step('state')))await step('drop?id='+p.id);
   await halt();
   fs.writeFileSync('data/locket/settings.json','{"runes":true,"items":true,"spells":false,"popup":false}');await step('lobby');start();await until(s=>s.clients==1);
@@ -175,7 +176,7 @@ t.run(async()=>{
   {const runes=x=>JSON.parse(x.perks).perkIds,title=x=>x.title,both=['Locket: Aatrox Top',"Locket: Kai'Sa Bot"];
    s=await until(s=>s.two&&s.two.every(x=>runes(x).length==9),12000);await sleep(500);s=await step('state');
    check('E: Swiftplay: both champions have their runes and items, no rune page touched',s.two.every(x=>runes(x).length==9)&&s.two[0].skinId==266000&&both.every(t=>s.sets.itemSets.some(x=>x.title==t))&&s.sets.itemSets.some(x=>x.title=='My own set')&&!s.log.some(x=>/perks\/v1/.test(x)&&!x.startsWith('GET')),{two:s.two,sets:s.sets.itemSets.map(title),log:s.log});
-   const plan=()=>{try{return JSON.parse(fs.readFileSync('data/locket/plan.json'))}catch{return{}}};
+   const plan=()=>readJson('plan.json',{});
    await step('deal?c=412,222');await sleep(300);await step('game');for(let i=0;i<40&&plan().enemy!=222;i++)await sleep(200);const p=plan();
    check('E: the plan is for the champion that was dealt, against both of the bot lane',p.champion==145&&p.lane=='adc'&&p.enemy==222&&p.partner==412&&!p.or,p)}
   await halt();
