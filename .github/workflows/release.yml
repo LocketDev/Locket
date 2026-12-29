@@ -54,6 +54,16 @@ jobs:
       # Installed, updated and removed for real, by itself and through its window, before anybody else does.
       - run: node tools/installer-test.js target/release/installer.exe target/release/locket.exe --open --window
         timeout-minutes: 10
+      # Cache Riot's Data Dragon names and icons (tools/e2e/seed) per League patch so e2e skips downloading ~180 files every run.
+      - id: ddragon
+        shell: pwsh
+        run: |
+          try { $v = (Invoke-RestMethod -Uri https://ddragon.leagueoflegends.com/api/versions.json -TimeoutSec 10)[0] } catch { $v = 'fallback' }
+          "patch=$v" >> $env:GITHUB_OUTPUT
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/e2e/seed
+          key: e2e-seed-${{ steps.ddragon.outputs.patch }}-${{ hashFiles('tests/opgg/e2e.json') }}
       # The exe players get, against a fake League. ci.yml only has a debug build, and this one is optimised as a whole.
       - run: node tools/e2e/run.js target/release/locket.exe
         timeout-minutes: 10
