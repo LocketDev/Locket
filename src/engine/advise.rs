@@ -15,10 +15,29 @@ enum Want { /** An enemy's own table, asked with his commonest opponent so the s
 
 impl Want { fn key(&self) -> String { match *self { Want::Table(e, lane) => counters_key(e, lane), Want::Pairs(a, al, lane) => pairs_key(a, al, lane) } } }
 
+/// When a saved file last changed, and how large it was.
+type Changed = (SystemTime, u64);
+
+/// What's read from disk for the advice, kept parsed while a file's time and size are unchanged, so that
+/// hovering does not read and parse the same files again (the settings cache's key: stat, reuse while unchanged).
+#[derive(Default)]
+pub(super) struct Parsed {
+    counters: HashMap<String, (Changed, Arc<Vec<(i64, i64, i64)>>)>,
+    extras: HashMap<String, (Changed, String, Arc<Extra>)>,
+    meta: HashMap<String, (Changed, u64, String)>,
+    lanes: Option<(Changed, u64, String, Arc<Lanes>)>,
+}
+
 impl Engine {
+    /// Drop what was read for this draft; the next one reads it fresh.
+    pub(super) fn clear_parsed(&self) { *self.parsed.lock().unwrap_or_else(|p| p.into_inner()) = Parsed::default(); }
+
+    #[cfg(test)]
+    pub(super) fn cached(&self) -> usize { let p = self.parsed.lock().unwrap_or_else(|p| p.into_inner()); p.lanes.is_some() as usize + p.counters.len() + p.extras.len() + p.meta.len() }
+
     /// What's saved about a champion into the first of its common opponents that anything is known about.
-    pub(super) fn guide(&self, champion: i64, lane: usize) -> Option<Extra> {
-        self.common(champion, draft::LANES[lane], 5).into_iter().find_map(|e| Extra::load(&cache::load(&self.home, &guide_key(champion, e, lane))?.text))
+    pub(super) fn guide(&self, champion: i64, lane: usize) -> Option<Arc<Extra>> {
+        self.common(champion, draft::LANES[lane], 5).into_iter().find_map(|e| self.extra(&guide_key(champion, e, lane)).map(|(_, e)| e))
     }
 
     /// The champions met most in a lane.
@@ -30,7 +49,64 @@ impl Engine {
         all
     }
 
-    pub(super) fn table(&self, champion: i64, lane: usize) -> Option<Vec<(i64, i64, i64)>> { matchup::load_counters(&cache::load(&self.home, &counters_key(champion, lane))?.text) }
+    pub(super) fn table(&self, champion: i64, lane: usize) -> Option<Vec<(i64, i64, i64)>> { self.counters(&counters_key(champion, lane)).map(|rows| (*rows).clone()) }
+
+    /// A counters table, parsed again only when its file changed.
+    fn counters(&self, key: &str) -> Option<Arc<Vec<(i64, i64, i64)>>> {
+        let at = cache::modified(&self.home, key);
+        let mut kept = self.parsed.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(at) = at else { kept.counters.remove(key); return None };
+        if let Some((t, rows)) = kept.counters.get(key) && *t == at { return Some(rows.clone()) }
+        let Some(rows) = cache::load(&self.home, key).and_then(|s| matchup::load_counters(&s.text)) else { kept.counters.remove(key); return None };
+        let rows = Arc::new(rows);
+        kept.counters.insert(key.to_string(), (at, rows.clone()));
+        Some(rows)
+    }
+
+    /// A guide and the patch it was saved under, parsed again only when its file changed.
+    fn extra(&self, key: &str) -> Option<(String, Arc<Extra>)> {
+        let at = cache::modified(&self.home, key);
+        let mut kept = self.parsed.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(at) = at else { kept.extras.remove(key); return None };
+        if let Some((t, patch, e)) = kept.extras.get(key) && *t == at { return Some((patch.clone(), e.clone())) }
+        let Some((patch, e)) = cache::load(&self.home, key).and_then(|s| Extra::load(&s.text).map(|e| (s.patch, e))) else { kept.extras.remove(key); return None };
+        let e = Arc::new(e);
+        kept.extras.insert(key.to_string(), (at, patch.clone(), e.clone()));
+        Some((patch, e))
+    }
+
+    /// A saved answer's own time and patch, read again only when its file changed.
+    fn meta(&self, key: &str) -> Option<(u64, String)> {
+        let at = cache::modified(&self.home, key);
+        let mut kept = self.parsed.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(at) = at else { kept.meta.remove(key); return None };
+        if let Some((t, saved, patch)) = kept.meta.get(key) && *t == at { return Some((*saved, patch.clone())) }
+        let Some(s) = cache::load(&self.home, key) else { kept.meta.remove(key); return None };
+        let (saved, patch) = (cache::now().saturating_sub(s.age), s.patch);
+        kept.meta.insert(key.to_string(), (at, saved, patch.clone()));
+        Some((saved, patch))
+    }
+
+    /// Whether a saved answer is from this patch and less than a day old.
+    pub(super) fn fresh(&self, key: &str, patch: Option<&str>) -> bool {
+        self.meta(key).is_some_and(|(saved, at)| cache::now().saturating_sub(saved) < FRESH_LANES && Some(at.as_str()) == patch)
+    }
+
+    /// The lane list, parsed again only when its file changed.
+    fn lanes(&self) -> Option<(Arc<Lanes>, bool)> {
+        let (at, mine) = (cache::modified(&self.home, "lanes"), self.patch());
+        let mut kept = self.parsed.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(at) = at else { kept.lanes = None; return None };
+        if let Some((t, saved, patch, lanes)) = &kept.lanes && *t == at {
+            return Some((lanes.clone(), cache::now().saturating_sub(*saved) < FRESH_LANES && *patch == mine))
+        }
+        let Some(s) = cache::load(&self.home, "lanes") else { kept.lanes = None; return None };
+        let Some(lanes) = Lanes::load(&s.text) else { kept.lanes = None; return None };
+        let (saved, patch, lanes) = (cache::now().saturating_sub(s.age), s.patch, Arc::new(lanes));
+        let fresh = cache::now().saturating_sub(saved) < FRESH_LANES && patch == mine;
+        kept.lanes = Some((at, saved, patch, lanes.clone()));
+        Some((lanes, fresh))
+    }
 
     #[cfg(test)]
     pub(super) fn versus(&self) -> Option<Arc<Versus>> { self.lock().versus.clone() }
@@ -93,14 +169,13 @@ impl Engine {
         // While looking a champion up, the enemies are only those to choose from.
         let partner = draft::partner_lane(lane).filter(|_| self.lock().view.look != Look::Browse).and_then(|l| draft::laner(&enemies, l, &lanes.as_ref()?.0)).filter(|p| Some(*p) != enemy);
         let versus = lanes.zip(enemy).map(|((lanes, _), enemy)| {
-            let read = |key: &str| cache::load(&self.home, key).map(|s| s.text);
-            let (counters, tip) = if champion > 0 {
+            let (table, tip) = if champion > 0 {
                 missing |= !self.has_guide(champion, enemy, lane, patch.as_deref());
-                (read(&counters_key(champion, lane)), read(&guide_key(champion, enemy, lane)))
+                (self.counters(&counters_key(champion, lane)), self.extra(&guide_key(champion, enemy, lane)).map(|(_, e)| e.tip.clone()))
             } else { (None, None) };
-            let matchup = counters.and_then(|t| matchup::load_counters(&t)).and_then(|c| c.into_iter().find(|c| c.0 == enemy))
+            let matchup = table.and_then(|c| c.iter().copied().find(|c| c.0 == enemy))
                 .map(|(_, games, wins)| Matchup::new(games, wins, lanes.win_rate(champion, lane), lanes.win_rate(enemy, lane)));
-            Arc::new(Versus { enemy, matchup, tip: tip.and_then(|t| Extra::load(&t)).map(|e| e.tip).filter(|t| !t.is_empty()) })
+            Arc::new(Versus { enemy, matchup, tip: tip.filter(|t| !t.is_empty()) })
         });
         {
             let mut i = self.lock();
@@ -122,14 +197,14 @@ impl Engine {
 
     /// Everything about this lane is saved, from this patch and not too old.
     fn has_guide(&self, champion: i64, enemy: i64, lane: usize, patch: Option<&str>) -> bool {
-        [counters_key(champion, lane), guide_key(champion, enemy, lane)].iter().all(|k| cache::load(&self.home, k).is_some_and(|s| s.age < FRESH_LANES && Some(s.patch.as_str()) == patch))
+        [counters_key(champion, lane), guide_key(champion, enemy, lane)].iter().all(|k| self.fresh(k, patch))
     }
 
     /// What this draft still needs for the whole role's odds, the first one: the enemy laner's table, while
     /// it's unclear each likely laner's (three at most), then each locked teammate's pairs. None when all is fresh.
     /// Only in champ select, ranked, and while the player hasn't locked in.
     fn want(&self, lane: usize, patch: Option<&str>, laner: Option<i64>, chances: &[(i64, f64)]) -> Option<Want> {
-        let fresh = |key: &str| cache::load(&self.home, key).is_some_and(|s| s.age < FRESH_LANES && Some(s.patch.as_str()) == patch);
+        let fresh = |key: &str| self.fresh(key, patch);
         let (likely, roles, never) = {
             let i = self.lock();
             if i.view.phase != Phase::Select || i.view.pick.locked || i.view.mode != "ranked" { return None }
@@ -162,8 +237,7 @@ impl Engine {
 
     pub(super) fn known_lanes(&self) -> Option<(Arc<Lanes>, bool)> {
         if let Some(l) = self.lock().lanes.clone().filter(|l| l.1) { return Some(l) }
-        let s = cache::load(&self.home, "lanes")?;
-        let l = (Arc::new(Lanes::load(&s.text)?), s.age < FRESH_LANES && s.patch == self.patch());
+        let l = self.lanes()?;
         self.lock().lanes = Some(l.clone());
         Some(l)
     }
@@ -180,6 +254,9 @@ impl Engine {
         if let (Some(lane), "ranked", true) = (draft::lane(&view.position), view.mode.as_str(), view.open()) {
             let games = history::load(&self.home);
             let enemy = versus.as_ref().map(|v| v.enemy);
+            let styled = styles::styled(me, draft::LANES[lane]);
+            // The guides saved for this champion and lane, listed once and used for the items into him and for the styles.
+            let mut keys = if me > 0 && (enemy.is_some() || styled) { cache::keys(&self.home, &format!("guide-{me}-{}-", draft::LANES[lane])) } else { vec![] };
             // While browsing, the enemies are only those to choose from, not a team.
             let facing: Vec<i64> = if view.look == Look::Browse { enemy.into_iter().collect() } else { enemies.clone() };
             (a.team, a.banning) = (counter::team(&facing), board.banning);
@@ -208,7 +285,7 @@ impl Engine {
                     for &e in enemy.iter().chain(chances.iter().map(|c| &c.0)) { if let Some(t) = self.table(e, lane) { all.entry(e).or_insert(t); } }
                     let mut pairs: HashMap<i64, Vec<(i64, i64, i64)>> = HashMap::new();
                     for &(ally, al) in &board.roles {
-                        if let Some(rows) = cache::load(&self.home, &pairs_key(ally, al, lane)).and_then(|s| matchup::load_counters(&s.text)) { pairs.insert(ally, rows); }
+                        if let Some(rows) = self.counters(&pairs_key(ally, al, lane)) { pairs.insert(ally, (*rows).clone()); }
                     }
                     let seen: Vec<(i64, f64)> = match enemy { Some(e) => vec![(e, 1.0)], None => chances.clone() };
                     odds = picks::odds(&candidates, &picks::Facing { lane, lanes, tables: &all, laner: enemy, chances: &seen, foes: &facing, mates: &board.roles, pairs: &pairs });
@@ -240,21 +317,14 @@ impl Engine {
                     if a.filled { a.bans = picks::fill_bans(a.bans, lane, lanes, &[&skip[..], &[me]].concat()) }
                 }
             }
-            if (view.look.alone(enemy) || view.pick.locked && enemy.is_none()) && let Some(e) = self.guide(me, lane) { (a.shoes, a.pages, a.slots) = (styles::shoes(&e.buys), e.pages, e.slots) }
-            // Every guide of this champion and lane, listed once; the enemy's own comes first.
-            let own = enemy.map(|e| guide_key(me, e, lane));
-            let mut keys = if me > 0 { cache::keys(&self.home, &format!("guide-{me}-{}-", draft::LANES[lane])) } else { vec![] };
-            keys.sort_by_key(|k| Some(k.as_str()) != own.as_deref());
-            // Each guide is read at most once, and only when the enemy's own is there to compare with.
-            let mut guides: Vec<Extra> = vec![];
+            if (view.look.alone(enemy) || view.pick.locked && enemy.is_none()) && let Some(e) = self.guide(me, lane) { (a.shoes, a.pages, a.slots) = (styles::shoes(&e.buys), e.pages.clone(), e.slots.clone()) }
             if let (Some(enemy), true) = (enemy, me > 0) {
                 a.record = history::record(&games, me, enemy);
                 let guide = guide_key(me, enemy, lane);
-                if let Some(s) = cache::load(&self.home, &guide) && let Some(e) = Extra::load(&s.text) {
+                if let Some((_, e)) = self.extra(&guide) {
                     let patch = self.patch();
-                    let rest: Vec<(String, Extra)> = keys.iter().filter(|k| **k != guide)
-                        .filter_map(|k| { let s = cache::load(&self.home, k)?; Some((s.patch, Extra::load(&s.text)?)) }).collect();
-                    let others: Vec<_> = rest.iter().filter(|(p, _)| *p == patch).map(|(_, e)| e.buys.clone()).collect();
+                    let others: Vec<_> = keys.iter().filter(|k| k.as_str() != guide.as_str()).filter_map(|k| self.extra(k))
+                        .filter(|(p, _)| *p == patch).map(|(_, e)| e.buys.clone()).collect();
                     let have: Vec<i64> = view.shown().iter().flat_map(|b| b.core.iter().chain(&b.boots).chain(&b.starter)).copied().collect();
                     let tags = view.statics.as_ref().and_then(|s| s.item_tags.get());
                     let reason = |item: i64| counter::reason(item, tags.and_then(|t| t.get(&item)).map_or(&[][..], |t| t), counter::damage(enemy), &a.team);
@@ -264,7 +334,6 @@ impl Engine {
                     a.good.retain(|g| times.allows(g.item));
                     a.shoes = styles::shoes(&e.buys);
                     (a.pages, a.slots) = (e.pages.clone(), e.slots.clone());
-                    guides = std::iter::once(e).chain(rest.into_iter().map(|(_, e)| e)).collect();
                 }
             }
             if view.phase == Phase::Select && !view.pick.locked {
@@ -278,13 +347,12 @@ impl Engine {
             a.mates.sort_by_key(|c| spot(c).unwrap_or(5));
             a.beside = draft::beside(&a.mates, &board.spots, draft::place(lane));
             a.sure = board.allies;
-            // Any guide tells the styles apart; the enemy's own comes first, and until one is loaded the first that answers wins.
-            let styled = |e: &Extra| styles::of(me, draft::LANES[lane], &e.slots, &e.firsts, &e.buys, &e.pages);
-            a.styles = if guides.is_empty() {
-                keys.iter().filter_map(|k| Extra::load(&cache::load(&self.home, k)?.text)).map(|e| styled(&e)).find(|s| !s.is_empty()).unwrap_or_default()
-            } else {
-                guides.iter().map(styled).find(|s| !s.is_empty()).unwrap_or_default()
-            };
+            // Any guide tells the styles apart; the enemy's own comes first. A champion with no styles needs no guide read.
+            if styled {
+                keys.sort_by_key(|k| Some(k.as_str()) != enemy.map(|e| guide_key(me, e, lane)).as_deref());
+                a.styles = keys.iter().filter_map(|k| self.extra(k).map(|(_, e)| e))
+                    .map(|e| styles::of(me, draft::LANES[lane], &e.slots, &e.firsts, &e.buys, &e.pages)).find(|s| !s.is_empty()).unwrap_or_default();
+            }
         }
         a.bench = self.bench().into_iter().filter_map(|c| { let (games, won) = self.saved(c, "aram", "")?.build.overall?; Some((c, games, won)) }).collect();
         a.bench.sort_by(|a, b| b.2.total_cmp(&a.2));

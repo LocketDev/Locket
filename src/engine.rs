@@ -143,6 +143,8 @@ pub struct Engine {
     inner: Mutex<Inner>,
     /// Held while loading game data; when and why it last failed.
     loading: Mutex<Option<(Instant, String)>>,
+    /// What the advice has read from disk and kept parsed, while the files are unchanged.
+    parsed: Mutex<Parsed>,
     /// Held while importing, so that the newest build is always written last.
     importing: Mutex<()>,
     web: ureq::Agent,
@@ -186,7 +188,7 @@ impl Engine {
     fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, matchups: bool, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
         let inner = Inner { view: View::default(), settings, lcu: None, map: 11, practice: false, chosen: None, asked: 0, undone: Undone::default(), league: Default::default(), looking: false, tuned: 0, tuning: false, spelled: String::new(), working: false, studying: false, last_ask: None, tries: 0, old: None, next_check: None, next_ready: Some(Instant::now()),
             board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, skin: 0, arts: HashMap::new(), enemies: vec![], chosen_enemy: None, lanes: None, versus: None, partner: None, chances: vec![], slots: vec![], flow: String::new(), found: 0, curious: false, again: None, never: HashSet::new(), retrying: false, demo: false, turn: 0, meeting: false, holding: false };
-        Engine { inner: Mutex::new(inner), loading: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, matchups, game: live::Client::new(), there: crate::panel::running, tell }
+        Engine { inner: Mutex::new(inner), loading: Mutex::new(None), parsed: Mutex::new(Parsed::default()), importing: Mutex::new(()), web, opgg, home, matchups, game: live::Client::new(), there: crate::panel::running, tell }
     }
 
     pub fn web(&self) -> &ureq::Agent { &self.web }
@@ -299,6 +301,7 @@ impl Engine {
         // What was changed in League's rune menu in the last moment still counts.
         if next == Phase::Game && self.lock().view.phase == Phase::Select { self.follow(true); self.remember() }
         if next != Phase::Select {
+            self.clear_parsed();
             let mut played = false;
             // Whatever was still being asked for is no use now.
             self.change(|i| { i.asked += 1; i.view.loading = false; i.curious = false;
@@ -478,6 +481,7 @@ impl Engine {
     pub fn forget(self: &Arc<Self>) -> bool {
         let _ = std::fs::remove_file(self.home.join("playing.json"));
         let ok = history::forget(&self.home).is_ok();
+        self.clear_parsed();
         self.list_ready();
         self.advise();
         ok
