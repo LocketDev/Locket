@@ -1,8 +1,10 @@
 //! Answers saved on disk, so champ select doesn't wait for the internet.
 //! A file is `<unix time> <patch>` on the first line, then OP.GG's answer as it came.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct Saved { pub age: u64, pub patch: String, pub text: String }
@@ -12,7 +14,7 @@ pub fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d|
 /// Write a whole file or nothing: a crash or full disk leaves the old one.
 pub fn write(path: &Path, text: impl AsRef<[u8]>) -> std::io::Result<()> {
     static N: AtomicU32 = AtomicU32::new(0);
-    if let Some(d) = path.parent() { std::fs::create_dir_all(d)? }
+    if let Some(d) = path.parent() && !d.is_dir() { std::fs::create_dir_all(d)? }
     let tmp = path.with_extension(format!("{}-{}.tmp", std::process::id(), N.fetch_add(1, Relaxed)));
     let done = std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path));
     if done.is_err() { let _ = std::fs::remove_file(&tmp); }
@@ -28,8 +30,13 @@ pub fn keys(home: &Path, start: &str) -> Vec<String> {
 }
 
 pub fn save(home: &Path, key: &str, patch: &str, text: &str) {
-    let _ = write(&file(home, key), &format!("{} {patch}\n{text}", now()));
-    trim(&home.join("builds"), KEEP);
+    let path = file(home, key);
+    let _ = write(&path, &format!("{} {patch}\n{text}", now()));
+    // The file changed under the last read.
+    READ.lock().unwrap_or_else(|p| p.into_inner()).remove(&path);
+    // Walking the listing of every saved answer is the expensive part of a save, so trimming is now and then.
+    static SAVES: AtomicU32 = AtomicU32::new(0);
+    if SAVES.fetch_add(1, Relaxed) % 16 == 0 { trim(&home.join("builds"), KEEP); }
 }
 
 /// About 2 MB of builds.
@@ -37,17 +44,38 @@ const KEEP: usize = 800;
 
 /// Delete the oldest files over `keep`.
 fn trim(dir: &Path, keep: usize) {
-    let mut all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
+    let all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().collect();
     if all.len() <= keep { return }
-    all.sort();
-    for (_, path) in &all[..all.len() - keep] { let _ = std::fs::remove_file(path); }
+    let mut dated: Vec<_> = all.into_iter().filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
+    // Finding the cutoff is enough; sorting the whole listing is not.
+    let old = dated.len().saturating_sub(keep);
+    if old > 0 && old < dated.len() { dated.select_nth_unstable_by_key(old, |&(t, _)| t); }
+    for (_, path) in &dated[..old] { let _ = std::fs::remove_file(path); }
 }
 
+/// The answers last read, so a draft full of events doesn't re-read the same files. Bounded; a save drops its file.
+static READ: LazyLock<Mutex<HashMap<PathBuf, (Option<SystemTime>, u64, u64, String, String)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+const READ_KEEP: usize = 128;
+
 pub fn load(home: &Path, key: &str) -> Option<Saved> {
-    let all = std::fs::read_to_string(file(home, key)).ok()?;
+    let path = file(home, key);
+    let meta = std::fs::metadata(&path).ok()?;
+    let (stamp, len) = (meta.modified().ok(), meta.len());
+    {
+        let read = READ.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((t, n, at, patch, text)) = read.get(&path) && *t == stamp && *n == len {
+            return Some(Saved { age: now().saturating_sub(*at), patch: patch.clone(), text: text.clone() });
+        }
+    }
+    let all = std::fs::read_to_string(&path).ok()?;
     let (head, text) = all.split_once('\n')?;
     let (at, patch) = head.split_once(' ')?;
-    Some(Saved { age: now().saturating_sub(at.parse().ok()?), patch: patch.into(), text: text.into() })
+    let at: u64 = at.parse().ok()?;
+    let saved = Saved { age: now().saturating_sub(at), patch: patch.into(), text: text.into() };
+    let mut read = READ.lock().unwrap_or_else(|p| p.into_inner());
+    if read.len() >= READ_KEEP && !read.contains_key(&path) { read.clear(); }
+    read.insert(path, (stamp, len, at, saved.patch.clone(), saved.text.clone()));
+    Some(saved)
 }
 
 /// `3 hours ago`, `2 days ago`.
@@ -68,7 +96,11 @@ pub mod tests {
     }
 
     /// Save an answer as if `age` seconds had passed since.
-    pub fn save_old(home: &Path, key: &str, patch: &str, text: &str, age: u64) { write(&file(home, key), &format!("{} {patch}\n{text}", now() - age)).unwrap(); }
+    pub fn save_old(home: &Path, key: &str, patch: &str, text: &str, age: u64) {
+        let path = file(home, key);
+        write(&path, &format!("{} {patch}\n{text}", now() - age)).unwrap();
+        READ.lock().unwrap_or_else(|p| p.into_inner()).remove(&path);
+    }
 
     #[test]
     fn saved_answers_come_back_and_damaged_ones_do_not() {
@@ -84,6 +116,39 @@ pub mod tests {
         trim(&d.join("builds"), 1);
         assert!(load(&d, "a").is_none() && load(&d, "b").is_some(), "the oldest goes first");
         for bad in ["", "junk", "x 16.24\ntext"] { std::fs::write(file(&d, "a"), bad).unwrap(); assert!(load(&d, "a").is_none()) }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn saves_under_the_limit_keep_every_answer() {
+        let d = home("trim");
+        for n in 0..50 { save(&d, &format!("k{n}"), "16.24.1", "text"); }
+        assert_eq!(std::fs::read_dir(d.join("builds")).unwrap().count(), 50, "nothing trimmed under the limit");
+        for n in 0..50 { assert!(load(&d, &format!("k{n}")).is_some()) }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn at_the_limit_nothing_goes_and_one_over_loses_one() {
+        let d = home("limit");
+        for n in 0..50 { save_old(&d, &format!("k{n}"), "16.24.1", "text", 0); }
+        trim(&d.join("builds"), 50);
+        assert_eq!(std::fs::read_dir(d.join("builds")).unwrap().count(), 50, "at the limit nothing goes");
+        trim(&d.join("builds"), 49);
+        assert_eq!(std::fs::read_dir(d.join("builds")).unwrap().count(), 49, "one over the limit loses one");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn an_answer_is_read_again_only_when_its_file_changes() {
+        let d = home("load-cache");
+        save(&d, "a", "16.24.1", "one");
+        assert_eq!(load(&d, "a").map(|s| s.text), Some("one".into()));
+        assert_eq!(load(&d, "a").map(|s| s.text), Some("one".into()), "an unchanged file gives the same answer");
+        save(&d, "a", "16.24.1", "two");
+        assert_eq!(load(&d, "a").map(|s| s.text), Some("two".into()), "a saved file is read again");
+        std::fs::write(file(&d, "a"), format!("{} 16.24.1\nthree", now())).unwrap();
+        assert_eq!(load(&d, "a").map(|s| s.text), Some("three".into()), "a file written behind the cache is noticed");
         let _ = std::fs::remove_dir_all(d);
     }
 

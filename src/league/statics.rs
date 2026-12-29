@@ -204,11 +204,17 @@ fn icons() -> PathBuf { dir().join("icons") }
 /// An icon that's already on disk.
 pub fn saved_icon(path: &str) -> Option<Vec<u8>> {
     let file = icons().join(icon_name(path));
-    // One from before they lost their patch gets its new name on the way.
-    std::fs::read(&file).ok().or_else(|| { let old = icons().join(flat(path)); if old != file { let _ = std::fs::rename(old, &file); } std::fs::read(&file).ok() })
+    // One from before they lost their patch gets its new name on the way; the second read only when the rename brought it.
+    std::fs::read(&file).ok().or_else(|| {
+        let old = icons().join(flat(path));
+        (old != file && std::fs::rename(old, &file).is_ok()).then(|| std::fs::read(&file).ok()).flatten()
+    })
 }
 
-pub fn has_icon(path: &str) -> bool { icons().join(icon_name(path)).is_file() || icons().join(flat(path)).is_file() }
+pub fn has_icon(path: &str) -> bool {
+    let file = icons().join(icon_name(path));
+    file.is_file() || { let old = icons().join(flat(path)); old != file && old.is_file() }
+}
 
 /// An icon's bytes, from disk or else Riot's CDN.
 pub fn icon(agent: &ureq::Agent, path: &str) -> Option<Vec<u8>> { saved_icon(path).or_else(|| new_icon(agent, path).ok().flatten()) }
@@ -272,6 +278,9 @@ pub const AT_ONCE: usize = 8;
 pub const FONTS: [&str; 3] = ["beaufortforlol-bold.otf", "spiegel-semibold.otf", "spiegel-regular.otf"];
 
 pub fn saved_font(name: &str) -> Option<Vec<u8>> { std::fs::read(dir().join("hud").join(name)).ok() }
+
+/// Whether one of League's own fonts is already on disk, without reading it.
+pub fn has_font(name: &str) -> bool { dir().join("hud").join(name).is_file() }
 
 /// One of those, from disk or else CommunityDragon, which publishes the game's files.
 pub fn font(agent: &ureq::Agent, name: &str) -> Option<Vec<u8>> {
