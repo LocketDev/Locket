@@ -74,7 +74,10 @@ jobs:
       # Smaller and a little faster, but far too slow to do on every local build.
       # Every panic in Rune names its file, about 3,000 times. Without the folders in front that's some 200 KB less;
       # cargo's own trim-paths is nightly only. The last flag that fits a path wins.
+      # Fetched first: with nothing cached, Rune's folder isn't there yet to be named.
       - run: |
+          cargo fetch --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cargo = "$env:USERPROFILE\.cargo"
           $env:RUSTFLAGS = "$env:RUSTFLAGS --remap-path-prefix=$cargo=/cargo".Trim()
           Get-ChildItem "$cargo\git\checkouts\rune-*\*" -Directory | ForEach-Object { $env:RUSTFLAGS += " --remap-path-prefix=$($_.FullName)=rune" }
