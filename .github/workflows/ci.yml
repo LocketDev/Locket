@@ -59,6 +59,33 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - run: node site/check.js
 
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - name: Check for private paths, evals and personal emails
+        shell: bash
+        run: |
+          if [ -d evals ]; then
+            echo "evals/ must not be in the repo" >&2
+            exit 1
+          fi
+          if git grep -nE '[A-Za-z]:[/\\]Users[/\\][A-Za-z0-9._-]+' -- . ':(exclude).githooks/*' ':(exclude).github/workflows/ci.yml' | grep -viE '[A-Za-z]:[/\\]Users[/\\](you|user|username|name|public|default|runneradmin|admin)\b'; then
+            echo "Local user path found in tracked files" >&2
+            exit 1
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          else
+            range="HEAD~1..HEAD"
+          fi
+          if git log "$range" --format='%h %ae %ce' | grep -iE '@(gmail|outlook|hotmail|yahoo|icloud|proton|protonmail)\.'; then
+            echo "Personal email found in commit metadata" >&2
+            exit 1
+          fi
+
   lint:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest

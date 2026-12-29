@@ -1,0 +1,23 @@
+#!/bin/sh
+# Keep personal emails, local user paths and evals/ out of commits.
+
+email=$(git var GIT_AUTHOR_IDENT 2>/dev/null | sed -n 's/.*<\([^>]*\)>.*/\1/p')
+case "$email" in
+  *@gmail.*|*@outlook.*|*@hotmail.*|*@yahoo.*|*@icloud.*|*@proton.*|*@protonmail.*)
+    echo "commit refused: personal email ($email) — use your GitHub noreply address" >&2
+    exit 1
+    ;;
+esac
+
+if git diff --cached --name-only | grep -qE '^evals/'; then
+  echo "commit refused: evals/ must not be committed" >&2
+  exit 1
+fi
+
+# Block local Windows user paths (e.g. C:\Users\<name>) except generic placeholders.
+hits=$(git diff --cached -U0 -- . ':(exclude).githooks/*' | grep -E '^\+.*[A-Za-z]:[/\\]Users[/\\][A-Za-z0-9._-]+' | grep -viE '[A-Za-z]:[/\\]Users[/\\](you|user|username|name|public|default|runneradmin|admin)\b')
+if [ -n "$hits" ]; then
+  echo "commit refused: local user path found in staged changes:" >&2
+  echo "$hits" >&2
+  exit 1
+fi
