@@ -135,15 +135,18 @@ fn written(id: i64) -> Option<&'static str> {
 
 /// What's known about it, from disk or else Riot's CDN. An ability comes with the others of its champion.
 pub fn tell(web: &ureq::Agent, st: &Statics, what: What) -> Vec<(What, Told)> {
-    let file = |name: &str, ok: fn(&Value) -> bool| saved(&dir(), &st.version, name).filter(ok).or_else(|| fetch(web, &st.version, name).ok());
+    let file = |name: &str, ok: fn(&Value) -> bool| saved(&dir(), &st.version, name).filter(ok).or_else(|| fetch(web, &st.version, name).ok().filter(ok));
     let str = |v: &Value| v.as_str().unwrap_or("").to_string();
     let one = |t: Told| vec![(what, t)];
     match what {
-        What::Item(id) => file("item.json", |v| v["data"].is_object()).map_or(vec![], |v| {
-            let read = lines(v["data"][id.to_string()]["description"].as_str().unwrap_or(""));
+        What::Item(id) => {
+            // The words come out of item.json once, on the first hover, and are looked up after that.
+            if st.item_words.get().is_none() && let Some(v) = file("item.json", |v| v["data"].is_object()) { st.set_items(&v) }
+            let Some(all) = st.item_words.get() else { return vec![] };
+            let read = lines(all.get(&id).map_or("", String::as_str));
             let read = if read.is_empty() { written(id).map_or(read, |h| lines(h)) } else { read };
             one(Told { name: st.item(id).into(), icon: Some(st.item_icon(id)), lines: read, ..Told::default() })
-        }),
+        }
         What::Rune(id) => file("runesReforged.json", Value::is_array).map_or(vec![], |v| {
             let find = |key: &str| v.as_array().into_iter().flatten().flat_map(|s| s["slots"].as_array().into_iter().flatten()).flat_map(|s| s["runes"].as_array().into_iter().flatten()).find(|r| r["id"] == id).map(|r| str(&r[key]));
             let long = lines(&find("longDesc").unwrap_or_default());
@@ -172,6 +175,19 @@ pub fn tell(web: &ureq::Agent, st: &Statics, what: What) -> Vec<(What, Told)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_items_hover_looks_its_words_up() {
+        let s = Statics { version: "16.24.1".into(), ..Default::default() };
+        s.items.set([(1001, "Boots".to_string())].into()).unwrap();
+        s.item_words.set([(1001, "<mainText><stats><attention>25</attention> Move Speed</stats></mainText>".to_string())].into()).unwrap();
+        let told = tell(&crate::league::statics::web(), &s, What::Item(1001));
+        assert_eq!(told.len(), 1);
+        let t = &told[0].1;
+        assert_eq!(t.name, "Boots");
+        assert!(matches!(&t.lines[..], [Line::Stat(stat)] if stat.as_str() == "25 Move Speed"), "{:?}", t.lines);
+        assert!(tell(&crate::league::statics::web(), &s, What::Item(9999))[0].1.lines.is_empty(), "an item without words still gets its card");
+    }
 
     fn say(html: &str) -> Vec<String> {
         lines(html).into_iter().map(|l| match l {
