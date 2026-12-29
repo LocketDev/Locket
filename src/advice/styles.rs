@@ -8,8 +8,9 @@ use crate::draft;
 use crate::opgg::Build;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
-use std::path::Path;
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 /// (item, games) for the first, second, … finished item, the most bought first.
 pub type Slots = Vec<Vec<(i64, i64)>>;
@@ -267,9 +268,24 @@ pub enum Chosen { Style(String), /** Keystone and second tree. */ Page(i64, i64)
 
 pub const FILE: &str = "chosen.json";
 
-fn all_chosen(home: &Path) -> Map<String, Value> {
-    std::fs::read_to_string(home.join(FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+/// One of the player's own files, read again only when it has changed; one that can't be read just now is tried again next time.
+fn read_home(home: &Path, name: &str, last: &Mutex<Option<(PathBuf, Option<SystemTime>, u64, Map<String, Value>)>>) -> Map<String, Value> {
+    let path = home.join(name);
+    let meta = std::fs::metadata(&path).ok();
+    let (at, len) = meta.as_ref().map_or((None, 0), |m| (m.modified().ok(), m.len()));
+    let mut last = last.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((f, t, n, all)) = &*last && *f == path && *t == at && *n == len { return all.clone() }
+    let read = std::fs::read_to_string(&path);
+    let ok = read.is_ok();
+    let all: Map<String, Value> = read.ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    if ok || meta.is_none() { *last = Some((path, at, len, all.clone())); }
+    all
 }
+
+static CHOSEN_READ: Mutex<Option<(PathBuf, Option<SystemTime>, u64, Map<String, Value>)>> = Mutex::new(None);
+static OWN_READ: Mutex<Option<(PathBuf, Option<SystemTime>, u64, Map<String, Value>)>> = Mutex::new(None);
+
+fn all_chosen(home: &Path) -> Map<String, Value> { read_home(home, FILE, &CHOSEN_READ) }
 
 pub fn chosen(home: &Path, champion: i64, lane: &str) -> Option<Chosen> {
     match all_chosen(home).get(&format!("{champion}-{lane}"))? {
@@ -289,7 +305,8 @@ pub fn choose(home: &Path, champion: i64, lane: &str, what: Option<Chosen>) {
         Some(Chosen::Yours) => { all.insert(key, json!(true)); }
         None => if all.remove(&key).is_none() { return },
     }
-    let _ = crate::cache::write(&home.join(FILE), &Value::Object(all).to_string());
+    // The file changed under the last read.
+    if crate::cache::write(&home.join(FILE), &Value::Object(all).to_string()).is_ok() { *CHOSEN_READ.lock().unwrap_or_else(|p| p.into_inner()) = None; }
 }
 
 /// A build the player made: their runes, and the items of the way to play it came from. One for each champion and lane.
@@ -298,7 +315,7 @@ pub struct Own { /** Empty until they give it one. */ pub name: String, pub page
 
 const OWN: &str = "yours.json";
 
-fn all_own(home: &Path) -> Map<String, Value> { std::fs::read_to_string(home.join(OWN)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
+fn all_own(home: &Path) -> Map<String, Value> { read_home(home, OWN, &OWN_READ) }
 
 pub fn own(home: &Path, champion: i64, lane: &str) -> Option<Own> {
     let v = all_own(home).remove(&format!("{champion}-{lane}"))?;
@@ -313,7 +330,8 @@ pub fn keep(home: &Path, champion: i64, lane: &str, own: Option<&Own>) {
         Some(o) => { all.insert(key, json!({"name": o.name, "trees": [o.page.primary_style, o.page.sub_style], "runes": runes(&o.page), "style": o.style})); }
         None => if all.remove(&key).is_none() { return },
     }
-    let _ = crate::cache::write(&home.join(OWN), &Value::Object(all).to_string());
+    // The file changed under the last read.
+    if crate::cache::write(&home.join(OWN), &Value::Object(all).to_string()).is_ok() { *OWN_READ.lock().unwrap_or_else(|p| p.into_inner()) = None; }
 }
 
 /// The nine as League lists them: four, two and the shards.
@@ -339,6 +357,19 @@ pub const KAYN: &str = r#"{"data":{"counters":[{"champion_id":64,"play":4000,"wi
 mod tests {
     use super::*;
     use crate::counter;
+
+    #[test]
+    fn the_chosen_file_is_read_again_only_when_it_changes() {
+        let d = crate::cache::tests::home("styles-cache");
+        assert_eq!(chosen(&d, 266, "top"), None, "nothing chosen yet");
+        choose(&d, 266, "top", Some(Chosen::Style("Burst".into())));
+        assert_eq!(chosen(&d, 266, "top"), Some(Chosen::Style("Burst".into())));
+        assert_eq!(chosen(&d, 266, "top"), Some(Chosen::Style("Burst".into())), "an unchanged file gives the same answer");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        choose(&d, 266, "top", Some(Chosen::Page(8112, 8000)));
+        assert_eq!(chosen(&d, 266, "top"), Some(Chosen::Page(8112, 8000)), "a changed file is read again");
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     fn kayn(lane: &str) -> Vec<Style> { of(141, lane, &slots(KAYN), &firsts(KAYN), &counter::buys(KAYN).unwrap(), &counter::pages(KAYN)) }
 

@@ -39,9 +39,13 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|p| p.in
 /// Call this with everything the engine says; the marks come and go by themselves.
 pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, want: Want) {
     tune(want);
-    // League's fonts, the first time: long before a game, so that its loading screen has them.
+    // League's fonts, the first time: long before a game, so that its loading screen has them. Once all three are on disk, no more stats.
     static EARLY: std::sync::Once = std::sync::Once::new();
-    if !playing && statics.is_some() && statics::FONTS.iter().any(|f| !statics::has_font(f)) { EARLY.call_once(|| { std::thread::spawn(|| { let web = statics::web(); for f in statics::FONTS { statics::font(&web, f); } }); }) }
+    static HAVE: AtomicBool = AtomicBool::new(false);
+    if !playing && statics.is_some() && !HAVE.load(SeqCst) {
+        if statics::FONTS.iter().all(|f| statics::has_font(f)) { HAVE.store(true, SeqCst); }
+        else { EARLY.call_once(|| { std::thread::spawn(|| { let web = statics::web(); for f in statics::FONTS { statics::font(&web, f); } }); }) }
+    }
     if !playing && let Some(st) = statics && !crate::win::test() { measure(&st.version) }
     PLAYING.store(playing, SeqCst);
     let Some(st) = statics.filter(|s| playing && s.items.get().is_some()).cloned() else { return };
