@@ -1,10 +1,6 @@
 # A stand-in for League's game on the hidden desktop, and the eyes of the tests there. Reads a line at a time:
-<<<<<<< HEAD
-# open W H | title [Tab] | shot <file.png> [background.png] | click X Y | type TEXT | key CODE | order. Answers each with one line.
-# And for the installer's window: say (its title, its main button and its switch, or null) | press ID (1 is the main button, 2 closes, 3 is the switch).
-=======
 # open W H | front | title [Tab] | shot <file.png> [background.png] | click X Y | type TEXT | key CODE | order. Answers each with one line.
->>>>>>> 929b947 (Add session tracker, LP delta, and live HUD timers and reminders)
+# And for the installer's window: say (its title, its main button and its switch, or null) | press ID (1 is the main button, 2 closes, 3 is the switch).
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Text; using System.Threading;
