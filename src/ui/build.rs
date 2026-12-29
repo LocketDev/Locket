@@ -61,14 +61,14 @@ fn rest(s: &State, st: &Statics, b: &Build, room: Room, width: f32, (gap, apart)
         let all = if first.is_empty() { all } else { all.child(col().w(w1).gap(10.0).children(first)) };
         let more = row().w_full().gap(20.0).child(s.still("small", (32.0, 0.0), || small_things(s, st, b, 32.0))).child(s.still("skills", (32.0, 0.0), || skills(s, st, b, 32.0)));
         let mut mid = vec![board(w2, 1.12), more];
-        if !crate::advice::combos::of(v.pick.champion).is_empty() { mid.push(s.still("combos", (32.0, 0.0), || combos(s, st, 32.0).unwrap_or_else(|| el()))) }
+        if !crate::advice::combos::of(v.pick.champion).is_empty() { mid.push(s.still("combos", (32.0, 0.0), || combos(s, st, 32.0))) }
         all.child(column(w2, mid)).child(column(space - w1 - w2, vec![buy(space - w1 - w2)]))
     } else {
         let left = (width - apart) * if small { 0.51 } else { 0.485 };
         let z = if small { 30.0 } else { 34.0 };
         if any || foes.is_some() { top = top.child(col().w_full().child(heading(if any { choose } else { "" }, foes)).children(any.then(|| cards(false, width)))) }
         let mut one = vec![board(left, if small { 0.8 } else { 1.04 }), s.still("small", (z, 0.0), || small_things(s, st, b, z)), s.still("skills", (z, 0.0), || skills(s, st, b, z))];
-        if !crate::advice::combos::of(v.pick.champion).is_empty() { one.push(s.still("combos", (z, 0.0), || combos(s, st, z).unwrap_or_else(|| el()))) }
+        if !crate::advice::combos::of(v.pick.champion).is_empty() { one.push(s.still("combos", (z, 0.0), || combos(s, st, z))) }
         row().w_full().items_start().gap(apart).child(column(left, one)).child(column(width - apart - left, vec![buy(width - apart - left)]))
     };
     top.child(body).children(extremes)
@@ -150,7 +150,7 @@ pub fn went_in(s: &State) -> Option<&str> {
 /// It worked: the logo closes, with what went into League on hover. What went wrong has a line of its own.
 fn imported(s: &State) -> Option<El> {
     let done = went_in(s)?;
-    Some(row().items_center().gap(5.0).role("status").label(done.to_string()).help(done.to_string()).child(el().size(15.0, 16.0).live_shape(&s.hex)).child(label("Imported", 13.0, 500.0, ink())))
+    Some(row().items_center().gap(5.0).role("status").label(done).help(done.to_string()).child(el().size(15.0, 16.0).live_shape(&s.hex)).child(label("Imported", 13.0, 500.0, ink())))
 }
 
 /// Swiftplay: both champions you have ready, to look at either build. On the first screen neither is open.
@@ -229,11 +229,10 @@ fn skills(s: &State, st: &Statics, b: &Build, z: f32) -> El {
     row().gap(if z < 34.0 { 16.0 } else { 22.0 }).role("img").label(format!("Level by level {}", b.skills.join(" "))).child(section("Levels 1 to 3", row().gap(4.0).children(first))).child(section("Max order", max))
 }
 
-/// Short ability combos to press once you're in range.
-fn combos(s: &State, st: &Statics, z: f32) -> Option<El> {
+/// Short ability combos to press once you're in range. Only called for a champion that has any.
+fn combos(s: &State, st: &Statics, z: f32) -> El {
     let me = s.view.pick.champion;
     let all = crate::advice::combos::of(me);
-    if all.is_empty() { return None }
     let rows = all.iter().enumerate().map(|(i, c)| {
         let steps = c.steps.iter().enumerate().map(|(j, &k)| {
             let place = format!("combo {i} {j}");
@@ -248,7 +247,7 @@ fn combos(s: &State, st: &Statics, z: f32) -> Option<El> {
         // Seven steps have to fit beside what to buy in the smallest window.
         row().items_center().gap(if z < 32.0 { 0.0 } else { 4.0 }).child(row().w(56.0).child(label(c.name, 13.5, 500.0, ink())).help(c.why)).children(steps).role("img").label(format!("{}: {keys}", c.name))
     }).collect::<Vec<_>>();
-    Some(section("Combos", col().gap(4.0).children(rows)))
+    section("Combos", col().gap(4.0).children(rows))
 }
 
 /// The items to get, the first one first, with what this enemy calls for.
@@ -264,7 +263,7 @@ pub fn order(s: &State, me: i64, b: &Build) -> Vec<i64> {
 }
 
 /// What a support's World Atlas becomes.
-fn upgrade(s: &State, me: i64) -> Option<i64> {
+pub fn upgrade(s: &State, me: i64) -> Option<i64> {
     let v = &s.view;
     (v.mode == "ranked" && here(v) == "support").then(|| counter::quest(me, v.statics.as_ref().is_some_and(|st| st.tanks.contains(&me))))
 }
@@ -281,10 +280,10 @@ fn trip(st: &Statics, list: &[i64]) -> Option<i64> { list.first().and_then(|&i| 
 const HIGH: [(f32, f32); 2] = [(45.0, 52.0), (41.0, 47.0)];
 
 /// How high that list will be.
-pub fn list_high(st: &Statics, b: &Build, list: &[i64], tight: bool, max: usize) -> f32 {
+pub fn list_high(st: &Statics, b: &Build, list: &[i64], tight: bool, max: usize, free: Option<i64>) -> f32 {
     let (low, tall) = HIGH[tight as usize];
     let trip = trip(st, list).is_some() as usize;
-    trip as f32 * low + list.iter().take(max - trip).map(|i| if b.core.contains(i) { tall } else { low }).sum::<f32>()
+    trip as f32 * low + list.iter().take(max - trip).map(|i| if Some(*i) != free && b.core.contains(i) { tall } else { low }).sum::<f32>()
 }
 
 /// Everything to buy, one line each: with the price, what an item is for, and what else is bought there. A press on one of those takes it instead.

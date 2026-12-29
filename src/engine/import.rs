@@ -20,13 +20,12 @@ impl Engine {
     /// Use this rune page with the items that go with it, or with `None` the build's own, and import it if you're locked in.
     pub fn set_page(self: &Arc<Self>, page: Option<Page>) {
         self.choose(page.as_ref().map(|p| Chosen::Page(p.primary.first().copied().unwrap_or(0), p.sub_style)));
-        let items = |v: &View| v.shown().map(|b| (b.core, b.boots, b.late));
         let mut what = Import::Runes;
         self.change(|i| {
-            let had = items(&i.view);
+            let had = shown_items(&i.view);
             (i.view.page, i.view.style, i.view.mine, i.view.hand) = (page, None, false, None);
             // What you put in the place of an item belonged to the other build.
-            if items(&i.view) != had { (i.view.swaps, what) = (vec![], Import::Style) }
+            if shown_items(&i.view) != had { (i.view.swaps, what) = (vec![], Import::Style) }
         });
         self.advise();
         self.put(what);
@@ -60,13 +59,12 @@ impl Engine {
         styles::keep(&self.home, at.0, &at.1, Some(&own));
         self.choose(Some(Chosen::Yours));
         let other = page.as_ref() != Some(&own.page);
-        let items = |v: &View| v.shown().map(|b| (b.core, b.boots, b.late));
         self.change(|i| {
-            let had = items(&i.view);
+            let had = shown_items(&i.view);
             (i.tuned, i.tuning, i.view.own, i.view.hand) = (i.tuned + 1, true, Some(own), None);
             let styles = i.view.advice.styles.clone();
             i.view.take_own(&styles);
-            if items(&i.view) != had { i.view.swaps.clear() }
+            if shown_items(&i.view) != had { i.view.swaps.clear() }
         });
         let n = self.lock().tuned;
         if other { self.advise() }
@@ -197,34 +195,35 @@ impl Engine {
             if let Ok(all) = lcu.set_spares(&main, &want) { note["spares"] = json!(all.into_iter().collect::<HashMap<_, _>>()); let _ = cache::write(&file, &note.to_string()); }
         };
         let look = || if ranked { self.note_pages(&lcu, at.clone(), &[(key.clone(), main.clone())].into_iter().chain(others.iter().map(|o| (o.1.key(), o.0.clone()))).collect::<Vec<_>>()) };
-        // Only the block for this enemy or another build is new, so there is nothing to report.
-        if what == Import::Items {
-            if settings.items { let _ = put_items(&lcu, set()); }
-            if settings.runes && last["title"] == main.as_str() { spares(&mut last.clone()); look() }
-            return
-        }
         let (mut done, mut failed, mut kept) = if what == Import::Retry { (before.done.clone(), vec![], before.kept && !redo("runes")) } else { (vec![], vec![], false) };
         let mut tally = |what: &'static str, r: Result<(), String>| { let ok = r.is_ok(); match r { Ok(()) => done.push(what), Err(e) => failed.push((what, e)) } ok };
-        if settings.runes && !hand && redo("runes") {
-            let ours: Option<Vec<i64>> = (!force && last["title"] == main.as_str()).then(|| last["perks"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect());
-            let put = match &theirs {
-                Some(p) if view.mine => lcu.use_page(p.id).map(|_| Some(p.perks.clone())),
-                _ => lcu.set_runes(&main, b.primary_style, b.sub_style, &perks(&b, &st), ours.as_deref(), &names),
-            };
-            match put {
-                Ok(Some(perks)) => {
-                    let mut note = json!({"title": main, "perks": perks});
-                    let _ = cache::write(&file, &note.to_string());
-                    spares(&mut note);
-                    tally("runes", Ok(()));
+        // Only the block for this enemy or another build is new, so there is nothing to report but a failure.
+        if what == Import::Items {
+            let ok = if settings.items { tally("items", put_items(&lcu, set())) } else { true };
+            if settings.runes && last["title"] == main.as_str() { spares(&mut last.clone()); look() }
+            if ok { return }
+        } else {
+            if settings.runes && !hand && redo("runes") {
+                let ours: Option<Vec<i64>> = (!force && last["title"] == main.as_str()).then(|| last["perks"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect());
+                let put = match &theirs {
+                    Some(p) if view.mine => lcu.use_page(p.id).map(|_| Some(p.perks.clone())),
+                    _ => lcu.set_runes(&main, b.primary_style, b.sub_style, &perks(&b, &st), ours.as_deref(), &names),
+                };
+                match put {
+                    Ok(Some(perks)) => {
+                        let mut note = json!({"title": main, "perks": perks});
+                        let _ = cache::write(&file, &note.to_string());
+                        spares(&mut note);
+                        tally("runes", Ok(()));
+                    }
+                    Ok(None) => { spares(&mut last.clone()); kept = true }
+                    Err(e) => { tally("runes", Err(e)); }
                 }
-                Ok(None) => { spares(&mut last.clone()); kept = true }
-                Err(e) => { tally("runes", Err(e)); }
+                look();
             }
-            look();
+            if settings.items && what != Import::Runes && redo("items") { tally("items", put_items(&lcu, set())); }
+            if settings.spells && !by_hand && !b.spells.is_empty() && spelled != title && redo("spells") && tally("spells", lcu.set_spells(&b.spells, view.pick.spells)) { self.lock().spelled = title }
         }
-        if settings.items && what != Import::Runes && redo("items") { tally("items", put_items(&lcu, set())); }
-        if settings.spells && !by_hand && !b.spells.is_empty() && spelled != title && redo("spells") && tally("spells", lcu.set_spells(&b.spells, view.pick.spells)) { self.lock().spelled = title }
         // What this import didn't try is still missing.
         failed.extend(before.parts.into_iter().filter(|f| match f.0 { "items" => settings.items && what == Import::Runes, "spells" => settings.spells && by_hand, _ => false }));
         done.sort_by_key(|p| ["runes", "items", "spells"].iter().position(|x| x == p).unwrap_or(3));
@@ -260,6 +259,9 @@ pub(super) fn capital(s: &str) -> String { let mut c = s.chars(); c.next().map_o
 pub(super) fn list(words: &[&str]) -> String {
     match words { [] => String::new(), [one] => one.to_string(), [first @ .., last] => format!("{} and {last}", first.join(", ")) }
 }
+
+/// The items a view shows, to tell whether a change moved them.
+fn shown_items(v: &View) -> Option<(Vec<i64>, Vec<i64>, [Vec<i64>; 3])> { v.shown().map(|b| (b.core, b.boots, b.late)) }
 
 /// The nine ids the client takes: keystone tree, second tree, shards.
 pub(super) fn perks(b: &Build, s: &Statics) -> Vec<i64> {

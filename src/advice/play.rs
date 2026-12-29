@@ -624,7 +624,7 @@ pub fn still(o: &Answer) -> f32 {
     if o.scene == PLAIN { return match o.theirs.story { "miss" | "take" => 0.27, "used" | "over" => 0.30, "barin" => 0.5, "bar" => 0.55, "spent" => 0.41, "stack" => 0.48, _ => 0.40 } }
     match o.scene {
         "parry" | "parryspin" | "hop" | "dash" => 0.27, "free" => 0.33, "after" => 0.52, "field" | "stop" | "nodash" => 0.29, "push" => 0.42, "land" | "retreat" => 0.40, "keep" | "miss" => 0.20,
-        "hold" | "bait" | "pop" | "walk" | "wait" => 0.30, "through" => 0.22, "holdoff" => 0.36, "range" => 0.55, "out" => 0.52, "trade" => 0.47, _ => 0.31,
+        "hold" | "bait" | "pop" | "walk" | "wait" => 0.30, "through" | "spells" => 0.22, "holdoff" => 0.36, "range" => 0.55, "out" => 0.52, "trade" => 0.47, _ => 0.31,
     }
 }
 

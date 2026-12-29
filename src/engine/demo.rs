@@ -54,7 +54,7 @@ impl Engine {
             i.played = d.pool.iter().copied().zip([142, 61, 24, 8, 0]).collect();
             let spots = d.mates.iter().copied().zip((0..5).filter(|l| draft::LANES[*l] != d.lane)).collect();
             let act = match step { Step::Ban => Some(Act::Ban), Step::Pick => Some(Act::Declare), Step::Enemy => Some(Act::Lock), _ => None };
-            i.board = Board { act, banning: step == Step::Ban, wanted: d.mates.clone(), spots, bench: if step == Step::Aram { d.pool[1..].to_vec() } else { vec![] }, ..Default::default() };
+            i.board = Board { act, banning: step == Step::Ban, wanted: d.mates.clone(), spots, bench: if step == Step::Aram { d.pool.get(1..).unwrap_or(&[]).to_vec() } else { vec![] }, ..Default::default() };
             let (mode, lane) = if step == Step::Aram { ("aram", "") } else { ("ranked", d.lane.as_str()) };
             i.view = View { phase: if step == Step::Game { Phase::Game } else { Phase::Select }, look: if step == Step::Game { Look::Game } else { Look::No }, mode: mode.into(),
                 pick: Pick { champion: if picked { me } else { 0 }, locked: picked, position: lane.into(), ..Default::default() }, ..i.view.afresh() };
@@ -67,8 +67,9 @@ impl Engine {
         let (me, d) = (self.clone(), d.clone());
         std::thread::spawn(move || {
             let (Ok(statics), Some(lane)) = (me.statics(), draft::lane(&d.lane)) else { return };
+            let Some(&foe) = d.foes.first() else { return };
             for &c in &d.pool {
-                if me.table(c, lane).is_none() && me.ask_guide(&statics, c, d.foes[0], lane, Instant::now() + me.opgg.limit).is_err() { return }
+                if me.table(c, lane).is_none() && me.ask_guide(&statics, c, foe, lane, Instant::now() + me.opgg.limit).is_err() { return }
                 if me.saved(c, "ranked", &d.lane).is_none() { let _ = me.refresh(c, "ranked", &d.lane, &|| true); }
                 me.face(false);
             }

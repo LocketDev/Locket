@@ -58,7 +58,10 @@ pub fn show_running_watcher() -> bool {
     // SAFETY: the name is NUL-terminated and outlives the call.
     unsafe {
         let h = OpenEventW(EVENT_MODIFY_STATE, 0, name().as_ptr());
-        !h.is_null() && SetEvent(h) != 0
+        if h.is_null() { return false }
+        let set = SetEvent(h) != 0;
+        CloseHandle(h);
+        set
     }
 }
 
