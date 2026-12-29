@@ -633,18 +633,22 @@ mod tests {
     use super::*;
     use crate::duels::{answers, everyone};
     use std::collections::HashMap;
+    use std::sync::OnceLock;
 
     /// One of each: many matchups look the same.
-    fn different() -> Vec<(String, Answer)> {
-        let (ids, mut seen) = (everyone(), HashMap::new());
-        for &me in &ids { for &foe in &ids { for (i, a) in answers(me, foe).into_iter().enumerate() {
-            let t = a.theirs;
-            let key = (a.scene, t.story, t.what, a.far, a.yours.iter().map(|x| x.shape).collect::<Vec<_>>(), ["cc", "dash", "wall", "gone"].map(|w| t.is(w)));
-            seen.entry(key).or_insert_with(|| (format!("{me}|{foe}|{i}"), a));
-        } } }
-        let mut all: Vec<_> = seen.into_values().collect();
-        all.sort_by(|a, b| a.0.cmp(&b.0));
-        all
+    fn different() -> &'static [(String, Answer)] {
+        static ALL: OnceLock<Vec<(String, Answer)>> = OnceLock::new();
+        ALL.get_or_init(|| {
+            let (ids, mut seen) = (everyone(), HashMap::new());
+            for &me in &ids { for &foe in &ids { for (i, a) in answers(me, foe).into_iter().enumerate() {
+                let t = a.theirs;
+                let key = (a.scene, t.story, t.what, a.far, a.yours.iter().map(|x| x.shape).collect::<Vec<_>>(), ["cc", "dash", "wall", "gone"].map(|w| t.is(w)));
+                seen.entry(key).or_insert_with(|| (format!("{me}|{foe}|{i}"), a));
+            } } }
+            let mut all: Vec<_> = seen.into_values().collect();
+            all.sort_by(|a, b| a.0.cmp(&b.0));
+            all
+        })
     }
     /// How wide the stage is and where the champions stand, for a small, half and full window.
     const STAGES: [(f32, f32); 5] = [(422.5, 68.8), (450.7, 73.4), (469.1, 76.4), (493.8, 80.4), (790.1, 118.2)];
@@ -656,10 +660,11 @@ mod tests {
         let (mut stood, mut all) = (0, 0);
         for (_, o) in different() { for i in 0..105 {
             let (a, b) = (i as f32 / 105.6, (i + 1) as f32 / 105.6);
-            let marks = play(&o, b, 469.1, 76.4);
+            let marks = play(o, b, 469.1, 76.4);
             all += 1;
-            if stands(&o, a, b, 469.1, 76.4) { stood += 1; assert_eq!(play(&o, a, 469.1, 76.4), marks) }
-            if marks.iter().any(|m| matches!(m, Mark::Ready { on: true, .. } | Mark::Casting { .. })) { assert!(!stands(&o, a, b, 469.1, 76.4)) }
+            let quiet = stands(o, a, b, 469.1, 76.4);
+            if quiet { stood += 1; assert_eq!(play(o, a, 469.1, 76.4), marks) }
+            if marks.iter().any(|m| matches!(m, Mark::Ready { on: true, .. } | Mark::Casting { .. })) { assert!(!quiet) }
         } }
         assert!(stood * 12 > all && stood * 2 < all, "{stood} of {all}");
     }
@@ -668,21 +673,21 @@ mod tests {
     fn every_scene_stays_on_the_stage_moves_smoothly_and_loops() {
         let all = different();
         assert!(all.len() > 300, "{}", all.len());
-        for (pair, o) in &all { for (w, edge) in STAGES {
+        for (pair, o) in all { for (w, edge) in STAGES {
             let mut last: Option<[(f32, f32, f32); 2]> = None;
             for i in 0..=132 {
-                let (p, tell) = (i as f32 / 132.0, format!("{pair} {:?} {w} at {i}", o.scene));
+                let p = i as f32 / 132.0;
                 let marks = play(o, p, w, edge);
                 let now = [champion(&marks, Who::Me), champion(&marks, Who::Foe)];
                 for (j, c) in now.iter().enumerate() {
-                    assert!(c.0 >= 28.0 && c.0 <= w - 28.0 && (38.0..=66.0).contains(&c.1) && (0.0..=1.0).contains(&c.2), "{tell}: {c:?}");
-                    if let Some(l) = last { assert!(l[j].2 <= 0.5 || c.2 <= 0.5 || (c.0 - l[j].0).abs() <= w * 0.12, "{tell}: a jump") }
+                    assert!(c.0 >= 28.0 && c.0 <= w - 28.0 && (38.0..=66.0).contains(&c.1) && (0.0..=1.0).contains(&c.2), "{pair} {:?} {w} at {i}: {c:?}", o.scene);
+                    if let Some(l) = last { assert!(l[j].2 <= 0.5 || c.2 <= 0.5 || (c.0 - l[j].0).abs() <= w * 0.12, "{pair} {:?} {w} at {i}: a jump", o.scene) }
                 }
-                assert!(now[1].0 - now[0].0 >= 44.0 || now.iter().any(|c| c.2 <= 0.5), "{tell}: on top of each other");
+                assert!(now[1].0 - now[0].0 >= 44.0 || now.iter().any(|c| c.2 <= 0.5), "{pair} {:?} {w} at {i}: on top of each other", o.scene);
                 last = Some(now);
                 for m in &marks { match m {
-                    Mark::Spell { x, y, size, turn, a, .. } => assert!([*x, *y, *size, *turn].iter().all(|v| v.is_finite()) && *size >= 0.0 && *size < 60.0 && (0.0..=1.0).contains(a), "{tell}: {m:?}"),
-                    Mark::Zone { from, to, .. } => assert!(from < to, "{tell}: {m:?}"),
+                    Mark::Spell { x, y, size, turn, a, .. } => assert!([*x, *y, *size, *turn].iter().all(|v| v.is_finite()) && *size >= 0.0 && *size < 60.0 && (0.0..=1.0).contains(a), "{pair} {:?} {w} at {i}: {m:?}", o.scene),
+                    Mark::Zone { from, to, .. } => assert!(from < to, "{pair} {:?} {w} at {i}: {m:?}", o.scene),
                     _ => {}
                 } }
             }
