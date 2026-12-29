@@ -84,7 +84,7 @@ public class Stage {
       case "click": foreach (var w in All()) if (w.Value == "RuneWindow") { var at = (IntPtr)(int.Parse(c[2]) << 16 | int.Parse(c[1])); PostMessageW(w.Key, 0x200, IntPtr.Zero, at); Thread.Sleep(80); PostMessageW(w.Key, 0x201, (IntPtr)1, at); Thread.Sleep(80); PostMessageW(w.Key, 0x202, IntPtr.Zero, at); return "\"ok\""; } return "\"no window\"";
       case "type": case "key": foreach (var w in All()) if (w.Value == "RuneWindow") { if (c[0] == "key") { var k = (IntPtr)int.Parse(c[1]); PostMessageW(w.Key, 0x100, k, (IntPtr)1); PostMessageW(w.Key, 0x101, k, (IntPtr)0xC0000001L); } else foreach (var x in c[1]) PostMessageW(w.Key, 0x102, (IntPtr)x, (IntPtr)1); return "\"ok\""; } return "\"no window\"";
       case "say": { var w = Installer(); return w == IntPtr.Zero ? "null" : "[" + Said(w) + "," + Said(GetDlgItem(w, 1)) + "," + Said(GetDlgItem(w, 3)) + "]"; }
-      case "press": { var b = GetDlgItem(Installer(), int.Parse(c[1])); if (b == IntPtr.Zero) return "\"no button\""; var at = (IntPtr)(8 << 16 | 8); PostMessageW(b, 0x201, (IntPtr)1, at); Thread.Sleep(80); PostMessageW(b, 0x202, IntPtr.Zero, at); return "\"ok\""; }
+      case "press": { var b = GetDlgItem(Installer(), int.Parse(c[1])); if (b == IntPtr.Zero) return "\"no button\""; PostMessageW(b, 0x00F5, IntPtr.Zero, IntPtr.Zero); return "\"ok\""; }
       default: return "\"what?\"";
     }
   }
