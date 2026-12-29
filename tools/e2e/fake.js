@@ -12,7 +12,10 @@ let two=null;const slot=(championId,positionPreference)=>({championId,skinId:cha
 const lobby=()=>two?{gameConfig:{queueId:480,gameMode:'SWIFTPLAY'},localMember:{playerSlots:two}}:{gameConfig:{queueId:420,gameMode:'CLASSIC'},localMember:{playerSlots:[]}};
 // A whole game of ten for game.js: it loads until `start`.
 let ten=false,began=0,jungle=false;const TEN=[['Camille',164,[1055,3078]],['Vi',254,[3134,1001]],['Lissandra',127,[1056,3802,1001,2003]],['Jinx',222,[1055,1037,1001]],['Thresh',412,[3067,1001]],['Ornn',516,[1054,3068,1001]],['LeeSin',64,[3044,1001,1036]],['Yasuo',157,[1055,3134,2003]],['Caitlyn',51,[1055,1037,1001,1036]],['Nami',267,[1001,1028]]],LANES=['TOP','JUNGLE','MIDDLE','BOTTOM','UTILITY'];
-const everyone=()=>TEN.map(([c,,items],i)=>({riotId:c+'#1',riotIdGameName:c,summonerName:c+'#1',rawChampionName:'game_character_displayname_'+c,team:i<5?'ORDER':'CHAOS',position:LANES[jungle&&(i==1||i==2)?3-i:i%5],isDead:false,items:items.map((x,n)=>({itemID:x,count:1,slot:n})),scores:{creepScore:Date.now()-began>2500?60:50}}));
+// The same ten at 22:10: their middle inhibitor fell and your jungler took the Baron and a dragon, and three of them have items that heal.
+let late=false;const BAGS=[[3078,3047,3053],[3071,3111,1036],[3118,3020,4645,3340],[3031,3006,3085],[3190,3009],[3068,3047,3075],[3071,3111],[3153,3006,3031],[3072,3006,3031],[6617,3158]];
+const EARLY=[{EventName:'DragonKill',EventTime:300,KillerName:'LeeSin',DragonType:'Hextech'}],LATE=[{EventName:'InhibKilled',EventTime:1250,KillerName:'Jinx',InhibKilled:'Barracks_T2_C1'},{EventName:'DragonKill',EventTime:1270,KillerName:'Vi',DragonType:'Fire'},{EventName:'BaronKill',EventTime:1280,KillerName:'Vi'}];
+const everyone=()=>TEN.map(([c,,early],i)=>[c,,late?BAGS[i]:early]).map(([c,,items],i)=>({riotId:c+'#1',riotIdGameName:c,summonerName:c+'#1',rawChampionName:'game_character_displayname_'+c,team:i<5?'ORDER':'CHAOS',position:LANES[jungle&&(i==1||i==2)?3-i:i%5],isDead:false,items:items.map((x,n)=>({itemID:x,count:1,slot:x==3340?6:n})),scores:{creepScore:late?180:Date.now()-began>2500?60:50}}));
 const session=()=>({localPlayerCellId:1,timer:{phase:turn=='declare'?'PLANNING':'BAN_PICK'},bans:{myTeamBans:banned,theirTeamBans:[]},theirTeam:foes.map((c,i)=>({cellId:5+i,championId:c,summonerName:'Someone '+i})),myTeam:[{cellId:1,championId:champ,assignedPosition:pos,spell1Id:spells[0],spell2Id:spells[1],selectedSkinId:champ*1000},...mates.map((c,i)=>({cellId:2+i,championId:c,assignedPosition:['jungle','bottom'][i],spell1Id:4,spell2Id:14,selectedSkinId:c*1000})),...(wanted?[{cellId:4,championId:0,championPickIntent:wanted,assignedPosition:'jungle'}]:[])],
   actions:mode=='ARAM'?[]:[[{id:1,actorCellId:1,type:'ban',completed:!banning,isInProgress:turn=='ban',championId:0}],[{id:2,actorCellId:1,type:'pick',completed:done,isInProgress:turn=='lock',championId:champ},...mates.map((c,i)=>({actorCellId:2+i,type:'pick',completed:true,championId:c}))]]});
 function frame(s){const b=Buffer.from(s);let h;if(b.length<126)h=Buffer.from([0x81,b.length]);else{h=Buffer.alloc(4);h[0]=0x81;h[1]=126;h.writeUInt16BE(b.length,2)}return Buffer.concat([h,b])}
@@ -20,7 +23,7 @@ const emit=(uri,data)=>socks.forEach(s=>s.write(frame(JSON.stringify([8,'x',{uri
 // The client tells of every change to rune pages, whoever made it.
 const told=()=>emit('/lol-perks/v1/pages',pages);
 const steps={
-  ten(){ten=true;began=0}, /* you and your jungler can have swapped */ start(q){jungle=q.get('lane')=='jungle';began=Date.now()},
+  ten(){ten=true;began=0}, /* you and your jungler can have swapped */ start(q){jungle=q.get('lane')=='jungle';late=q.has('late');began=Date.now()},
   select(q){mode=q.get('mode')||'CLASSIC';pos=q.has('pos')?q.get('pos'):'top';champ=0;foes=[];mates=[];banning=q.has('ban');done=false;turn='';wanted=0;banned=[];phase='ChampSelect';emit('/lol-gameflow/v1/gameflow-phase',phase);emit('/lol-champ-select/v1/session',session())},
   hover(q){champ=+q.get('c');emit('/lol-champ-select/v1/session',session())},
   turn(q){turn=q.get('for')||'';banning=turn=='declare'||turn=='ban';emit('/lol-champ-select/v1/session',session())},
@@ -58,10 +61,10 @@ const srv=https.createServer({key:fs.readFileSync('key.pem'),cert:fs.readFileSyn
     if(u.pathname.startsWith('/_do/')){steps[u.pathname.slice(5)](u.searchParams);return J({phase,champ,pages,sets,spells,two,acts,clients:socks.length,log})}
     // Riot's in-game API, which has no password: top lane, killed early by the laner.
     if(u.pathname=='/liveclientdata/allgamedata'){if(phase!='InProgress')return J({message:'no game'},404);
-      if(ten)return began?J({activePlayer:{riotId:'Lissandra#1',summonerName:'Lissandra#1',currentGold:850,level:6,abilities:{Q:{abilityLevel:3},W:{abilityLevel:1},E:{abilityLevel:1},R:{abilityLevel:0}}},allPlayers:everyone(),
+      if(ten)return began?J({activePlayer:{riotId:'Lissandra#1',summonerName:'Lissandra#1',currentGold:late?3300:850,level:late?14:6,abilities:{Q:{abilityLevel:3},W:{abilityLevel:1},E:{abilityLevel:1},R:{abilityLevel:0}}},allPlayers:everyone(),
         // The enemy jungler took the first dragon: the next one is five minutes later, the grubs are up and the rest wait.
-        events:{Events:[{EventName:'GameStart',EventTime:0},{EventName:'DragonKill',EventTime:300,KillerName:'LeeSin',DragonType:'Hextech'}]},
-        gameData:{gameTime:492+(Date.now()-began)/1000,gameMode:'CLASSIC',mapNumber:11}}):J({message:'loading'},404);
+        events:{Events:[{EventName:'GameStart',EventTime:0},...(late?LATE:EARLY)]},
+        gameData:{gameTime:(late?1330:492)+(Date.now()-began)/1000,gameMode:'CLASSIC',mapNumber:11}}):J({message:'loading'},404);
       const P=(name,c,team,position)=>({riotId:name+'#1',riotIdGameName:name,summonerName:name+'#1',rawChampionName:'game_character_displayname_'+c,team,position,isDead:false,items:[{itemID:1055,count:1,slot:0}],scores:{creepScore:30}});
       return J({activePlayer:{riotId:'Me#1',summonerName:'Me#1',currentGold:500,level:3,abilities:{Q:{abilityLevel:1},W:{abilityLevel:0},E:{abilityLevel:1},R:{abilityLevel:0}}},// In Swiftplay it's whoever was dealt, as the client says too.
         allPlayers:mode=='SWIFTPLAY'?[P('Me',DEALT[champ],'ORDER','BOTTOM'),...foes.map((c,i)=>P('Someone '+i,DEALT[c],'CHAOS',LANES[4-i]))]:[P('Me','Aatrox','ORDER','TOP'),P('Someone','Darius','CHAOS','TOP')],

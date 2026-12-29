@@ -147,6 +147,9 @@ pub fn good_into(here: &[Buy], others: &[Vec<Buy>], skip: &[i64], reason: &dyn F
 
 const ANTI_HEAL: [i64; 8] = [3123, 3916, 3165, 3075, 3076, 3033, 6609, 3011];
 
+/// Whether this item cuts healing.
+pub fn is_anti_heal(item: i64) -> bool { ANTI_HEAL.contains(&item) }
+
 /// Why this item suits the enemy, but only when a simple rule supports it.
 pub fn reason(item: i64, tags: &[String], enemy: Option<Damage>, team: &Team) -> Option<Reason> {
     let has = |tag: &str| tags.iter().any(|t| t == tag);
@@ -170,9 +173,9 @@ pub fn damage(champion: i64) -> Option<Damage> {
     else { None }
 }
 
-const HEALS: [i64; 12] = [2, 8, 9, 16, 19, 36, 50, 233, 266, 350, 420, 517];
+const HEALS: [i64; 16] = [2, 8, 9, 16, 19, 36, 37, 48, 50, 114, 154, 233, 266, 267, 420, 517];
 
-/// Whether a champion heals a lot. Reviewed by hand.
+/// Whether a champion heals a lot in fights. Reviewed by hand; shields don't count, so Yuumi isn't here.
 pub fn heals(champion: i64) -> bool { HEALS.contains(&champion) }
 
 /// What a support starts with, and the item it grows into before the upgrade is chosen.
@@ -388,6 +391,8 @@ mod tests {
         // Aatrox, Lee Sin, Zed, Soraka, Ahri
         let t = team(&[266, 64, 238, 16, 103]);
         assert_eq!(t, Team { physical: 3, magic: 2, mixed: 0, healers: vec![266, 16] });
+        assert_eq!(team(&[350, 117, 267]).healers, [267], "Yuumi and Lulu mostly shield, Nami heals");
+        assert_eq!(team(&[154, 48, 114, 23]).healers, [154, 48, 114], "Zac, Trundle and Fiora heal in the fight, Tryndamere with one button");
         // Kayle, Garen, Ahri
         assert_eq!(team(&[10, 11, 103]), Team { physical: 1, magic: 1, mixed: 1, healers: vec![] });
         assert_eq!(team(&[805]), Team::default());

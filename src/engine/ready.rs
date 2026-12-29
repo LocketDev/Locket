@@ -86,6 +86,7 @@ impl Engine {
         }).collect();
         let mut recent = history::load(&self.home);
         let (records, beats, first) = (history::records(&recent), history::beats(&recent), history::usual_first(&recent));
+        let session = history::session(&recent, cache::now());
         let main = list.first();
         let form = main.map_or(vec![], |m| history::form(&recent, m.0));
         let hard = main.filter(|_| beats.is_empty()).and_then(|m| { let l = draft::lane(&m.1)?; Some(picks::hardest(m.0, l, &self.table(m.0, l)?, &lanes.as_ref()?.0, 4)) }).unwrap_or_default();
@@ -94,7 +95,7 @@ impl Engine {
         recent.truncate(10);
         self.change(|i| {
             (i.view.ready, i.view.added, i.view.recent) = (Arc::new(list), added, Arc::new(recent));
-            i.view.you = Arc::new(You { me, records, beats, first, form, hard });
+            i.view.you = Arc::new(You { me, records, beats, first, form, hard, session });
             i.view.lanes = i.lanes.as_ref().map(|l| l.0.clone());
         });
     }

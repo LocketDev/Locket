@@ -119,7 +119,7 @@ pub struct Advice {
 
 /// What's known about you, from this PC and the client.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct You { pub me: Me, pub records: HashMap<i64, Record>, pub beats: Vec<history::Beat>, /** Your usual first big item in each lane, in seconds. */ pub first: HashMap<String, i64>, /** How your last games with the champion you play most went, the newest last. */ pub form: Vec<bool>, /** Before there are games to go by: whom that champion does worst against, with games and wins. */ pub hard: Vec<(i64, i64, i64)> }
+pub struct You { pub me: Me, pub records: HashMap<i64, Record>, pub beats: Vec<history::Beat>, /** Your usual first big item in each lane, in seconds. */ pub first: HashMap<String, i64>, /** How your last games with the champion you play most went, the newest last. */ pub form: Vec<bool>, /** Before there are games to go by: whom that champion does worst against, with games and wins. */ pub hard: Vec<(i64, i64, i64)>, /** Today's games: wins and losses, average CS a minute, and KDA. */ pub session: history::Session }
 
 /// What you had League do from here: it's on its way, or League said `no`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

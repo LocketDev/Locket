@@ -11,6 +11,18 @@ pub struct Saved { pub age: u64, pub patch: String, pub text: String }
 
 pub fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
+/// Which day that is where the player lives, counted from 1970: a day in UTC ends in the middle of an evening somewhere.
+pub fn day(at: u64) -> u64 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" { fn GetTimeZoneInformation(zone: *mut [i32; 43]) -> u32; }
+    // Minutes behind UTC, then what winter and summer add to that at 21 and 42.
+    let mut zone = [0; 43];
+    // SAFETY: TIME_ZONE_INFORMATION is 172 bytes, aligned to 4, as this is.
+    let behind = zone_minutes(unsafe { GetTimeZoneInformation(&mut zone) }, &zone);
+    (at as i64 - behind * 60).max(0) as u64 / 86_400
+}
+fn zone_minutes(season: u32, zone: &[i32; 43]) -> i64 { (zone[0] + match season { 1 => zone[21], 2 => zone[42], _ => 0 }) as i64 }
+
 /// Write a whole file or nothing: a crash or full disk leaves the old one.
 pub fn write(path: &Path, text: impl AsRef<[u8]>) -> std::io::Result<()> {
     static N: AtomicU32 = AtomicU32::new(0);
@@ -99,6 +111,15 @@ pub mod tests {
         let d = std::env::temp_dir().join(format!("locket-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn days_follow_the_clock_on_the_wall() {
+        // Athens: two hours ahead of UTC in winter, three in summer.
+        let mut zone = [0; 43];
+        (zone[0], zone[42]) = (-120, -60);
+        assert_eq!([0, 1, 2].map(|season| zone_minutes(season, &zone)), [-120, -120, -180]);
+        assert_eq!(day(now() + 86_400), day(now()) + 1);
     }
 
     /// Save an answer as if `age` seconds had passed since.

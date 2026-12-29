@@ -119,6 +119,14 @@ fn times(beast: Beast) -> &'static Times { &CAMPS.iter().find(|c| c.0 == beast).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Due { pub beast: Beast, pub at: f64 }
 
+/// An inhibitor and when it comes back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Inhib { pub ours: bool, pub at: f64 }
+
+/// A Baron or Elder buff and when it runs out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Buff { pub beast: Beast, pub ours: bool, pub until: f64 }
+
 /// When each camp next holds its monster, from the game's own events: so Locket opened in the middle of a game finds
 /// the camps taken before it began. `ours` says which side a killer is on. Soonest first; those that are up come before all.
 pub fn beasts(events: &[Value], time: f64, ours: &dyn Fn(&str) -> Option<bool>) -> Vec<Due> {
@@ -185,6 +193,7 @@ pub struct Now {
     pub gold: i64,
     /// Non-trinket item slots currently occupied (0..=6).
     pub slots: usize,
+    pub dead: bool,
     pub items: Vec<i64>,
     pub bags: Vec<Bag>,
     /// Enemies with their lane, empty when League doesn't say.
@@ -193,6 +202,10 @@ pub struct Now {
     pub early: Vec<i64>,
     /// When each epic monster is next there, soonest first. Empty where the table's times don't hold.
     pub beasts: Vec<Due>,
+    /// Inhibitors that are down, soonest to respawn first.
+    pub inhibs: Vec<Inhib>,
+    /// Baron and Elder buffs still running, soonest to expire first.
+    pub buffs: Vec<Buff>,
 }
 
 /// Names are only compared here to tell who is who, and never kept.
@@ -211,16 +224,48 @@ pub fn read(v: &Value, champion: &dyn Fn(&str) -> Option<i64>) -> Option<Now> {
     // Swiftplay is on the same map with other times, so the map alone doesn't tell.
     let rift = v["gameData"]["mapNumber"] == 11 && matches!(v["gameData"]["gameMode"].as_str(), Some("CLASSIC" | "PRACTICETOOL"));
     let side = |name: &str| all.iter().find(|p| same(p, name)).map(|p| p["team"] == mine["team"]);
+    let right = mine["team"] == "CHAOS";
+    // An inhibitor is back five minutes after it fell, the Baron's buff lasts 3:00 and the Elder's 2:30: LoL Wiki, 2026.
+    // Riot's sample calls one `Barracks_T2_R1`; turrets are `Turret_TChaos_L1_P2_…` by now, so both ways of naming a team count.
+    let mut inhib_at: Vec<(&str, bool, f64)> = vec![];
+    let mut buffs: Vec<Buff> = vec![];
+    for e in events.iter().filter(|_| rift) {
+        let Some(when) = e["EventTime"].as_f64() else { continue };
+        match e["EventName"].as_str().unwrap_or("") {
+            "InhibKilled" => {
+                let Some(barracks) = e["InhibKilled"].as_str() else { continue };
+                let team = |names: [&str; 2]| names.iter().any(|n| barracks.contains(n));
+                let ours = if team(["_T1_", "_TOrder"]) { !right } else if team(["_T2_", "_TChaos"]) { right } else { continue };
+                inhib_at.retain(|i| i.0 != barracks);
+                inhib_at.push((barracks, ours, when + 300.0));
+            }
+            "InhibRespawned" => inhib_at.retain(|i| e["InhibRespawned"] != i.0),
+            "BaronKill" => {
+                let Some(ours) = side(e["KillerName"].as_str().unwrap_or("")) else { continue };
+                buffs.push(Buff { beast: Beast::Baron, ours, until: when + 180.0 });
+            }
+            "DragonKill" if e["DragonType"] == "Elder" => {
+                let Some(ours) = side(e["KillerName"].as_str().unwrap_or("")) else { continue };
+                buffs.push(Buff { beast: Beast::Elder, ours, until: when + 150.0 });
+            }
+            _ => {}
+        }
+    }
+    let mut inhibs: Vec<Inhib> = inhib_at.into_iter().filter(|(_, _, at)| *at > time).map(|(_, ours, at)| Inhib { ours, at }).collect();
+    inhibs.sort_by(|a, b| a.at.total_cmp(&b.at));
+    buffs.retain(|b| b.until > time);
+    buffs.sort_by(|a, b| a.until.total_cmp(&b.until));
     Some(Now {
         time,
         mode: v["gameData"]["gameMode"].as_str().unwrap_or("").into(),
         champion: id(mine),
         lane: lane(mine),
         level: me["level"].as_u64().unwrap_or(1) as usize,
-        right: mine["team"] == "CHAOS",
+        right,
         cs: mine["scores"]["creepScore"].as_i64().unwrap_or(0),
         gold: me["currentGold"].as_f64().unwrap_or(0.0).floor() as i64,
         slots: mine["items"].as_array().into_iter().flatten().filter(|i| i["itemID"].as_i64().is_some_and(|id| id > 0) && i["slot"].as_i64().is_none_or(|s| (0..6).contains(&s))).count().min(6),
+        dead: mine["isDead"] == true,
         items: items(mine),
         bags: all.iter().map(|p| Bag { ours: p["team"] == mine["team"], lane: lane(p), items: items(p) }).collect(),
         foes: all.iter().filter(theirs).map(|p| (id(p), lane(p))).filter(|f| f.0 > 0).collect(),
@@ -228,6 +273,8 @@ pub fn read(v: &Value, champion: &dyn Fn(&str) -> Option<i64>) -> Option<Now> {
             .filter(|e| e["EventName"] == "ChampionKill" && e["EventTime"].as_f64().is_some_and(|t| t < AFTER_LANE) && same(mine, e["VictimName"].as_str().unwrap_or("")))
             .filter_map(|e| Some(id(all.iter().filter(theirs).find(|p| same(p, e["KillerName"].as_str().unwrap_or("")))?))).filter(|c| *c > 0).collect(),
         beasts: if rift { beasts(events, time, &side) } else { vec![] },
+        inhibs,
+        buffs,
     })
 }
 
@@ -285,13 +332,22 @@ pub struct Cs { pub row: usize, pub right: bool, pub ahead: i64 }
 /// Nearer to your usual than this there's nothing to say.
 const FEW: i64 = 5;
 
-/// A camp and how many seconds until its monster is there: whole minutes until the last one, and `None` once it's up.
+/// A pit. With `buff` it's who has its monster's buff and how many seconds that lasts. Else how many until the monster is
+/// there: whole minutes until the last one, and `None` once it's up.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Soon { pub beast: Beast, pub left: Option<u64> }
+pub struct Soon { pub beast: Beast, pub left: Option<u64>, /** Ours or theirs. */ pub buff: Option<bool> }
+
+/// An inhibitor that's down, and how many seconds until it's back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Down { pub ours: bool, pub left: u64 }
 
 /// Next item or component to back for, and how much more gold it needs (0 = ready now).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Buy { pub item: i64, pub need: i64 }
+
+/// Which enemy rows on the scoreboard heal enough to buy anti-heal against, and the part to buy.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AntiHeal { pub item: i64, pub rows: Vec<usize>, /** Enemies are on the right. */ pub right: bool }
 
 /// Everything to show while playing. Nothing is drawn again while it stays equal.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -299,23 +355,101 @@ pub struct Look {
     pub fight: Option<Fight>,
     pub cs: Option<Cs>,
     pub leads: Option<Leads>,
-    /// The two epic monsters that are next, soonest first.
+    /// The inhibitor that's back first.
+    pub inhib: Option<Down>,
+    /// The Baron's pit, with the grubs and the herald before him, and then the dragon's.
     pub beasts: Vec<Soon>,
+    /// Seconds until the next cannon wave leaves its base.
+    pub cannon: Option<u64>,
     pub buy: Option<Buy>,
+    /// A control ward or trinket swap to get while you're about to shop.
+    pub ward: Option<i64>,
+    /// Enemy healers marked on the Tab scoreboard until you buy anti-heal.
+    pub anti_heal: Option<AntiHeal>,
     /// The scoreboard is open: every mark can be dragged.
     pub free: bool,
+}
+
+/// Seconds until the next cannon wave on the Rift, from the LoL Wiki's minion page for patch 26.1 and later: the first at 1:30 and every
+/// 1:30 until 13:30, then every 0:50 from 14:25. After 24:25 there's nothing to wait for: every wave has one.
+pub fn cannon_wave(time: f64) -> Option<u64> {
+    let next = |first: f64, every: f64| first + ((time - first) / every).ceil().max(0.0) * every;
+    let spawn = if time <= 810.0 { next(90.0, 90.0) } else { next(865.0, 50.0) };
+    (spawn <= 1465.0).then(|| (spawn - time).ceil() as u64)
+}
+
+/// Items that heal in a fight, whoever carries them. Not those that shield, heal after it or only add to other healing.
+const HEAL_ITEMS: [i64; 6] = [3072, 3074, 3153, 6610, 4633, 3107];
+
+/// Whether the enemy team heals enough to want an anti-heal item.
+pub fn need_anti_heal(now: &Now) -> bool {
+    if now.items.iter().any(|&i| counter::is_anti_heal(i)) { return false }
+    let healers = now.foes.iter().filter(|(c, _)| counter::heals(*c)).count();
+    let heal_items = now.bags.iter().filter(|b| !b.ours).flat_map(|b| &b.items).filter(|i| HEAL_ITEMS.contains(i)).count();
+    healers >= 2 || (healers >= 1 && heal_items >= 1) || heal_items >= 3
+}
+
+const EXECUTIONER: i64 = 3123;
+const ORB: i64 = 3916;
+const BRAMBLE: i64 = 3076;
+const CONTROL_WARD: i64 = 2055;
+const YELLOW: i64 = 3340;
+const SWEEPER: i64 = 3364;
+const FARSIGHT: i64 = 3363;
+/// Everything `ward` and `anti_heal` can name, so that its pictures are there before the game starts.
+pub const EXTRAS: [i64; 6] = [EXECUTIONER, ORB, BRAMBLE, CONTROL_WARD, SWEEPER, FARSIGHT];
+
+/// A control ward from 5:00, or another trinket late in the game, sooner for who clears wards.
+fn ward(now: &Now, rift: bool) -> Option<i64> {
+    if !rift { return None }
+    let clears = matches!(now.lane.as_str(), "support" | "jungle");
+    let trinket = (now.items.contains(&YELLOW) && now.time >= if clears { 900.0 } else { 1200.0 }).then_some(if clears { SWEEPER } else { FARSIGHT });
+    // A support's control wards have a place of their own.
+    let control = (now.time >= 300.0 && (now.slots < 6 || now.lane == "support") && !now.items.contains(&CONTROL_WARD)).then_some(CONTROL_WARD);
+    trinket.or(control)
+}
+
+/// Which enemy rows on the scoreboard heal, and the anti-heal part that suits you.
+fn anti_heal(plan: &Plan, now: &Now, st: &Statics) -> Option<AntiHeal> {
+    if !need_anti_heal(now) { return None }
+    let rows: Vec<usize> = LANES.iter().enumerate().filter_map(|(row, &lane)| {
+        let champ = now.foes.iter().find(|(_, l)| l == lane).is_some_and(|(c, _)| counter::heals(*c));
+        let item = now.bags.iter().find(|b| !b.ours && b.lane == lane).is_some_and(|b| b.items.iter().any(|i| HEAL_ITEMS.contains(i)));
+        (champ || item).then_some(row)
+    }).collect();
+    if rows.is_empty() { return None }
+    let item = match counter::damage(plan.champion) {
+        _ if st.tanks.contains(&plan.champion) => BRAMBLE,
+        Some(Damage::Magic) => ORB,
+        _ => EXECUTIONER,
+    };
+    Some(AntiHeal { item, rows, right: !now.right })
 }
 
 pub fn look(plan: &Plan, lane: &Lane, now: &Now, tab: bool, ahead: Option<i64>, statics: &Statics) -> Look {
     let leads = tab.then(|| leads(now, statics)).flatten();
     // Where League doesn't say everyone's lane, nobody knows whose row is whose.
     let row = LANES.iter().position(|l| *l == now.lane).filter(|_| leads.is_some_and(|l| l.lanes.is_some()));
+    let rift = now.mode == "CLASSIC" || now.mode == "PRACTICETOOL";
+    let left = |at: f64| (at - now.time).ceil() as u64;
+    let pit = |all: &[Beast]| {
+        let buff = now.buffs.iter().find(|b| all.contains(&b.beast)).map(|b| Soon { beast: b.beast, left: Some(left(b.until)), buff: Some(b.ours) });
+        buff.or_else(|| now.beasts.iter().find(|d| all.contains(&d.beast)).map(|d| Soon { beast: d.beast, left: (d.at > now.time).then(|| left(d.at)).map(|s| if s > 60 { s.div_ceil(60) * 60 } else { s }), buff: None }))
+    };
+    let buy = buy(plan, now, statics);
+    // With the gold there, or while dead, the shop is next. Else a ward reminder only distracts.
+    let shop = now.dead || buy.is_some_and(|b| b.need <= 0);
     Look {
         fight: lane.light.as_ref().filter(|_| now.time < AFTER_LANE).and_then(|l| Fight::of(l, now.level)),
         cs: row.zip(ahead.filter(|n| n.abs() >= FEW)).map(|(row, ahead)| Cs { row, right: now.right, ahead }),
         leads,
-        beasts: now.beasts.iter().filter(|_| timed(&statics.version)).take(2).map(|d| Soon { beast: d.beast, left: (d.at > now.time).then(|| (d.at - now.time).ceil() as u64).map(|s| if s > 60 { s.div_ceil(60) * 60 } else { s }) }).collect(),
-        buy: buy(plan, now, statics),
+        inhib: now.inhibs.first().map(|i| Down { ours: i.ours, left: left(i.at) }),
+        beasts: if timed(&statics.version) { [pit(&[Beast::Grubs, Beast::Herald, Beast::Baron]), pit(&[Beast::Dragon, Beast::Elder])].into_iter().flatten().collect() } else { vec![] },
+        // Lanes are no jungler's to catch.
+        cannon: (rift && now.lane != "jungle").then(|| cannon_wave(now.time)).flatten(),
+        buy,
+        ward: shop.then(|| ward(now, rift)).flatten(),
+        anti_heal: tab.then(|| anti_heal(plan, now, statics)).flatten(),
         free: tab,
     }
 }
@@ -623,15 +757,16 @@ mod tests {
     }
 
     #[test]
-    fn the_next_two_monsters_count_down_in_minutes_then_seconds() {
+    fn each_pit_counts_down_in_minutes_then_seconds() {
         let s = shop();
-        let now = Now { beasts: vec![Due { beast: Beast::Dragon, at: 900.0 }, Due { beast: Beast::Baron, at: 1200.0 }, Due { beast: Beast::Herald, at: 1300.0 }], lane: "jungle".into(), ..at(700.0, &[]) };
-        assert_eq!(look(&plan(), &Lane::default(), &Now { lane: "top".into(), ..now.clone() }, false, None, &s).beasts, [Soon { beast: Beast::Dragon, left: Some(240) }, Soon { beast: Beast::Baron, left: Some(540) }], "every role sees the timers");
-        assert_eq!(look(&plan(), &Lane::default(), &now, false, None, &s).beasts, [Soon { beast: Beast::Dragon, left: Some(240) }, Soon { beast: Beast::Baron, left: Some(540) }], "only two");
-        let left = |time: f64| look(&plan(), &Lane::default(), &Now { time, ..now.clone() }, false, None, &s).beasts[0].left;
+        let soon = |beast, left| Soon { beast, left, buff: None };
+        let now = Now { beasts: vec![Due { beast: Beast::Dragon, at: 900.0 }, Due { beast: Beast::Herald, at: 1200.0 }, Due { beast: Beast::Baron, at: 1300.0 }], lane: "jungle".into(), ..at(700.0, &[]) };
+        assert_eq!(look(&plan(), &Lane::default(), &Now { lane: "top".into(), ..now.clone() }, false, None, &s).beasts, [soon(Beast::Herald, Some(540)), soon(Beast::Dragon, Some(240))], "every role sees the timers");
+        assert_eq!(look(&plan(), &Lane::default(), &now, false, None, &s).beasts, [soon(Beast::Herald, Some(540)), soon(Beast::Dragon, Some(240))], "one for each pit, in the same place all game");
+        let left = |time: f64| look(&plan(), &Lane::default(), &Now { time, ..now.clone() }, false, None, &s).beasts[1].left;
         assert_eq!([720.0, 779.0, 780.0, 839.0, 840.0, 899.5, 900.0].map(left), [Some(180), Some(180), Some(120), Some(120), Some(60), Some(1), None], "the same for a whole minute, so it isn't drawn again");
         let up = Now { time: 1000.0, ..now.clone() };
-        assert_eq!(look(&plan(), &Lane::default(), &up, false, None, &s).beasts, [Soon { beast: Beast::Dragon, left: None }, Soon { beast: Beast::Baron, left: Some(240) }], "there is no zero left");
+        assert_eq!(look(&plan(), &Lane::default(), &up, false, None, &s).beasts, [soon(Beast::Herald, Some(240)), soon(Beast::Dragon, None)], "there is no zero left");
         assert_eq!(look(&plan(), &Lane::default(), &at(300.0, &[]), false, None, &s).beasts, vec![], "ARAM times nothing");
         let season = CHECKED.split('.').next().unwrap();
         assert!(timed(&s.version) && timed(&format!("{season}.99.1")) && !timed(&format!("{season}0.1.1")) && !timed(""));
@@ -720,5 +855,132 @@ mod tests {
             let url = crate::lcu::tests::serve(move |_, _| (200, "", text.clone()));
             assert_eq!(Client::at(url).now(&s).is_some(), there);
         }
+    }
+
+    #[test]
+    fn inhibitors_respawn_five_minutes_after_they_die() {
+        let s = shop();
+        let inhib = |barracks: &str, t: f64| json!({"EventName": "InhibKilled", "EventTime": t, "InhibKilled": barracks});
+        let mut g = game();
+        g["events"]["Events"] = json!([
+            inhib("Barracks_T1_L1", 600.0),  // our top inhib (we are ORDER/blue)
+            inhib("Barracks_T2_C1", 700.0),  // enemy mid inhib
+            inhib("Barracks_T1_L1", 800.0),  // our top inhib again: later kill wins
+        ]);
+        g["gameData"]["gameTime"] = json!(900.0);
+        let n = read(&g, &|k| s.champion_key(k)).unwrap();
+        assert_eq!(n.inhibs, vec![
+            Inhib { ours: false, at: 1000.0 },
+            Inhib { ours: true, at: 1100.0 },
+        ], "soonest first, the later kill on the same inhib replaces the earlier");
+        // After the respawn time it's gone.
+        g["gameData"]["gameTime"] = json!(1100.0);
+        let n = read(&g, &|k| s.champion_key(k)).unwrap();
+        assert_eq!(n.inhibs, vec![], "both are back up");
+        // Named as turrets are by now, and one that League says is back.
+        g["events"]["Events"] = json!([inhib("Barracks_TOrder_L1_P1_123", 900.0), inhib("Barracks_TChaos_L2_P1_456", 1000.0), {"EventName": "InhibRespawned", "EventTime": 1050.0, "InhibRespawned": "Barracks_TOrder_L1_P1_123"}]);
+        assert_eq!(read(&g, &|k| s.champion_key(k)).unwrap().inhibs, [Inhib { ours: false, at: 1300.0 }]);
+        // On the red side the same barracks names mean the opposite.
+        let mut red = game();
+        red["allPlayers"][0]["team"] = json!("CHAOS");
+        red["events"]["Events"] = json!([inhib("Barracks_T1_L1", 600.0)]);
+        red["gameData"]["gameTime"] = json!(700.0);
+        let n = read(&red, &|k| s.champion_key(k)).unwrap();
+        assert_eq!(n.inhibs, vec![Inhib { ours: false, at: 900.0 }], "T1 is the enemy's when we're red");
+    }
+
+    #[test]
+    fn baron_and_elder_buffs_count_down() {
+        let s = shop();
+        let kill = |name: &str, t: f64, who: &str, kind: &str| json!({"EventName": name, "EventTime": t, "KillerName": who, "DragonType": kind});
+        let mut g = game();
+        g["events"]["Events"] = json!([
+            kill("BaronKill", 1300.0, "me", ""),
+            kill("DragonKill", 1500.0, "a", "Elder"),
+            kill("DragonKill", 1600.0, "me", "Fire"),
+        ]);
+        g["gameData"]["gameTime"] = json!(1400.0);
+        let n = read(&g, &|k| s.champion_key(k)).unwrap();
+        assert_eq!(n.buffs, vec![
+            Buff { beast: Beast::Baron, ours: true, until: 1480.0 },
+            Buff { beast: Beast::Elder, ours: false, until: 1650.0 },
+        ], "the fire drake is no buff, the Elder is the enemy's");
+        // Both expired.
+        g["gameData"]["gameTime"] = json!(1700.0);
+        let n = read(&g, &|k| s.champion_key(k)).unwrap();
+        assert_eq!(n.buffs, vec![]);
+        // A killer nobody knows gives no buff.
+        let mut unknown = game();
+        unknown["events"]["Events"] = json!([kill("BaronKill", 1300.0, "stranger", "")]);
+        unknown["gameData"]["gameTime"] = json!(1400.0);
+        assert_eq!(read(&unknown, &|k| s.champion_key(k)).unwrap().buffs, vec![]);
+    }
+
+    #[test]
+    fn cannon_waves_come_every_third_then_every_second_wave() {
+        let at = |time: f64| cannon_wave(time).map(|left| time as u64 + left);
+        // Waves come from 0:30, every 30 seconds until 14:00 and every 25 after.
+        assert_eq!([0.0, 90.0, 91.0, 492.0, 721.0, 810.0].map(at), [90, 90, 180, 540, 810, 810].map(Some), "1:30, then every third wave");
+        assert_eq!([811.0, 865.0, 866.0, 1465.0].map(at), [865, 865, 915, 1465].map(Some), "14:25, 15:15, then every second wave");
+        assert_eq!(at(1466.0), None, "from 25:00 every wave has one");
+    }
+
+    #[test]
+    fn anti_heal_is_needed_when_the_enemy_heals_a_lot() {
+        // Two healers, or one healer and a healing item, or three healing items.
+        let healer = |c: i64| (c, String::new());
+        let bag = |ours: bool, items: &[i64]| Bag { ours, lane: String::new(), items: items.to_vec() };
+        assert!(!need_anti_heal(&Now { foes: vec![healer(SORAKA)], ..at(600.0, &[]) }), "one healer alone");
+        assert!(need_anti_heal(&Now { foes: vec![healer(SORAKA), healer(AATROX)], ..at(600.0, &[]) }), "two healers");
+        assert!(need_anti_heal(&Now { foes: vec![healer(SORAKA)], bags: vec![bag(false, &[3072])], ..at(600.0, &[]) }), "one healer and Bloodthirster");
+        assert!(!need_anti_heal(&Now { bags: vec![bag(false, &[3072])], ..at(600.0, &[]) }), "one healing item alone");
+        assert!(need_anti_heal(&Now { bags: vec![bag(false, &[3072, 3074, 3153])], ..at(600.0, &[]) }), "three healing items");
+        assert!(!need_anti_heal(&Now { bags: vec![bag(true, &[3072, 3074, 3153])], ..at(600.0, &[]) }), "our own items don't count");
+        // Spirit Visage, Moonstone Renewer, Warmog's Armor and Immortal Shieldbow don't heal in a fight by themselves.
+        assert!(!need_anti_heal(&Now { foes: vec![healer(SORAKA)], bags: vec![bag(false, &[3065, 6617, 3083, 6673])], ..at(600.0, &[]) }), "no healing items");
+        // Already owning anti-heal means no reminder.
+        assert!(!need_anti_heal(&Now { foes: vec![healer(SORAKA), healer(AATROX)], items: vec![3123], ..at(600.0, &[]) }));
+    }
+
+    #[test]
+    fn ward_hints_come_when_they_matter() {
+        let get = |time: f64, items: &[i64], slots: usize, lane: &str| ward(&Now { slots, lane: lane.into(), ..at(time, items) }, true);
+        assert_eq!(get(299.0, &[], 0, "top"), None, "too early for a control ward");
+        assert_eq!(get(300.0, &[], 0, "top"), Some(CONTROL_WARD));
+        assert_eq!(get(300.0, &[CONTROL_WARD], 1, "top"), None, "already has one");
+        assert_eq!((get(300.0, &[], 6, "top"), get(300.0, &[], 6, "support")), (None, Some(CONTROL_WARD)), "no room, but a support has a place for them");
+        // The yellow trinket goes at 15:00 for who clears wards, and at 20:00 for the others.
+        assert_eq!([get(900.0, &[YELLOW], 1, "support"), get(900.0, &[YELLOW], 1, "jungle"), get(900.0, &[YELLOW], 1, "top")], [Some(SWEEPER), Some(SWEEPER), Some(CONTROL_WARD)]);
+        assert_eq!(get(1200.0, &[YELLOW, CONTROL_WARD], 2, "adc"), Some(FARSIGHT));
+    }
+
+    #[test]
+    fn timers_have_their_places_and_the_rest_waits_for_the_shop() {
+        let s = shop();
+        let now = Now {
+            time: 600.0,
+            mode: "CLASSIC".into(),
+            lane: "top".into(),
+            inhibs: vec![Inhib { ours: false, at: 700.0 }, Inhib { ours: true, at: 800.0 }],
+            beasts: vec![Due { beast: Beast::Dragon, at: 900.0 }, Due { beast: Beast::Baron, at: 960.0 }],
+            buffs: vec![Buff { beast: Beast::Baron, ours: true, until: 750.0 }],
+            foes: vec![(SORAKA, "support".into()), (AATROX, "top".into())],
+            ..at(600.0, &[])
+        };
+        let p = Plan { items: vec![3071], ..plan() };
+        let of = |now: &Now, tab: bool| look(&p, &Lane::default(), now, tab, None, &s);
+        let l = of(&now, false);
+        assert_eq!((l.inhib, l.cannon), (Some(Down { ours: false, left: 100 }), Some(30)), "the one that's back first, and the cannon wave at 10:30");
+        assert_eq!(l.beasts, [Soon { beast: Beast::Baron, left: Some(150), buff: Some(true) }, Soon { beast: Beast::Dragon, left: Some(300), buff: None }], "a buff stands where its monster does");
+        assert_eq!(of(&Now { lane: "jungle".into(), ..now.clone() }, false).cannon, None, "a jungler has no wave to catch");
+        // Only what's next while playing. With the gold there, or while dead, the ward reminder too.
+        assert_eq!((l.ward, l.anti_heal), (None, None));
+        assert_eq!(of(&Now { gold: 9000, ..now.clone() }, false).ward, Some(CONTROL_WARD));
+        assert_eq!(of(&Now { dead: true, ..now.clone() }, false).ward, Some(CONTROL_WARD));
+        // Anti-heal marks the healing enemies on the Tab scoreboard.
+        assert_eq!(of(&now, true).anti_heal, Some(AntiHeal { item: EXECUTIONER, rows: vec![0, 4], right: true }));
+        // Outside the Rift's modes there are no cannon waves and no wards.
+        let l = of(&Now { mode: "ARAM".into(), dead: true, ..now.clone() }, true);
+        assert_eq!((l.cannon, l.ward, l.anti_heal.is_some()), (None, None, true));
     }
 }

@@ -2,7 +2,7 @@
 //! a grid 1600 by 1200, and the loading screen on one 1920 by 1440; so do we. The look is League's own: its fonts, dark
 //! teal plates with a thin brass edge, square icons. Each mark is a small `Piece`, and only one that changed is drawn again. No window here.
 
-use crate::live::{Beast, Buy, Cs, Fight, Lane, Leads, Look, Plan, Soon};
+use crate::live::{AntiHeal, Beast, Cs, Fight, Lane, Leads, Look, Plan};
 use crate::players::{Player, Teams};
 use crate::power::{self, Light};
 use serde_json::{Value, json};
@@ -206,7 +206,7 @@ pub fn playing((w, h): (f32, f32), hud: impl Into<Hud>, look: &Look) -> Vec<Piec
     // `across` and `down` say what a grid hangs from: 0 is the left or the top.
     let grid = |grows: bool, across: f32, down: f32| { let u = h / 1200.0 * if grows { size } else { 1.0 }; Grid { x: (w - 1600.0 * u) * across, y: (h - 1200.0 * u) * down, u } };
     let (middle, bottom, right, left) = (grid(at.grows[0], 0.5, 0.5), grid(at.grows[1], 0.5, 1.0), grid(at.grows[2], 1.0, 0.0), grid(false, 0.0, 0.0));
-    [look.fight.as_ref().map(|f| fight(left, f, look.free)), look.cs.map(|c| minions(middle, &at, mirrored, c)), look.leads.map(|l| leads(middle, &at, l)), objectives(right, &at, &look.beasts, look.free), look.buy.map(|b| buy_card(bottom, &at, b, look.free))].into_iter().flatten().collect()
+    [look.fight.as_ref().map(|f| fight(left, f, look.free)), look.cs.map(|c| minions(middle, &at, mirrored, c)), look.leads.map(|l| leads(middle, &at, l)), look.anti_heal.as_ref().map(|a| anti_heal(middle, &at, mirrored, a)), objectives(right, &at, look), buy_card(bottom, &at, look)].into_iter().flatten().collect()
 }
 
 /// The app's own curve at the top left: high where you're stronger. The dot is your level now, and the words say where it
@@ -251,34 +251,51 @@ fn fight(grid: Grid, f: &Fight, free: bool) -> Piece {
 
 /// Next item or component to recall for, on the upper edge of League's inventory. What's missing is white and has no coin, as
 /// League's own gold right beside it is yellow. The edge lights up once there's gold for it, and while it can be dragged.
-fn buy_card(grid: Grid, at: &Places, b: Buy, free: bool) -> Piece {
+/// About to shop, a ward or trinket reminder stands after it.
+fn buy_card(grid: Grid, at: &Places, look: &Look) -> Option<Piece> {
     let k = grid.grow(16.5, 14.5);
     let (left, h) = (at.bag[0] + 13.0, 31.0 * k);
     let top = at.bag[1] + 7.0 - h;
-    grid.piece(21, [left - 3.0 * k, top - 3.0 * k, 130.0 * k, h + 6.0 * k], |p| {
-        let ready = b.need <= 0;
-        let mut bits = vec![Bit::Item(b.item)];
-        bits.extend(if ready { vec![Bit::Say("READY".into(), CREAM)] } else { vec![Bit::Say(thousands(b.need), WHITE)] });
-        vec![p.plate(bits, left, if ready { 15.0 } else { 16.5 } * k, [5.0 * k, 10.0 * k, top, h], ready || free)]
-    })
+    let ready = look.buy.is_some_and(|b| b.need <= 0);
+    let next = look.buy.map(|b| vec![Bit::Item(b.item), if ready { Bit::Say("READY".into(), CREAM) } else { Bit::Say(thousands(b.need), WHITE) }]);
+    let all: Vec<Vec<Bit>> = next.into_iter().chain(look.ward.map(|i| vec![Bit::Item(i)])).collect();
+    if all.is_empty() { return None }
+    let w = if look.buy.is_some() { 130.0 } else { 0.0 } + if look.ward.is_some() { 54.0 } else { 0.0 };
+    Some(grid.piece(21, [left - 3.0 * k, top - 3.0 * k, w * k, h + 6.0 * k], |p| {
+        vec![p.plate(all.join(&Bit::Rule), left, if ready { 15.0 } else { 16.5 } * k, [5.0 * k, 10.0 * k, top, h], ready || look.free)]
+    }))
 }
 
 /// A monster's picture, by its name in `riot`.
 fn camp(b: Beast) -> &'static str { match b { Beast::Dragon => "camp-dragon", Beast::Elder => "camp-elder", Beast::Grubs => "camp-grubs", Beast::Herald => "camp-herald", Beast::Baron => "camp-baron" } }
 
-/// The next two epic monsters, right under League's kills and your own score. League's frame rate starts further right, so on a
-/// small screen, where the words take more of the grid, the plate moves left.
-fn objectives(grid: Grid, at: &Places, all: &[Soon], free: bool) -> Option<Piece> {
+/// What's on a clock, right under League's kills and your own score: an inhibitor that's down, the Baron's pit, the dragon's and
+/// the next cannon wave. The plate ends left of League's frame rate and grows to the left, so each keeps its place all game,
+/// whatever the others say. A buff's time is in the colour of who has it; an inhibitor's icon in its team's, as on the minimap.
+fn objectives(grid: Grid, at: &Places, look: &Look) -> Option<Piece> {
+    const PALE: u32 = 0xFFC8C3B5;
+    let clock = |n: u64| format!("{}:{:02}", n / 60, n % 60);
+    let pits = look.beasts.iter().map(|s| (camp(s.beast), match (s.left, s.buff) {
+        (None, _) => ("UP".into(), GOLD),
+        (Some(n), Some(ours)) => (clock(n), if ours { US[2] } else { THEM[2] }),
+        (Some(n), None) => (if n > 60 { format!("{}m", n / 60) } else { clock(n) }, PALE),
+    }));
+    let all: Vec<_> = look.inhib.map(|i| (if i.ours { "inhib-us" } else { "inhib-them" }, (clock(i.left), PALE))).into_iter().chain(pits).chain(look.cannon.map(|n| ("cannon", (clock(n), PALE)))).collect();
+    if all.is_empty() { return None }
     let k = grid.grow(15.0, 12.5);
-    let under = at.bar[1] + 1.0;
-    let (left, top) = ((at.bar[2] - 23.0 - 165.0 * k).min(at.bar[0] + 71.0), under + 1.5 / grid.u);
-    let mut bits = vec![];
-    for s in all.iter().take(2) {
-        if !bits.is_empty() { bits.push(Bit::Rule) }
-        let time = match s.left { Some(n) if n > 60 => format!("{}m", n / 60), Some(n) => format!("{}:{:02}", n / 60, n % 60), None => "UP".into() };
-        bits.extend([Bit::Icon(camp(s.beast)), Bit::Say(time, if s.left.is_none() { GOLD } else { 0xFFC8C3B5 })]);
-    }
-    (!bits.is_empty()).then(|| grid.piece(24, [left - 3.0 * k, under, 168.0 * k, 26.0 * k + 6.0], |p| vec![p.plate(bits, left, 15.0 * k, [11.0 * k, 11.0 * k, top, 26.0 * k], free)]))
+    let (one, h, z, under) = (74.0 * k, 26.0 * k, 15.0 * k, at.bar[1] + 1.0);
+    let (w, top) = (one * all.len() as f32, under + 1.5 / grid.u);
+    let left = at.bar[2] - 23.0 - w;
+    Some(grid.piece(24, [left - 3.0 * k, under, w + 6.0 * k, h + 6.0], |p| {
+        let row = |bits, x| p.row(bits, x, top + h / 2.0 + 0.35 * z, 999.0, z, Side::Left, Face::League);
+        let mut ops = vec![p.plate(vec![], left, z, [0.0, w, top, h], look.free)];
+        for (i, (icon, (time, color))) in all.into_iter().enumerate() {
+            let x = left + one * i as f32;
+            if i > 0 { ops.push(row(vec![Bit::Rule], x - 0.8 * z)) }
+            ops.push(row(vec![Bit::Icon(icon), Bit::Say(time, color)], x + 0.8 * z));
+        }
+        ops
+    }))
 }
 
 /// Under League's own number of minions, in your row of the scoreboard.
@@ -286,6 +303,19 @@ fn minions(grid: Grid, at: &Places, mirrored: bool, c: Cs) -> Piece {
     let (x, y, z) = (at.minions[if c.right { 2 } else { mirrored as usize }] + 16.0, at.minions[3] + at.row[1] * c.row as f32 + 20.0, 14.5 * grid.grow(14.5, 13.0));
     let (sign, color) = if c.ahead > 0 { ('+', 0xFF68CCB4) } else { ('\u{2212}', 0xFFDF6C5A) };
     grid.piece(22, [x - z * 1.5, y - 2.0, z * 3.0, z * 1.4], |p| vec![p.row(vec![Bit::Say(format!("{sign}{}", c.ahead.abs()), color)], x, y + z * 0.85, z * 2.8, z, Side::Centre, Face::League), p.grab(x - z * 1.5, y - 2.0, z * 3.0, z * 1.4)])
+}
+
+/// On the enemy rows of the Tab scoreboard that heal, under their minions: the anti-heal part to buy.
+fn anti_heal(grid: Grid, at: &Places, mirrored: bool, ah: &AntiHeal) -> Piece {
+    let (x, z) = (at.minions[if ah.right { 2 } else { mirrored as usize }] + 16.0, 15.0 * grid.grow(15.0, 13.0));
+    // As wide as it's high: the picture is 1.27 of a letter, and the space that `panel` leaves after it, 0.35, goes.
+    let ([top, high], h) = (at.row, 1.27 * z + 4.0);
+    grid.piece(25, [x - h, top, h * 2.0, 5.0 * high], |p| {
+        ah.rows.iter().map(|&row| {
+            let y = at.minions[3] + high * row as f32 + 18.0;
+            p.plate(vec![Bit::Item(ah.item)], x - h / 2.0, z, [2.0, 2.0 - 0.35 * z, y, h], false)
+        }).collect()
+    })
 }
 
 /// `+1.1k`, `+2k` or `+475`.
@@ -394,31 +424,40 @@ pub fn loading((w, h): (f32, f32), teams: &Teams, plan: &Plan, lane: &Lane) -> V
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::live::{Buy, Down, Soon};
     use std::collections::HashMap;
 
     /// Every mark at once, more than ever shows: Ahri into Zed at level 6.
     pub fn full() -> Look {
         let plan = Plan { champion: 103, lane: "mid".into(), enemy: 238, edge: 0.0093, ..Default::default() };
         Look { fight: Lane::of(&plan).light.and_then(|l| Fight::of(&l, 6)), cs: Some(Cs { row: 2, right: false, ahead: 9 }), leads: Some(Leads { lanes: Some([-1100, 50, 1550, 0, -975]), all: -475, right: false }),
-            beasts: vec![Soon { beast: Beast::Grubs, left: None }, Soon { beast: Beast::Dragon, left: Some(120) }], buy: Some(Buy { item: 3118, need: 650 }), free: false }
+            beasts: vec![soon(Beast::Grubs, None), soon(Beast::Dragon, Some(120))], buy: Some(Buy { item: 3118, need: 650 }), ..Default::default() }
+    }
+    fn soon(beast: Beast, left: Option<u64>) -> Soon { Soon { beast, left, buff: None } }
+
+    /// Every timer there is, about to shop with a ward reminder and enemy healers on Tab.
+    pub fn late() -> Look {
+        Look { inhib: Some(Down { ours: false, left: 220 }), beasts: vec![Soon { beast: Beast::Baron, left: Some(130), buff: Some(true) }, soon(Beast::Dragon, Some(240))], cannon: Some(48),
+            buy: Some(Buy { item: 3118, need: 0 }), ward: Some(2055), anti_heal: Some(AntiHeal { item: 3916, rows: vec![0, 4], right: true }), ..Default::default() }
     }
 
     pub fn ten() -> (Teams, Plan, Lane) {
         let p = |champion, rank: &str, form: &str, fact: &str| Player { champion, rank: rank.into(), form: form.into(), fact: fact.into() };
         let blue = vec![p(266, "Gold III", "Won 52% of 41", "Aatrox main"), p(64, "Silver I", "Won 5 of last 12", "Lost last 3"), p(103, "Gold II", "Won 55% of 88", "Ahri main"), p(222, "Platinum IV", "Won 54% of 150", "Won last 4"), p(412, "Gold IV", "Won 3 of last 7", "")];
-        let red = vec![p(122, "Gold I", "Won 53% of 203", "Only plays Darius"), p(254, "Platinum III", "Won 51% of 64", "Vi main"), p(238, "Emerald IV", "Won 58% of 311", "Only plays Zed"), p(51, "Grandmaster", "Won 48% of 25", ""), p(267, "Unranked", "", "")];
-        ([blue, red], Plan { champion: 103, lane: "mid".into(), enemy: 238, foes: vec![122, 238], ..Default::default() }, Lane { tip: Some(("Hold your E".into(), "Until their W is used".into())), ..Default::default() })
+        let red = vec![p(420, "Gold I", "Won 53% of 203", "Only plays Illaoi"), p(254, "Platinum III", "Won 51% of 64", "Vi main"), p(238, "Emerald IV", "Won 58% of 311", "Only plays Zed"), p(51, "Grandmaster", "Won 48% of 25", ""), p(267, "Unranked", "", "")];
+        ([blue, red], Plan { champion: 103, lane: "mid".into(), enemy: 238, foes: vec![420, 238], ..Default::default() }, Lane { tip: Some(("Hold your E".into(), "Until their W is used".into())), ..Default::default() })
     }
 
     /// Abilities as `238W`, crests not at all.
-    fn read(bits: &[Bit]) -> String { bits.iter().map(|b| match b { Bit::Say(say, _) | Bit::Number(say, _) => say.clone(), Bit::Key { champion, key, .. } => format!("{champion}{key}"), Bit::Item(id) => format!("#{id}"), Bit::Icon(name) => name.strip_prefix("camp-").map_or(String::new(), |n| format!("{n} ")), Bit::Rule => ", ".into() }).collect() }
-    fn says(p: &Piece) -> Vec<String> { p.ops.iter().filter_map(|o| match o { Op::Row { bits, .. } => Some(read(bits)), _ => None }).collect() }
+    fn read(bits: &[Bit]) -> String { bits.iter().map(|b| match b { Bit::Say(say, _) | Bit::Number(say, _) => say.clone(), Bit::Key { champion, key, .. } => format!("{champion}{key}"), Bit::Item(id) => format!("#{id}"), Bit::Icon(name) if name.starts_with("rank-") => String::new(), Bit::Icon(name) => format!("{} ", name.trim_start_matches("camp-")), Bit::Rule => ", ".into() }).collect() }
+    /// Without the plates that stand alone, and the lines between things.
+    fn says(p: &Piece) -> Vec<String> { p.ops.iter().filter_map(|o| match o { Op::Row { bits, .. } if bits.iter().any(|b| *b != Bit::Rule) => Some(read(bits)), _ => None }).collect() }
 
     #[test]
     fn marks_sit_on_leagues_hud() {
         let all = playing((1920.0, 1080.0), size(1.0), &full());
         let at = |key| all.iter().find(|p| p.key == key).map(|p| (p.x, p.y, p.w, p.h)).unwrap();
-        assert_eq!(all.iter().map(says).collect::<Vec<_>>(), [vec!["Careful until level 12"], vec!["+9"], vec!["+475", "+1.1k", "+50", "+1.6k", "+975"], vec!["grubs UP, dragon 2m"], vec!["#3118650"]], "an even lane says nothing");
+        assert_eq!(all.iter().map(says).collect::<Vec<_>>(), [vec!["Careful until level 12"], vec!["+9"], vec!["+475", "+1.1k", "+50", "+1.6k", "+975"], vec!["grubs UP", "dragon 2m"], vec!["#3118650"]], "an even lane says nothing");
         // Under the unit you clicked, which League shows down to 150 with its buffs under that, and above the chat, which starts at 780.
         let (x, y, w, h) = at(20);
         assert!(x >= 0 && y > 180 && x + w < 220 && y + h < 300, "{x},{y} {w}x{h}");
@@ -434,10 +473,32 @@ pub mod tests {
         // On 720p the frame rate starts at 320 + 1430 * .6 = 1178.
         let small = playing((1280.0, 720.0), 1.0, &full()).into_iter().find(|p| p.key == 24).unwrap();
         assert!(small.x + small.w <= 1178, "left of the frame rate on a small screen too: {small:?}");
-        let last = Look { beasts: vec![Soon { beast: Beast::Baron, left: Some(60) }, Soon { beast: Beast::Elder, left: Some(9) }], ..Default::default() };
-        assert_eq!(says(&playing((1920.0, 1080.0), 1.0, &last)[0]), ["baron 1:00, elder 0:09"]);
+        let last = Look { beasts: vec![soon(Beast::Baron, Some(60)), soon(Beast::Elder, Some(9))], ..Default::default() };
+        assert_eq!(says(&playing((1920.0, 1080.0), 1.0, &last)[0]), ["baron 1:00", "elder 0:09"]);
         assert_eq!([size(0.0), size(1.0), size(3.0)], [0.66, 1.0, 1.0]);
         assert!(playing((1920.0, 1080.0), 1.0, &Look::default()).is_empty());
+    }
+
+    #[test]
+    fn every_timer_keeps_its_place_and_shopping_stays_over_the_inventory() {
+        let of = |look: &Look, key| playing((1920.0, 1080.0), 1.0, look).into_iter().find(|p| p.key == key).unwrap();
+        let strip = of(&late(), 24);
+        assert_eq!(says(&strip), ["inhib-them 3:40", "baron 2:10", "dragon 4m", "cannon 0:48"]);
+        assert_eq!(says(&of(&late(), 21)), ["#3118READY, #2055"]);
+        assert_eq!(says(&of(&Look { buy: None, ..late() }, 21)), ["#2055"], "with the build done");
+        assert_eq!(says(&of(&late(), 25)), ["#3916", "#3916"], "anti-heal on the healing enemy rows");
+        // Where a picture stands on the screen: the dragon doesn't move when an inhibitor falls or a time gets shorter.
+        let place = |look: &Look, name: &str| { let p = of(look, 24); p.ops.iter().find_map(|o| match o { Op::Row { bits, x, .. } if bits.contains(&Bit::Icon(if name == "dragon" { "camp-dragon" } else { "cannon" })) => Some((p.x as f32 + x).round()), _ => None }).unwrap() };
+        let calm = Look { inhib: None, cannon: Some(9), ..late() };
+        assert_eq!(["dragon", "cannon"].map(|n| place(&calm, n)), ["dragon", "cannon"].map(|n| place(&late(), n)));
+        // Whose buff it is shows in its colour.
+        let color = |ours| of(&Look { beasts: vec![Soon { beast: Beast::Elder, left: Some(90), buff: Some(ours) }], ..Default::default() }, 24).ops.iter().find_map(|o| match o { Op::Row { bits, .. } => bits.iter().find_map(|b| match b { Bit::Say(_, c) => Some(*c), _ => None }), _ => None });
+        assert_eq!([true, false].map(color), [Some(US[2]), Some(THEM[2])]);
+        // Left of the frame rate, which starts at 320 + 1430 * .6 on 720p, and no wider than the inventory, which is 258 wide.
+        let small = playing((1280.0, 720.0), 1.0, &late()).into_iter().find(|p| p.key == 24).unwrap();
+        assert!(strip.x + strip.w <= 1767 && small.x + small.w <= 1178, "{strip:?} {small:?}");
+        let bag = of(&late(), 21);
+        assert!(bag.x + bag.w <= 240 + (1231.0 * 0.9) as i32, "{bag:?}");
     }
 
     #[test]
@@ -546,7 +607,7 @@ pub mod tests {
         let (teams, plan, lane) = ten();
         for (w, h) in [(1280, 720), (1366, 768), (1920, 1080), (1920, 1200), (2560, 1440), (3440, 1440), (3840, 2160)] {
             for hud in [0.5, size(0.0), size(1.0), 1.5] {
-                for p in playing((w as f32, h as f32), hud, &full()).iter().chain(&loading((w as f32, h as f32), &teams, &plan, &lane)) {
+                for p in playing((w as f32, h as f32), hud, &full()).iter().chain(&playing((w as f32, h as f32), hud, &late())).chain(&loading((w as f32, h as f32), &teams, &plan, &lane)) {
                     assert!(p.x >= 0 && p.y >= 0 && p.x + p.w <= w && p.y + p.h <= h, "{w}x{h}: {} at {},{} {}x{}", p.key, p.x, p.y, p.w, p.h);
                 }
             }

@@ -233,13 +233,13 @@ fn ranked(mut a: Advice, foe: i64) -> Advice {
 /// A made-up player.
 fn me() -> crate::me::Me {
     crate::me::Me { name: "Moonpetal".into(), level: 214, icon: 4568, rank: Some(crate::lcu::Rank { tier: "gold", division: "II".into(), points: 64 }), mastery: [(AHRI, 10), (LISSANDRA, 7), (VEX, 6), (VEIGAR, 5)].into(),
-        skins: [(AHRI, 103_027), (LISSANDRA, 127_001), (VEX, 711_001), (XERATH, 101_005), (VEIGAR, 45_004)].into() }
+        skins: [(AHRI, 103_027), (LISSANDRA, 127_001), (VEX, 711_001), (XERATH, 101_005), (VEIGAR, 45_004)].into(), session_day: crate::cache::day(crate::cache::now()), session_lp: Some(1460) }
 }
 
 fn you() -> Arc<You> {
     let r = |wins, losses| Record { wins, losses };
     let beat = |enemy, lost, games| Beat { enemy, lane: "mid".into(), lost, games, with: AHRI };
-    Arc::new(You { me: me(), form: vec![true, false, true, true, true, false, true], hard: vec![], records: [(AHRI, r(5, 2)), (LISSANDRA, r(3, 2)), (VEX, r(2, 2)), (VEIGAR, r(1, 0)), (XERATH, r(1, 1))].into(), beats: vec![beat(KATARINA, 3, 4), beat(YASUO, 2, 3)], first: [("mid".into(), 630)].into() })
+    Arc::new(You { me: me(), form: vec![true, false, true, true, true, false, true], hard: vec![], records: [(AHRI, r(5, 2)), (LISSANDRA, r(3, 2)), (VEX, r(2, 2)), (VEIGAR, r(1, 0)), (XERATH, r(1, 1))].into(), beats: vec![beat(KATARINA, 3, 4), beat(YASUO, 2, 3)], first: [("mid".into(), 630)].into(), session: crate::history::Session { wins: 1, losses: 1, cs: Some(6.8), kda: Some(2.2) } })
 }
 
 /// Your champions while the enemy is hidden, and what the rest of the team plays.

@@ -1,6 +1,10 @@
 # A stand-in for League's game on the hidden desktop, and the eyes of the tests there. Reads a line at a time:
+<<<<<<< HEAD
 # open W H | title [Tab] | shot <file.png> [background.png] | click X Y | type TEXT | key CODE | order. Answers each with one line.
 # And for the installer's window: say (its title, its main button and its switch, or null) | press ID (1 is the main button, 2 closes, 3 is the switch).
+=======
+# open W H | front | title [Tab] | shot <file.png> [background.png] | click X Y | type TEXT | key CODE | order. Answers each with one line.
+>>>>>>> 929b947 (Add session tracker, LP delta, and live HUD timers and reminders)
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Text; using System.Threading;
@@ -25,6 +29,7 @@ public class Stage {
   [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll")] static extern int PeekMessageW(out Msg m, IntPtr h, uint a, uint b, uint r);
   [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Msg m);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint f);
   static Proc keep; static IntPtr game; static int W = 1920, H = 1080;
   static string Name(IntPtr h) { var b = new StringBuilder(99); GetClassNameW(h, b, 99); return b.ToString(); }
   /// Locket's visible windows and the stand-in, the one on top first.
@@ -36,6 +41,16 @@ public class Stage {
   static IntPtr Installer() { foreach (var w in All()) if (w.Value == "locket-installer") return w.Key; return IntPtr.Zero; }
   /// What another program's window or button is called: only the message gets that, GetWindowText doesn't.
   static string Said(IntPtr h) { var b = new StringBuilder(300); if (h != IntPtr.Zero && IsWindowVisible(h)) SendMessageW(h, 0x0D, (IntPtr)300, b); return "\"" + b + "\""; }
+  /// Which pixels are in a row of `least` at least as bright as a plate, which the film on the loading screen isn't, over gaps as small as a letter's shadow.
+  static bool[] Runs(byte[] a, int along, int lines, int step, int next, int least) {
+    var on = new bool[a.Length];
+    for (int l = 0; l < lines; l++) for (int i = 0, from = -1, last = -9; i <= along; i++) {
+      bool lit = i < along && a[l * next + i * step] > 12;
+      if (from >= 0 && (i == along || lit && i - last > 6)) { if (last - from + 1 >= least) for (int k = from; k <= last; k++) on[l * next + k * step] = true; from = -1; }
+      if (lit) { if (from < 0) from = i; last = i; }
+    }
+    return on;
+  }
   static string Shot(string file, string back) {
     var said = new List<string>();
     using (var all = new Bitmap(W, H)) using (var g = Graphics.FromImage(all)) {
@@ -43,13 +58,18 @@ public class Stage {
       if (back != null) using (var b = Image.FromFile(back)) g.DrawImage(b, 0, 0, W, H);
       var list = All(); list.Reverse();
       foreach (var w in list) {
-        if (w.Value == "game") continue;
+        // What's under the game can't be seen.
+        if (w.Value == "game") { g.Clear(Color.FromArgb(38, 52, 44)); if (back != null) using (var b = Image.FromFile(back)) g.DrawImage(b, 0, 0, W, H); continue; }
         Box r; GetWindowRect(w.Key, out r); int x = r.r - r.l, y = r.b - r.t; if (x < 1 || y < 1) continue;
-        // Printed on black, so how bright it is stands in for how solid. The dark film over other level-up buttons is lost.
-        using (var one = new Bitmap(x, y, PixelFormat.Format32bppArgb)) {
+        using (var one = new Bitmap(x, y, PixelFormat.Format32bppPArgb)) {
           using (var o = Graphics.FromImage(one)) { var dc = o.GetHdc(); PrintWindow(w.Key, dc, 2); o.ReleaseHdc(dc); }
-          var bits = one.LockBits(new Rectangle(0, 0, x, y), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb); var p = new byte[x * y * 4]; Marshal.Copy(bits.Scan0, p, 0, p.Length); int lit = 0;
-          for (int i = 0; i < p.Length; i += 4) { int a = Math.Max(p[i], Math.Max(p[i + 1], p[i + 2])); if (a > 24) lit++; if (w.Value != "RuneWindow" && w.Value != "locket-installer") { if (a > 0) for (int k = 0; k < 3; k++) p[i + k] = (byte)(p[i + k] * 255 / a); p[i + 3] = (byte)a; } }
+          var bits = one.LockBits(new Rectangle(0, 0, x, y), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb); var p = new byte[x * y * 4]; Marshal.Copy(bits.Scan0, p, 0, p.Length); int lit = 0;
+          // Printed on black, so how bright it is stands in for how solid. But a plate is as dark as it's solid: anything wide and high.
+          Func<int, byte> glow = i => Math.Max(p[i * 4], Math.Max(p[i * 4 + 1], p[i * 4 + 2])); var a = new byte[x * y]; for (int i = 0; i < a.Length; i++) { a[i] = glow(i); if (a[i] > 24) lit++; }
+          var wide = Runs(a, x, y, 1, x, 20); var high = Runs(a, y, x, x, 1, 14);
+          // A letter's stem with its shadow can fill a column of a plate: what has plate close by on both sides is plate too.
+          Func<int, int, bool> plate = (i, to) => { for (int k = 0; k <= 5; k++) { int c = i % x + k * to; if (c >= 0 && c < x && wide[i + k * to] && high[i + k * to]) return true; } return false; };
+          for (int i = 0; i < a.Length; i++) p[i * 4 + 3] = w.Value == "RuneWindow" || w.Value == "locket-installer" ? (byte)255 : plate(i, -1) && plate(i, 1) ? Math.Max(a[i], (byte)238) : a[i];
           Marshal.Copy(p, 0, bits.Scan0, p.Length); one.UnlockBits(bits); g.DrawImage(one, new Rectangle(r.l, r.t, x, y));
           said.Add("{\"what\":\"" + w.Value + "\",\"x\":" + r.l + ",\"y\":" + r.t + ",\"w\":" + x + ",\"h\":" + y + ",\"lit\":" + lit + "}");
         }
@@ -61,6 +81,7 @@ public class Stage {
   static string Do(string[] c) {
     switch (c[0]) {
       case "open": W = int.Parse(c[1]); H = int.Parse(c[2]); game = CreateWindowExW(0, "RiotWindowClass", "", 0x90000000, 0, 0, W, H, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); return game != IntPtr.Zero ? "\"ok\"" : "\"failed\"";
+      case "front": foreach (var after in new[] { -1, -2 }) SetWindowPos(game, (IntPtr)after, 0, 0, 0, 0, 0x13); return "\"ok\"";
       case "title": SetWindowTextW(game, c.Length > 1 ? c[1] : ""); return "\"ok\"";
       case "shot": return Shot(c[1], c.Length > 2 ? c[2] : null);
       case "order": return "[" + string.Join(",", All().ConvertAll(w => "\"" + w.Value + "\"")) + "]";

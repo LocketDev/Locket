@@ -258,7 +258,7 @@ fn fetch(plan: &Plan, st: &Statics) -> Option<std::thread::JoinHandle<()>> {
     // The two of each tip on the loading screen come first: it can be short. Then what there is to buy.
     let tips = [plan.enemy, plan.partner].into_iter().filter(|e| *e > 0).filter_map(|e| Some((e, crate::duels::answers(plan.champion, e).into_iter().next()?)));
     let abilities = tips.flat_map(|(e, a)| a.yours.iter().map(|t| (plan.champion, t.key)).chain([(e, a.theirs.key)]).collect::<Vec<_>>()).filter_map(|(c, key)| st.ability(c, key));
-    let items = plan.items.iter().flat_map(|i| std::iter::once(i).chain(st.parts(*i))).map(|&i| st.item_icon(i));
+    let items = plan.items.iter().flat_map(|i| std::iter::once(i).chain(st.parts(*i))).chain(&live::EXTRAS).map(|&i| st.item_icon(i));
     // A shared part is asked for once, and only what's not on disk: a stat, not a read of every picture.
     let mut seen = HashSet::new();
     let icons: Vec<String> = abilities.chain(items).filter(|p| seen.insert(p.clone())).filter(|p| !statics::has_icon(p)).collect();
