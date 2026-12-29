@@ -68,9 +68,6 @@ impl Plan {
 
     pub fn load(home: &Path) -> Option<Plan> { std::fs::read_to_string(home.join(FILE)).ok().and_then(|t| Plan::first(&t)) }
 
-    /// Of two plans, the one for what's really being played. With one plan there's nothing to choose.
-    pub fn playing(home: &Path, now: &Now) -> Option<Plan> { std::fs::read_to_string(home.join(FILE)).ok().and_then(|t| Plan::choose(&t, now)) }
-
     /// The scoreboard shows everyone; champ select may have shown nobody.
     pub fn seen(&mut self, now: &Now, lanes: &Lanes) { if now.champion == self.champion && now.foes.len() >= self.foes.len() { self.facing(&now.foes, lanes) } }
 
@@ -523,7 +520,7 @@ mod tests {
         let d = crate::cache::tests::home("plans");
         let two = [plan(), Plan { champion: SORAKA, lane: "support".into(), enemy: 0, ..plan() }, Plan { champion: SORAKA, lane: "mid".into(), enemy: 0, ..plan() }];
         Plan::save_all(&two, &d);
-        let got = |champion, lane: &str| Plan::playing(&d, &Now { champion, lane: lane.into(), ..at(5.0, &[]) }).map(|p| p.lane);
+        let got = |champion, lane: &str| Plan::choose(&std::fs::read_to_string(d.join(FILE)).unwrap(), &Now { champion, lane: lane.into(), ..at(5.0, &[]) }).map(|p| p.lane);
         assert_eq!([got(SORAKA, "mid"), got(SORAKA, ""), got(AATROX, "jungle"), got(VI, "top")], [Some("mid".into()), Some("support".into()), Some("jungle".into()), None]);
         plan().save(&d);
         assert_eq!(got(AATROX, "mid"), None, "after champ select there's one plan, and the lane chosen there stays");

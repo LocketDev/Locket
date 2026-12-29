@@ -4,7 +4,8 @@ use crate::cache;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Mutex, OnceLock};
 
 const CDN: &str = "https://ddragon.leagueoflegends.com";
 
@@ -22,6 +23,8 @@ pub struct Statics {
     /// Item id → price, and the items it's built from. Come with `items`.
     pub item_gold: OnceLock<HashMap<i64, i64>>,
     pub item_parts: OnceLock<HashMap<i64, Vec<i64>>>,
+    /// The item.json download started beside the other three files, which `load_items` joins.
+    pub(crate) items_inflight: Mutex<Option<std::thread::JoinHandle<Result<Value, String>>>>,
     /// Item id → Riot's description of it, for the hover card. Not packed, it is most of item.json.
     pub item_words: OnceLock<HashMap<i64, String>>,
     /// Rune or style id → (name, icon path, slot row).
@@ -92,7 +95,8 @@ impl Statics {
             spells: spells.into_iter().map(|s| (s.0, (s.1, s.2))).collect(),
             rune_place: runes.iter().filter_map(|r| Some((r.0, r.4?))).collect(),
             runes: runes.into_iter().map(|r| (r.0, (r.1, r.2, r.3))).collect(),
-            items: items.into(), item_tags: tags.into(), item_gold: gold.into(), item_parts: parts.into(), item_words: Default::default(),
+            items: items.into(), item_tags: tags.into(), item_gold: gold.into(), item_parts: parts.into(),
+            items_inflight: Mutex::new(None), item_words: Default::default(),
         })
     }
 
@@ -107,7 +111,13 @@ impl Statics {
         let list: Vec<String> = serde_json::from_str(&text(agent, &format!("{CDN}/api/versions.json"), 5)?).unwrap_or_default();
         let version = list.into_iter().next().filter(|v| is_patch(v)).ok_or("Riot sent no patch version")?;
         if version == have { return Ok(None) }
+        // The largest file goes down beside the other three, not after them; `load_items` joins it.
+        let items = {
+            let (agent, version) = (agent.clone(), version.clone());
+            std::thread::spawn(move || file(&agent, &version, "item.json"))
+        };
         let s = Statics::read(&version, |name| file(agent, &version, name))?;
+        *s.items_inflight.lock().unwrap_or_else(|p| p.into_inner()) = Some(items);
         cache::write(&dir().join("patch.txt"), &version).map_err(|e| format!("Couldn't save game data: {e}"))?;
         // Patches before the last one are only ever ours: folders named by version inside our own folder.
         for d in std::fs::read_dir(dir()).into_iter().flatten().flatten() {
@@ -144,7 +154,10 @@ impl Statics {
     }
 
     pub fn load_items(&self, agent: &ureq::Agent) {
-        if self.items.get().is_none() && let Ok(v) = file(agent, &self.version, "item.json") { self.set_items(&v) }
+        if self.items.get().is_some() { return }
+        let started = self.items_inflight.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let v = match started { Some(h) => h.join().ok().and_then(|r| r.ok()), None => file(agent, &self.version, "item.json").ok() };
+        if let Some(v) = v { self.set_items(&v) }
     }
 
     pub(crate) fn set_items(&self, v: &Value) {
@@ -244,30 +257,49 @@ pub fn is_other(agent: &ureq::Agent, path: &str, size: u64) -> Result<bool, ()> 
 /// Whether the icons on disk are this patch's own, which without a mark they are.
 pub fn icons_are_of(version: &str) -> bool { std::fs::read_to_string(icons().join("patch.txt")).map_or(true, |v| v == version) }
 
-/// After a new patch, get the icons that did change, one at a time while nothing is going on: that's a few of hundreds.
-/// `patch.txt` beside them says which patch they're all of.
-pub fn renew_icons(agent: &ureq::Agent, version: &str, idle: &dyn Fn() -> bool) {
+/// After a new patch, get the icons that did change while nothing is going on: that's a few of hundreds,
+/// looked at a few at a time, as the window fetches them. `patch.txt` beside them says which patch they're all of.
+pub fn renew_icons(agent: &ureq::Agent, version: &str, idle: &(dyn Fn() -> bool + Sync)) {
     let mark = icons().join("patch.txt");
     let (of, since) = (std::fs::read_to_string(&mark).ok(), std::fs::metadata(dir().join("patch.txt")).and_then(|m| m.modified()).ok());
     if of.as_deref() == Some(version) { return }
     // Without a mark they're from when each patch had its own.
     if of.is_some() {
+        let mut todo = vec![];
         for f in std::fs::read_dir(icons()).into_iter().flatten().flatten() {
             let Some(path) = f.file_name().to_str().and_then(|n| icon_path(n, version)) else { continue };
             let Ok(now) = f.metadata() else { continue };
             if now.modified().ok() > since { continue }
-            if !idle() { return }
-            match is_other(agent, &path, now.len()) {
-                Err(()) => return,
-                // Looked at: the next time starts after it.
-                Ok(false) => { let _ = std::fs::File::options().write(true).open(f.path()).and_then(|f| f.set_modified(std::time::SystemTime::now())); }
-                Ok(true) => {
-                    // As it's drawn it's in there too.
-                    let _ = std::fs::remove_file(icons().join("ready.bin"));
-                    match new_icon(agent, &path) { Err(()) => return, Ok(None) => { let _ = std::fs::remove_file(f.path()); } Ok(Some(_)) => {} }
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
+            todo.push((f.path(), path, now.len()));
+        }
+        if !todo.is_empty() {
+            let many = todo.len().min(AT_ONCE / 2);
+            let next = Mutex::new(todo.into_iter());
+            let stopped = AtomicBool::new(false);
+            std::thread::scope(|t| for _ in 0..many {
+                let (next, stopped) = (&next, &stopped);
+                t.spawn(move || loop {
+                    if stopped.load(SeqCst) { return }
+                    if !idle() { stopped.store(true, SeqCst); return }
+                    let Some((file, path, len)) = next.lock().unwrap_or_else(|p| p.into_inner()).next() else { return };
+                    let changed = match is_other(agent, &path, len) {
+                        Err(()) => { stopped.store(true, SeqCst); return }
+                        // Looked at: the next time starts after it.
+                        Ok(false) => { let _ = std::fs::File::options().write(true).open(&file).and_then(|f| f.set_modified(std::time::SystemTime::now())); false }
+                        Ok(true) => true,
+                    };
+                    if changed {
+                        // Another worker may have stopped the pass while this one was asking.
+                        if stopped.load(SeqCst) || !idle() { stopped.store(true, SeqCst); return }
+                        // As it's drawn it's in there too.
+                        let _ = std::fs::remove_file(icons().join("ready.bin"));
+                        match new_icon(agent, &path) { Err(()) => { stopped.store(true, SeqCst); return } Ok(None) => { let _ = std::fs::remove_file(&file); } Ok(Some(_)) => {} }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                });
+            });
+            // The mark says all were looked at, so a pass cut short leaves it for the next one.
+            if stopped.load(SeqCst) { return }
         }
     }
     let _ = cache::write(&mark, version);
@@ -333,6 +365,19 @@ mod tests {
         }
         for path in ["cdn/img/champion/centered/Aatrox_0.jpg", "cdn/img/perk-images/Styles/7201_Precision.png"] { assert_eq!((icon_name(path), icon_path(&icon_name(path), "17.1.1")), (flat(path), None)) }
         assert_eq!(icon_path("patch.txt", "17.1.1"), None);
+    }
+
+    #[test]
+    fn items_come_from_the_download_started_beside_the_others() {
+        let s = Statics { version: "16.24.1".into(), ..Default::default() };
+        *s.items_inflight.lock().unwrap() = Some(std::thread::spawn(|| Ok(json!({"data": {"1055": {"name": "Doran's Blade", "gold": {"total": 450}, "tags": ["Armor"], "from": ["1036"]}}}))));
+        s.load_items(&web());
+        assert_eq!((s.item(1055), s.gold(1055), s.parts(1055)), ("Doran's Blade", Some(450), &[1036][..]));
+        // A failed download says nothing, as before.
+        let s = Statics { version: "16.24.1".into(), ..Default::default() };
+        *s.items_inflight.lock().unwrap() = Some(std::thread::spawn(|| Err("line down".into())));
+        s.load_items(&web());
+        assert_eq!(s.item(1055), "Item");
     }
 
     #[test]

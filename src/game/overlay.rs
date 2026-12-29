@@ -12,7 +12,7 @@ use crate::players::{self, Teams};
 use crate::riot;
 use crate::statics::{self, Statics};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -36,6 +36,12 @@ pub fn usual_size() -> f32 { Screen::now().hud }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|p| p.into_inner()) }
 
+/// One client for all of the overlay's fetches, so a connection stays warm between them.
+fn web() -> ureq::Agent {
+    static WEB: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    WEB.get_or_init(statics::web).clone()
+}
+
 /// Call this with everything the engine says; the marks come and go by themselves.
 pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, want: Want) {
     tune(want);
@@ -44,7 +50,7 @@ pub fn follow(playing: bool, statics: Option<&Arc<Statics>>, want: Want) {
     static HAVE: AtomicBool = AtomicBool::new(false);
     if !playing && statics.is_some() && !HAVE.load(SeqCst) {
         if statics::FONTS.iter().all(|f| statics::has_font(f)) { HAVE.store(true, SeqCst); }
-        else { EARLY.call_once(|| { std::thread::spawn(|| { let web = statics::web(); for f in statics::FONTS { statics::font(&web, f); } }); }) }
+        else { EARLY.call_once(|| { std::thread::spawn(|| { let web = web(); std::thread::scope(|t| for f in statics::FONTS { let web = &web; t.spawn(move || { statics::font(web, f); }); }); }); }) }
     }
     if !playing && let Some(st) = statics && !crate::win::test() { measure(&st.version) }
     PLAYING.store(playing, SeqCst);
@@ -69,9 +75,14 @@ fn measure(version: &str) {
     let (file, mark) = (places_file(), places_file().with_extension("txt"));
     if std::fs::read_to_string(&mark).is_ok_and(|t| t == patch) { return }
     std::thread::spawn(move || {
-        let web = statics::web();
+        let web = web();
         let mut all = [const { Value::Null }; 4];
-        for (v, name) in all.iter_mut().zip(Places::FILES) { let Some(new) = statics::layout(&web, &patch, name) else { return }; *v = new }
+        // The four files are independent questions: together, not one after another.
+        let got: Vec<Option<Value>> = std::thread::scope(|t| Places::FILES.into_iter().map(|name| {
+            let (web, patch) = (&web, &patch);
+            t.spawn(move || statics::layout(web, patch, name))
+        }).collect::<Vec<_>>().into_iter().map(|h| h.join().ok().flatten()).collect());
+        for (v, new) in all.iter_mut().zip(got) { let Some(new) = new else { return }; *v = new }
         // One we can't make sense of is no better in an hour.
         if Places::read(&all).is_none_or(|p| crate::cache::write(&file, &p.pack()).is_ok()) { let _ = crate::cache::write(&mark, &patch); }
     });
@@ -246,9 +257,30 @@ fn fetch(plan: &Plan, st: &Statics) -> Option<std::thread::JoinHandle<()>> {
     let tips = [plan.enemy, plan.partner].into_iter().filter(|e| *e > 0).filter_map(|e| Some((e, crate::duels::answers(plan.champion, e).into_iter().next()?)));
     let abilities = tips.flat_map(|(e, a)| a.yours.iter().map(|t| (plan.champion, t.key)).chain([(e, a.theirs.key)]).collect::<Vec<_>>()).filter_map(|(c, key)| st.ability(c, key));
     let items = plan.items.iter().flat_map(|i| std::iter::once(i).chain(st.parts(*i))).map(|&i| st.item_icon(i));
-    let icons: Vec<String> = abilities.chain(items).filter(|p| !statics::has_icon(p)).collect();
+    // A shared part is asked for once, and only what's not on disk: a stat, not a read of every picture.
+    let mut seen = HashSet::new();
+    let icons: Vec<String> = abilities.chain(items).filter(|p| seen.insert(p.clone())).filter(|p| !statics::has_icon(p)).collect();
     let letters = statics::FONTS.iter().any(|f| !statics::has_font(f));
-    (letters || !icons.is_empty()).then(|| std::thread::spawn(move || { let web = statics::web(); if letters { for f in statics::FONTS { statics::font(&web, f); } } for p in icons { if statics::icon(&web, &p).is_none() { break } } }))
+    (letters || !icons.is_empty()).then(|| std::thread::spawn(move || {
+        let web = web();
+        // The three fonts are independent questions: together, so the marks' text is there sooner.
+        if letters { std::thread::scope(|t| for f in statics::FONTS { let web = &web; t.spawn(move || { statics::font(web, f); }); }); }
+        // The icons too, a few at a time, and a miss stops the rest, as before.
+        if !icons.is_empty() {
+            let many = icons.len().min(statics::AT_ONCE / 2);
+            let next = Mutex::new(icons.into_iter());
+            let stop = AtomicBool::new(false);
+            std::thread::scope(|t| for _ in 0..many {
+                let (next, stop) = (&next, &stop);
+                let web = &web;
+                t.spawn(move || loop {
+                    if stop.load(SeqCst) { return }
+                    let Some(p) = next.lock().unwrap_or_else(|p| p.into_inner()).next() else { return };
+                    if statics::icon(web, &p).is_none() { stop.store(true, SeqCst); return }
+                });
+            });
+        }
+    }))
 }
 
 /// The text of plan.json, read again only when the file has changed; one that can't be read just now is tried again next time.
