@@ -16,7 +16,7 @@ const act=async()=>{
   for(const f of ['builds','me.json','plan.json','picks.json'])fs.rmSync('data/locket/'+f,{recursive:true,force:true});
   // Darius beat them three times and Ornn twice, so there's somebody to ban.
   fs.writeFileSync('data/locket/history.json',JSON.stringify([122,122,122,516,516,86,86].map((enemy,i)=>({id:900+i,at:Math.floor(Date.now()/1000)-(i+1)*86400,champion:266,lane:'top',enemy,won:enemy==86,keystone:8010,patch:'16.24'}))));
-  const stage=await t.stage(),pic=n=>stage('shot',require('path').resolve('../../target/x/e2e-'+n+'.png')),press=async(x,y)=>{await stage('click',x,y);await sleep(700)},acts=async()=>(await step('state')).acts;
+  fs.mkdirSync('../../target/x',{recursive:true});const stage=await t.stage(),pic=n=>stage('shot',require('path').resolve('../../target/x/e2e-'+n+'.png')),press=async(x,y)=>{await stage('click',x,y);await sleep(700)},acts=async()=>(await step('state')).acts;
   await stage('open',1920,1080);await step('lobby');start();await until(s=>s.clients==1);await step('select?ban');await step('turn?for=declare');await untilPs(p=>p.length==1&&p[0].mode=='--open');await until(s=>s.clients==1);await sleep(3000);
   await step('hover?c=266');await sleep(4000);await step('hover?c=0');await sleep(1500);
   const box=(await pic('declare')).find(w=>w.what=='RuneWindow');if(!box||box.w<960||box.h<1000)throw Error('The presses need a window of 960x1000, so a screen of 1920x1080: '+JSON.stringify(box));
@@ -53,7 +53,7 @@ const menu=async()=>{
 const own=async()=>{
   await stop();await until(s=>!s.clients);for(const f of ['yours.json','chosen.json','page.json'])fs.rmSync('data/locket/'+f,{force:true});
   fs.writeFileSync('data/locket/window.json','[960,1000]');fs.writeFileSync('data/locket/settings.json','{"runes":true,"items":true,"spells":false,"show":true}');
-  const stage=await t.stage(),pic=n=>stage('shot',require('path').resolve('../../target/x/e2e-'+n+'.png')),press=async(x,y)=>{await stage('click',x,y);await sleep(700)};
+  fs.mkdirSync('../../target/x',{recursive:true});const stage=await t.stage(),pic=n=>stage('shot',require('path').resolve('../../target/x/e2e-'+n+'.png')),press=async(x,y)=>{await stage('click',x,y);await sleep(700)};
   await stage('open',1920,1080);await step('room');await step('lobby');for(const p of mine(await step('state')))await step('drop?id='+p.id);start();await until(s=>s.clients==1);
   await step('select');await step('hover?c=266');await step('lock');await step('foe?c=122');await until(s=>mine(s).length==2,12000);await sleep(2500);
   const read=f=>{try{return JSON.parse(fs.readFileSync('data/locket/'+f))['266-top']}catch{}},on=async()=>mine(await step('state')).find(p=>p.current)||{},want=async f=>{for(let i=0;i<30&&!await f();i++)await sleep(200);return!!await f()};
@@ -78,11 +78,10 @@ const launch=async()=>{
   await halt();
 };
 t.run(async()=>{
-  // ONLY=launch, ONLY=act, ONLY=menu or ONLY=own skips the rest.
-  if(process.env.ONLY=='launch')return launch();
-  if(process.env.ONLY=='act')return act();
-  if(process.env.ONLY=='menu')return menu();
-  if(process.env.ONLY=='own')return own();
+  // ONLY=core skips launch/menu/own/act; ONLY=launch,menu,own,act (or any comma-separated subset) runs just those.
+  const only=process.env.ONLY?process.env.ONLY.split(','):null;
+  const parts={launch,menu,own,act};
+  if(only&&!only.includes('core')){for(const k of only)if(parts[k])await parts[k]();return}
   // SIZE=640,720 opens the window that large.
   if(process.env.SIZE)fs.writeFileSync('data/locket/window.json',`[${process.env.SIZE}]`);
   fs.writeFileSync('data/locket/settings.json','{"show":true}');if(fast)clock=await t.clock();start();
@@ -191,5 +190,5 @@ t.run(async()=>{
    await tray(true);await step('found?said=Declined');await sleep(4500);s=await step('state');check('F: declined stays declined',!took(s),s.log);
    await step('lobby');await step('found');await sleep(1000);s=await step('state');check('F: the player has a moment to answer',!took(s),s.log);
    s=await until(took,5000);check('F: then it is accepted, once',took(s)==1,s.log)}
-  await launch();await menu();await own();await act();
+  if(!only){await launch();await menu();await own();await act();}
 });

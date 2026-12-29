@@ -33,7 +33,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  unit:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -45,15 +45,59 @@ jobs:
         shell: pwsh
         run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: ci-debug
       - run: cargo test --locked
-      # The installer and Locket itself, from the libraries the tests just built.
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+      # Ephemeral runner: real-time AV scans every extracted cache object, compiled rlib, and test binary.
+      - name: Disable Windows Defender real-time scanning
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: ci-debug
       - run: cargo build --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ci-bins
+          path: |
+            target/debug/locket.exe
+            target/debug/installer.exe
+          retention-days: 1
+          if-no-files-found: error
+
+  installer:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ci-bins
+          path: target/debug
       # The tests press buttons by place, in a window larger than the runner's usual screen.
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
         shell: powershell
       # Installs, updates and removes a stand-in for Locket, by itself and through the installer's window.
       - run: node tools/installer-test.js target/debug/installer.exe --window
         timeout-minutes: 10
+
+  e2e-core:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ci-bins
+          path: target/debug
       # Cache Riot's Data Dragon names and icons (tools/e2e/seed) per League patch so e2e skips downloading ~180 files every run.
       - id: ddragon
         shell: pwsh
@@ -64,22 +108,46 @@ jobs:
         with:
           path: tools/e2e/seed
           key: e2e-seed-${{ steps.ddragon.outputs.patch }}-${{ hashFiles('tests/opgg/e2e.json') }}
-      # The real exe against a fake League, with OP.GG's saved answers. Only Riot's names and pictures are downloaded.
+      # Core tray, champ select, import, game, Swiftplay, and ready-check flows against a fake League.
       - run: node tools/e2e/run.js target/debug/locket.exe
+        env:
+          ONLY: core
         timeout-minutes: 10
 
-  site:
-    runs-on: ubuntu-latest
+  e2e-ui:
+    needs: build
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - run: node site/check.js
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ci-bins
+          path: target/debug
+      - id: ddragon
+        shell: pwsh
+        run: |
+          try { $v = (Invoke-RestMethod -Uri https://ddragon.leagueoflegends.com/api/versions.json -TimeoutSec 10)[0] } catch { $v = 'fallback' }
+          "patch=$v" >> $env:GITHUB_OUTPUT
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/e2e/seed
+          key: e2e-seed-${{ steps.ddragon.outputs.patch }}-${{ hashFiles('tests/opgg/e2e.json') }}
+      # The tests press buttons by place, in a window larger than the runner's usual screen.
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        shell: powershell
+      # Window launch, League rune menu sync, custom rune editing, and draft declare/ban/lock actions.
+      - run: node tools/e2e/run.js target/debug/locket.exe
+        env:
+          ONLY: launch,menu,own,act
+        timeout-minutes: 10
 
-  hygiene:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 2 }}
+      - run: node site/check.js
       - name: Check for private paths, evals and personal emails
         shell: bash
         run: |
@@ -100,6 +168,19 @@ jobs:
             echo "Personal email found in commit metadata" >&2
             exit 1
           fi
+
+  check:
+    if: ${{ always() }}
+    needs: [unit, installer, e2e-core, e2e-ui, checks]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every CI job to pass
+        shell: bash
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(to_entries[]; .value.result == "success")' > /dev/null
 
   lint:
     if: github.event_name == 'workflow_dispatch'
