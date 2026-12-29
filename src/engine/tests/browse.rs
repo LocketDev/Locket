@@ -53,6 +53,9 @@ fn a_champion_is_looked_up_by_itself_unless_an_enemy_is_named() {
     let asked = log.lock().unwrap().len();
     e.browse(266, "mid", 0);
     assert!(settled(&e).advice.versus.is_none() && log.lock().unwrap().len() == asked);
+    assert!(e.cached() > 0);
+    e.leave();
+    assert_eq!(e.cached(), 0, "leaving the look-up drops what it parsed");
 }
 
 #[test]

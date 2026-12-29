@@ -66,7 +66,12 @@ impl Engine {
 
     /// Back to the first screen. A champ select that's running stays.
     pub fn leave(self: &Arc<Self>) {
-        self.change(|i| if i.view.phase != Phase::Select { i.asked += 1; i.enemies.clear(); (i.versus, i.partner, i.chances) = (None, None, vec![]); i.curious = false; i.view = i.view.afresh() });
+        let mut left = false;
+        self.change(|i| if i.view.phase != Phase::Select {
+            left = true;
+            i.asked += 1; i.enemies.clear(); (i.versus, i.partner, i.chances) = (None, None, vec![]); i.curious = false; i.view = i.view.afresh();
+        });
+        if left { self.clear_parsed() }
     }
 
     /// What was decided in the last champ select, unless its game must be over by now.

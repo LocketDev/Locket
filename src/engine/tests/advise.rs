@@ -311,6 +311,103 @@ fn banned_taken_and_locked_away_champions_leave_the_list() {
 }
 
 #[test]
+fn saved_advice_is_read_again_when_its_files_change() {
+    let d = home("advice-cache");
+    let lane = draft::lane("mid").unwrap();
+    let e = mids(&d, DEAD);
+    cache::save(&d, &counters_key(AHRI, lane), "16.24.1", &matchup::save_counters(&[(ZED, 1000, 600)]));
+    let guide = |tip: &str| Extra { tip: tip.into(), buys: vec![], pages: vec![], slots: vec![], firsts: vec![] }.save();
+    cache::save(&d, &guide_key(AHRI, ZED, lane), "16.24.1", &guide("First"));
+    history::add(&d, history::Game { id: 1, at: 1, champion: AHRI, lane: "mid".into(), enemy: ZED, won: true, ..Default::default() });
+    let at = |p: &std::path::Path, t: SystemTime| std::fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+    let (counters, guides, history_file) = (d.join("builds").join(format!("{}.txt", counters_key(AHRI, lane))), d.join("builds").join(format!("{}.txt", guide_key(AHRI, ZED, lane))), d.join("history.json"));
+    let t = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000);
+    for p in [&counters, &guides, &history_file] { at(p, t); }
+    { let mut i = e.lock(); i.chosen_enemy = Some(ZED); i.enemies = vec![ZED]; i.view.position = "mid".into(); i.view.pick = at_mid(AHRI); }
+    e.face(false);
+    let shown = |e: &Engine| { let a = advice(e); (a.versus.as_ref().and_then(|v| v.tip.clone()), a.versus.as_ref().and_then(|v| v.matchup).map(|m| (m.games, m.wins)), a.record) };
+    assert_eq!(shown(&e), (Some("First".into()), Some((1000, 600)), Record { wins: 1, losses: 0 }));
+    // Changed text with the same modification time and size: not read again. History grew, so its size changed and it is read.
+    cache::save(&d, &counters_key(AHRI, lane), "16.24.1", &matchup::save_counters(&[(ZED, 2000, 900)]));
+    cache::save(&d, &guide_key(AHRI, ZED, lane), "16.24.1", &guide("Later"));
+    history::add(&d, history::Game { id: 2, at: 2, champion: AHRI, lane: "mid".into(), enemy: ZED, won: true, ..Default::default() });
+    for p in [&counters, &guides, &history_file] { at(p, t); }
+    e.face(false);
+    assert_eq!(shown(&e), (Some("First".into()), Some((1000, 600)), Record { wins: 2, losses: 0 }));
+    // A newer modification time: each is read again on the next advice.
+    for p in [&counters, &guides, &history_file] { at(p, t + Duration::from_secs(1)); }
+    e.face(false);
+    assert_eq!(shown(&e), (Some("Later".into()), Some((2000, 900)), Record { wins: 2, losses: 0 }));
+    // Deleted, then made unreadable, then readable again: the answer follows the disk and failures aren't kept.
+    std::fs::remove_file(&counters).unwrap();
+    e.face(false);
+    assert_eq!(shown(&e), (Some("Later".into()), None, Record { wins: 2, losses: 0 }));
+    std::fs::create_dir(&counters).unwrap();
+    e.face(false);
+    assert_eq!(shown(&e), (Some("Later".into()), None, Record { wins: 2, losses: 0 }));
+    std::fs::remove_dir(&counters).unwrap();
+    cache::save(&d, &counters_key(AHRI, lane), "16.24.1", &matchup::save_counters(&[(ZED, 3000, 1800)]));
+    e.face(false);
+    assert_eq!(shown(&e), (Some("Later".into()), Some((3000, 1800)), Record { wins: 2, losses: 0 }));
+    std::fs::remove_file(&guides).unwrap();
+    e.face(false);
+    assert_eq!(shown(&e), (None, Some((3000, 1800)), Record { wins: 2, losses: 0 }));
+    cache::save(&d, &guide_key(AHRI, ZED, lane), "16.24.1", &guide("Third"));
+    e.face(false);
+    assert_eq!(shown(&e), (Some("Third".into()), Some((3000, 1800)), Record { wins: 2, losses: 0 }));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn saved_answer_freshness_is_kept_until_the_file_changes() {
+    let d = home("advice-meta");
+    let e = mids(&d, DEAD);
+    let key = counters_key(AHRI, 1);
+    cache::save(&d, &key, "16.24.1", &matchup::save_counters(&[(ZED, 1000, 600)]));
+    let path = d.join("builds").join(format!("{key}.txt"));
+    let at = |t: SystemTime| std::fs::File::options().write(true).open(&path).unwrap().set_modified(t).unwrap();
+    let t = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000);
+    at(t);
+    assert!(e.fresh(&key, Some("16.24.1")));
+    assert!(!e.fresh(&key, Some("16.24.2")));
+    // Same time and size: not read again.
+    cache::save(&d, &key, "16.24.2", &matchup::save_counters(&[(ZED, 1000, 600)]));
+    at(t);
+    assert!(e.fresh(&key, Some("16.24.1")));
+    at(t + Duration::from_secs(1));
+    assert!(e.fresh(&key, Some("16.24.2")), "a newer file is read again");
+    std::fs::remove_file(&path).unwrap();
+    assert!(!e.fresh(&key, Some("16.24.2")), "a missing file is not kept");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_stale_lane_list_is_read_again_only_when_its_file_changes() {
+    let d = home("lanes-cache");
+    let e = mids(&d, DEAD);
+    let path = d.join("builds").join("lanes.txt");
+    let at = |t: SystemTime| std::fs::File::options().write(true).open(&path).unwrap().set_modified(t).unwrap();
+    let body = std::fs::read_to_string(&path).unwrap().split_once('\n').unwrap().1.to_string();
+    let t = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000);
+    save_old(&d, "lanes", "16.24.1", &body, 2 * 24 * 3600);
+    at(t);
+    let first = e.known_lanes().unwrap();
+    assert!(!first.1, "two days old is stale");
+    let games = first.0.0[&AHRI][1].0;
+    // Changed text with the same time and size: the parsed list is kept.
+    let changed = body.replacen("232093", "132093", 1);
+    assert_ne!(changed, body);
+    save_old(&d, "lanes", "16.24.1", &changed, 2 * 24 * 3600);
+    at(t);
+    assert_eq!(e.known_lanes().unwrap().0.0[&AHRI][1].0, games);
+    at(t + Duration::from_secs(1));
+    assert_eq!(e.known_lanes().unwrap().0.0[&AHRI][1].0, 132093, "a newer file is read again");
+    std::fs::remove_file(&path).unwrap();
+    assert!(e.known_lanes().is_none(), "a missing file is not kept");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn a_style_brings_its_runes_and_items_and_is_there_again_next_game() {
     const KAYN: i64 = 141;
     let d = home("style");
