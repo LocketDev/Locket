@@ -498,7 +498,7 @@ Two processes, one exe: the window, and a tray without a window or the GPU. JSON
 
 ## 11. Sources
 
-- The research behind F5, F8, F16 and F17 is in git: `git show f02e09f:"docs/research/reports/<name>.md"`, with the names from `git ls-tree -r --name-only f02e09f docs/research`.
+- The research behind F5, F8, F16 and F17 is in git: `git log --diff-filter=D --name-only -- docs/research` names the files and the commit that took them out; `git show <commit>^:"<file>"` shows one.
 - MachineLoLing on [blind picks](https://youtu.be/3t5dEYyLua0), [pick order](https://youtu.be/j7tOMY-HAsk) and [scaling](https://youtu.be/6mW51fHz7yk): the method behind F4 and F6, checked again on OP.GG's numbers.
 - [OP.GG MCP](https://github.com/opgginc/opgg-mcp), [League client schema](https://github.com/dysolix/hasagi-types)
 - [Riot League docs and policy](https://developer.riotgames.com/docs/lol), [general policies](https://developer.riotgames.com/policies/general), [December 2026 update](https://developer.riotgames.com/devrel-update-december-2026.html), [memory access change](https://support.riotgames.com/en-us/riot/performance/game-memory-access-removed-for-third-party-apps)
