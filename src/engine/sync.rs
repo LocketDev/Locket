@@ -27,8 +27,7 @@ impl Engine {
         let Ok(now) = lcu.pages() else { return };
         let wrote: Value = std::fs::read_to_string(self.home.join("page.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let perks = |p: &lcu::RunePage| Some(lcu::ids(if wrote["title"] == p.name.as_str() { &wrote["perks"] } else { &wrote["spares"][&p.name] })).filter(|w| !w.is_empty()).unwrap_or_else(|| p.perks.clone());
-        let pages: Vec<Put> = want.iter().filter_map(|(key, name)| now.iter().find(|p| p.name == *name && (p.ours || key == YOURS)).map(|p| Put { id: p.id, key: key.clone(), name: name.clone(), perks: perks(p) })).collect();
-        let mut pages = pages;
+        let mut pages: Vec<Put> = want.iter().filter_map(|(key, name)| now.iter().find(|p| p.name == *name && (p.ours || key == YOURS)).map(|p| Put { id: p.id, key: key.clone(), name: name.clone(), perks: perks(p) })).collect();
         let mut i = self.lock();
         if i.league.at != at { return }
         // Renamed by the player during the import, so it wasn't found under its name: that's still to be followed.

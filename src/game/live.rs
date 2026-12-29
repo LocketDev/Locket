@@ -214,9 +214,10 @@ fn gold(me: &Value) -> Option<i64> { me["currentGold"].as_f64().map(|g| g.floor(
 pub fn read(v: &Value, champion: &dyn Fn(&str) -> Option<i64>) -> Option<Now> {
     let me = &v["activePlayer"];
     let all = v["allPlayers"].as_array()?;
-    let names = |p: &Value| ["riotId", "summonerName", "riotIdGameName"].map(|k| p[k].as_str().unwrap_or("").to_string());
-    let same = |p: &Value, name: &str| !name.is_empty() && names(p).iter().any(|n| n == name);
-    let mine = all.iter().find(|p| names(me).iter().any(|n| same(p, n)))?;
+    fn names(p: &Value) -> [&str; 3] { ["riotId", "summonerName", "riotIdGameName"].map(|k| p[k].as_str().unwrap_or("")) }
+    let same = |p: &Value, name: &str| !name.is_empty() && names(p).iter().any(|n| *n == name);
+    let my_names = names(me);
+    let mine = all.iter().find(|p| my_names.iter().any(|n| same(p, n)))?;
     let id = |p: &Value| p["rawChampionName"].as_str().and_then(|n| champion(n.rsplit('_').next()?)).unwrap_or(0);
     let lane = |p: &Value| match p["position"].as_str() { Some("TOP") => "top", Some("JUNGLE") => "jungle", Some("MIDDLE") => "mid", Some("BOTTOM") => "adc", Some("UTILITY") => "support", _ => "" }.to_string();
     let theirs = |p: &&Value| p["team"] != mine["team"];

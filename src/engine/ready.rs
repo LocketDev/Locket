@@ -177,8 +177,9 @@ impl Engine {
     }
 
     fn get_own(&self, asked: u64) {
+        let still_wanted = || { let i = self.lock(); i.asked == asked && i.view.phase == Phase::Select && i.view.mode == "ranked" && !i.view.pick.locked };
         let wanted = || { let i = self.lock(); (i.asked == asked && i.view.phase == Phase::Select && i.view.mode == "ranked" && !i.view.pick.locked).then(|| i.view.clone()) };
-        let Some((v, st, b)) = wanted().and_then(|v| Some((v.clone(), v.statics.clone()?, v.build.clone()?))) else { return };
+        let Some((v, st, b)) = wanted().and_then(|v| { let (st, b) = (v.statics.clone()?, v.build.clone()?); Some((v, st, b)) }) else { return };
         let mut seen = HashSet::new();
         let left: Vec<String> = drawn_with(&st, v.pick.champion, v.pick.skin, &b).into_iter().filter(|p| seen.insert(p.clone())).filter(|p| !statics::has_icon(p)).collect();
         if left.is_empty() { return }
@@ -186,7 +187,7 @@ impl Engine {
         let many = left.len().min(statics::AT_ONCE / 2);
         let left = Mutex::new(left);
         let next = || left.lock().unwrap_or_else(|p| p.into_inner()).pop();
-        std::thread::scope(|t| for _ in 0..many { t.spawn(|| while wanted().is_some() && let Some(p) = next() { if statics::get_icon(&self.web, &p).is_err() { return } }); });
+        std::thread::scope(|t| for _ in 0..many { t.spawn(|| while still_wanted() && let Some(p) = next() { if statics::get_icon(&self.web, &p).is_err() { return } }); });
     }
 
     /// The enemies' art before their lane is on screen, one at a time so that nothing you wait for has to share the line with much.

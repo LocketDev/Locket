@@ -74,7 +74,8 @@ fn measure(version: &str) {
     let mut tried = lock(&TRIED);
     if tried.as_ref().is_some_and(|t| t.0 == patch && t.1.elapsed() < Duration::from_secs(3600)) { return }
     *tried = Some((patch.clone(), Instant::now()));
-    let (file, mark) = (places_file(), places_file().with_extension("txt"));
+    let file = places_file();
+    let mark = file.with_extension("txt");
     if std::fs::read_to_string(&mark).is_ok_and(|t| t == patch) { return }
     std::thread::spawn(move || {
         let web = web();

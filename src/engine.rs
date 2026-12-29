@@ -446,7 +446,7 @@ impl Engine {
             if let Some(stats) = lcu.results() {
                 let same = stats["localPlayer"]["championId"] == last["champion"];
                 let (lane, enemy, keystone) = if same { (last["lane"].as_str().unwrap_or(""), last["enemy"].as_i64().unwrap_or(0), last["keystone"].as_i64().unwrap_or(0)) } else { ("", 0, 0) };
-                let patch = self.lock().view.statics.as_ref().map_or(String::new(), |s| s.version.clone());
+                let patch = self.patch();
                 if let Some(mut g) = history::finished(&stats, lane, enemy, keystone, &patch, cache::now()) {
                     if same {
                         g.early = last["early"].as_array().map(|l| l.iter().filter_map(Value::as_i64).collect());
@@ -504,7 +504,7 @@ impl Engine {
     /// The newest patch's data if ours is older. The old one stays in use until all of the new one is saved.
     fn newer_statics(&self) -> Result<Option<Arc<Statics>>, String> {
         let _one = self.loading.lock().unwrap_or_else(|p| p.into_inner());
-        let have = self.lock().view.statics.as_ref().map_or(String::new(), |s| s.version.clone());
+        let have = self.patch();
         let Some(s) = Statics::newer(&self.web, &have)? else { return Ok(None) };
         s.load_items(&self.web);
         let s = Arc::new(s);
@@ -527,7 +527,7 @@ impl Engine {
 /// What the in-game panel needs to know, decided now and not looked up again during the game.
 fn plan_of(view: &View) -> Plan {
     let (a, b) = (&view.advice, view.shown().unwrap_or_default());
-    let extra: Vec<i64> = a.versus.as_ref().filter(|_| !a.good.is_empty()).map(|_| a.good.iter().map(|g| g.item).collect()).unwrap_or_default();
+    let extra: Vec<i64> = if a.versus.is_some() && !a.good.is_empty() { a.good.iter().map(|g| g.item).collect() } else { vec![] };
     Plan {
         champion: view.pick.champion,
         lane: if view.mode == "ranked" { view.position.clone() } else { String::new() },

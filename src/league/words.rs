@@ -155,7 +155,8 @@ pub fn tell(web: &ureq::Agent, st: &Statics, what: What) -> Vec<(What, Told)> {
             one(Told { name: st.runes.get(&id).map_or(String::new(), |r| r.0.clone()), icon: st.rune_icon(id), lines: read, ..Told::default() })
         }),
         What::Spell(id) => file("summoner.json", Value::is_object).map_or(vec![], |v| {
-            let s = v["data"].as_object().into_iter().flat_map(|m| m.values()).find(|s| s["key"].as_str() == Some(&id.to_string())).cloned().unwrap_or_default();
+            let key = id.to_string();
+            let s = v["data"].as_object().into_iter().flat_map(|m| m.values()).find(|s| s["key"].as_str() == Some(&key)).cloned().unwrap_or_default();
             one(Told { name: str(&s["name"]), icon: st.spell_icon(id), cooldown: str(&s["cooldownBurn"]), lines: lines(&str(&s["description"])) })
         }),
         What::Ability(champion, _) => {

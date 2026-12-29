@@ -64,10 +64,11 @@ fn kit(champion: i64) -> Option<&'static Kit> {
 
 /// Nobody says "your P".
 fn spell(say: &str) -> String {
+    use std::borrow::Cow;
     let mut last = "";
-    let words: Vec<String> = say.split(' ').map(|w| {
+    let words: Vec<Cow<str>> = say.split(' ').map(|w| {
         let passive = w.trim_end_matches(',') == "P" && ["", "your", "Your", "their", "Their", "No"].contains(&last);
-        let out = if passive { w.replace('P', if last.is_empty() { "Passive" } else { "passive" }) } else { w.to_string() };
+        let out = if passive { Cow::Owned(w.replace('P', if last.is_empty() { "Passive" } else { "passive" })) } else { Cow::Borrowed(w) };
         last = w;
         out
     }).collect();

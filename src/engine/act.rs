@@ -61,12 +61,13 @@ impl Engine {
 
     /// In a made-up draft it just happens.
     fn pretend(self: &Arc<Self>, act: Act, champion: i64) {
-        let mut p = self.lock().view.pick.clone();
-        {
+        let mut p = {
             let mut i = self.lock();
+            let p = i.view.pick.clone();
             i.view.sent = None;
             match act { Act::Ban => { i.board.banned.push(champion); (i.board.banning, i.board.act) = (false, None) } Act::Declare => i.board.shown = champion, Act::Lock => (i.board.shown, i.board.act) = (champion, None) }
-        }
+            p
+        };
         if act != Act::Ban { (p.champion, p.locked) = (champion, act == Act::Lock) }
         self.picked(p);
         self.face(true);
