@@ -25,6 +25,8 @@ pub struct Statics {
     pub item_parts: OnceLock<HashMap<i64, Vec<i64>>>,
     /// The item.json download started beside the other three files, which `load_items` joins.
     pub(crate) items_inflight: Mutex<Option<std::thread::JoinHandle<Result<Value, String>>>>,
+    /// Item id → Riot's description of it, for the hover card. Not packed, it is most of item.json.
+    pub item_words: OnceLock<HashMap<i64, String>>,
     /// Rune or style id → (name, icon path, slot row).
     pub runes: HashMap<i64, (String, String, usize)>,
     /// Rune id → its place in the row, as League draws it.
@@ -94,7 +96,7 @@ impl Statics {
             rune_place: runes.iter().filter_map(|r| Some((r.0, r.4?))).collect(),
             runes: runes.into_iter().map(|r| (r.0, (r.1, r.2, r.3))).collect(),
             items: items.into(), item_tags: tags.into(), item_gold: gold.into(), item_parts: parts.into(),
-            items_inflight: Mutex::new(None),
+            items_inflight: Mutex::new(None), item_words: Default::default(),
         })
     }
 
@@ -158,14 +160,14 @@ impl Statics {
         if let Some(v) = v { self.set_items(&v) }
     }
 
-    fn set_items(&self, v: &Value) {
+    pub(crate) fn set_items(&self, v: &Value) {
         let each = || v["data"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.parse::<i64>().ok()?, v)));
-        let _ = self.item_gold.set(each().filter_map(|(id, v)| Some((id, v["gold"]["total"].as_i64()?))).collect());
-        let _ = self.item_parts.set(each().filter_map(|(id, v)| Some((id, v["from"].as_array()?.iter().filter_map(|f| f.as_str()?.parse().ok()).collect()))).collect());
-        let _ = self.item_tags.set(v["data"].as_object().into_iter().flatten()
-            .filter_map(|(k, v)| Some((k.parse().ok()?, v["tags"].as_array()?.iter().filter_map(|t| Some(t.as_str()?.to_string())).collect()))).collect());
-        let _ = self.items.set(v["data"].as_object().into_iter().flatten()
-            .filter_map(|(k, v)| Some((k.parse().ok()?, v["name"].as_str()?.to_string()))).collect());
+        // Each map is built only while it is still empty: after a names.json start, four of them are already full.
+        if self.item_gold.get().is_none() { let _ = self.item_gold.set(each().filter_map(|(id, v)| Some((id, v["gold"]["total"].as_i64()?))).collect()); }
+        if self.item_parts.get().is_none() { let _ = self.item_parts.set(each().filter_map(|(id, v)| Some((id, v["from"].as_array()?.iter().filter_map(|f| f.as_str()?.parse().ok()).collect()))).collect()); }
+        if self.item_tags.get().is_none() { let _ = self.item_tags.set(each().filter_map(|(id, v)| Some((id, v["tags"].as_array()?.iter().filter_map(|t| Some(t.as_str()?.to_string())).collect()))).collect()); }
+        if self.items.get().is_none() { let _ = self.items.set(each().filter_map(|(id, v)| Some((id, v["name"].as_str()?.to_string()))).collect()); }
+        if self.item_words.get().is_none() { let _ = self.item_words.set(each().filter_map(|(id, v)| Some((id, v["description"].as_str()?.to_string()))).collect()); }
     }
 
     pub fn item(&self, id: i64) -> &str { self.items.get().and_then(|m| m.get(&id)).map_or("Item", String::as_str) }
@@ -343,6 +345,17 @@ pub fn web() -> ureq::Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn item_words_come_out_of_item_json_and_stay_out_of_the_short_file() {
+        let s = Statics::default();
+        let v = serde_json::json!({"data": {"1001": {"name": "Boots", "description": "<mainText><stats><attention>25</attention> Move Speed</stats></mainText>", "gold": {"total": 300}}, "1055": {"name": "Doran's Blade", "gold": {"total": 450}}}});
+        s.set_items(&v);
+        let words = s.item_words.get().unwrap();
+        assert_eq!(words.get(&1001).map(String::as_str), Some("<mainText><stats><attention>25</attention> Move Speed</stats></mainText>"));
+        assert_eq!(words.get(&1055), None, "an item without a description has no words");
+        assert!(!s.pack().contains("Move Speed"), "hover text stays out of the short file");
+    }
 
     #[test]
     fn an_icons_file_is_the_same_in_every_patch() {
