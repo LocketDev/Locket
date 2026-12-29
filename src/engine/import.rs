@@ -195,13 +195,19 @@ impl Engine {
             if let Ok(all) = lcu.set_spares(&main, &want) { note["spares"] = json!(all.into_iter().collect::<HashMap<_, _>>()); let _ = cache::write(&file, &note.to_string()); }
         };
         let look = || if ranked { self.note_pages(&lcu, at.clone(), &[(key.clone(), main.clone())].into_iter().chain(others.iter().map(|o| (o.1.key(), o.0.clone()))).collect::<Vec<_>>()) };
-        let (mut done, mut failed, mut kept) = if what == Import::Retry { (before.done.clone(), vec![], before.kept && !redo("runes")) } else { (vec![], vec![], false) };
+        let (mut done, mut failed, mut kept) = match what {
+            Import::Retry => (before.done.clone(), vec![], before.kept && !redo("runes")),
+            Import::Items => (before.done.clone(), vec![], before.kept),
+            _ => (vec![], vec![], false),
+        };
         let mut tally = |what: &'static str, r: Result<(), String>| { let ok = r.is_ok(); match r { Ok(()) => done.push(what), Err(e) => failed.push((what, e)) } ok };
-        // Only the block for this enemy or another build is new, so there is nothing to report but a failure.
+        // Only the block for this enemy or another build is new, so there is nothing to report unless items fail or recover.
         if what == Import::Items {
+            let had = before.parts.iter().any(|f| f.0 == "items");
             let ok = if settings.items { tally("items", put_items(&lcu, set())) } else { true };
             if settings.runes && last["title"] == main.as_str() { spares(&mut last.clone()); look() }
-            if ok { return }
+            if ok && !had { return }
+            if !ok { done.retain(|p| *p != "items") }
         } else {
             if settings.runes && !hand && redo("runes") {
                 let ours: Option<Vec<i64>> = (!force && last["title"] == main.as_str()).then(|| last["perks"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect());
@@ -225,7 +231,12 @@ impl Engine {
             if settings.spells && !by_hand && !b.spells.is_empty() && spelled != title && redo("spells") && tally("spells", lcu.set_spells(&b.spells, view.pick.spells)) { self.lock().spelled = title }
         }
         // What this import didn't try is still missing.
-        failed.extend(before.parts.into_iter().filter(|f| match f.0 { "items" => settings.items && what == Import::Runes, "spells" => settings.spells && by_hand, _ => false }));
+        failed.extend(before.parts.into_iter().filter(|f| match f.0 {
+            "runes" => what == Import::Items,
+            "items" => settings.items && what == Import::Runes,
+            "spells" => settings.spells && (by_hand || what == Import::Items),
+            _ => false,
+        }));
         done.sort_by_key(|p| ["runes", "items", "spells"].iter().position(|x| x == p).unwrap_or(3));
         done.dedup();
         let undone = Undone { asked, force: force && failed.iter().any(|f| f.0 == "runes"), parts: failed.clone(), done: done.clone(), kept };

@@ -391,3 +391,41 @@ fn names_and_messages_read_like_english() {
     for (c, lane, t) in [("Ahri", "mid", "Locket: Ahri Mid"), ("Kai'Sa", "adc", "Locket: Kai'Sa Bot"), ("Ashe", "aram", "Locket: Ashe ARAM")] { assert_eq!(title(c, lane), t) }
     assert_eq!((list(&["runes"]), list(&["runes", "items"]), list(&["runes", "items", "spells"])), ("runes".into(), "runes and items".into(), "runes, items and spells".into()));
 }
+
+#[test]
+fn items_failure_preserves_other_import_state_and_clears_on_recovery() {
+    let (lcu, c) = Client::start(vec![], 3);
+    c.lock().unwrap().no_runes = true;
+    let (e, v) = lock_in(&home("items-keep-runes"), &lcu);
+    assert_eq!(v.note, Some((false, "Items and spells imported. Couldn't import runes: League client: Perks service down".into())));
+    c.lock().unwrap().no_items = true;
+    e.import(Import::Items);
+    {
+        let i = e.lock();
+        let mut parts: Vec<_> = i.undone.parts.iter().map(|p| p.0).collect();
+        parts.sort();
+        assert_eq!(parts, ["items", "runes"]);
+        assert_eq!(i.undone.done, vec!["spells"]);
+        assert_eq!(i.view.note.as_ref().unwrap().0, false);
+        assert!(i.view.note.as_ref().unwrap().1.starts_with("Spells imported."), "{:?}", i.view.note);
+    }
+    // Recovering items clears only the items failure and keeps the pending runes failure.
+    c.lock().unwrap().no_items = false;
+    e.import(Import::Items);
+    {
+        let i = e.lock();
+        assert_eq!(i.undone.parts.iter().map(|p| p.0).collect::<Vec<_>>(), vec!["runes"]);
+        assert_eq!(i.undone.done, vec!["items", "spells"]);
+        assert_eq!(i.view.note, Some((false, "Items and spells imported. Couldn't import runes: League client: Perks service down".into())));
+    }
+    // If items were already done and fail alone, the stale items-done label is dropped and cleared once items succeed again.
+    c.lock().unwrap().no_runes = false;
+    e.import(Import::Auto);
+    assert_eq!(e.lock().view.note, Some((true, "Runes and items imported".into())));
+    c.lock().unwrap().no_items = true;
+    e.import(Import::Items);
+    assert_eq!(e.lock().view.note, Some((false, "Runes imported. Couldn't import items: League client: Item sets down".into())));
+    c.lock().unwrap().no_items = false;
+    e.import(Import::Items);
+    assert_eq!(e.lock().view.note, Some((true, "Runes and items imported".into())));
+}
