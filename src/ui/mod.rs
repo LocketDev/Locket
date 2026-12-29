@@ -494,7 +494,7 @@ impl State {
         if !matches!(self.updating, Update::Ready(_)) || self.holds() { return }
         let (Update::Ready(new), Some(waker)) = (std::mem::replace(&mut self.updating, Update::Installing), self.waker.clone()) else { return };
         let (tx, back) = (self.tx.clone(), self.goes_back());
-        std::thread::spawn(move || { crate::update::install(&statics::dir(), &new, back); let _ = tx.send(Loaded::Update(if back { Update::No } else { Update::Failed })); waker() });
+        std::thread::spawn(move || { let ran = crate::update::install(&statics::dir(), &new, back); let _ = tx.send(Loaded::Update(if back && ran { Update::No } else { Update::Failed })); waker() });
     }
 
     /// Look for a champion with this typed. It starts in the lane you're in now, or the one you play most.

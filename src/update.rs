@@ -73,11 +73,12 @@ const FILE: &str = "locket-update.exe";
 
 /// Run it. It closes Locket, takes its place and opens it again, so this only comes back when that failed.
 /// One that goes `back` shows its own window and asks, so also when the player thought better of it.
-pub fn install(home: &Path, installer: &[u8], back: bool) {
+/// False when it couldn't be started at all.
+pub fn install(home: &Path, installer: &[u8], back: bool) -> bool {
     let file = home.join(FILE);
-    if cache::write(&file, installer).is_err() { return }
+    if cache::write(&file, installer).is_err() { return false }
     rune::allow_foreground(None);
-    let _ = std::process::Command::new(&file).args(if back { &[][..] } else { &["/S", "/OPEN"] }).current_dir(home).status();
+    std::process::Command::new(&file).args(if back { &[][..] } else { &["/S", "/OPEN"] }).current_dir(home).status().is_ok()
 }
 
 /// The installer that did the last update.

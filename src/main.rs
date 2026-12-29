@@ -163,7 +163,7 @@ fn window() {
             if let Some(v) = update::check(&web, &statics::dir()) { news.update(move |s, _| s.newer(v)); }
         }); }
     })
-    // Quitting, from wherever, only runs the second of these, and closing the window runs both.
+    // Quitting, from wherever, only runs the first of these, and closing the window runs both.
     .on_quit(|s, _| leave(s))
     .on_close(|s, _| { leave(s); if !QUIT.load(SeqCst) { rune::release_instance(); start("--tray") } })
     .run();
