@@ -34,6 +34,10 @@ impl Filter {
     }
 }
 
+/// Today's session summary: W/L, average CS/min, and KDA ratio.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Session { pub wins: u32, pub losses: u32, pub cs: Option<f64>, pub kda: Option<f64> }
+
 const HISTORY: &str = "history.json";
 const BAD: &str = "history.bad.json";
 
@@ -242,6 +246,21 @@ pub fn records(games: &[Game]) -> HashMap<i64, Record> {
     let mut all: HashMap<i64, Record> = HashMap::new();
     for g in games { let r = all.entry(g.champion).or_default(); if g.won { r.wins += 1 } else { r.losses += 1 } }
     all
+}
+
+/// Today's games: wins and losses, average CS a minute, and the KDA over them all.
+pub fn session(games: &[Game], now: u64) -> Session {
+    let day = cache::day(now);
+    let mut s = Session::default();
+    let (mut cs, mut n, mut score, mut scored) = (0.0, 0u32, [0i64; 3], false);
+    for g in games.iter().filter(|g| cache::day(g.at) == day) {
+        if g.won { s.wins += 1 } else { s.losses += 1 }
+        if let Some(c) = g.cs { cs += c; n += 1; }
+        if let Some(sc) = g.score { for i in 0..3 { score[i] += sc[i]; } scored = true; }
+    }
+    if n > 0 { s.cs = Some((cs / n as f64 * 10.0).round() / 10.0); }
+    if scored { s.kda = Some(((score[0] + score[2]) as f64 / score[1].max(1) as f64 * 10.0).round() / 10.0); }
+    s
 }
 
 /// How the last few games with a champion went, the newest last.
@@ -786,5 +805,39 @@ mod tests {
         let mut s = ok.clone();
         s.as_object_mut().unwrap().remove("teams");
         assert!(finished(&s, "mid", 0, 0, "p", 1).is_none());
+    }
+
+    #[test]
+    fn session_summarises_only_todays_games() {
+        let now = 1_800_000_000u64;
+        // The day starts at another moment in another part of the world.
+        let day = (now - 86_400..=now).find(|&t| cache::day(t) == cache::day(now)).unwrap();
+        let at = |secs: u64| day + secs;
+        assert_eq!(session(&[], now), Session::default(), "no games, no session");
+        let games = vec![
+            Game { at: at(3600), won: true, cs: Some(7.5), score: Some([8, 3, 7]), ..Game::default() },
+            Game { at: at(7200), won: false, cs: Some(6.5), score: Some([2, 5, 4]), ..Game::default() },
+            Game { at: day - 1, won: true, cs: Some(9.0), score: Some([10, 0, 10]), ..Game::default() },
+            Game { at: day + 86_400, won: true, cs: Some(9.0), score: Some([10, 0, 10]), ..Game::default() },
+        ];
+        let s = session(&games, now);
+        assert_eq!((s.wins, s.losses), (1, 1), "yesterday's and tomorrow's games don't count");
+        assert_eq!(s.cs, Some(7.0), "average of 7.5 and 6.5");
+        assert_eq!(s.kda, Some(2.6), "(8+2+7+4) / (3+5) = 2.625, rounded to 2.6");
+        // A perfect game: 0 deaths counts as 1.
+        let perfect = [Game { at: at(3600), won: true, score: Some([10, 0, 10]), ..Game::default() }];
+        assert_eq!(session(&perfect, now).kda, Some(20.0));
+        // Games without cs or score are skipped in those averages.
+        let sparse = vec![
+            Game { at: at(3600), won: true, ..Game::default() },
+            Game { at: at(7200), won: false, cs: Some(8.0), ..Game::default() },
+            Game { at: at(10_800), won: true, score: Some([5, 2, 3]), ..Game::default() },
+        ];
+        let s = session(&sparse, now);
+        assert_eq!((s.wins, s.losses), (2, 1));
+        assert_eq!(s.cs, Some(8.0), "only the one game with cs");
+        assert_eq!(s.kda, Some(4.0), "only the one game with a score: (5+3)/2");
+        let bare = [Game { at: at(3600), won: true, ..Game::default() }];
+        assert_eq!((session(&bare, now).cs, session(&bare, now).kda), (None, None), "nothing to average");
     }
 }

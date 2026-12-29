@@ -900,15 +900,15 @@ impl Drop for Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hud::{self, tests::{full, ten}};
+    use crate::hud::{self, tests::{full, late, ten}};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
     /// The window test and the handle-count test must not overlap: a window is a USER object.
     static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    fn all(w: i32, h: i32, size: f32) -> [(&'static str, Vec<Piece>); 2] {
+    fn all(w: i32, h: i32, size: f32) -> [(&'static str, Vec<Piece>); 3] {
         let ((teams, plan, lane), at) = (ten(), (w as f32, h as f32));
-        [("playing", hud::playing(at, size, &full())), ("loading", hud::loading(at, &teams, &plan, &lane))]
+        [("playing", hud::playing(at, size, &full())), ("late", hud::playing(at, size, &late())), ("loading", hud::loading(at, &teams, &plan, &lane))]
     }
 
     /// What this PC already has of Riot's pictures; a test never fetches any.

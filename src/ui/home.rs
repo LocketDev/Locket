@@ -69,7 +69,10 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, high: f32, tall: f32)
     let (name, beats) = if beats.is_empty() && foes { ("Hardest matchups", hard(if beside { 4 } else { 2 }, beats_w)) } else { ("Who beats you", beats) };
     let beats = (!beats.is_empty()).then(|| group(name, None, columns(beats, if beside { 1 } else { 2 }, GAP)));
     let see_all = button(row(), "past", "See all").h(26.0).px(10.0).radius(PRESS).items_center().hover_fill(theme().control_off).on_press(|s: &mut State| s.see_past()).child(label("See all", 13.0, 600.0, dim()));
-    let games = (!few).then(|| group("Last games", Some(see_all), col().w_full().gap(GAP).children(v.recent.iter().take(fit(if room == Room::Small { 54.0 } else { 58.0 })).map(|g| game(s, room, st, g, full && games_w > 900.0)).collect::<Vec<_>>())));
+    let games = (!few).then(|| {
+        let body = col().w_full().gap(GAP).children(v.recent.iter().take(fit(if room == Room::Small { 54.0 } else { 58.0 })).map(|g| game(s, room, st, g, full && games_w > 900.0)).collect::<Vec<_>>());
+        col().w_full().gap(2.0).child(row().w_full().items_center().child(heading("Last games", today(s))).child(el().grow(1.0)).child(see_all)).child(body)
+    });
     page = if beside { page.child(row().w_full().items_start().gap(28.0).child(col().w(games_w).children(games)).child(col().w(beats_w).children(beats))) } else { page.children(beats).children(games) };
     // Before there are games to go by, whom everybody does worst against with it.
     if few && !v.you.hard.is_empty() { let hard = hard(4, if full { (inner - 3.0 * GAP) / 4.0 } else { half }); page = page.child(group("Hardest matchups", None, columns(hard, if full { 4 } else { 2 }, GAP))) }
@@ -93,7 +96,19 @@ pub fn on_top(s: &State) -> i64 { if s.view.ready.is_empty() { find::strongest(s
 fn rank(s: &State) -> El {
     let (mark_of, words) = match &s.view.you.me.rank { Some(r) => (format!("rank-{}", r.tier), format!("{}, {} LP", r.name(), r.points)), None => ("rank-unranked".into(), "Unranked".into()) };
     let shut = (s.view.phase == Phase::NoClient).then(|| row().items_center().gap(6.0).ml(10.0).role("status").child(el().size(9.0, 9.0).radius(4.5).border(2.0, dim())).child(under("League is closed")).help("Your build shows up here in champ select"));
-    row().items_center().gap(6.0).child(mark(s, &mark_of, 22.0)).child(under(words)).children(shut)
+    let delta = s.view.you.me.lp_delta(crate::cache::now()).filter(|&d| d != 0).map(|d| {
+        label(format!("{}{}", if d > 0 { '+' } else { '−' }, d.abs()), 13.5, 600.0, if d > 0 { good() } else { bad() }).help("LP today")
+    });
+    row().items_center().gap(6.0).child(mark(s, &mark_of, 22.0)).child(under(words)).children(delta).children(shut)
+}
+
+/// "1 won, 1 lost today", with the averages on hover: every game below has its own.
+fn today(s: &State) -> Option<El> {
+    let t = &s.view.you.session;
+    if t.wins + t.losses == 0 { return None }
+    let line = label(format!("{} won, {} lost today", t.wins, t.losses), 13.0, 400.0, dim());
+    let more: Vec<String> = t.cs.map(|n| format!("{n:.1} CS a minute")).into_iter().chain(t.kda.map(|n| format!("KDA {n:.1}"))).collect();
+    Some(if more.is_empty() { line } else { line.help(more.join(", ")) })
 }
 
 /// You, as on your profile in League.

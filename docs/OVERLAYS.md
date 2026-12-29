@@ -20,7 +20,9 @@ What each mark is for, what to leave out, and why it looks as it does. The desig
 | Any time | How much until I go back? | **Show** | The next item or part of it on the inventory's upper edge, with the gold missing in white, no coin, then "READY" | With the build done |
 | Farming | Am I behind? | **Only with Tab** | "+9" under your own minion number, only from 5 away. You look this up, you don't need it told. There's also no room for "+12" before League's clock | On letting go of Tab |
 | Holding Tab | Who's ahead, and where? | **Show** | A line from the middle towards whoever is ahead, as long as the lead, with the gold | On letting go of Tab |
-| Any time | What's next to take? | **Show** | The next two epic monsters on a plate under the kills and your own score, by their pictures: "3m", seconds in the last minute, then "UP" | When both are gone |
+| Any time | What's next to take? | **Show** | A plate under the kills and your own score, in fixed places by their pictures: inhibitor, Baron's pit, dragon's pit, cannon wave. "3m", seconds in the last minute, then "UP" | Each when there's nothing to wait for |
+| About to shop | Did I forget wards? | **Show** | Beside the next item, behind a line: a better trinket, else a control ward | Once bought, or back alive without the gold |
+| Holding Tab | Who heals too much? | **Show** | The item against healing, under the minions of each enemy who heals a lot | On letting go of Tab, or once you have one |
 | Shop | What next? | **Nothing** | Our item set is in League's shop | – |
 | Fighting | Nothing | **Nothing new** | After 14:00 the curve is gone | – |
 
@@ -37,7 +39,7 @@ Why we don't time them ourselves:
 - Riot blocks reading the game's memory: since 6 October 2026 for unknown apps, from April 2027 for approved ones too ([Riot](https://support.riotgames.com/en-us/riot/performance/game-memory-access-removed-for-third-party-apps)).
 - A timer on a camp nobody saw gives back what Riot took out of its own in patch 25.18 ([notes](https://www.leagueoflegends.com/en-us/news/game-updates/patch-25-18-notes/)).
 
-**Left out, though others have it:** a live table of statistics against your rank, ward and trinket reminders, win chance. Each is one more thing to watch, and none changes the next ten seconds.
+**Left out, though others have it:** a live table of statistics against your rank, ward reminders while you play, win chance. Each is one more thing to watch, and none changes the next ten seconds.
 
 **Teammates' ultimate timers** were asked for, but we have no source for them. Blitz shows the seconds on each teammate's portrait, with the same code inside the game. Overwolf gives its apps that number (`ult_cd`); Riot's API says nothing about a teammate's abilities ([sample](https://static.developer.riotgames.com/docs/lol/liveclientdata_sample.json)), not even that one was used, so there's no moment to count from. We read neither memory nor the screen. League itself shows whether it's ready, by the light on the portrait.
 
@@ -63,7 +65,7 @@ The marks should look as if they came with the game. No logo or name.
 | Colour | Teal and red only for good and bad, blue and red only for the teams. Never alone: the curve goes up or down, a lead grows left or right, numbers have a sign |
 | Motion | None. Marks come and go at once |
 | Size | The next item follows League's HUD, but not under the smallest text. The others keep their size, as League's score bar and scoreboard do |
-| Cost | Lines, text and icons, drawn once per change. No blur. A timer is drawn once a minute until its last one |
+| Cost | Lines, text and icons, drawn once per change. No blur. A monster's timer is drawn once a minute until its last one; the cannon wave, a buff and an inhibitor once a second |
 
 **The risk:** Riot's rules say products can't "closely resemble Riot's games or products in style or function" ([general policies](https://developer.riotgames.com/policies/general)). The user chose this look knowing that, on 28 December. It can count against us when registering.
 

@@ -8,7 +8,7 @@ const ICONS: &[(&str, &[u8])] = icons!(
     "stat-power" "stat-attack" "stat-pen" "stat-magicpen" "stat-resist" "stat-armour" "stat-speed" "stat-crit" "stat-critdamage" "stat-health" "stat-regen"
     "stat-mana" "stat-manaregen" "stat-haste" "stat-move" "stat-steal" "stat-omnivamp" "stat-heal" "stat-tenacity" "stat-gold"
     "mastery-5" "mastery-6" "mastery-7" "mastery-8" "mastery-9" "mastery-10"
-    "camp-dragon" "camp-baron" "camp-grubs" "camp-herald" "camp-elder" "coin"
+    "camp-dragon" "camp-baron" "camp-grubs" "camp-herald" "camp-elder" "inhib-us" "inhib-them" "cannon" "coin"
 );
 
 /// The picture for a name such as `rank-gold`.
