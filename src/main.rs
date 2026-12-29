@@ -157,12 +157,22 @@ fn window() {
         // The window often opens for a pick with 30 seconds on the clock; the build goes first.
         if !win::test() { std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(15));
+            // No internet in a game.
+            while panel::running() { std::thread::sleep(std::time::Duration::from_secs(30)) }
             update::tidy(&statics::dir());
             if let Some(v) = update::check(&web, &statics::dir()) { news.update(move |s, _| s.newer(v)); }
         }); }
     })
-    .on_close(|s, _| { ui::leave(s); if !QUIT.load(SeqCst) { rune::release_instance(); start("--tray") } })
+    // Quitting, from wherever, only runs the second of these, and closing the window runs both.
+    .on_quit(|s, _| leave(s))
+    .on_close(|s, _| { leave(s); if !QUIT.load(SeqCst) { rune::release_instance(); start("--tray") } })
     .run();
+}
+
+/// The window goes, one way or another: keep what the next one opens with, once.
+fn leave(s: &ui::State) {
+    static LEFT: AtomicBool = AtomicBool::new(false);
+    if !LEFT.swap(true, SeqCst) { ui::leave(s) }
 }
 
 /// Every screen with a random but usual matchup, without League. It imports nothing, keeps its files

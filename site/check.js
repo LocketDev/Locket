@@ -51,6 +51,9 @@ for (const [name, texts] of Object.entries(required)) {
   if (/<style\b|\sstyle=/i.test(html)) fail(`${name} should keep its styles in style.css`);
   if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, "").replace(/href="https:\/\/github\.com\/LocketDev\/Locket"/g, ""))) fail(`${name} should only link out to OP.GG and GitHub`);
 }
+// The app on the page says the version that's built.
+const version = fs.readFileSync(path.join(site, "../Cargo.toml"), "utf8").match(/^version = "([\d.]+)"/m)[1];
+if (!fs.readFileSync(path.join(dir, "locket/app/ui.js"), "utf8").includes(`line('Locket ${version}'`)) fail("the app on the page says another version: run node tools/logo.js, then node tools/site-app.js");
 // The download is only there in a deploy after a release (tools/release.js), and then all of it is.
 // The program itself isn't here: it is far too big for a file in this folder, so download.js hands it
 // out of R2 and only the small checksum sits beside the page.

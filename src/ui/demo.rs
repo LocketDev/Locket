@@ -96,6 +96,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("update", |s| update(s, Update::No)),
     ("update-getting", |s| update(s, Update::Getting(45))),
     ("update-failed", |s| update(s, Update::Failed)),
+    ("update-back", |s| { update(s, Update::No); s.update = Some("0.0.9".into()) }),
     ("champion", champion),
     ("champion-new", champion_new),
     ("browse", browse),

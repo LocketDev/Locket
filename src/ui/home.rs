@@ -71,7 +71,7 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, high: f32, tall: f32)
     let see_all = button(row(), "past", "See all").h(26.0).px(10.0).radius(PRESS).items_center().hover_fill(theme().control_off).on_press(|s: &mut State| s.see_past()).child(label("See all", 13.0, 600.0, dim()));
     let games = (!few).then(|| {
         let body = col().w_full().gap(GAP).children(v.recent.iter().take(fit(if room == Room::Small { 54.0 } else { 58.0 })).map(|g| game(s, room, st, g, full && games_w > 900.0)).collect::<Vec<_>>());
-        col().w_full().gap(2.0).child(row().w_full().items_center().child(heading("Last games", today(s))).child(el().grow(1.0)).child(see_all)).child(body)
+        group("Last games", Some(row().items_center().gap(4.0).children(today(s)).child(see_all)), body)
     });
     page = if beside { page.child(row().w_full().items_start().gap(28.0).child(col().w(games_w).children(games)).child(col().w(beats_w).children(beats))) } else { page.children(beats).children(games) };
     // Before there are games to go by, whom everybody does worst against with it.

@@ -42,13 +42,15 @@ impl Me {
         let _ = cache::write(&home.join(FILE), &json!({"name": self.name, "level": self.level, "icon": self.icon, "rank": rank, "mastery": self.mastery, "skins": self.skins, "session_day": self.session_day, "session_lp": self.session_lp}).to_string());
     }
 
-    /// What the client says about you now. When it doesn't answer, what was known stays.
-    pub fn meet(&mut self, lcu: &Lcu, rank: Option<Rank>) {
+    /// What the client says about you now. When it doesn't answer, what was known stays, and so does your rank when only that's missing.
+    pub fn meet(&mut self, lcu: &Lcu, rank: Result<Option<Rank>, String>) {
         let Ok(v) = lcu.get("/lol-summoner/v1/current-summoner") else { return };
         let Some(name) = ["gameName", "displayName"].iter().find_map(|k| v[k].as_str().filter(|n| !n.is_empty())) else { return };
         // Another account has champions of its own.
-        if name != self.name { self.mastery.clear(); if !self.name.is_empty() { self.skins.clear() } self.session_day = 0; self.session_lp = None; }
-        (self.name, self.level, self.icon, self.rank) = (name.into(), v["summonerLevel"].as_i64().unwrap_or(0), v["profileIconId"].as_i64().unwrap_or(0), rank);
+        if name != self.name { self.mastery.clear(); if !self.name.is_empty() { self.skins.clear() } self.rank = None; self.session_day = 0; self.session_lp = None; }
+        (self.name, self.level, self.icon) = (name.into(), v["summonerLevel"].as_i64().unwrap_or(0), v["profileIconId"].as_i64().unwrap_or(0));
+        let Ok(rank) = rank else { return };
+        self.rank = rank;
         let today = cache::day(cache::now());
         if self.session_day != today || self.session_lp.is_none() { self.session_day = today; self.session_lp = self.rank.as_ref().and_then(rank_lp); }
     }
@@ -129,9 +131,15 @@ mod tests {
         assert_eq!((back.crest(103).as_deref(), back.crest(45), back.skins[&103]), (Some("mastery-10"), None, 103_027));
         assert_eq!(back, me);
         // A client that doesn't answer takes nothing away.
-        me.meet(&Lcu::test("http://127.0.0.1:1".into()), None);
+        me.meet(&Lcu::test("http://127.0.0.1:1".into()), Ok(None));
         me.master(&Value::Null);
         assert_eq!(back, me);
+        // Nor does one that only leaves out your rank, unless it's somebody else's.
+        me.meet(&lcu, Err(String::new()));
+        assert_eq!(back, me);
+        me.name = "Other".into();
+        me.meet(&lcu, Err(String::new()));
+        assert_eq!((me.name.as_str(), &me.rank, me.session_lp), ("Me", &None, None));
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -154,7 +162,7 @@ mod tests {
         assert!(owned(&Lcu::test("http://127.0.0.1:1".into()), &HashMap::new()).is_empty());
         // Somebody else signs in on this PC.
         me.name = "Other".into();
-        me.meet(&lcu, None);
+        me.meet(&lcu, Ok(None));
         assert!(me.skins.is_empty());
     }
 

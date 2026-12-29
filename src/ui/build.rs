@@ -104,7 +104,7 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
     let me = v.pick.champion;
     let mut sub = row().items_center().gap(8.0).child(place(s, "Finding its lane"));
     if let Some(done) = imported(s) { sub = sub.child(done) }
-    if let Some(age) = v.note.as_ref().and_then(|n| old_age(&n.1)) { sub = sub.child(label(age, 13.0, 500.0, bad()).help("The build server doesn't answer, so this is the last saved build")) }
+    if let Some(age) = v.note.as_ref().and_then(|n| old_age(&n.1)) { sub = sub.child(label(age, 13.0, 500.0, bad()).help("The last saved build")) }
     let name = label(st.champion(me), lane::name_size(room) + if s.solo() { 7.0 } else { 0.0 }, 600.0, ink()).max_lines(1);
     let left = col().gap(0.0).child(name).child(sub);
     // Looking a champion up, how well you know it is worth a crest.

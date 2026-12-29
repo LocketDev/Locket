@@ -483,7 +483,10 @@ const GROWN: [(i64, i64); 3] = [(3004, 3042), (3003, 3040), (3119, 3121)];
 fn has(own: &[i64], item: i64, st: &Statics) -> bool { own.iter().any(|&o| o == item || GROWN.contains(&(item, o)) || uses_bag(o, &[item], st)) }
 
 fn buy(plan: &Plan, now: &Now, st: &Statics) -> Option<Buy> {
-    let target = *plan.items.iter().find(|&&id| !has(&now.items, id, st) && st.gold(id).is_some_and(|g| g > 0))?;
+    // With every slot taken, only what's made from something you have fits. Unless there's something to sell for it that goes into nothing, like a starter item.
+    let sells = || now.items.iter().any(|&i| st.gold(i).is_some_and(|g| g > 0) && st.parts(i).is_empty() && !plan.items.iter().any(|&t| t == i || uses_bag(t, &[i], st)));
+    let room = now.slots < 6 || sells();
+    let target = *plan.items.iter().find(|&&id| !has(&now.items, id, st) && st.gold(id).is_some_and(|g| g > 0) && (room || uses_bag(id, &now.items, st)))?;
     let rem_full = remaining(target, &mut now.items.clone(), st);
     if now.gold >= rem_full { return Some(Buy { item: target, need: 0 }) }
     let mut parts = st.parts(target).to_vec();
@@ -850,6 +853,19 @@ mod tests {
         // Enough gold for full item -> Ready (need: 0).
         let rich = Now { gold: 2100, slots: 6, items: vec![1037], ..at(500.0, &[]) };
         assert_eq!(buy(&p, &rich, &s), Some(Buy { item: 6692, need: 0 }));
+    }
+
+    #[test]
+    fn a_full_inventory_is_never_told_to_buy_what_does_not_fit() {
+        let s = Statics::default();
+        let _ = s.item_gold.set(HashMap::from([(3071, 3000), (3044, 1100), (6692, 2900), (1037, 875), (1055, 450), (3031, 3400), (3036, 3000), (3072, 3400), (3153, 3200)]));
+        let _ = s.item_parts.set(HashMap::from([(3071, vec![3044]), (6692, vec![1037]), (3044, vec![1036]), (3031, vec![1038]), (3036, vec![1038]), (3072, vec![1038]), (3153, vec![1038])]));
+        let p = Plan { items: vec![3071, 6692], ..plan() };
+        let next = |sixth: i64, slots| buy(&p, &Now { gold: 9000, slots, ..at(1800.0, &[3031, 3036, 3072, 3153, 3047, sixth]) }, &s);
+        assert_eq!(next(3047, 6), None, "nothing goes in");
+        assert_eq!(next(3047, 5), Some(Buy { item: 3071, need: 0 }), "there's a slot");
+        assert_eq!(next(1037, 6), Some(Buy { item: 6692, need: 0 }), "the next one you have a part of");
+        assert_eq!(next(1055, 6), Some(Buy { item: 3071, need: 0 }), "Doran's Blade is sold for it");
     }
 
     #[test]

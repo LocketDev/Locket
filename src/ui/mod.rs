@@ -486,12 +486,15 @@ impl State {
     /// Whether what was downloaded waits: Locket never closes by itself while you pick or as a game starts.
     fn holds(&self) -> bool { !self.hurry && matches!(self.base().phase, Phase::Select | Phase::Game) }
 
+    /// The website went back to an older Locket.
+    fn goes_back(&self) -> bool { self.update.as_deref().is_some_and(crate::update::older) }
+
     /// Put the new Locket in this one's place, which closes this one.
     fn install(&mut self) {
         if !matches!(self.updating, Update::Ready(_)) || self.holds() { return }
         let (Update::Ready(new), Some(waker)) = (std::mem::replace(&mut self.updating, Update::Installing), self.waker.clone()) else { return };
-        let tx = self.tx.clone();
-        std::thread::spawn(move || { crate::update::install(&statics::dir(), &new); let _ = tx.send(Loaded::Update(Update::Failed)); waker() });
+        let (tx, back) = (self.tx.clone(), self.goes_back());
+        std::thread::spawn(move || { crate::update::install(&statics::dir(), &new, back); let _ = tx.send(Loaded::Update(if back { Update::No } else { Update::Failed })); waker() });
     }
 
     /// Look for a champion with this typed. It starts in the lane you're in now, or the one you play most.
@@ -1191,14 +1194,16 @@ fn notice(s: &State, width: f32) -> Option<El> {
     let ask = here && s.can_uncover();
     // Not while picking: there's no time for it then.
     let newer = s.update.as_ref().filter(|_| matches!(s.screen(), Screen::Home | Screen::Build | Screen::Settings) && v.look != Look::Browse);
+    let back = s.goes_back();
     // Pressed, so it comes before everything else there is to say.
     let going = newer.and(match &s.updating {
         Update::No => None,
-        Update::Getting(n) => Some(format!("Updating Locket, {n}%")),
-        Update::Ready(_) if s.holds() => Some("The new Locket is ready".into()),
-        Update::Ready(_) | Update::Installing => Some("Updating Locket".into()),
-        Update::Failed => Some("Couldn't update Locket".into()),
+        Update::Getting(n) => Some(format!("{}, {n}%", if back { "Getting it" } else { "Updating Locket" })),
+        Update::Ready(_) if s.holds() => Some(if back { "Ready to go back" } else { "The new Locket is ready" }.into()),
+        Update::Ready(_) | Update::Installing => Some(if back { "Going back" } else { "Updating Locket" }.into()),
+        Update::Failed => Some(if back { "Couldn't go back" } else { "Couldn't update Locket" }.into()),
     });
+    let out = newer.map(|n| if back { format!("Locket {n} works better for now") } else { format!("Locket {n} is out") });
     let missed = draft::missed(s);
     let words = match &v.note {
         _ if let Some(w) = &missed => w.clone(),
@@ -1209,13 +1214,13 @@ fn notice(s: &State, width: f32) -> Option<El> {
         Some((true, n)) if kept(s) && n.contains(KEPT) => KEPT.into(),
         _ if v.phase == Phase::Select && v.mode.is_empty() => "No builds for this game mode".into(),
         _ if here && s.uncovered == Some(true) => SWITCHED.into(),
-        _ if let Some(n) = newer => format!("Locket {n} is out"),
+        _ if let Some(w) = &out => w.clone(),
         _ if here && s.covered && v.phase != Phase::Select => if ask { SWITCH } else { COVERED }.into(),
         _ => return None,
     };
     let ours = words == SWITCH;
     let failed = going.is_some() && s.updating == Update::Failed;
-    let fine = words == KEPT || going.is_some() && !failed || newer.is_some_and(|n| words == format!("Locket {n} is out"));
+    let fine = words == KEPT || going.is_some() && !failed || out.as_ref() == Some(&words);
     // Also beside a failed import: after a patch, an old copy is the likeliest reason.
     let update = matches!(s.updating, Update::Ready(_)) && s.holds() || newer.is_some() && going.is_none() && (fine && words != KEPT || matches!(&v.note, Some((false, n)) if may_be_old(n)));
     // Also beside something that went wrong: the runes don't have to wait for that.
@@ -1227,7 +1232,7 @@ fn notice(s: &State, width: f32) -> Option<El> {
     let far = if let (Some(_), Update::Getting(n)) = (&going, &s.updating) { Some((w - 2.0 * ROUND) * *n as f32 / 100.0) } else { None };
     let far = far.map(|far| el().absolute(ROUND, 44.0).size(far, 2.0).linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, colour.alpha(0.0)), (1.0, colour)]));
     Some(note(w, colour, el().size(8.0, 8.0).radius(4.0).fill(colour).shadow(0.0, 10.0, colour), label(words, 14.0, 500.0, ink()).wrap().max_lines(3).grow(1.0).min_w(0.0)).mb(14.0).children(far)
-        .children((ask && ours).then(use_borderless)).children(update.then(|| text_button("update", "Update", |s, _| s.get_update()))).children(failed.then(|| text_button("website", "Open website", |_, tx| open(tx, "")))).children(again.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
+        .children((ask && ours).then(use_borderless)).children(update.then(|| text_button("update", if back { "Go back" } else { "Update" }, |s, _| s.get_update()))).children(failed.then(|| text_button("website", "Open website", |_, tx| open(tx, "")))).children(again.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
 }
 
 /// Whether a newer Locket could help with what went wrong. Full rune pages are for the player to sort out.

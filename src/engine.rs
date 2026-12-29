@@ -172,7 +172,11 @@ impl Engine {
                 match me.statics() { Ok(s) => break s, Err(_) => std::thread::sleep(STATICS_RETRY) }
                 while me.lock().view.phase == Phase::Game { std::thread::sleep(STATICS_RETRY) }
             };
-            s.load_items(&me.web);
+            // Without them there are no item names, and no marks over the game.
+            while !me.fill_items() {
+                std::thread::sleep(STATICS_RETRY);
+                while me.lock().view.phase == Phase::Game { std::thread::sleep(STATICS_RETRY) }
+            }
             me.change(|_| {});
             // With League open they come with your champions' builds. Before that the first screen lists them by lane too.
             while window && me.lock().view.phase == Phase::NoClient && me.known_lanes().is_none_or(|l| !l.1) {
@@ -212,8 +216,7 @@ impl Engine {
                 let flow = lcu.get("/lol-gameflow/v1/gameflow-phase");
                 let first = match &flow { Ok(Value::String(p)) if in_game(p) => Phase::Game, Ok(Value::String(p)) if p == "None" && self.playing() => Phase::Game, _ => Phase::Idle };
                 self.change(|i| { i.lcu = Some(lcu.clone()); i.view.phase = first; if first == Phase::Idle && i.view.look == Look::Game { i.view = i.view.afresh() } });
-                let rank = lcu.rank();
-                self.lock().tier = rank.as_ref().map(|r| r.tier);
+                let rank = self.ranked(&lcu);
                 // Not in champ select: there the build comes first, and nothing shows this.
                 if first == Phase::Idle && !matches!(&flow, Ok(Value::String(p)) if p == "ChampSelect") { self.know(|m| m.meet(&lcu, rank)) }
                 self.list_ready();
@@ -417,6 +420,15 @@ impl Engine {
         now
     }
 
+    /// Your rank now, for the builds of your rank too. When League doesn't say, the last one stays.
+    fn ranked(&self, lcu: &Lcu) -> Result<Option<lcu::Rank>, String> {
+        let rank = lcu.rank();
+        let known = rank.as_ref().ok().map(|r| r.as_ref().map(|r| r.tier));
+        let mut i = self.lock();
+        i.tier = known.unwrap_or(i.tier);
+        rank
+    }
+
     /// Learn something about you, and keep it.
     fn know(&self, learn: impl FnOnce(&mut Me)) {
         static ONE: Mutex<()> = Mutex::new(());
@@ -454,7 +466,7 @@ impl Engine {
                     }
                     history::add(&self.home, g);
                     // Your rank has moved.
-                    let rank = lcu.rank();
+                    let rank = self.ranked(lcu);
                     self.know(|m| m.meet(lcu, rank));
                     self.list_ready();
                 }
@@ -501,12 +513,19 @@ impl Engine {
         }
     }
 
+    /// The items of the patch that's in use. One at a time with `newer_statics`, so an older patch never takes a newer one's place.
+    fn fill_items(&self) -> bool {
+        let _one = self.loading.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(s) = self.lock().view.statics.clone() else { return false };
+        s.load_items(&self.web)
+    }
+
     /// The newest patch's data if ours is older. The old one stays in use until all of the new one is saved.
     fn newer_statics(&self) -> Result<Option<Arc<Statics>>, String> {
         let _one = self.loading.lock().unwrap_or_else(|p| p.into_inner());
         let have = self.patch();
         let Some(s) = Statics::newer(&self.web, &have)? else { return Ok(None) };
-        s.load_items(&self.web);
+        if !s.load_items(&self.web) { return Err("Couldn't download game data".into()) }
         let s = Arc::new(s);
         self.change(|i| i.view.statics = Some(s.clone()));
         Ok(Some(s))
@@ -516,7 +535,7 @@ impl Engine {
     fn check_patch(self: &Arc<Self>) {
         {
             let mut i = self.lock();
-            if i.view.statics.is_none() || i.next_check.is_some_and(|t| Instant::now() < t) { return }
+            if !matches!(i.view.phase, Phase::NoClient | Phase::Idle) || i.view.statics.is_none() || i.next_check.is_some_and(|t| Instant::now() < t) { return }
             i.next_check = Some(Instant::now() + Duration::from_secs(3 * 3600));
         }
         let me = self.clone();
