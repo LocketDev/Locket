@@ -8,14 +8,14 @@
 
 A light League of Legends companion for Windows. No ads, no account, no browser running behind your game.
 
-[![CI](https://github.com/giocld/locket/actions/workflows/ci.yml/badge.svg)](https://github.com/giocld/locket/actions/workflows/ci.yml)
+[![CI](https://github.com/LocketDev/Locket/actions/workflows/ci.yml/badge.svg)](https://github.com/LocketDev/Locket/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 ![Windows](https://img.shields.io/badge/platform-Windows-0078D4)
 ![Rust](https://img.shields.io/badge/made_with-Rust-B7410E)
 
 ### [Download for Windows](https://gspil.dev/locket/)
 
-[Features](#features) · [Build it](#build-from-source) · [Report a problem](https://github.com/giocld/locket/issues/new/choose) · [Privacy](https://gspil.dev/locket/privacy)
+[Features](#features) · [Build it](#build-from-source) · [Report a problem](https://github.com/LocketDev/Locket/issues/new/choose) · [Privacy](https://gspil.dev/locket/privacy)
 
 <img src="docs/images/build.jpg" width="100%" alt="The build screen for Ahri against Zed: when to be careful, what to do about Zed, runes, skills and items in buying order">
 
@@ -120,7 +120,7 @@ It reads League's own local APIs, never the game's memory.
 You need Windows, [Rust](https://rustup.rs) (CI uses 1.99.1) and Microsoft's C++ build tools. The first build downloads [Rune](https://github.com/anomalyco/rune), which is large, and takes several minutes.
 
 ```sh
-git clone https://github.com/giocld/locket
+git clone https://github.com/LocketDev/Locket
 cd locket
 cargo build --release
 ```
@@ -150,7 +150,7 @@ More: [what Locket does and why](docs/SPEC.md), [how it's built, tested and rele
 
 ## Contributing
 
-Found a bug? [Open an issue](https://github.com/giocld/locket/issues/new/choose). For a new feature, open one before you write code, and look at [what's been turned down](docs/SPEC.md#2-not-built-and-turned-down). Run `cargo test` before a pull request.
+Found a bug? [Open an issue](https://github.com/LocketDev/Locket/issues/new/choose). For a new feature, open one before you write code, and look at [what's been turned down](docs/SPEC.md#2-not-built-and-turned-down). Run `cargo test` before a pull request.
 
 ## Credits and legal
 
