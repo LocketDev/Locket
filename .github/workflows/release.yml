@@ -30,6 +30,15 @@ jobs:
       - name: Disable Windows Defender real-time scanning
         shell: pwsh
         run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+      - name: Use lld-link when available
+        shell: pwsh
+        run: |
+          if (Get-Command lld-link -ErrorAction SilentlyContinue) {
+            "RUSTFLAGS=-C linker=lld-link" >> $env:GITHUB_ENV
+          } elseif (Test-Path "C:\Program Files\LLVM\bin\lld-link.exe") {
+            "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+            "RUSTFLAGS=-C linker=lld-link" >> $env:GITHUB_ENV
+          }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: release-unit
@@ -50,6 +59,15 @@ jobs:
       - name: Disable Windows Defender real-time scanning
         shell: pwsh
         run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+      - name: Use lld-link when available
+        shell: pwsh
+        run: |
+          if (Get-Command lld-link -ErrorAction SilentlyContinue) {
+            "RUSTFLAGS=-C linker=lld-link" >> $env:GITHUB_ENV
+          } elseif (Test-Path "C:\Program Files\LLVM\bin\lld-link.exe") {
+            "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+            "RUSTFLAGS=-C linker=lld-link" >> $env:GITHUB_ENV
+          }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: release
@@ -58,7 +76,7 @@ jobs:
       # cargo's own trim-paths is nightly only. The last flag that fits a path wins.
       - run: |
           $cargo = "$env:USERPROFILE\.cargo"
-          $env:RUSTFLAGS = "--remap-path-prefix=$cargo=/cargo"
+          $env:RUSTFLAGS = "$env:RUSTFLAGS --remap-path-prefix=$cargo=/cargo".Trim()
           Get-ChildItem "$cargo\git\checkouts\rune-*\*" -Directory | ForEach-Object { $env:RUSTFLAGS += " --remap-path-prefix=$($_.FullName)=rune" }
           cargo build --release --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

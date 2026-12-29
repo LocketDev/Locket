@@ -44,6 +44,15 @@ jobs:
       - name: Disable Windows Defender real-time scanning
         shell: pwsh
         run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+      - name: Use lld-link when available
+        shell: pwsh
+        run: |
+          if (Get-Command lld-link -ErrorAction SilentlyContinue) {
+            "RUSTFLAGS=-C linker=lld-link" >> $env:GITHUB_ENV
+          } elseif (Test-Path "C:\Program Files\LLVM\bin\lld-link.exe") {
+            "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+            "RUSTFLAGS=-C linker=lld-link" >> $env:GITHUB_ENV
+          }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: ci-debug
@@ -60,6 +69,15 @@ jobs:
       - name: Disable Windows Defender real-time scanning
         shell: pwsh
         run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+      - name: Use lld-link when available
+        shell: pwsh
+        run: |
+          if (Get-Command lld-link -ErrorAction SilentlyContinue) {
+            "RUSTFLAGS=-C linker=lld-link" >> $env:GITHUB_ENV
+          } elseif (Test-Path "C:\Program Files\LLVM\bin\lld-link.exe") {
+            "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+            "RUSTFLAGS=-C linker=lld-link" >> $env:GITHUB_ENV
+          }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: ci-debug
@@ -135,10 +153,37 @@ jobs:
       # The tests press buttons by place, in a window larger than the runner's usual screen.
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
         shell: powershell
-      # Window launch, League rune menu sync, custom rune editing, and draft declare/ban/lock actions.
+      # Window launch, League rune menu sync, and custom rune editing.
       - run: node tools/e2e/run.js target/debug/locket.exe
         env:
-          ONLY: launch,menu,own,act
+          ONLY: launch,menu,own
+        timeout-minutes: 10
+
+  e2e-act:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ci-bins
+          path: target/debug
+      - id: ddragon
+        shell: pwsh
+        run: |
+          try { $v = (Invoke-RestMethod -Uri https://ddragon.leagueoflegends.com/api/versions.json -TimeoutSec 10)[0] } catch { $v = 'fallback' }
+          "patch=$v" >> $env:GITHUB_OUTPUT
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/e2e/seed
+          key: e2e-seed-${{ steps.ddragon.outputs.patch }}-${{ hashFiles('tests/opgg/e2e.json') }}
+      # The tests press buttons by place, in a window larger than the runner's usual screen.
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        shell: powershell
+      # Draft declare, ban, and lock-in actions through the window.
+      - run: node tools/e2e/run.js target/debug/locket.exe
+        env:
+          ONLY: act
         timeout-minutes: 10
 
   checks:
@@ -171,7 +216,7 @@ jobs:
 
   check:
     if: ${{ always() }}
-    needs: [unit, installer, e2e-core, e2e-ui, checks]
+    needs: [unit, installer, e2e-core, e2e-ui, e2e-act, checks]
     runs-on: ubuntu-latest
     steps:
       - name: Require every CI job to pass
