@@ -10,11 +10,11 @@ const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 60 } else { 600 })
 
 /// How much of the build to import. `Auto` leaves alone what the player changed; the rest are asked for.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Import { Auto, Runes, Items, /** Another style: runes and items. */ Style }
+pub(super) enum Import { Auto, Runes, Items, /** Another style: runes and items. */ Style, /** Only what failed last time; what went in is left alone. */ Retry }
 
 /// What still has to go into League, and why it didn't. Only good while the same build is asked for.
 #[derive(Clone, Default)]
-pub(super) struct Undone { asked: u64, /** The player asked for these runes, so their own changes to the page don't stop them. */ force: bool, parts: Vec<(&'static str, String)> }
+pub(super) struct Undone { pub(super) asked: u64, /** The player asked for these runes, so their own changes to the page don't stop them. */ pub(super) force: bool, pub(super) parts: Vec<(&'static str, String)>, /** What already went in, in the order runes, items, spells. */ pub(super) done: Vec<&'static str>, /** The player's own rune page was left alone. */ pub(super) kept: bool }
 
 impl Engine {
     /// Use this rune page with the items that go with it, or with `None` the build's own, and import it if you're locked in.
@@ -112,7 +112,7 @@ impl Engine {
     }
 
     /// What failed, such as runes with every page taken, is tried again by itself until it works or
-    /// champ select ends. After a swap that goes for the new champion.
+    /// champ select ends, and what went in is left alone. After a swap that goes for the new champion.
     pub(super) fn import_later(self: &Arc<Self>, what: Import) {
         let me = self.clone();
         std::thread::spawn(move || {
@@ -122,12 +122,12 @@ impl Engine {
             // The enemy's items and pages came while that was going on.
             let now = known(&me);
             if what != Import::Items && (&before.good, &before.pages, &before.styles) != (&now.good, &now.pages, &now.styles) && { let i = me.lock(); i.view.phase == Phase::Select && i.view.pick.locked } { me.import(Import::Items) }
-            let failed = |i: &Inner| i.view.phase == Phase::Select && i.view.pick.locked && i.view.build.is_some() && matches!(i.view.note, Some((false, _)));
+            let failed = |i: &Inner| i.view.phase == Phase::Select && i.view.pick.locked && i.view.build.is_some() && matches!(i.view.note, Some((false, _))) && i.undone.asked == i.asked && !i.undone.parts.is_empty();
             { let mut i = me.lock(); if i.retrying || !failed(&i) { return } i.retrying = true }
             loop {
                 std::thread::sleep(RETRY);
                 { let mut i = me.lock(); if !failed(&i) { i.retrying = false; return } }
-                me.import(Import::Auto);
+                me.import(Import::Retry);
             }
         });
     }
@@ -135,9 +135,20 @@ impl Engine {
     pub(super) fn import(&self, what: Import) {
         let by_hand = matches!(what, Import::Runes | Import::Style);
         let _one = self.importing.lock().unwrap_or_else(|p| p.into_inner());
-        let (lcu, mut view, settings, map, spelled, asked, before) = { let mut i = self.lock(); i.tuning &= what == Import::Items; (i.lcu.clone(), i.view.clone(), i.settings, i.map, i.spelled.clone(), i.asked, i.undone.clone()) };
+        let (lcu, mut view, settings, map, spelled, asked, before) = {
+            let mut i = self.lock();
+            // A retry that won't write the runes leaves a pending edit alone; the others always settle it.
+            if what == Import::Retry {
+                let runes = i.undone.asked == i.asked && i.undone.parts.iter().any(|p| p.0 == "runes");
+                i.tuning &= !(runes && i.settings.runes && i.view.hand.is_none());
+            } else { i.tuning &= what == Import::Items; }
+            (i.lcu.clone(), i.view.clone(), i.settings, i.map, i.spelled.clone(), i.asked, i.undone.clone())
+        };
         let before = if before.asked == asked { before } else { Undone::default() };
+        if what == Import::Retry && before.parts.is_empty() { return }
         let force = by_hand || before.force;
+        // A retry puts in only what failed last time.
+        let redo = |part: &'static str| what != Import::Retry || before.parts.iter().any(|p| p.0 == part);
         if self.lock().demo { return self.change(|i| i.view.note = Some((true, "Runes, items and spells imported".into()))) }
         // A page of the player's own that they selected in League stays selected, beside the build it's played with.
         let hand = view.hand.take().is_some();
@@ -192,9 +203,9 @@ impl Engine {
             if settings.runes && last["title"] == main.as_str() { spares(&mut last.clone()); look() }
             return
         }
-        let (mut done, mut failed, mut kept) = (vec![], vec![], false);
+        let (mut done, mut failed, mut kept) = if what == Import::Retry { (before.done.clone(), vec![], before.kept && !redo("runes")) } else { (vec![], vec![], false) };
         let mut tally = |what: &'static str, r: Result<(), String>| { let ok = r.is_ok(); match r { Ok(()) => done.push(what), Err(e) => failed.push((what, e)) } ok };
-        if settings.runes && !hand {
+        if settings.runes && !hand && redo("runes") {
             let ours: Option<Vec<i64>> = (!force && last["title"] == main.as_str()).then(|| last["perks"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect());
             let put = match &theirs {
                 Some(p) if view.mine => lcu.use_page(p.id).map(|_| Some(p.perks.clone())),
@@ -212,11 +223,13 @@ impl Engine {
             }
             look();
         }
-        if settings.items && what != Import::Runes { tally("items", put_items(&lcu, set())); }
-        if settings.spells && !by_hand && !b.spells.is_empty() && spelled != title && tally("spells", lcu.set_spells(&b.spells, view.pick.spells)) { self.lock().spelled = title }
+        if settings.items && what != Import::Runes && redo("items") { tally("items", put_items(&lcu, set())); }
+        if settings.spells && !by_hand && !b.spells.is_empty() && spelled != title && redo("spells") && tally("spells", lcu.set_spells(&b.spells, view.pick.spells)) { self.lock().spelled = title }
         // What this import didn't try is still missing.
         failed.extend(before.parts.into_iter().filter(|f| match f.0 { "items" => settings.items && what == Import::Runes, "spells" => settings.spells && by_hand, _ => false }));
-        let undone = Undone { asked, force: force && failed.iter().any(|f| f.0 == "runes"), parts: failed.clone() };
+        done.sort_by_key(|p| ["runes", "items", "spells"].iter().position(|x| x == p).unwrap_or(3));
+        done.dedup();
+        let undone = Undone { asked, force: force && failed.iter().any(|f| f.0 == "runes"), parts: failed.clone(), done: done.clone(), kept };
         let fine = failed.is_empty();
         let mut said = vec![];
         if !done.is_empty() { said.push(capital(&format!("{} imported", list(&done)))) }
@@ -229,6 +242,7 @@ impl Engine {
         let note = (!said.is_empty()).then(|| (fine, said.join(". ")));
         self.change(|i| if i.view.pick.champion == view.pick.champion {
             i.undone = undone;
+            // A retry with nothing left to try clears what failed: nothing is missing any more.
             i.view.note = note.map(|(fine, n)| (fine, match &i.old { Some(old) if fine => format!("{n}. {old}"), _ => n }));
         });
     }
