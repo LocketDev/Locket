@@ -11,11 +11,18 @@ for (const f of scripts) {
   let s = read(f);
   for (const [a, b] of fix[f] || []) { if (!s.includes(a)) throw Error(`${f} no longer has: ${a}`); s = s.split(a).join(b) }
   // Riot's pictures come from the website, small: tools/site-images.js fetches them.
+  if (s.includes('ddragon.leagueoflegends.com') && !s.includes('https://ddragon.leagueoflegends.com/cdn/')) throw Error(`${f} has ddragon but not the CDN url`);
   s = s.split('https://ddragon.leagueoflegends.com/cdn/').join('../img/').replace(/\.(png|jpg)(?=['"`])/g, '.webp');
   // The website only shows mid.
-  if (f == 'ui-data.js') s = s.replace(/^const FLOW=(.*);\n$/s, (_, d) => { const F = JSON.parse(d); for (const c in F.guides) if (F.guides[c].lane != 'mid') delete F.guides[c]; return 'const FLOW=' + JSON.stringify(F) + ';\n' });
+  if (f == 'ui-data.js') {
+    if (!/^const FLOW=(.*);\n$/s.test(s)) throw Error(`${f} no longer has the FLOW line`);
+    s = s.replace(/^const FLOW=(.*);\n$/s, (_, d) => { const F = JSON.parse(d); for (const c in F.guides) if (F.guides[c].lane != 'mid') delete F.guides[c]; return 'const FLOW=' + JSON.stringify(F) + ';\n' });
+  }
   // The stat icons are a file of their own.
-  if (f == 'ui-icons.js') s = s.replace(/"sheet":"data:image\/png;base64,([^"]+)"/, (_, data) => { fs.mkdirSync(img, { recursive: true }); fs.writeFileSync(path.join(img, 'stats.png'), Buffer.from(data, 'base64')); return '"sheet":""' });
+  if (f == 'ui-icons.js') {
+    if (!/"sheet":"data:image\/png;base64,([^"]+)"/.test(s)) throw Error(`${f} no longer has the sheet`);
+    s = s.replace(/"sheet":"data:image\/png;base64,([^"]+)"/, (_, data) => { fs.mkdirSync(img, { recursive: true }); fs.writeFileSync(path.join(img, 'stats.png'), Buffer.from(data, 'base64')); return '"sheet":""' });
+  }
   fs.writeFileSync(path.join(to, f), s);
 }
 const css = page.match(/<style>([\s\S]*?)<\/style>/)[1].replace(/barlow-(\d+)\.woff2/g, '../barlow-$1.woff').replace(/url\(barlow/g, 'url(../barlow');
@@ -28,7 +35,7 @@ html,body{background:var(--page);overflow:hidden}
 #page[data-is=ban] .two>section+section .card{cursor:default;background:var(--card)}
 `);
 fs.writeFileSync(path.join(to, 'embed.js'), `// index.html#locked or #ban: that screen, as large as the frame. A narrow frame gets the app's small window.
-const OVER=()=>'';
+const OVER=()=>()=>'';
 (()=>{const screen=location.hash.slice(1).split(',')[0]||'locked',small=innerWidth<=720,[w]=small?[640,720]:[1920,1040];
 history.replaceState(null,'','#'+[screen,small?'640x720':'1920x1040',103,'yes']);
 const fit=()=>document.documentElement.style.setProperty('--k',innerWidth/w);fit();addEventListener('resize',fit);

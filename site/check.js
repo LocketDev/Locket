@@ -15,8 +15,9 @@ let bytes = 0;
 const size = (name) => {
   const file = path.join(dir, name);
   if (!fs.existsSync(file)) fail(`missing ${name}`);
-  bytes += fs.statSync(file).size;
-  return fs.statSync(file).size;
+  const s = fs.statSync(file).size;
+  bytes += s;
+  return s;
 };
 for (const name of files) {
   const limit = (name.endsWith(".woff") ? 64 : 32) * 1024;
@@ -71,7 +72,7 @@ for (const name of ['name = "locket-site"', 'main = "./download.js"', 'binding =
 }
 // What download.js comes here for. A name it doesn't know goes to the site's own files instead.
 const worker = fs.readFileSync(path.join(site, "download.js"), "utf8");
-for (const name of ['"/locket/locket.exe": "locket.exe"']) if (!worker.includes(name)) fail(`download.js doesn't hand out ${name}`);
+if (!worker.includes('"/locket/locket.exe": "locket.exe"')) fail(`download.js doesn't hand out "/locket/locket.exe": "locket.exe"`);
 // The download's name is written in each step that passes it on: one that differs is a 404 for players.
 for (const [file, text] of [
   ["tools/release.js", "const EXE = 'locket.exe'"],

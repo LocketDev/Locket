@@ -120,7 +120,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 .hud .due .now img{filter:drop-shadow(0 0 3px #f0d87866) brightness(1.1)}.hud .due .now b{color:#f0d878}
 </style>`);
 // Where a mark was dragged to is a variable on the page, so it stays there on every screen. The gold leads move together.
-(()=>{let d=null;const root=document.documentElement.style,mark=e=>{const el=e.target.closest?.('.hud .hx');return el&&{el,k:'--'+['cv','buy1','cs','ld','due'].find(c=>el.classList.contains(c))}},cl=(v,a,b)=>Math.max(a,Math.min(Math.max(a,b),v));
+(()=>{let d=null;const root=document.documentElement.style,mark=e=>{const el=e.target.closest?.('.hud .hx');return el&&{el,k:'--'+['cv','buy1','cs','ld','due'].find(c=>el.classList.contains(c))}},cl=(v,a,b)=>Math.max(a,Math.min(b,v));
 addEventListener('pointerdown',e=>{const m=mark(e);if(!m||e.button)return;const r=m.el.getBoundingClientRect(),g=m.el.closest('.game').getBoundingClientRect(),[x,y]=(root.getPropertyValue(m.k)||'0 0').split(' ').map(parseFloat);d={...m,x,y,x0:e.clientX,y0:e.clientY,u:m.el.closest('.hud').getBoundingClientRect().width/1600||.9,r,g};e.preventDefault()});
 addEventListener('pointermove',e=>{if(!d)return;const dx=cl(e.clientX-d.x0,d.g.left-d.r.left,d.g.right-d.r.right),dy=cl(e.clientY-d.y0,d.g.top-d.r.top,d.g.bottom-d.r.bottom);root.setProperty(d.k,`${d.x+dx/d.u}px ${d.y+dy/d.u}px`)});
 addEventListener('pointerup',()=>{d=null});

@@ -22,7 +22,7 @@ const champs=S.cards.map(c=>{const f=facts[c.name],k=kits.get(c.name),t=threats.
  const read=(l,key)=>{const[w,it='',head='',line='']=l.split(/ >(?= )/).map(x=>x.trim()),is=w.replace(/[+-]fly/,'').split('+');for(const x of is)if(!IS.has(x))bad.push(`${c.name}: unknown threat "${x}"`);if(is.includes('cc')&&f.words&&!CC.test(f.words[key]))bad.push(`${c.name} ${key}: Riot's text has no stun`);return{is,fly:w.includes('+fly')||!w.includes('-fly')&&f.ab[key].fly,...(head?{it,head,line}:{})}};
  const th=c.cues.map((q,i)=>({key:q.key,when:q.when.replace(new RegExp('^'+q.key+' (?=\\d|Bar|Half)'),''),act:q.act,back:q.back,icon:q.icon,scene:q.scene,...read(cues[i],q.key)}));
  const EX={channel:'up spin',wall:'up shield'};for(const e of extra){const[key,w]=e.split(' ');th.push({key,when:key+' is up',act:'out',back:f.ab[key].cd,icon:f.ab[key].icon,scene:EX[w]+' '+(w=='wall'?'frost':'blood'),extra:1,...read(w,key)})}
- return{id:c.id,name:c.name,img:c.img,far:f.far,casts:dmg=='casts',tools,threats:th}}).filter(Boolean);
+ return{id:c.id,name:c.name,far:f.far,casts:dmg=='casts',tools,threats:th}}).filter(Boolean);
 // Every pair: something to show, short enough, and drawn inside the stage without a jump.
 const used={};let own=0,n=0,none=[];
 for(const me of champs){let mine=0;for(const foe of champs){if(me==foe)continue;n++;const a=E.answers(me,foe);if(!a.length)bad.push(`${me.name} into ${foe.name}: nothing`);
