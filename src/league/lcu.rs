@@ -45,8 +45,8 @@ fn recorded(yaml: &Path) -> PathBuf {
     let ok = read.is_ok();
     let dir: PathBuf = read.ok().and_then(|t| t.lines().find_map(|l| l.trim().strip_prefix("product_install_full_path:").map(|p| p.trim().trim_matches('"').into())))
         .unwrap_or_else(|| "C:/Riot Games/League of Legends".into());
-    // One that can't be read just now is tried again next time.
-    if ok || at.is_none() { *last = Some((yaml.to_path_buf(), at, dir.clone())); }
+    // One that can't be read just now is tried again next time; a file created between the stat and the read is not cached under the wrong stamp.
+    if ok == at.is_some() { *last = Some((yaml.to_path_buf(), at, dir.clone())); }
     dir
 }
 

@@ -258,8 +258,8 @@ fn plan_text(home: &Path, cache: &mut Option<(Option<SystemTime>, Option<String>
     if cache.as_ref().is_none_or(|(t, _)| *t != at) {
         let read = std::fs::read_to_string(&file);
         let ok = read.is_ok();
-        // One that can't be read just now is tried again next time; a file created between the stat and the read is not cached under the wrong stamp.
-        if ok == at.is_some() { *cache = Some((at, read.ok())); } else { return None; }
+        // One that can't be read just now is tried again next time; a file created between the stat and the read is returned but not cached under the wrong stamp.
+        if ok == at.is_some() { *cache = Some((at, read.ok())); } else { return read.ok(); }
     }
     cache.as_ref().and_then(|(_, t)| t.clone())
 }

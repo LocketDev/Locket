@@ -59,8 +59,8 @@ const READ_KEEP: usize = 128;
 
 pub fn load(home: &Path, key: &str) -> Option<Saved> {
     let path = file(home, key);
-    let meta = std::fs::metadata(&path).ok();
-    let (stamp, len) = meta.as_ref().map_or((None, 0), |m| (m.modified().ok(), m.len()));
+    let meta = std::fs::metadata(&path).ok()?;
+    let (stamp, len) = (meta.modified().ok(), meta.len());
     {
         let read = READ.lock().unwrap_or_else(|p| p.into_inner());
         if let Some((t, n, at, patch, text)) = read.get(&path) && *t == stamp && *n == len {
@@ -73,7 +73,7 @@ pub fn load(home: &Path, key: &str) -> Option<Saved> {
     let at: u64 = at.parse().ok()?;
     let saved = Saved { age: now().saturating_sub(at), patch: patch.into(), text: text.into() };
     let mut read = READ.lock().unwrap_or_else(|p| p.into_inner());
-    if read.len() >= READ_KEEP { read.clear(); }
+    if read.len() >= READ_KEEP && !read.contains_key(&path) { read.clear(); }
     read.insert(path, (stamp, len, at, saved.patch.clone(), saved.text.clone()));
     Some(saved)
 }
@@ -96,7 +96,11 @@ pub mod tests {
     }
 
     /// Save an answer as if `age` seconds had passed since.
-    pub fn save_old(home: &Path, key: &str, patch: &str, text: &str, age: u64) { write(&file(home, key), &format!("{} {patch}\n{text}", now() - age)).unwrap(); }
+    pub fn save_old(home: &Path, key: &str, patch: &str, text: &str, age: u64) {
+        let path = file(home, key);
+        write(&path, &format!("{} {patch}\n{text}", now() - age)).unwrap();
+        READ.lock().unwrap_or_else(|p| p.into_inner()).remove(&path);
+    }
 
     #[test]
     fn saved_answers_come_back_and_damaged_ones_do_not() {
