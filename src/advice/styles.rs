@@ -278,12 +278,16 @@ fn read_home(home: &Path, name: &str, last: &Mutex<Option<(PathBuf, Option<Syste
     let read = std::fs::read_to_string(&path);
     let ok = read.is_ok();
     let all: Map<String, Value> = read.ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    if ok || meta.is_none() { *last = Some((path, at, len, all.clone())); }
+    // One that can't be read just now is tried again next time; a file created between the stat and the read is not cached under the wrong stamp.
+    if ok == meta.is_some() { *last = Some((path, at, len, all.clone())); }
     all
 }
 
 static CHOSEN_READ: Mutex<Option<(PathBuf, Option<SystemTime>, u64, Map<String, Value>)>> = Mutex::new(None);
 static OWN_READ: Mutex<Option<(PathBuf, Option<SystemTime>, u64, Map<String, Value>)>> = Mutex::new(None);
+
+/// Forget the last read of chosen.json: the file was removed.
+pub(crate) fn forget_read() { *CHOSEN_READ.lock().unwrap_or_else(|p| p.into_inner()) = None; }
 
 fn all_chosen(home: &Path) -> Map<String, Value> { read_home(home, FILE, &CHOSEN_READ) }
 
