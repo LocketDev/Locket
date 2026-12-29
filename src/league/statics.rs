@@ -149,13 +149,12 @@ impl Statics {
 
     pub(crate) fn set_items(&self, v: &Value) {
         let each = || v["data"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.parse::<i64>().ok()?, v)));
-        let _ = self.item_gold.set(each().filter_map(|(id, v)| Some((id, v["gold"]["total"].as_i64()?))).collect());
-        let _ = self.item_parts.set(each().filter_map(|(id, v)| Some((id, v["from"].as_array()?.iter().filter_map(|f| f.as_str()?.parse().ok()).collect()))).collect());
-        let _ = self.item_tags.set(v["data"].as_object().into_iter().flatten()
-            .filter_map(|(k, v)| Some((k.parse().ok()?, v["tags"].as_array()?.iter().filter_map(|t| Some(t.as_str()?.to_string())).collect()))).collect());
-        let _ = self.items.set(v["data"].as_object().into_iter().flatten()
-            .filter_map(|(k, v)| Some((k.parse().ok()?, v["name"].as_str()?.to_string()))).collect());
-        let _ = self.item_words.set(each().filter_map(|(id, v)| Some((id, v["description"].as_str()?.to_string()))).collect());
+        // Each map is built only while it is still empty: after a names.json start, four of them are already full.
+        if self.item_gold.get().is_none() { let _ = self.item_gold.set(each().filter_map(|(id, v)| Some((id, v["gold"]["total"].as_i64()?))).collect()); }
+        if self.item_parts.get().is_none() { let _ = self.item_parts.set(each().filter_map(|(id, v)| Some((id, v["from"].as_array()?.iter().filter_map(|f| f.as_str()?.parse().ok()).collect()))).collect()); }
+        if self.item_tags.get().is_none() { let _ = self.item_tags.set(each().filter_map(|(id, v)| Some((id, v["tags"].as_array()?.iter().filter_map(|t| Some(t.as_str()?.to_string())).collect()))).collect()); }
+        if self.items.get().is_none() { let _ = self.items.set(each().filter_map(|(id, v)| Some((id, v["name"].as_str()?.to_string()))).collect()); }
+        if self.item_words.get().is_none() { let _ = self.item_words.set(each().filter_map(|(id, v)| Some((id, v["description"].as_str()?.to_string()))).collect()); }
     }
 
     pub fn item(&self, id: i64) -> &str { self.items.get().and_then(|m| m.get(&id)).map_or("Item", String::as_str) }

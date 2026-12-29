@@ -135,7 +135,7 @@ fn written(id: i64) -> Option<&'static str> {
 
 /// What's known about it, from disk or else Riot's CDN. An ability comes with the others of its champion.
 pub fn tell(web: &ureq::Agent, st: &Statics, what: What) -> Vec<(What, Told)> {
-    let file = |name: &str, ok: fn(&Value) -> bool| saved(&dir(), &st.version, name).filter(ok).or_else(|| fetch(web, &st.version, name).ok());
+    let file = |name: &str, ok: fn(&Value) -> bool| saved(&dir(), &st.version, name).filter(ok).or_else(|| fetch(web, &st.version, name).ok().filter(ok));
     let str = |v: &Value| v.as_str().unwrap_or("").to_string();
     let one = |t: Told| vec![(what, t)];
     match what {
