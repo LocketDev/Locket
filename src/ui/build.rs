@@ -43,7 +43,8 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f3
 fn rest(s: &State, st: &Statics, b: &Build, room: Room, width: f32, (gap, apart): (f32, f32), foes: Option<El>) -> El {
     let (v, small) = (&s.view, room == Room::Small);
     let mut top = col().w_full().gap(gap);
-    let cards = |down: bool, w: f32| runes::cards(s, st, b, small, down, w);
+    // Each part of the build that doesn't move is kept while the runes light up, so locking in only builds the board anew.
+    let cards = |down: bool, w: f32| s.still("cards", (w, (room as u8 * 2 + down as u8) as f32), || runes::cards(s, st, b, small, down, w));
     let any = runes::count(v) > 1 || runes::fresh(v);
     let choose = if super::ways(v).is_empty() { "Runes" } else { "Ways to play" };
     let column = |w: f32, all: Vec<El>| col().w(w).gap(gap).children(all);
@@ -58,13 +59,13 @@ fn rest(s: &State, st: &Statics, b: &Build, room: Room, width: f32, (gap, apart)
         let (w1, w2) = if first.is_empty() { (0.0, space * 0.46) } else { (space * 0.225, space * 0.395) };
         let all = row().w_full().items_start().gap(apart);
         let all = if first.is_empty() { all } else { all.child(col().w(w1).gap(10.0).children(first)) };
-        let more = row().w_full().gap(20.0).child(small_things(s, st, b, 32.0)).child(skills(s, st, b, 32.0));
+        let more = row().w_full().gap(20.0).child(s.still("small", (32.0, 0.0), || small_things(s, st, b, 32.0))).child(s.still("skills", (32.0, 0.0), || skills(s, st, b, 32.0)));
         all.child(column(w2, vec![board(w2, 1.12), more])).child(column(space - w1 - w2, vec![buy(space - w1 - w2)]))
     } else {
         let left = (width - apart) * if small { 0.51 } else { 0.485 };
         let z = if small { 30.0 } else { 34.0 };
         if any || foes.is_some() { top = top.child(col().w_full().child(heading(if any { choose } else { "" }, foes)).children(any.then(|| cards(false, width)))) }
-        let one = vec![board(left, if small { 0.8 } else { 1.04 }), small_things(s, st, b, z), skills(s, st, b, z)];
+        let one = vec![board(left, if small { 0.8 } else { 1.04 }), s.still("small", (z, 0.0), || small_things(s, st, b, z)), s.still("skills", (z, 0.0), || skills(s, st, b, z))];
         row().w_full().items_start().gap(apart).child(column(left, one)).child(column(width - apart - left, vec![buy(width - apart - left)]))
     };
     top.child(body).children(extremes)

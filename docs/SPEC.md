@@ -422,7 +422,7 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=new ./x.cm
 3. **5 seconds in total** for a build in champ select, including one retry. Longer for background work.
     Our cache gets 2 s of it for a build and 4.3 s for a matchup: one nobody asked for lately takes OP.GG 2.5 s, whoever asks. Only when the cache itself is in trouble is it left alone for 5 minutes.
 4. **Retry only temporary failures,** with growing random delays. Respect `Retry-After`. Never retry during a game. A matchup that didn't come is asked for once more after a second, as the enemy may be the last to pick.
-5. **Icons never block text.** Eight are fetched at a time, as Riot takes about half a second for each, and decoded outside the window. What stayed away is asked for again after a minute.
+5. **Icons never block text.** Eight are fetched at a time, as Riot takes about half a second for each, and decoded outside the window. An icon already on disk is decoded at once, until about 8 ms of a drawing have gone: no new one is started after that, and the rest wait for the background. What stayed away is asked for again after a minute.
     While nothing is going on the pictures are fetched ahead, four at a time: those of your champions' builds, the art of whom the first three meet most, then every rune, every champion's face and every item (once, about 7 MB).
     On a champion for 0.7 s in a draft, its art, abilities and items are fetched too, so they're there as you lock in.
 6. **Trim game data.** `item.json` is two thirds of the start-up download; only needed fields are saved.
