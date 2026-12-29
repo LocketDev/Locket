@@ -1,15 +1,24 @@
 // The one program players download. It is bigger than a website file may be: Cloudflare stops at 25 MiB
 // for a file in ./public, and R2 stops at 5 TB for an object. Everything else on this host is still the
 // site's own files, which the assets binding hands out without coming here.
+// In R2 a program is named after its checksum, and the site's own checksum file says which one is out. So the
+// program, its checksum and version.json change in the same moment, and an update never meets two halves of a release.
 const FILES = {
   "/locket/locket.exe": "locket.exe",
 };
+const SUM = /^[0-9a-f]{64}(?=\s)/;
 
 export default {
   async fetch(request, env) {
-    const key = FILES[new URL(request.url).pathname];
-    if (!key) return env.ASSETS.fetch(request);
+    const url = new URL(request.url), name = FILES[url.pathname];
+    if (!name) return env.ASSETS.fetch(request);
     if (request.method != "GET" && request.method != "HEAD") return new Response("Only downloads here", { status: 405, headers: { allow: "GET, HEAD" } });
+    const none = () => new Response("Not out yet", { status: 404, headers: { "cache-control": "no-store" } });
+
+    const list = await env.ASSETS.fetch(new Request(new URL(`${url.pathname}.sha256`, url)));
+    const sum = list.ok && SUM.exec(await list.text())?.[0];
+    if (!sum) return none();
+    const key = `${sum}.exe`;
 
     // A stop and go on a slow line asks for a range, and gets only that part.
     let part = request.headers.has("range");
@@ -21,13 +30,13 @@ export default {
       await object.body?.cancel();
       object = await env.DOWNLOADS.get(key);
     }
-    if (!object) return new Response("Not out yet", { status: 404, headers: { "cache-control": "no-store" } });
+    if (!object) return none();
 
     const headers = new Headers();
     object.writeHttpMetadata(headers);
     // Whatever R2 says it is, players are saving a Windows program.
     headers.set("content-type", "application/octet-stream");
-    headers.set("content-disposition", `attachment; filename="${key}"`);
+    headers.set("content-disposition", `attachment; filename="${name}"`);
     headers.set("etag", object.httpEtag);
     headers.set("accept-ranges", "bytes");
     // As short as the rest of the site, so a replaced file reaches players in five minutes.

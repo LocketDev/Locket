@@ -1,5 +1,6 @@
 # A stand-in for League's game on the hidden desktop, and the eyes of the tests there. Reads a line at a time:
 # open W H | title [Tab] | shot <file.png> [background.png] | click X Y | type TEXT | key CODE | order. Answers each with one line.
+# And for the installer's window: say (its title, its main button and its switch, or null) | press ID (1 is the main button, 2 closes, 3 is the switch).
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Text; using System.Threading;
@@ -19,6 +20,8 @@ public class Stage {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box b);
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
   [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, StringBuilder l);
   [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll")] static extern int PeekMessageW(out Msg m, IntPtr h, uint a, uint b, uint r);
   [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Msg m);
@@ -30,6 +33,9 @@ public class Stage {
     EnumWindows((h, l) => { var n = Name(h); if (IsWindowVisible(h) && (h == game || n == "RuneWindow" || n.StartsWith("locket", StringComparison.OrdinalIgnoreCase))) all.Add(new KeyValuePair<IntPtr, string>(h, h == game ? "game" : n)); return true; }, IntPtr.Zero);
     return all;
   }
+  static IntPtr Installer() { foreach (var w in All()) if (w.Value == "locket-installer") return w.Key; return IntPtr.Zero; }
+  /// What another program's window or button is called: only the message gets that, GetWindowText doesn't.
+  static string Said(IntPtr h) { var b = new StringBuilder(300); if (h != IntPtr.Zero && IsWindowVisible(h)) SendMessageW(h, 0x0D, (IntPtr)300, b); return "\"" + b + "\""; }
   static string Shot(string file, string back) {
     var said = new List<string>();
     using (var all = new Bitmap(W, H)) using (var g = Graphics.FromImage(all)) {
@@ -43,7 +49,7 @@ public class Stage {
         using (var one = new Bitmap(x, y, PixelFormat.Format32bppArgb)) {
           using (var o = Graphics.FromImage(one)) { var dc = o.GetHdc(); PrintWindow(w.Key, dc, 2); o.ReleaseHdc(dc); }
           var bits = one.LockBits(new Rectangle(0, 0, x, y), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb); var p = new byte[x * y * 4]; Marshal.Copy(bits.Scan0, p, 0, p.Length); int lit = 0;
-          for (int i = 0; i < p.Length; i += 4) { int a = Math.Max(p[i], Math.Max(p[i + 1], p[i + 2])); if (a > 24) lit++; if (w.Value != "RuneWindow") { if (a > 0) for (int k = 0; k < 3; k++) p[i + k] = (byte)(p[i + k] * 255 / a); p[i + 3] = (byte)a; } }
+          for (int i = 0; i < p.Length; i += 4) { int a = Math.Max(p[i], Math.Max(p[i + 1], p[i + 2])); if (a > 24) lit++; if (w.Value != "RuneWindow" && w.Value != "locket-installer") { if (a > 0) for (int k = 0; k < 3; k++) p[i + k] = (byte)(p[i + k] * 255 / a); p[i + 3] = (byte)a; } }
           Marshal.Copy(p, 0, bits.Scan0, p.Length); one.UnlockBits(bits); g.DrawImage(one, new Rectangle(r.l, r.t, x, y));
           said.Add("{\"what\":\"" + w.Value + "\",\"x\":" + r.l + ",\"y\":" + r.t + ",\"w\":" + x + ",\"h\":" + y + ",\"lit\":" + lit + "}");
         }
@@ -60,6 +66,8 @@ public class Stage {
       case "order": return "[" + string.Join(",", All().ConvertAll(w => "\"" + w.Value + "\"")) + "]";
       case "click": foreach (var w in All()) if (w.Value == "RuneWindow") { var at = (IntPtr)(int.Parse(c[2]) << 16 | int.Parse(c[1])); PostMessageW(w.Key, 0x200, IntPtr.Zero, at); Thread.Sleep(80); PostMessageW(w.Key, 0x201, (IntPtr)1, at); Thread.Sleep(80); PostMessageW(w.Key, 0x202, IntPtr.Zero, at); return "\"ok\""; } return "\"no window\"";
       case "type": case "key": foreach (var w in All()) if (w.Value == "RuneWindow") { if (c[0] == "key") { var k = (IntPtr)int.Parse(c[1]); PostMessageW(w.Key, 0x100, k, (IntPtr)1); PostMessageW(w.Key, 0x101, k, (IntPtr)0xC0000001L); } else foreach (var x in c[1]) PostMessageW(w.Key, 0x102, (IntPtr)x, (IntPtr)1); return "\"ok\""; } return "\"no window\"";
+      case "say": { var w = Installer(); return w == IntPtr.Zero ? "null" : "[" + Said(w) + "," + Said(GetDlgItem(w, 1)) + "," + Said(GetDlgItem(w, 3)) + "]"; }
+      case "press": { var b = GetDlgItem(Installer(), int.Parse(c[1])); if (b == IntPtr.Zero) return "\"no button\""; var at = (IntPtr)(8 << 16 | 8); PostMessageW(b, 0x201, (IntPtr)1, at); Thread.Sleep(80); PostMessageW(b, 0x202, IntPtr.Zero, at); return "\"ok\""; }
       default: return "\"what?\"";
     }
   }

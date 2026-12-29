@@ -1,7 +1,7 @@
 // End to end: drives fake.js and the real exe, checks what the client received. Run it with `./x.cmd e2e`.
 const fs=require('fs'),t=require('./kit.js')('data'),{step,sleep,until,untilPs,check,ps,stop,start}=t;
-// A debug build is much slower, so its CPU numbers say nothing; only release runs measure them.
-const fast=!/debug/.test(process.argv[2]);
+// A debug build is much slower, so its CPU numbers say nothing, and nor do those of GitHub's machines; only release runs here measure them.
+const fast=!/debug/.test(process.argv[2])&&!process.env.CI;
 let clock,now;const used=async()=>{const w=(await ps())[0];return{...w,cpu:await clock(w.id)}};
 // These ask by the id that's known, so nothing else is counted.
 const spent=[],mark=async n=>{if(!fast)return 0;const c=await clock(now);spent.push([n,c]);return c};

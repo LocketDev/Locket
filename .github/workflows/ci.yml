@@ -44,11 +44,12 @@ jobs:
       - run: cargo test --locked
       # The installer and Locket itself, from the libraries the tests just built.
       - run: cargo build --locked
-      # Installs, updates and removes a stand-in for Locket.
-      - run: node tools/installer-test.js target/debug/installer.exe
-      # It presses buttons by place, in a window larger than the runner's usual screen.
+      # The tests press buttons by place, in a window larger than the runner's usual screen.
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
         shell: powershell
+      # Installs, updates and removes a stand-in for Locket, by itself and through the installer's window.
+      - run: node tools/installer-test.js target/debug/installer.exe --window
+        timeout-minutes: 10
       # The real exe against a fake League, with OP.GG's saved answers. Only Riot's names and pictures are downloaded.
       - run: node tools/e2e/run.js target/debug/locket.exe
         timeout-minutes: 10

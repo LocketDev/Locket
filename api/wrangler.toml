@@ -11,6 +11,13 @@ routes = [
   { pattern = "locket.gspil.dev/v1/*", zone_id = "f051689931581d646536131a4d062b9b" }
 ]
 
+# New questions to OP.GG from one address in a minute. Saved answers aren't counted.
+# The most Locket asks in a row is about 30, one at a time, when it gets your champions ready.
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }
+
 # No request logs: they would hold players' IP addresses.
 [observability]
 enabled = false

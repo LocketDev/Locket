@@ -118,7 +118,8 @@ export function make(io) {
   const give = (s, source) => say(200, s.text, { "x-locket-source": source, "x-locket-age": String(Math.max(0, Math.round((io.now() - s.at) / 1000))), "x-locket-patch": s.patch });
   const nothing = () => say(404, "OP.GG has nothing for this\n");
 
-  return async function answer(request, later) {
+  /** `allow` says whether this address may ask OP.GG something new. Refused, it gets what's saved, or asks OP.GG itself. */
+  return async function answer(request, later, allow = async () => true) {
     if (request.method !== "GET") return say(405, "GET only\n", { allow: "GET" });
     const path = new URL(request.url).pathname.replace(/^\/locket(?=\/)/, ""); // gspil.dev/locket/v1/… and locket.gspil.dev/v1/… are the same.
     const want = route(path);
@@ -132,6 +133,7 @@ export function make(io) {
     const fresh = (s) => s && (s.none || io.now() - s.at < want.fresh * 1000 && (!facts || !s.patch || s.patch === facts.patch));
     if (fresh(saved)) return saved.none ? nothing() : give(saved, "saved");
     const old = saved && !saved.none ? saved : null;
+    const may = await allow().catch(() => true); // Before `busy` is looked at: nothing may come between that and renew().
 
     // Requests can't share a promise on Workers, so a second one for the same thing watches the cache instead.
     const until = io.now() + (old ? io.oldAfter : io.giveUp);
@@ -140,7 +142,7 @@ export function make(io) {
       while (busy.has(path) && io.now() < until) await sleep(100);
       const s = await load(path);
       if (fresh(s)) return s.none ? nothing() : give(s, "saved");
-    } else if (io.now() >= quiet && busy.size < BUSY) {
+    } else if (may && io.now() >= quiet && busy.size < BUSY) {
       const job = renew(path, want, old).catch(() => null);
       later(job); // Finishes and saves even when this answer goes out without it.
       const got = await Promise.race([job, sleep(until - io.now())]);
@@ -152,4 +154,5 @@ export function make(io) {
 }
 
 const answer = make({ fetch: (...a) => fetch(...a), cache: () => caches.default, now: () => Date.now(), oldAfter: 1500, giveUp: 4000 });
-export default { fetch: (request, env, ctx) => answer(request, (p) => ctx.waitUntil(p)) };
+export default { fetch: (request, env, ctx) => answer(request, (p) => ctx.waitUntil(p),
+  async () => !env.LIMIT || (await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "" })).success) };

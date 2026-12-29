@@ -88,6 +88,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("no-plan", no_plan),
     ("full-screen", full_screen),
     ("settings-full-screen", settings_full_screen),
+    ("settings-odd-key", |s| { part(s, Part::Game); s.odd_key = true }),
     ("settings-delete", settings_delete),
     ("update", |s| update(s, Update::No)),
     ("update-getting", |s| update(s, Update::Getting(45))),

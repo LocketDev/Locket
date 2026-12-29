@@ -121,6 +121,18 @@ test("at most six questions at once", async () => {
   assert.deepEqual([w.asked.length, all.filter((r) => r.status === 503).length], [6, 4]);
 });
 
+test("one address asking too much gets saved answers only", async () => {
+  const w = world(), no = async () => false;
+  const ask = async (path, allow) => { const r = await w.answer(new Request(`https://x${path}`), (p) => w.background.push(p), allow); await w.settle(); return [r.status, r.headers.get("x-locket-source")] };
+  await w.get();
+  assert.deepEqual(await ask(PATH, no), [200, "saved"]);
+  w.time += 13 * H;
+  assert.deepEqual(await ask(PATH, no), [200, "old"]);
+  assert.deepEqual(await ask("/v1/lanes", no), [503, null]); // The app then asks OP.GG itself, and keeps using the cache.
+  assert.equal(w.asked.length, 1);
+  assert.deepEqual(await ask(PATH, async () => { throw Error("down") }), [200, "new"]); // A broken counter stops nobody.
+});
+
 test("both addresses share saved answers", async () => {
   const w = world();
   await w.get();
