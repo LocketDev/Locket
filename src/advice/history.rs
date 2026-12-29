@@ -311,20 +311,51 @@ pub struct Killer { pub champion: i64, /** From your lane, and not someone passi
 
 /// Who stands out from your usual game, the worst first. Dying early to everyone says nothing about one champion.
 pub fn killers(games: &[Game], lane: &str) -> Vec<Killer> {
-    let seen: Vec<(&Game, &Vec<i64>)> = games.iter().filter(|g| g.lane == lane).filter_map(|g| Some((g, g.early.as_ref()?))).collect();
-    let by = |early: &[i64], c: i64| early.iter().filter(|k| **k == c).count() as f64;
-    let mean = |v: Vec<f64>| if v.is_empty() { 0.0 } else { v.iter().sum::<f64>() / v.len() as f64 };
-    let mut names: Vec<i64> = seen.iter().flat_map(|(g, e)| e.iter().copied().chain([g.enemy, g.partner])).filter(|c| *c > 0).collect();
-    names.sort_unstable();
-    names.dedup();
-    let mut out: Vec<Killer> = names.iter().flat_map(|&c| {
-        let (lost, other): (Vec<_>, Vec<_>) = seen.iter().filter(|(g, _)| g.enemy > 0).partition(|(g, _)| g.faced(c));
-        // Of two in the lane, the worse one is what you're used to.
-        let lane = Killer { champion: c, laner: true, games: lost.len(), deaths: mean(lost.iter().map(|(_, e)| by(e, c)).collect()), usual: mean(other.iter().map(|(g, e)| by(e, g.enemy).max(if g.partner > 0 { by(e, g.partner) } else { 0.0 })).collect()) };
+    // One pass over the games, summed per champion; each mean below is a total minus this champion's own part,
+    // divided once at the end. The sums are whole numbers held in f64, exact in any order, so the results are bit-for-bit the old scan's.
+    #[derive(Clone, Copy, Default)]
+    struct Sum { laner_games: usize, laner_deaths: f64, faced_usual: f64, gank_games: usize, gank_deaths: f64, ganked_calm: f64 }
+    let mut sums: HashMap<i64, Sum> = HashMap::new();
+    let mut counts: HashMap<i64, f64> = HashMap::new();
+    let (mut enemy_games, mut usual_total, mut seen, mut calm_total) = (0usize, 0.0, 0usize, 0.0);
+    for g in games.iter().filter(|g| g.lane == lane) {
+        let Some(early) = g.early.as_ref() else { continue };
+        seen += 1;
+        counts.clear();
+        for &k in early.iter() { *counts.entry(k).or_default() += 1.0; }
+        // Early deaths to champions not faced in this game.
+        let calm = early.iter().filter(|k| !g.faced(**k)).count() as f64;
+        calm_total += calm;
+        if g.enemy > 0 {
+            enemy_games += 1;
+            let by_enemy = counts.get(&g.enemy).copied().unwrap_or(0.0);
+            let by_partner = if g.partner > 0 { counts.get(&g.partner).copied().unwrap_or(0.0) } else { 0.0 };
+            // Of two in the lane, the worse one is what you're used to.
+            let usual = by_enemy.max(by_partner);
+            usual_total += usual;
+            let s = sums.entry(g.enemy).or_default();
+            s.laner_games += 1; s.laner_deaths += by_enemy; s.faced_usual += usual;
+            if g.partner > 0 && g.partner != g.enemy {
+                let s = sums.entry(g.partner).or_default();
+                s.laner_games += 1; s.laner_deaths += by_partner; s.faced_usual += usual;
+            }
+        }
         // Whether they were in the other games isn't saved, so only games with a gank can count.
-        let ganked: Vec<_> = seen.iter().filter(|(g, e)| !g.faced(c) && e.contains(&c)).collect();
-        let calm = seen.iter().filter(|(g, e)| g.faced(c) || !e.contains(&c)).map(|(g, e)| e.iter().filter(|k| !g.faced(**k)).count() as f64).collect();
-        [lane, Killer { champion: c, laner: false, games: ganked.len(), deaths: mean(ganked.iter().map(|(_, e)| by(e, c)).collect()), usual: mean(calm) }]
+        for (&c, &n) in counts.iter() {
+            if c > 0 && !g.faced(c) {
+                let s = sums.entry(c).or_default();
+                s.gank_games += 1; s.gank_deaths += n; s.ganked_calm += calm;
+            }
+        }
+    }
+    // Only a champion with a game to their name can pass the filter below, and ascending, as the old scan listed them.
+    let mut champions: Vec<i64> = sums.keys().copied().collect();
+    champions.sort_unstable();
+    let mean = |sum: f64, n: usize| if n == 0 { 0.0 } else { sum / n as f64 };
+    let mut out: Vec<Killer> = champions.iter().flat_map(|&c| {
+        let s = sums.get(&c).copied().unwrap_or_default();
+        [Killer { champion: c, laner: true, games: s.laner_games, deaths: mean(s.laner_deaths, s.laner_games), usual: mean(usual_total - s.faced_usual, enemy_games - s.laner_games) },
+         Killer { champion: c, laner: false, games: s.gank_games, deaths: mean(s.gank_deaths, s.gank_games), usual: mean(calm_total - s.ganked_calm, seen - s.gank_games) }]
     }).filter(|k| k.games >= 2 && k.deaths >= k.usual + 1.0).collect();
     out.sort_by(|a, b| (b.deaths - b.usual).total_cmp(&(a.deaths - a.usual)).then(a.champion.cmp(&b.champion)));
     out
@@ -390,6 +421,69 @@ mod tests {
 
     fn game(id: i64, champion: i64, enemy: i64, lane: &str, won: bool) -> Game {
         Game { id, at: 1_800_000_000 + id as u64, champion, lane: lane.into(), enemy, won, keystone: 8005, patch: "16.24".into(), ..Game::default() }
+    }
+
+    /// The previous implementation, kept as the reference that the one-pass `killers` is checked against.
+    fn killers_reference(games: &[Game], lane: &str) -> Vec<Killer> {
+        let seen: Vec<(&Game, &Vec<i64>)> = games.iter().filter(|g| g.lane == lane).filter_map(|g| Some((g, g.early.as_ref()?))).collect();
+        let by = |early: &[i64], c: i64| early.iter().filter(|k| **k == c).count() as f64;
+        let mean = |v: Vec<f64>| if v.is_empty() { 0.0 } else { v.iter().sum::<f64>() / v.len() as f64 };
+        let mut names: Vec<i64> = seen.iter().flat_map(|(g, e)| e.iter().copied().chain([g.enemy, g.partner])).filter(|c| *c > 0).collect();
+        names.sort_unstable();
+        names.dedup();
+        let mut out: Vec<Killer> = names.iter().flat_map(|&c| {
+            let (lost, other): (Vec<_>, Vec<_>) = seen.iter().filter(|(g, _)| g.enemy > 0).partition(|(g, _)| g.faced(c));
+            let lane = Killer { champion: c, laner: true, games: lost.len(), deaths: mean(lost.iter().map(|(_, e)| by(e, c)).collect()), usual: mean(other.iter().map(|(g, e)| by(e, g.enemy).max(if g.partner > 0 { by(e, g.partner) } else { 0.0 })).collect()) };
+            let ganked: Vec<_> = seen.iter().filter(|(g, e)| !g.faced(c) && e.contains(&c)).collect();
+            let calm = seen.iter().filter(|(g, e)| g.faced(c) || !e.contains(&c)).map(|(g, e)| e.iter().filter(|k| !g.faced(**k)).count() as f64).collect();
+            [lane, Killer { champion: c, laner: false, games: ganked.len(), deaths: mean(ganked.iter().map(|(_, e)| by(e, c)).collect()), usual: mean(calm) }]
+        }).filter(|k| k.games >= 2 && k.deaths >= k.usual + 1.0).collect();
+        out.sort_by(|a, b| (b.deaths - b.usual).total_cmp(&(a.deaths - a.usual)).then(a.champion.cmp(&b.champion)));
+        out
+    }
+
+    /// A tiny seeded generator (splitmix64), so the random histories are the same on every run.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E3779B97F4A7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+            z ^ (z >> 31)
+        }
+        fn below(&mut self, n: u64) -> u64 { self.next() % n }
+        fn chance(&mut self, p: u64, of: u64) -> bool { self.below(of) < p }
+    }
+
+    #[test]
+    fn killers_matches_the_reference_on_seeded_random_histories() {
+        const LANES: [&str; 6] = ["top", "jungle", "mid", "adc", "support", ""];
+        let mut rng = Rng(0x5EED);
+        for trial in 0..300 {
+            let champions = match rng.below(3) { 0 => 6, 1 => 170, _ => 2 + rng.below(169) };
+            let focus = if rng.chance(1, 3) { Some(LANES[rng.below(5) as usize]) } else { None };
+            let mut games: Vec<Game> = vec![];
+            for id in 1..=rng.below(401) as i64 {
+                let lane = focus.unwrap_or(LANES[rng.below(5) as usize]);
+                let enemy = if rng.chance(1, 5) { 0 } else { 1 + rng.below(champions) as i64 };
+                let partner = if rng.chance(1, 2) { 0 } else { 1 + rng.below(champions) as i64 };
+                let early = match rng.below(10) {
+                    0 => None,
+                    1 => Some(vec![]),
+                    _ => {
+                        let mut v: Vec<i64> = (0..rng.below(4)).map(|_| 1 + rng.below(champions) as i64).collect();
+                        if !v.is_empty() && rng.chance(1, 3) { v.push(v[rng.below(v.len() as u64) as usize]); }
+                        if rng.chance(1, 20) { v.push(0); }
+                        Some(v)
+                    }
+                };
+                games.push(Game { id, champion: 1 + rng.below(champions) as i64, lane: lane.into(), enemy, partner, early, won: rng.chance(1, 2), ..Game::default() });
+            }
+            for lane in LANES {
+                assert_eq!(killers(&games, lane), killers_reference(&games, lane), "trial {trial} lane {lane:?}");
+            }
+        }
     }
 
     #[test]
