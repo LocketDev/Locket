@@ -104,7 +104,7 @@ pub fn owned(lcu: &Lcu, but: &HashMap<i64, i64>) -> HashMap<i64, i64> {
 pub fn arts(lcu: &Lcu, champion: i64) -> HashMap<i64, i64> {
     let v = lcu.get(&format!("/lol-game-data/assets/v1/champions/{champion}.json")).unwrap_or_default();
     v["skins"].as_array().into_iter().flatten().filter_map(|s| Some((s["id"].as_i64()?, s))).flat_map(|(id, s)| {
-        [id].into_iter().chain(s["chromas"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_i64())).map(move |c| (c, id)).collect::<Vec<_>>()
+        [id].into_iter().chain(s["chromas"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_i64())).map(move |c| (c, id))
     }).collect()
 }
 
