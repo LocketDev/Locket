@@ -104,12 +104,12 @@ const ALL: Duration = Duration::from_secs(1);
 fn rest(took: Duration) -> Duration { PURSE.saturating_sub(took).max(took * 3).min(ALL) }
 
 /// Until there's news, `other` says so, or `most` is over.
-fn wait(news: &AtomicBool, most: Duration, other: impl Fn() -> bool) {
+fn wait(news: &AtomicBool, most: Duration, step: Duration, other: impl Fn() -> bool) {
     let end = Instant::now() + most;
     while !news.swap(false, SeqCst) && !other() {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() { return }
-        std::thread::park_timeout(left.min(Duration::from_millis(50)));
+        std::thread::park_timeout(left.min(step));
     }
 }
 
@@ -289,7 +289,8 @@ fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &F
         Panel::pump();
         // An answer wakes this, and so do the scoreboard's key, whose marks should come up with League's own, and League coming or going.
         let most = match &now { _ if tab || dragging => 16, _ if game.is_none() => 500, None => 100, Some(_) => 250 };
-        wait(&found.news, Duration::from_millis(most), || panel::game() != there || game.is_some() && now.is_some() && panel::held(&screen.board) != tab);
+        let step = Duration::from_millis(if game.is_some() { 50 } else { 250 });
+        wait(&found.news, Duration::from_millis(most), step, || panel::game() != there || game.is_some() && now.is_some() && panel::held(&screen.board) != tab);
     }
 }
 
@@ -476,7 +477,7 @@ mod tests {
             t.spawn(|| ask(&Client::at(url), &Statics::default(), &found, Path::new("no such folder"), &me, &playing));
             let end = Instant::now() + Duration::from_secs(10);
             let now = loop {
-                wait(&found.news, Duration::from_secs(1), || false);
+                wait(&found.news, Duration::from_secs(1), Duration::from_millis(50), || false);
                 if let Some(n) = lock(&found.now).clone() {
                     assert!(n.gold >= purses[0] || !n.items.is_empty(), "the gold is spent and the item isn't there");
                     if f(&n) { break Some(n) }
