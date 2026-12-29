@@ -134,7 +134,7 @@ const PLAY=(()=>{
   return m.concat(s.fx,s.over??[])}
 
  // The one frame that says most, for when it stands still.
- const still=o=>o.plain?({miss:.27,used:.30,over:.30,take:.27,barin:.5,bar:.55,spent:.41,stack:.48}[o.t.scene.split(' ')[0]]??.40):({parry:.27,parryspin:.27,hop:.27,free:.33,dash:.27,after:.52,field:.29,stop:.29,push:.42,land:.40,retreat:.40,keep:.20,hold:.30,bait:.30,pop:.30,through:.22,walk:.30,wait:.30,miss:.20,holdoff:.36,range:.55,trade:.47,cancel:.31,nodash:.29,out:.52}[o.scene]??.31);
+ const still=o=>o.plain?({miss:.27,used:.30,over:.30,take:.27,barin:.5,bar:.55,spent:.41,stack:.48}[o.t.scene.split(' ')[0]]??.40):({parry:.27,parryspin:.27,hop:.27,free:.33,dash:.27,after:.52,field:.29,stop:.29,push:.42,land:.40,retreat:.40,keep:.20,hold:.30,bait:.30,pop:.30,through:.22,spells:.22,walk:.30,wait:.30,miss:.20,holdoff:.36,range:.55,trade:.47,cancel:.31,nodash:.29,out:.52}[o.scene]??.31);
  return{play,still,H,SECONDS,scenes:Object.keys(F)};
 })();
 if(typeof module!='undefined')module.exports=PLAY;

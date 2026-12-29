@@ -12,7 +12,5 @@ for(const c of cards){const s=say.get(c.name);if(!s||s.length!=c.cues.length){ba
 for(const n of say.keys())bad.push(n+' has no card');
 if(bad.length){console.log(bad.join('\n'));process.exitCode=1}
 const riot=process.argv[2]&&JSON.parse(fs.readFileSync(process.argv[2])),old=fs.existsSync(at('scenes-data.js'))?new Function('window',fs.readFileSync(at('scenes-data.js'),'utf8')+';return window.SCENES')({}):null;
-const img=riot?Object.fromEntries(Object.values(riot.data).map(c=>[c.key,c.image])):null;
-for(const c of cards){const m=img?.[c.id];c.img=m?[m.sprite,m.x,m.y]:old?.cards.find(o=>o.id==c.id)?.img}
 fs.writeFileSync(at('scenes-data.js'),'window.SCENES='+JSON.stringify({patch:riot?.version||old?.patch,cards}).replace(/\},\{"id"/g,'},\n{"id"')+';\n');
 const n=cards.flatMap(c=>c.cues.map(q=>q.scene));console.log(cards.length,'champions,',n.length,'cues,',new Set(n).size,'different drawings from',new Set(n.map(x=>x.split(' ').slice(0,2).join(' '))).size,'movements');

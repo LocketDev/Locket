@@ -54,6 +54,6 @@ const scene=(()=>{
     else if(q.k=='cast'){const bw=roomy?56:44,x=plate('foe')-bw,y=base-(roomy?91:85);f.globalAlpha=1;f.fillStyle='#fff';f.beginPath();f.roundRect(x+bw*(1-q.full),y,bw*q.full,3,1.5);f.fill()}}
   }
   show();root.draw=draw;root.pick=i=>{on=i;start=performance.now();show()};const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  root.step=now=>{into=calm?9:root.into??(now-born)/1000;draw(at=='still'||calm?PLAY.still(list[on]):at??(Math.max(0,now-start)/1000*(scene.speed??1)/PLAY.SECONDS)%1)};all.add(root);return root}
+  root.step=now=>{into=calm?9:(now-born)/1000;draw(at=='still'||calm?PLAY.still(list[on]):at??(Math.max(0,now-start)/1000/PLAY.SECONDS)%1)};all.add(root);return root}
  let last=0;(function tick(t){requestAnimationFrame(tick);if(t-last<30)return;last=t;for(const r of all)r.isConnected?r.step(t):all.delete(r)})(performance.now());
  return scene})();

@@ -29,7 +29,7 @@ export const championKey = (name) =>
 /** What a path asks for: the question for OP.GG, how long its answer is fresh, and whether an answer looks right. */
 export function route(path) {
   const [, v, what, ...p] = path.split("/");
-  const champ = (c) => /^[A-Z0-9_]{2,24}$/.test(c ?? "");
+  const champ = (c) => /^[A-Z0-9_]{2,24}$/.test(c);
   const lane = (l) => LANES.includes(l);
   const analysis = (champion, game_mode, position, desired_output_fields) =>
     ["lol_get_champion_analysis", { game_mode, champion, position, desired_output_fields }];
@@ -109,7 +109,7 @@ export function make(io) {
       if (got.text) await save(path, { patch, text: got.text }, KEEP);
       // One odd error must not push out a real answer.
       else if (got.none && (!old || old.none)) await save(path, { patch, none: true, text: "" }, NONE);
-      return got.text ? { at: io.now(), patch, text: got.text, isNew: true } : got.none ? { none: true } : null;
+      return got.text ? { at: io.now(), patch, text: got.text } : got.none ? { none: true } : null;
     } finally { busy.delete(path) }
   }
 
@@ -153,6 +153,6 @@ export function make(io) {
   };
 }
 
-const answer = make({ fetch: (...a) => fetch(...a), cache: () => caches.default, now: () => Date.now(), oldAfter: 1500, giveUp: 4000 });
+const answer = make({ fetch, cache: () => caches.default, now: Date.now, oldAfter: 1500, giveUp: 4000 });
 export default { fetch: (request, env, ctx) => answer(request, (p) => ctx.waitUntil(p),
   async () => !env.LIMIT || (await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "" })).success) };
