@@ -46,6 +46,8 @@ const AGAIN_SECS: f64 = 60.0;
 const PLAY_LOOPS: f32 = 3.0;
 /// How often it's drawn in a second, and in a large window, where each drawing takes twice the work.
 const FRAMES: [f64; 2] = [24.0, 20.0];
+/// How long one drawing may spend decoding saved icons before the rest wait for the background.
+const ICON_TIME: Duration = Duration::from_millis(8);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Screen { Home, Find, Draft, Build, Settings }
@@ -92,7 +94,7 @@ struct Happening { what: Moment, asked: Option<f64>, began: Option<f64> }
 /// connects. The last of them is shown once it's been quiet this long, or this long after the first.
 const QUIET: Duration = Duration::from_millis(30);
 const MOST: Duration = Duration::from_millis(100);
-/// Pictures that were asked for together are shown together, if they're all here within this long.
+/// Pictures that are read or fetched in the background are shown together, if they're all here within this long.
 const PATIENCE: f64 = 0.15;
 /// When they aren't, they're being downloaded, and what came is shown this often.
 const TRICKLE: f64 = 0.5;
@@ -204,6 +206,8 @@ pub struct State {
     ask_lane: bool,
     /// How often the light has run over the search between games.
     gleam: u32,
+    /// How much of this drawing's time went into icons read at once.
+    icon_time: Cell<Duration>,
     /// What's typed to find a champion; `None` while you aren't looking for one. And the lane listed there.
     find: Option<String>,
     find_lane: &'static str,
@@ -257,7 +261,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         State {
             view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, find: None, find_lane: "mid", drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, icon_time: Cell::new(Duration::ZERO), find: None, find_lane: "mid", drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
     }
@@ -678,11 +682,15 @@ impl State {
         tx.scroll_to_instant(self.page(), 0.0, p.top);
     }
 
-    /// An icon, or `None` until it's there. The first time a screen wants one is what loads it.
+    /// An icon, or `None` until it's there. What's on disk is decoded at once while that's cheap, so a saved picture costs no second drawing; what has to be downloaded, or comes after that (no new one is started after ICON_TIME), waits.
     fn image(&self, path: String) -> Option<Image> {
         if let Some(i) = self.icons.borrow().get(&path) { return i.clone() }
-        // A snapshot is one frame, so what's on disk is decoded for it at once.
-        let now = rune::is_headless().then(|| decode(self.cache.as_ref()?, &path, ours(&path).unwrap_or_else(|| statics::saved_icon(&path)))).flatten();
+        let now = if rune::is_headless() || self.icon_time.get() < ICON_TIME {
+            let at = Instant::now();
+            let now = ours(&path).unwrap_or_else(|| statics::saved_icon(&path)).and_then(|bytes| decode(self.cache.as_ref()?, &path, Some(bytes)));
+            self.icon_time.set(self.icon_time.get() + at.elapsed());
+            now
+        } else { None };
         self.icons.borrow_mut().insert(path.clone(), now.clone());
         if now.is_none() {
             self.coming.fetch_add(1, SeqCst);
@@ -810,10 +818,19 @@ impl State {
     }
 
     /// A part of the screen that stands still while the lane moves, so that costs only itself.
+    /// The name is the element's key too, so it must not match any button's id: the first match is clicked.
     fn still(&self, name: &'static str, size: (f32, f32), build: impl FnOnce() -> El) -> El {
         // What to buy has no part in a moment, the runes only in locking in, and of that the rest has only the light. A pick is only where the enemies are.
-        let beat = self.beat.and_then(|(m, t)| match (name, m) { ("head" | "rest", Moment::Pick) => Some(t.to_bits()), (_, Moment::Pick) | ("path", _) | ("runes" | "rest", Moment::Foe) => None, ("runes" | "rest", _) | (_, Moment::Foe) => Some(t.to_bits()), _ => Some(lit_up(t) as u32).filter(|l| *l > 0) });
-        rune::memo(name, (self.news, self.ask_lane, beat, size.0.to_bits(), size.1.to_bits()), build)
+        // The curve is invisible until 0.3 s into an enemy's arrival, so it needs no new drawing before then.
+        let beat = self.beat.and_then(|(m, t)| match (name, m) {
+            ("head" | "rest", Moment::Pick) => Some(t.to_bits()),
+            ("top", Moment::Foe) => Some(t.max(0.3).to_bits()),
+            ("top", Moment::Lock) => None,
+            (_, Moment::Pick) | ("path" | "cards" | "small" | "skills" | "words" | "versus", _) | ("runes" | "rest", Moment::Foe) => None,
+            ("runes" | "rest", _) | (_, Moment::Foe) => Some(t.to_bits()),
+            _ => Some(lit_up(t) as u32).filter(|l| *l > 0),
+        });
+        rune::memo(name, (self.news, self.ask_lane, beat, self.px.get().to_bits(), size.0.to_bits(), size.1.to_bits()), build)
     }
 
     /// Fetch icons off the UI thread, a few at a time.
@@ -1042,6 +1059,8 @@ pub fn app() -> App<State> {
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
+    // Each drawing gets its own short while for icons read at once.
+    s.icon_time.set(Duration::ZERO);
     let top = s.on_top();
     // The search has no art of its own to show.
     if top > 0 && s.screen() != Screen::Find { s.art(top); }
@@ -1414,6 +1433,53 @@ mod tests {
         rt.click("foe");
         rt.frame(0.1);
         assert_eq!(rt.state.next.as_ref().map(|n| (n.0, n.1)), Some((1, 0)));
+    }
+
+    #[test]
+    fn the_memos_stay_fresh_through_the_moments() {
+        let mut st = statics::Statics::default();
+        for (id, name) in [(103, "Ahri"), (1, "Annie"), (157, "Yasuo")] { st.champions.insert(id, (name.into(), String::new())); }
+        let mut s = State::new();
+        s.show(View { phase: Phase::Idle, statics: Some(Arc::new(st)), ..View::default() });
+        s.find = None;
+        let mut v = drafting(&s, true, 157);
+        v.build = Some(Arc::new(crate::opgg::Build {
+            primary: vec![8112, 8139, 8137, 8106], secondary: vec![8226, 8210], shards: vec![5008, 5008, 5001],
+            primary_style: 8100, sub_style: 8200, spells: vec![4, 14], starter: vec![1056],
+            core: vec![3118, 4645, 3157], boots: vec![3020],
+            skills: "QWEQQRQEQE".chars().map(String::from).collect(), ..Default::default() }));
+        v.own = Some(crate::styles::Own { name: "Mine".into(), page: Page { primary_style: 8100, sub_style: 8200, primary: vec![8112, 8139, 8137, 8106], secondary: vec![8226, 8210], shards: vec![5008, 5008, 5001], games: 300, wins: 150 }, style: None });
+        Arc::get_mut(&mut v.advice).unwrap().enemies = vec![157, 1];
+        s.show(v);
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.verify_memos(rune::memo::MemoVerifyMode::STRICT);
+        let steps = [Some((Moment::Foe, 0.0)), Some((Moment::Foe, 0.12)), Some((Moment::Foe, 0.4)), Some((Moment::Foe, 0.7)), None, Some((Moment::Pick, 0.0)), Some((Moment::Pick, 0.2)), None, Some((Moment::Lock, 0.0)), Some((Moment::Lock, 0.2)), Some((Moment::Lock, 0.4)), None];
+        for step in steps { rt.update(|s, tx| { s.beat = step; tx.instant() }); rt.frame(0.0); }
+        // Every part of the build is there, memoised, and the top and the answer can still be pressed.
+        for k in ["cards", "small", "skills", "runes", "path"] { assert!(rt.find(k).is_some(), "{k} is drawn"); }
+        rt.click("foe");
+        rt.frame(0.0);
+        assert_eq!(rt.state.next.as_ref().map(|n| (n.0, n.1)), Some((157, 0)));
+        rt.state.playing.0 = Some(((103, 157), 0));
+        rt.click("answer");
+        rt.frame(0.0);
+        assert!(rt.state.playing.0.is_none(), "the answer is still there to press");
+
+        // Alone, with nobody in the lane: the head stands still through locking in.
+        let mut alone = statics::Statics::default();
+        for (id, name) in [(103, "Ahri"), (1, "Annie")] { alone.champions.insert(id, (name.into(), String::new())); }
+        let mut s = State::new();
+        s.show(View { phase: Phase::Idle, statics: Some(Arc::new(alone)), ..View::default() });
+        s.find = None;
+        let mut v = drafting(&s, true, 0);
+        v.build = Some(Arc::new(crate::opgg::Build { primary: vec![8112, 8139, 8137, 8106], secondary: vec![8226, 8210], shards: vec![5008, 5008, 5001], primary_style: 8100, sub_style: 8200, spells: vec![4, 14], ..Default::default() }));
+        s.show(v);
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.verify_memos(rune::memo::MemoVerifyMode::STRICT);
+        for step in [Some((Moment::Lock, 0.0)), Some((Moment::Lock, 0.2)), Some((Moment::Lock, 0.4)), None] {
+            rt.update(|s, tx| { s.beat = step; tx.instant() });
+            rt.frame(0.0);
+        }
     }
 
     #[test]
