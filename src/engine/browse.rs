@@ -72,7 +72,8 @@ impl Engine {
     /// What was decided in the last champ select, unless its game must be over by now.
     pub(super) fn plan(&self) -> Option<Plan> {
         let fresh = std::fs::metadata(self.home.join("plan.json")).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d < Duration::from_secs(90 * 60));
-        Plan::load(&self.home).filter(|p| fresh && p.champion > 0)
+        if !fresh { return None }
+        Plan::load(&self.home).filter(|p| p.champion > 0)
     }
 
     /// In a game without having seen its champ select: show what was decided there, or else the build for what League says you play.
