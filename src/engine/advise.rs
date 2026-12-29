@@ -243,7 +243,7 @@ impl Engine {
             if (view.look.alone(enemy) || view.pick.locked && enemy.is_none()) && let Some(e) = self.guide(me, lane) { (a.shoes, a.pages, a.slots) = (styles::shoes(&e.buys), e.pages, e.slots) }
             // Every guide of this champion and lane, listed once; the enemy's own comes first.
             let own = enemy.map(|e| guide_key(me, e, lane));
-            let mut keys = cache::keys(&self.home, &format!("guide-{me}-{}-", draft::LANES[lane]));
+            let mut keys = if me > 0 { cache::keys(&self.home, &format!("guide-{me}-{}-", draft::LANES[lane])) } else { vec![] };
             keys.sort_by_key(|k| Some(k.as_str()) != own.as_deref());
             // Each guide is read at most once, and only when the enemy's own is there to compare with.
             let mut guides: Vec<Extra> = vec![];

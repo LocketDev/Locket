@@ -258,7 +258,8 @@ fn plan_text(home: &Path, cache: &mut Option<(Option<SystemTime>, Option<String>
     if cache.as_ref().is_none_or(|(t, _)| *t != at) {
         let read = std::fs::read_to_string(&file);
         let ok = read.is_ok();
-        if ok || at.is_none() { *cache = Some((at, read.ok())); } else { return None; }
+        // One that can't be read just now is tried again next time; a file created between the stat and the read is not cached under the wrong stamp.
+        if ok == at.is_some() { *cache = Some((at, read.ok())); } else { return None; }
     }
     cache.as_ref().and_then(|(_, t)| t.clone())
 }
@@ -352,8 +353,8 @@ impl Screen {
         if let Some((d, t, s)) = &*last && d.as_path() == dir && *t == stamp { return s.clone() }
         let [cfg, input, saved] = ["game.cfg", "input.ini", "PersistedSettings.json"].map(|f| std::fs::read_to_string(dir.join(f)));
         let s = Screen::read(cfg.as_deref().unwrap_or_default(), input.as_deref().unwrap_or_default(), saved.as_deref().unwrap_or_default(), [stamp[2] > stamp[0], stamp[2] > stamp[1]]);
-        // One that can't be read just now is tried again next time.
-        if [&cfg, &input, &saved].iter().enumerate().all(|(i, t)| t.is_ok() || stamp[i].is_none()) { *last = Some((dir.to_path_buf(), stamp, s.clone())); }
+        // One that can't be read just now is tried again next time; a file created between the stat and the read is not cached under the wrong stamp.
+        if [&cfg, &input, &saved].iter().enumerate().all(|(i, t)| t.is_ok() == stamp[i].is_some()) { *last = Some((dir.to_path_buf(), stamp, s.clone())); }
         s
     }
 

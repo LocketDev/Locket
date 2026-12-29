@@ -69,8 +69,8 @@ pub fn load(home: &Path) -> Vec<Game> {
     let read = std::fs::read_to_string(&path);
     let ok = read.is_ok();
     let games: Vec<Game> = serde_json::from_str::<Value>(&read.unwrap_or_default()).ok().and_then(|v| v.as_array().map(|l| l.iter().filter_map(parse).collect())).unwrap_or_default();
-    // One that can't be read just now is tried again next time.
-    if ok || meta.is_none() { *last = Some((path, at, len, games.clone())); }
+    // One that can't be read just now is tried again next time; a file created between the stat and the read is not cached under the wrong stamp.
+    if ok == meta.is_some() { *last = Some((path, at, len, games.clone())); }
     games
 }
 
@@ -257,6 +257,7 @@ pub fn killers(games: &[Game], lane: &str) -> Vec<Killer> {
 pub fn forget(home: &Path) -> std::io::Result<()> {
     // The files changed under the last read.
     *LAST.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    crate::styles::forget_read();
     let mut first = None;
     for name in [HISTORY, BAD, "picks.json", "plan.json", crate::styles::FILE, crate::pool::OWN, crate::me::FILE] {
         if let Err(e) = std::fs::remove_file(file(home, name)) {
