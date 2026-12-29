@@ -99,6 +99,13 @@ impl Engine {
         });
     }
 
+    /// Every kept game, the newest first.
+    pub fn games(&self) -> Vec<history::Game> {
+        let mut all = history::load(&self.home);
+        all.sort_by_key(|g| std::cmp::Reverse(g.at));
+        all
+    }
+
     /// While nothing is going on, fetch the builds this player is likely to need that are a day old, from
     /// an older patch or not there yet. One at a time, and it stops for champ select, a game or an error.
     pub(super) fn get_ready(self: &Arc<Self>, pause: Duration) {

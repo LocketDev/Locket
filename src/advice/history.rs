@@ -24,6 +24,16 @@ pub struct Beat { pub enemy: i64, pub lane: String, pub lost: u32, pub games: u3
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Record { pub wins: u32, pub losses: u32 }
 
+/// Which of your games to list.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Filter { /** 0 is any. */ pub champion: i64, /** Who stood across from you; 0 is any. */ pub enemy: i64, /** Empty is any. */ pub lane: String, /** Empty is any. */ pub patch: String }
+
+impl Filter {
+    pub fn fits(&self, g: &Game) -> bool {
+        (self.champion == 0 || g.champion == self.champion) && (self.enemy == 0 || g.enemy == self.enemy) && (self.lane.is_empty() || g.lane == self.lane) && (self.patch.is_empty() || g.patch == self.patch)
+    }
+}
+
 const HISTORY: &str = "history.json";
 const BAD: &str = "history.bad.json";
 
@@ -177,6 +187,54 @@ pub fn record(games: &[Game], champion: i64, enemy: i64) -> Record {
         if g.won { r.wins += 1 } else { r.losses += 1 }
     }
     r
+}
+
+/// Wins and losses of these games.
+pub fn won(games: &[&Game]) -> Record {
+    let mut r = Record::default();
+    for g in games { if g.won { r.wins += 1 } else { r.losses += 1 } }
+    r
+}
+
+/// The most played first, then the newest, then by id. A chosen one that no game fits any more stays, so it can be let go of.
+fn choices(games: &[Game], by: &Filter, of: impl Fn(&Game) -> i64, chosen: i64) -> Vec<i64> {
+    let mut all: HashMap<i64, (u32, u64)> = HashMap::new();
+    for g in games.iter().filter(|g| by.fits(g)) {
+        let c = of(g);
+        if c == 0 { continue }
+        let e = all.entry(c).or_insert((0, 0));
+        e.0 += 1;
+        e.1 = e.1.max(g.at);
+    }
+    let mut out = sorted(&all);
+    if chosen != 0 && !all.contains_key(&chosen) { out.insert(0, chosen) }
+    out
+}
+
+fn sorted(all: &HashMap<i64, (u32, u64)>) -> Vec<i64> {
+    let mut v: Vec<(i64, (u32, u64))> = all.iter().map(|(&c, &n)| (c, n)).collect();
+    v.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(b.1.1.cmp(&a.1.1)).then(a.0.cmp(&b.0)));
+    v.into_iter().map(|c| c.0).collect()
+}
+
+/// The champions to choose from, counted over the games that fit the other filters.
+pub fn champions(games: &[Game], f: &Filter) -> Vec<i64> { choices(games, &Filter { champion: 0, ..f.clone() }, |g| g.champion, f.champion) }
+
+/// The enemies to choose from, counted over the games that fit the other filters. Unknown enemies aren't listed.
+pub fn enemies(games: &[Game], f: &Filter) -> Vec<i64> { choices(games, &Filter { enemy: 0, ..f.clone() }, |g| g.enemy, f.enemy) }
+
+fn patch_number(p: &str) -> Vec<u32> { p.split('.').map(|n| n.parse().unwrap_or(0)).collect() }
+
+/// The patches to choose from, newest first as numbers. Empty ones aren't listed.
+pub fn patches(games: &[Game], f: &Filter) -> Vec<String> {
+    let by = Filter { patch: String::new(), ..f.clone() };
+    let mut all: Vec<String> = vec![];
+    for g in games.iter().filter(|g| by.fits(g)) {
+        if !g.patch.is_empty() && !all.contains(&g.patch) { all.push(g.patch.clone()) }
+    }
+    all.sort_by(|a, b| patch_number(b).cmp(&patch_number(a)).then_with(|| a.cmp(b)));
+    if !f.patch.is_empty() && !all.contains(&f.patch) { all.insert(0, f.patch.clone()) }
+    all
 }
 
 /// Wins and losses with each champion.
@@ -446,6 +504,86 @@ mod tests {
         assert_eq!(record(&games, 266, 157), Record { wins: 2, losses: 1 });
         assert_eq!(record(&games, 266, 0), Record::default());
         assert_eq!(record(&games, 266, 999), Record::default());
+    }
+
+    #[test]
+    fn a_matchup_needs_both_champion_and_enemy_and_an_unknown_enemy_never_matches() {
+        let games = [
+            game(1, 266, 157, "top", true),
+            game(2, 266, 157, "top", false),
+            game(3, 266, 103, "top", true),
+            game(4, 103, 157, "mid", true),
+            game(5, 266, 0, "top", false),
+            Game { partner: 157, ..game(6, 266, 103, "top", true) },
+            Game { patch: "16.23".into(), ..game(7, 266, 157, "top", true) },
+        ];
+        let f = Filter { champion: 266, enemy: 157, ..Filter::default() };
+        let fit: Vec<&Game> = games.iter().filter(|g| f.fits(g)).collect();
+        assert_eq!(fit.iter().map(|g| g.id).collect::<Vec<_>>(), [1, 2, 7], "the partner isn't the enemy");
+        assert_eq!(won(&fit), Record { wins: 2, losses: 1 });
+        assert_eq!(won(&[]), Record::default());
+        assert!(!Filter { enemy: 157, ..Filter::default() }.fits(&games[4]), "an unknown enemy fits no enemy");
+        assert!(!Filter { lane: "top".into(), ..Filter::default() }.fits(&games[3]));
+        assert!(Filter { lane: "top".into(), patch: "16.24".into(), ..Filter::default() }.fits(&games[0]));
+    }
+
+    #[test]
+    fn other_filters_narrow_the_choices_but_not_their_own() {
+        let games = [
+            game(1, 103, 238, "mid", true),
+            game(2, 103, 238, "top", false),
+            game(3, 103, 157, "mid", true),
+            game(4, 1, 238, "mid", true),
+            game(5, 1, 157, "mid", true),
+            game(6, 103, 0, "mid", true),
+        ];
+        let lane = Filter { lane: "mid".into(), ..Filter::default() };
+        assert_eq!(champions(&games, &lane), [103, 1]);
+        assert_eq!(enemies(&games, &lane), [157, 238], "one game each, newest first, and the unknown left out");
+        let both = Filter { champion: 103, enemy: 238, ..Filter::default() };
+        assert_eq!(champions(&games, &both), [103, 1], "its own champion isn't narrowed");
+        assert_eq!(enemies(&games, &both), [238, 157], "its own enemy isn't narrowed either");
+        let ahri = Filter { champion: 103, ..Filter::default() };
+        assert_eq!(enemies(&games, &ahri), [238, 157], "enemy 0 is never listed");
+    }
+
+    #[test]
+    fn choices_go_by_most_games_then_newest_then_id() {
+        let games = [
+            game(1, 1, 10, "mid", true),
+            game(2, 1, 10, "mid", true),
+            game(3, 2, 10, "mid", true),
+            game(4, 2, 10, "mid", true),
+            game(5, 3, 10, "mid", true),
+            game(6, 4, 10, "mid", true),
+        ];
+        assert_eq!(champions(&games, &Filter::default()), [2, 1, 4, 3]);
+        let tie = [
+            Game { at: 100, champion: 9, ..game(1, 10, 10, "mid", true) },
+            Game { at: 100, champion: 8, ..game(2, 10, 10, "mid", true) },
+        ];
+        assert_eq!(champions(&tie, &Filter::default()), [8, 9], "the same games and time: lower id first");
+    }
+
+    #[test]
+    fn patches_are_newest_first_as_numbers_and_chosen_ones_stay_listed() {
+        let g = |id, patch: &str| Game { patch: patch.into(), ..game(id, 103, 238, "mid", true) };
+        let games = [g(1, "16.9"), g(2, "16.24"), g(3, "16.23"), g(4, ""), g(5, "16.9")];
+        assert_eq!(patches(&games, &Filter::default()), ["16.24", "16.23", "16.9"], "numbers, not words, and no empty one");
+        assert_eq!(patches(&games, &Filter { patch: "16.9".into(), ..Filter::default() }), ["16.24", "16.23", "16.9"], "a patch doesn't narrow the patches");
+        let mut all = games.to_vec();
+        all.push(Game { lane: "top".into(), ..g(6, "15.1") });
+        assert_eq!(patches(&all, &Filter { lane: "mid".into(), ..Filter::default() }), ["16.24", "16.23", "16.9"]);
+        assert_eq!(patches(&all, &Filter { lane: "mid".into(), patch: "15.1".into(), ..Filter::default() }), ["15.1", "16.24", "16.23", "16.9"], "a chosen patch with nothing left comes first");
+    }
+
+    #[test]
+    fn a_chosen_champion_or_enemy_with_nothing_left_is_listed_first() {
+        let games = [game(1, 103, 238, "mid", true), game(2, 103, 238, "top", true)];
+        assert_eq!(champions(&games, &Filter { champion: 1, enemy: 238, lane: "mid".into(), ..Filter::default() }), [1, 103]);
+        assert_eq!(enemies(&games, &Filter { champion: 103, enemy: 1, lane: "mid".into(), ..Filter::default() }), [1, 238]);
+        let unknown = [game(3, 103, 0, "mid", true), game(4, 103, 157, "mid", true)];
+        assert!(!enemies(&unknown, &Filter::default()).contains(&0));
     }
 
     #[test]

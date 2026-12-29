@@ -124,7 +124,10 @@ pub fn card(s: &State, cx: &mut Cx<State>, w: f32, h: f32) -> Option<El> {
     let left = if below { x } else if tip.game.is_some() { x + wide - own } else if x + wide + 6.0 + own <= w - 8.0 { x + wide + 6.0 } else { x - 6.0 - own }.clamp(8.0, (w - own - 8.0).max(8.0));
     let top = if tip.game.is_none() && !below { y - 4.0 } else if y + high + 4.0 + tall <= h - 8.0 { y + high + 4.0 } else { y - 4.0 - tall }.min(h - tall - 8.0).max(8.0);
     let look = |all: El| all.key("tip").absolute(left, top).w(own).px(14.0).py(12.0).gap(5.0).radius(8.0).fill(theme().card).border(1.0, Color::WHITE.alpha(0.10)).shadow(10.0, 30.0, Color::BLACK.alpha(0.55));
-    if let Some(id) = tip.game { return Some(look(col()).children(played(s, st, s.view.recent.iter().find(|g| g.id == id)?))) }
+    if let Some(id) = tip.game {
+        let game = s.view.recent.iter().find(|g| g.id == id).or_else(|| s.past.as_ref().and_then(|p| p.games.iter().find(|g| g.id == id)));
+        return Some(look(col()).children(played(s, st, game?)));
+    }
     if tip.choice.is_some() { return Some(look(col()).px(12.0).py(8.0).gap(0.0).child(label(tip.note.clone(), 14.0, 600.0, ink()).wrap().w_full()).children((!tip.more.is_empty()).then(|| label(tip.more.clone(), 13.0, 400.0, dim()).wrap().w_full()))) }
     let Some(what) = tip.what else { return Some(look(col()).child(label(tip.note.clone(), 14.0, 500.0, ink()).wrap().w_full())) };
     let told = s.told(what);

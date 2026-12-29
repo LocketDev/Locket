@@ -49,7 +49,7 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, high: f32, tall: f32)
     let champions = rest.into_iter().map(|(c, lane, _)| champion(s, st, *c, lane, wide)).collect::<Vec<_>>();
     // Home from the Swiftplay lobby, which is still there.
     let mut page = page.children(build::two(s, st));
-    if !champions.is_empty() { page = page.child(group("Your champions", columns(champions, across, gap))) }
+    if !champions.is_empty() { page = page.child(group("Your champions", None, columns(champions, across, gap))) }
     // A full screen has who beats you beside the last games, so there's room for more of both.
     // Until somebody has beaten you twice, whom everybody does worst against with your champion stands there.
     let foes = !v.you.beats.is_empty() || (!few && !v.you.hard.is_empty());
@@ -67,11 +67,12 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, high: f32, tall: f32)
         button(person(s, room, wide, foe, label(win, 13.5, 400.0, bad()), often.into_iter().collect(), false), format!("hard-{foe}"), format!("{} into {}", st.champion(me), st.champion(foe))).on_press(move |s: &mut State| s.browse(me, &lane, foe))
     }).collect::<Vec<_>>();
     let (name, beats) = if beats.is_empty() && foes { ("Hardest matchups", hard(if beside { 4 } else { 2 }, beats_w)) } else { ("Who beats you", beats) };
-    let beats = (!beats.is_empty()).then(|| group(name, columns(beats, if beside { 1 } else { 2 }, GAP)));
-    let games = (!few).then(|| group("Last games", col().w_full().gap(GAP).children(v.recent.iter().take(fit(if room == Room::Small { 54.0 } else { 58.0 })).map(|g| game(s, room, st, g, full && games_w > 900.0)).collect::<Vec<_>>())));
+    let beats = (!beats.is_empty()).then(|| group(name, None, columns(beats, if beside { 1 } else { 2 }, GAP)));
+    let see_all = button(row(), "past", "See all").h(26.0).px(10.0).radius(PRESS).items_center().hover_fill(theme().control_off).on_press(|s: &mut State| s.see_past()).child(label("See all", 13.0, 600.0, dim()));
+    let games = (!few).then(|| group("Last games", Some(see_all), col().w_full().gap(GAP).children(v.recent.iter().take(fit(if room == Room::Small { 54.0 } else { 58.0 })).map(|g| game(s, room, st, g, full && games_w > 900.0)).collect::<Vec<_>>())));
     page = if beside { page.child(row().w_full().items_start().gap(28.0).child(col().w(games_w).children(games)).child(col().w(beats_w).children(beats))) } else { page.children(beats).children(games) };
     // Before there are games to go by, whom everybody does worst against with it.
-    if few && !v.you.hard.is_empty() { let hard = hard(4, if full { (inner - 3.0 * GAP) / 4.0 } else { half }); page = page.child(group("Hardest matchups", columns(hard, if full { 4 } else { 2 }, GAP))) }
+    if few && !v.you.hard.is_empty() { let hard = hard(4, if full { (inner - 3.0 * GAP) / 4.0 } else { half }); page = page.child(group("Hardest matchups", None, columns(hard, if full { 4 } else { 2 }, GAP))) }
     if v.ready.is_empty() { page = page.child(find::champions(s, st, room, inner, None)) }
     // Without games a full screen has room for what wins now, as on the first start.
     else if few && full {
@@ -121,7 +122,7 @@ pub fn crest(s: &State, champion: i64, z: f32) -> Option<El> {
     Some(mark(s, &name, z).help(format!("Mastery {level}")))
 }
 
-fn group(name: &str, body: El) -> El { col().w_full().gap(2.0).child(heading(name, None)).child(body) }
+fn group(name: &str, end: Option<El>, body: El) -> El { col().w_full().gap(2.0).child(heading(name, end)).child(body) }
 
 /// "5 won, 2 lost", or nothing yet.
 pub fn record(s: &State, champion: i64) -> Option<String> {
@@ -185,7 +186,7 @@ fn beat(s: &State, room: Room, st: &Statics, b: &Beat, w: f32) -> El {
 }
 
 /// Older games were kept without some of the numbers. Their places stay empty, so the columns line up.
-fn game(s: &State, room: Room, st: &Statics, g: &Game, full: bool) -> El {
+pub fn game(s: &State, room: Room, st: &Statics, g: &Game, full: bool) -> El {
     let (me, foe, at) = (g.champion, g.enemy, g.lane.clone());
     let small = room == Room::Small;
     let size = if small { 34.0 } else { 38.0 };

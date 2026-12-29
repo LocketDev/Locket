@@ -36,7 +36,7 @@ It's for a player with a small champion pool, on a low-end machine, in any lane.
 **Turned down, don't propose again:** "Safe early / Better late" labels on the first screen, typing your own matchup notes, a post-game screen, an "offline mode",
 real ability footage or abilities drawn by us, augment win rates, timers on enemy abilities or spells, live fight or buy commands, picking or banning by itself, player profiles, accounts, telemetry, ads.
 
-**Nobody has checked yet:** a good player hasn't looked at the 173 champion cards, the answers made from them (F8) or the strength table (F17). What needs a real game is in `docs/PIPELINE.md`.
+**Nobody has checked yet:** a good player hasn't looked at the 173 champion cards, the answers made from them (F8), the strength table (F17) or the combos (F18). What needs a real game is in `docs/PIPELINE.md`.
 
 ## 3. The experience
 
@@ -50,7 +50,7 @@ A game counts for half after a month, and your top champion's mastery for two an
 - **Your own say:** the star on a champion you look up adds it to yours in that lane, or takes it off, until you press it again. Added ones come right after your favourite, all show on the first screen, and they're fetched ahead like the rest.
 - **Your lane:** when League assigns none, the one you usually play that champion in, else OP.GG's most popular one. Your games count beside how often it's played in each lane (OP.GG's lane list, else counted games): its main lane counts as 1.2 recent games, so one stray game can't move a champion and two can. A lane at least a sixth of its main gets its own place in your pool from the first game, any other from the second.
 - The first screen is yours: your icon, level and rank, the champion you play most in the skin you last wore, or else the newest one you own for it, with your mastery and last seven games, then your other champions with one card each, who beats you and your last games: five, or up to ten where the window has room. In a full screen who beats you stands beside the games. Until somebody has beaten you twice, whom your champion does worst against stands there. Before there are games it shows them too, and in a full screen the best champions of a lane too. Press a champion to look it up; nothing is imported.
-- **A champion you look up** stands alone, its art over half the window: when it's strong, how much it wins in that lane and how much you do, your mastery, and its abilities. Below that its runes, items and skills, then whom it does best and worst against. Press one of those to see that lane face to face; there a press on the enemy's name opens them. Rows that name an enemy, such as who beats you, open the matchup straight away.
+- **A champion you look up** stands alone, its art over half the window: when it's strong, how much it wins in that lane and how much you do, your mastery, and its abilities. Below that its runes, items, skills and combos (F18), then whom it does best and worst against. Press one of those to see that lane face to face; there a press on the enemy's name opens them. Rows that name an enemy, such as who beats you, open the matchup straight away.
 - **Finding one:** a letter typed on any screen but Settings starts the search, and players' short names work too (MF, TF, J4). A typed name opens the lane you play the champion in, else its main one; a lane tab opens that lane. Draft, build and game go on meanwhile.
 - **Back** (Esc, the arrow or the mouse's back button) returns to the screen before as it was left: what was typed, the drawer, how far down. A new screen starts at its top.
 
@@ -242,6 +242,7 @@ The moment: the ban timer is running and you're hovering the champion you want t
     where less than half of its counted games are played (80% for one that's farmed differently from lane to lane, as Ekko), is measured by the lane instead: the middle one of the champions that count there. No colour for supports.
   - The first item is anything with parts that costs 2,000 gold or more. Green a minute sooner than your average in that lane, red a minute later, from three games.
   - Two or more deaths to enemy champions before 14:00 show in red in place of "KDA".
+- **"See all"** beside them opens every game that's kept, however many. The moment: Zed again, and what did I build the last time I beat him? By lane, by your champion, by the enemy and by patch; your champion and the enemy together are a matchup. Each row offers only what the other choices leave, the most played first, and a second press takes a choice off. The line at the top counts what's listed, "12 won, 8 lost", without a percentage. The file is read when the screen opens, and 30 games are drawn at a time. A press on a game opens its matchup, and Back returns to the same list.
 - The record stands next to the global number, never mixed into it: a coin flip gets 3–1 or better 31% of the time. No colour, and it never changes the order of picks.
 
 ### F11. Settings
@@ -328,6 +329,13 @@ drawing from inside League is what cheats do. The one other way is Windows' `uiA
 - One line says what to do: "Play safe until level 9". For a jungler: "Avoid them until level 9".
 - While picking, each of your champions has a small curve of its own against this enemy.
 - **It's judgement, not a statistic,** so the curve has no scale for strength and the screen never shows a number for it.
+
+### F18. Combos
+
+The moment: you're locked in with a champion you haven't played for a while, or look one up, and want to know what to press once you're in range.
+
+- One or two for each champion under its skills: a short one ("Trade", "Poke", "Gank") and the full one ("All in", "Engage"). Riot's own ability icons with their keys, in order; the orange blade is a basic attack. Why it goes in that order is on hover.
+- They're written by hand in `src/advice/combos.txt`, one line for each champion. `node design/combos-build.js` copies them to the design page. Only in the window, never over the game.
 
 ## 5. Game modes
 
@@ -491,9 +499,9 @@ Two processes, one exe: the window, and a tray without a window or the GPU. JSON
 | `advice/pool.rs`, `draft.rs` | The champions you play; both teams, bans and lanes |
 | `advice/matchup.rs`, `picks.rs`, `counter.rs`, `styles.rs` | Verdicts; counterpicks and bans; item reasons; build styles and what goes with a keystone |
 | `advice/history.rs`, `farm.rs` | Your results, and what they're compared with |
-| `advice/cards.rs`, `duels.rs`, `play.rs`, `power.rs` | A card per champion; the answer to the enemy laner and how it moves; when each is strong |
+| `advice/cards.rs`, `combos.rs`, `duels.rs`, `play.rs`, `power.rs` | A card per champion; its combos; the answer to the enemy laner and how it moves; when each is strong |
 | `game/live.rs`, `hud.rs`, `panel.rs`, `overlay.rs` | Reads the running game; where each mark goes; draws them; keeps them up to date |
-| `ui/home.rs`, `find.rs`, `draft.rs`, `build.rs`, `settings.rs` | One file per screen. `lane.rs` has the face-off and curve, `looks.rs` its pictures, `runes.rs` the rune board, `tip.rs` the hover card, `kit.rs` shared parts, `demo.rs` the scenes |
+| `ui/home.rs`, `past.rs`, `find.rs`, `draft.rs`, `build.rs`, `settings.rs` | One file per screen. `lane.rs` has the face-off and curve, `looks.rs` its pictures, `runes.rs` the rune board, `tip.rs` the hover card, `kit.rs` shared parts, `demo.rs` the scenes |
 | `installer/` | A small program of its own, without Rune: what players download, and the uninstaller |
 | `report.rs`, `update.rs`, `signed.rs`, `win.rs` | The log and report, getting the newest version, whether it's really ours, and Windows itself |
 

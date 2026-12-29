@@ -1,0 +1,178 @@
+# One line per champion: short ability combos to press once you're in range.
+# <champion id> <name> | <combo name> > <steps> > <why, on hover> | <second combo>
+# Combo names: Trade, Poke, Quick, Gank, Engage, Protect, All in.
+# Steps are keys in order, spaces between: Q W E R, A to attack, F to Flash.
+# A repeated key is a recast, a charge, or the same key in another form.
+266 Aatrox | Trade > Q E Q > First slash, dash, second slash | All in > W E Q Q Q A > Pull, dash, three slashes, attack
+103 Ahri | Trade > E W Q > Charm makes the rest hit | All in > E Q W R R R > Charm, orb, fox-fire, three dashes
+84 Akali | Trade > Q A > Kama, then empowered attack | All in > R E Q A E R > Ult in, mark, kama, dash through
+166 Akshan | Trade > Q A > Boomerang, then attack | All in > E Q A R > Swing in, boomerang, shots, finish
+12 Alistar | Trade > W Q > Headbutt then knock up | All in > W Q E A > Headbutt, knock up, trample, stunning hit
+799 Ambessa | Trade > Q Q A E > Sweep, slam, attack, lacerate | All in > R Q E Q > Ult, sweep, lacerate, slam
+32 Amumu | Gank > Q W E > Bandage in, tears, tantrum | All in > Q R W E > Bandage, curse, tears, tantrum
+34 Anivia | Trade > Q E > Chill then frostbite | All in > Q Q E R W > Double frost stun, frostbite, storm, wall
+1 Annie | Trade > Q W A > Fireball, cone, attack | All in > R W Q A > Tibbers stun, cone, fireball, attack
+523 Aphelios | Poke > Q A > Mark then detonate from range | All in > Q R A A > Moonshot mark, ult, two attacks
+22 Ashe | Trade > W A > Volley slows then attack | All in > R W Q A > Arrow stun, volley, faster shots
+136 Aurelion Sol | Trade > E Q > Pull them in, then breath | All in > E R W Q > Black hole, star, fly in, breath
+893 Aurora | Trade > Q E Q > Bolt, slowing blast, pull back | All in > W R Q E A Q > Leap, ult, bolt, blast, hit, pull
+268 Azir | Poke > W A Q > Soldier, attack, spear slow | All in > W E Q R > Soldier, dash in, spear, wall knockback
+432 Bard | Poke > A Q A > Meep slow, binding stun, meep hit | All in > R A Q A > Stasis, auto, bind as they wake, hit
+200 Bel'Veth | Trade > Q A > Dash then attack | All in > Q A W A Q > Dash, attack, knock up, attack, dash
+53 Blitzcrank | Engage > Q E A > Grab, knock up, attack | All in > Q E R A > Grab, knock up, silence, hit
+63 Brand | Poke > W Q > Pillar, then stunning fireball | All in > E Q W R > Burn, stun, pillar, bounce
+201 Braum | Trade > Q A > Slow then stack punches | Engage > Q R A > Slow, knock up, then punch
+233 Briar | Trade > Q W A > Leap, stun, frenzy attacks | All in > R Q W W E > Leap in, stun, frenzy, chomp, scream
+51 Caitlyn | Trade > E Q A > Net back, shot, headshot | All in > W A E Q A R > Trap, headshot, net, shot, headshot, snipe
+164 Camille | Trade > Q A Q A > Kick, attack, true damage | All in > E R Q A Q W A > Hook, trap, kick, attack, recast, sweep, attack
+69 Cassiopeia | Trade > Q E A > Poison, fang, attack | All in > R W Q E A > Gaze, miasma, poison, fang, hit
+31 Cho'Gath | Trade > Q W > Knock up then silence | All in > W Q A E R > Silence, knock up, attack, spikes, feast
+42 Corki | Trade > A Q A > Attack, bomb, attack | All in > W E Q A R > Dash in, shred, bomb, attack, missile
+122 Darius | Trade > E A W Q > Pull, attack, slowing hit, spin | All in > E A W Q R > Pull, attack, slow, spin, execute
+131 Diana | Trade > Q E W > Mark, dash in, shield | All in > Q E W R A > Mark, dash, shield, eclipse
+36 Dr. Mundo | Trade > Q A E > Slow, hit, smash | All in > E Q W A R > Smash, slow, zap, hit, heal
+119 Draven | Trade > Q A W > Axe, hit, rush | All in > W A E A R A > Rush, hit, aside, hit, ult, hit
+245 Ekko | Trade > Q E A > Slow, dash, attack | All in > W E A Q R > Zone, dash, hit, slow, rewind
+60 Elise | Poke > Q W > Venom, then an exploding spiderling | All in > E Q W R Q W > Cocoon, venom, spiderling, transform, bite, frenzy
+28 Evelynn | Trade > Q A > Spike then attack | All in > W E Q Q R > Charm, whip in, spikes, execute
+81 Ezreal | Poke > W Q > Mark, then bolt burst | All in > E W Q A R > Blink, mark, bolt, attack, barrage
+9 Fiddlesticks | Trade > E Q > Scythe then fear | All in > R E Q W > Crowstorm, silence, fear, then drain
+114 Fiora | Trade > Q A E > Lunge, hit, flurry | All in > R A Q A E A > Challenge, hit, lunge, hit, flurry, hit
+105 Fizz | Trade > W Q A > Trident, dash, attack | All in > R Q W A E E > Shark, dash, trident, hit, hop, slam
+3 Galio | Trade > E Q A > Dash knockup, winds, attack | All in > E W Q A > Knock up, taunt, winds, heavy hit
+41 Gangplank | Trade > E Q > Place barrel, shoot it | All in > E E Q A > Two barrels, shoot, hit
+86 Garen | Trade > Q A E > Silencing hit, then spin | All in > Q A E R > Silencing hit, spin, execute
+150 Gnar | Poke > Q A > Boomerang then attack | All in > E A W R Q > Leap, hit, wallop, fling, boulder
+79 Gragas | Trade > W E Q A > Drink, slam, barrel, hit | All in > W E Q A R Q > Drink, slam, barrel, hit, cask, detonate
+104 Graves | Trade > Q A > Line shot then attack | All in > Q A E A R > Blast, shot, dash reload, shot, ult
+887 Gwen | Trade > E A Q A > Dash, hit, snips, hit | All in > E Q A R W > Dash, snips, hit, needles, mist
+120 Hecarim | Trade > E A Q W > Charge, hit, slash, drain | All in > E R W A Q > Charge, fear, drain, hit, slash
+74 Heimerdinger | Trade > E Q W > Stun, turret, rockets | All in > R Q W E > Upgrade, turret, rockets, stun
+910 Hwei | Trade > E Q Q Q > Fear, then fireball | All in > E Q R W E Q Q > Fear, ultimate, lights, then fireball
+420 Illaoi | Trade > E Q W > Pull soul, smash, slam | All in > E R W Q > Pull soul, ult, slam, smash
+39 Irelia | Trade > E E Q A W > Stun, dash, hit, charged slash | All in > E R E Q A Q > Blade, ult, stun, dash, hit, reset
+427 Ivern | Gank > Q E A > Root, shield, attack | All in > R Q E W A > Daisy, root, shield, brush, hit
+40 Janna | Protect > E W > Shield then slow them | Engage > Q Q E R > Charged gust, shield, monsoon
+59 Jarvan IV | Trade > E Q A > Flag, knock up, attack | All in > E Q R W A > Flag, knock up, arena, shield, hit
+24 Jax | Trade > Q W A > Leap, charge, heavy hit | All in > E Q W A E R > Dodge, leap, heavy hit, stun, ult
+126 Jayce | Poke > E Q > Gate, blast | All in > E Q R Q W A E > Gate, blast, transform, leap, field, hit, blow
+202 Jhin | Trade > Q A > Bounce grenade, then shot | All in > A W Q R > Attack, root, grenade, snipe
+222 Jinx | Trade > Q A W > Rockets, hit, zap | All in > E W A R > Root, zap, hit, finishing rocket
+897 K'Sante | Trade > Q A W A > Strike, hit, stun, hit | All in > E W Q R > Dash, stun, strike, all out
+145 Kai'Sa | Trade > A Q A > Hit, missiles, hit | All in > W R A Q E A > Mark, dash, hit, missiles, speed, hit
+429 Kalista | Trade > A Q A E > Hit, spear, hit, rend | All in > R A Q A E > Ally, hit, spear, hit, rend
+43 Karma | Trade > E W Q > Shield, root, flame | All in > R Q W E A > Mantra, flame, tether, shield, hit
+30 Karthus | Trade > Q E > Blast, then defile | All in > E W Q R > Defile, wall, blast, requiem
+38 Kassadin | Trade > Q W A > Shield, blade, attack | All in > R E Q W A > Blink, pulse, sphere, blade, hit
+55 Katarina | Trade > Q E W A > Blade, blink, dagger, attack | All in > Q E W A R > Blade, blink, dagger, attack, spin
+10 Kayle | Trade > Q E A > Slow, flaming strike, attack | All in > W Q E A R > Speed, slow, strike, hit, invulnerable
+141 Kayn | Trade > Q W A > Dash slash, reach, attack | All in > E W Q R > Wall dash, reach, slash, ult
+85 Kennen | Trade > Q W A > Shuriken, surge, attack | All in > E R W Q > Dash in, storm, surge, shuriken
+121 Kha'Zix | Trade > W Q A > Spike, bite, attack | All in > R E Q W A > Stealth, leap, bite, spike, hit
+203 Kindred | Trade > Q A E > Dash, attack, slow arrow | All in > W Q E A > Field, dash, slow, hits
+240 Kled | Trade > E Q A > Dash in, trap, attack | All in > R Q E A > Charge in, trap, joust, hit
+96 Kog'Maw | Trade > Q W A > Spit, longer shots, attack | All in > W E Q R > Shots, ooze, spit, artillery
+7 LeBlanc | Trade > Q W A > Sigil, dash, attack | All in > Q R W E A > Double sigil, dash, chain, hit
+64 Lee Sin | Trade > Q Q E A > Wave, dash, tempest, attack | All in > Q Q E R > Wave in, tempest, kick back
+89 Leona | Trade > E Q A > Root, stun, attack | All in > R E Q W A > Beam stun, dash root, stun, shield, attack
+876 Lillia | Trade > Q A > Spin then attack | All in > E Q R W Q > Seed, spin, sleep, slam, spin
+127 Lissandra | Trade > W Q A > Root, shard, attack | All in > E E W Q R > Claw, follow, root, shard, frozen tomb
+805 Locke | Poke > Q A > Nails then attack | All in > Q E A W R > Nails, dash in, hit, speed, execute
+236 Lucian | Trade > Q A > Shot, then double shot | All in > E W Q A R > Dash, mark, shot, attack, culling
+117 Lulu | Protect > E W > Shield ally, polymorph enemy | All in > E Q W R > Shield, slow, polymorph, knock up
+99 Lux | Trade > Q E A > Root, slow, attack | All in > Q E R A > Root, slow, laser, attack
+54 Malphite | Trade > Q E A > Shard, slam, attack | All in > R Q E W A > Dash knockup, shard, slam, empower, hit
+90 Malzahar | Trade > E Q > Visions, then silence | All in > E W Q R > Visions, swarm, silence, grasp
+57 Maokai | Engage > W Q E > Root, smash, sapling | All in > R W Q E > Roots, dash root, smash, sapling
+11 Master Yi | Trade > Q A > Alpha strike, then attack | All in > R E Q A > Ult, true damage, alpha, hit
+800 Mel | Trade > E Q > Root, then volley | All in > E Q A R > Root, volley, attack, eclipse finish
+902 Milio | Protect > E W > Shield then healing aura | All in > E Q W > Shield, kick, healing zone
+21 Miss Fortune | Trade > Q A > Bounce, then attack | All in > E Q A R > Rain, bounce, hit, then barrage
+82 Mordekaiser | Trade > E Q A > Pull, smash, attack | All in > R E Q A W > Realm, pull, smash, hit, shield
+25 Morgana | Trade > Q W A > Root, pool, attack | All in > Q R W E > Root, chains, pool, shield
+950 Naafiri | Trade > Q Q A > Two daggers, then attack | All in > R W Q E Q > Chase, untargetable, dagger, slash, dagger again
+267 Nami | Protect > W E > Heal then empower ally | All in > Q E R W > Bubble, empower, wave, heal
+75 Nasus | Trade > W Q A > Wither, then stack hit | All in > R W E Q A > Ult, wither, fire, stacked hit
+111 Nautilus | Engage > Q A W E > Hook, rooting hit, shield, waves | All in > Q R W E A > Hook, depth charge, shield, riptide, hit
+518 Neeko | Trade > E Q A > Root, burst, attack | All in > E Q W R > Root, burst, clone, pop blossom
+76 Nidalee | Poke > Q A > Spear then attack | All in > Q R W E Q A > Spear, transform, pounce, swipe, bite
+895 Nilah | Trade > Q A > Lash then attack | All in > E Q W R A > Dash in, lash, dodge, whirl, hit
+56 Nocturne | Trade > Q E A > Trail, fear, attack | All in > R E Q A > Leap in, fear, trail, hit
+20 Nunu & Willump | Gank > W E Q > Snowball knockup, barrage, bite | All in > W Q E R > Roll in, bite, snowballs, absolute zero
+2 Olaf | Trade > Q E A > Axe, true damage, attack | All in > R Q W E A > Ult, axe, shield, true damage, hit
+61 Orianna | Trade > Q W A > Ball, dissonance, attack | All in > Q R W E > Ball, shockwave, dissonance, shield
+516 Ornn | Trade > Q W E > Pillar, breath, charge knockup | All in > R R Q W E > Ram knockup, pillar, breath, charge
+80 Pantheon | Trade > W Q A > Vault stun, spear, attack | All in > R W Q E A > Starfall, vault stun, spear, aegis, hit
+78 Poppy | Trade > Q E A > Hammer, charge, attack | All in > E Q W A R > Charge stun, hammer, aura, hit, verdict
+555 Pyke | Engage > Q E A > Hook, dash stun, attack | All in > W Q E A R > Stealth, hook, stun, hit, execute
+246 Qiyana | Trade > E Q A > Dash, slash, attack | All in > R E Q W Q > Wave, dash, slash, element, slash again
+133 Quinn | Trade > E Q A > Vault back, blind, attack | All in > R E Q A > Ride in, vault, blind, hit
+497 Rakan | Engage > W Q E > Knockup, bolt, shield ally | All in > R W Q E > Charm run, knockup, bolt, shield
+33 Rammus | Trade > E W A > Taunt, curl, hit | All in > Q R E W A > Roll, slam, taunt, curl, hit
+421 Rek'Sai | Gank > W Q A > Unburrow knockup, then faster hits | All in > W Q E R A > Knock up, faster hits, bite, rush, hit
+526 Rell | Engage > W Q A > Crash knockup, shatter, hit | All in > E W R Q A > Speed up, crash, storm, stun, hit
+888 Renata Glasc | Protect > W E > Save ally, then shielding rockets | All in > Q E R > Root, rockets, berserk
+58 Renekton | Trade > E W Q E > Dash in, stun, spin, dash out | All in > R E W Q E > Ult, dash, stun, spin, dash again
+107 Rengar | Trade > Q E A > Stab, bola, attack | All in > R Q E W A > Leap, stab, bola, roar, hit
+92 Riven | Trade > Q W A > Slash, stun, hit | All in > E R W Q Q Q R > Dash, ult, stun, slashes, wind slash
+68 Rumble | Trade > E Q A > Harpoon, flames, attack | All in > E R Q W A > Harpoon, equalizer, flames, shield, hit
+13 Ryze | Trade > E W Q > Flux, root, overload | All in > E Q E W Q > Flux, overload, flux, root, overload
+360 Samira | Trade > E Q A > Dash, shot, attack | All in > E Q A W A Q R > Dash, shot, hit, whirl, hit, shot, inferno
+113 Sejuani | Gank > Q W A A E > Dash knockup, swings, hits, stun | All in > R Q W A A E > Prison, dash, swings, hits, stun
+235 Senna | Poke > W Q A > Root, beam, attack | All in > W A Q R > Root, hit, beam, then ult
+147 Seraphine | Poke > Q E > Note then wave | All in > R E Q W > Charm, stun, note, shield
+875 Sett | Trade > E Q A > Pull, punches, attack | All in > R E Q A W > Slam, pull, punches, hits, haymaker
+35 Shaco | Trade > Q A E > Stealth, attack, shiv | All in > Q W A E R > Stealth, box, strike, shiv, clone
+98 Shen | Trade > E Q A > Taunt, pull blade, empowered hits | All in > E Q A W > Taunt, blade, hits, dodge zone
+102 Shyvana | Trade > E A Q > Fireball, hit, strike | All in > R E W Q A > Dragon leap, fire, shield, strike, hit
+27 Singed | Trade > Q W E > Poison, adhesive, rooting fling | All in > R Q W E A > Potion, poison, adhesive, fling, hit
+14 Sion | Trade > E Q > Roar slow, then smash | All in > R Q W E > Charge knockup, smash, shield, roar
+15 Sivir | Trade > Q A > Boomerang then attack | All in > R W Q A > Rush in, ricochet, boomerang, hit
+72 Skarner | Engage > Q E A > Boulder, charge, hit | All in > E R Q A > Charge stun, impale, boulder, heavy hits
+901 Smolder | Trade > Q A > Scorch then attack | All in > E W Q R A > Fly in, slow, scorch, breath, hit
+37 Sona | Poke > Q A > Note, then power chord | All in > R Q W E > Crescendo, note, heal, speed
+16 Soraka | Poke > Q E > Star, then silence | Protect > Q R W > Star, wish, heal
+50 Swain | Trade > E Q W A > Root, bolts, eye, attack | All in > W E R E Q > Eye, root, ult, root, bolts
+517 Sylas | Trade > E E Q A > Dash, chain knockup, lash, hit | All in > E E Q W A > Dash, knockup, lash, heal, hit
+134 Syndra | Trade > Q E A > Sphere, scatter stun, hit | All in > Q E W W R > Sphere, stun, grab, throw, unleash
+223 Tahm Kench | Trade > Q A > Slowing tongue, then attack | All in > W Q A R > Dive in, tongue, hits, devour
+163 Taliyah | Trade > W E Q > Shove, mines, volley | All in > W E Q R A > Shove, mines, volley, wall, hit
+91 Talon | Trade > W Q A > Rake, stab, attack | All in > W R Q A > Rake, blades, stab, bleeding hit
+44 Taric | Protect > Q W > Heal, shield ally | All in > E W R Q > Stun, shield, radiance, heal
+17 Teemo | Poke > Q A > Blind then attack | All in > R Q W A > Shroom, blind, speed, hit
+412 Thresh | Engage > Q E A > Hook, flay, attack | All in > Q Q E R > Hook, dash in, flay, box
+18 Tristana | Trade > E Q A > Bomb, rapid shots, hit | All in > E W Q A R > Bomb, jump in, shots, hit, knock away
+48 Trundle | Trade > Q A > Chomp then attack | All in > E W Q R A > Pillar, frozen ground, bite, drain, hit
+23 Tryndamere | Trade > E A W > Spin, hit, shout slow | All in > E W R A > Spin in, shout, undying, hit
+4 Twisted Fate | Trade > W A Q > Gold card stun, then cards | All in > R R W A Q > Ult in, gold card, stun, cards
+29 Twitch | Trade > W A E > Cask, attacks, expunge | All in > Q R W A E > Stealth, spray, cask, hits, expunge
+77 Udyr | Gank > E A Q A > Run in, stun, claw hits | All in > E A R Q A > Run in, stun, storm, claw hits
+6 Urgot | Trade > Q W A E > Slow, purge, hit, flip | All in > Q E W R R > Slow, dash, purge, ult, execute
+110 Varus | Poke > W Q > Blight, charged arrow | All in > R A E Q > Root, hit, slow, arrow
+67 Vayne | Trade > A Q A E > Hit, tumble, hit, condemn | All in > R Q A E > Ult, tumble, hit, condemn
+45 Veigar | Poke > Q A > Dark blast, then attack | All in > E W Q R > Cage, meteor, blast, burst
+161 Vel'Koz | Trade > E W Q > Knockup, rift, bolt | All in > E W Q R > Knockup, rifts, bolt, beam
+711 Vex | Trade > E Q > Gloom, bolt | All in > E Q R R W > Gloom, bolt, ult, dash in, shield
+254 Vi | Trade > Q A E A > Charge, attack, slam, attack | All in > R Q E A > Ult knocks up, charge, slam, hit
+234 Viego | Trade > Q A > Slash then attack | All in > E W Q R A > Mist, charge stun, slash, heartbreaker, hit
+112 Viktor | Trade > Q A E > Siphon, powered hit, ray | All in > W Q E R > Field, siphon, ray, storm
+8 Vladimir | Trade > Q E > Drain, blood tides | All in > R E W Q > Hemorrhage, tides, pool, drain
+106 Volibear | Trade > E Q A W > Shield, stun, hit, maul | All in > R Q A W E > Leap, stun, hit, maul, lightning
+19 Warwick | Gank > W E A Q > Hunt, howl, hit, bite | All in > R E Q A > Leap suppress, howl, bite, hit
+62 Wukong | Trade > E Q A > Dash, smash, attack | All in > E Q A R > Dash, smash, hit, spinning knockup
+498 Xayah | Trade > Q A E > Daggers, hit, recall root | All in > R W Q A E > Leap, haste, daggers, hit, recall
+101 Xerath | Trade > E Q A > Stun, blast, hit | All in > E W Q R > Stun, meteor, blast, barrage
+5 Xin Zhao | Trade > E Q A A A > Dash, strikes, knockup | All in > E Q A A A W R > Dash, strikes, knockup, sweep, guard
+157 Yasuo | Trade > E Q A > Dash, tempest, attack | All in > Q Q E Q R > Stack twice, dash, knock up, ult
+777 Yone | Trade > E Q A E > Spirit out, slash, hit, return | All in > Q Q E Q A R > Stack twice, spirit out, slash, hit, ult
+83 Yorick | Trade > Q E A > Smash, mark, hit | All in > R E W Q A > Maiden, mark, cage, smash, hit
+804 Yunara | Poke > Q A > Spirits, hit | All in > R Q W A > Transform, spread shots, slow, hit
+350 Yuumi | Poke > Q E > Bolt, then shield ally | Protect > E R > Shield, then healing waves
+904 Zaahen | Trade > A Q A Q A > Hit, double slash, then knock up | All in > E Q A W Q A R > Dash, slash, pull, knock up, ult
+154 Zac | Trade > Q W A > Stretch, splash, hit | All in > E W Q A R > Leap, splash, stretch, hit, bounce
+238 Zed | Poke > W E Q > Shadow, slash, shurikens | All in > R W E Q A R > Ult in, shadow, slash, shurikens, hit, swap
+221 Zeri | Poke > W Q > Bolt, then rapid shots | All in > R Q A E A > Overcharge, burst, hit, dash, hit
+115 Ziggs | Trade > E Q A > Mines, bomb, hit | All in > A E Q R A W > Hit, mines, bomb, inferno, hit, satchel
+26 Zilean | Poke > Q W Q > Double bomb stun | Protect > E R Q W Q > Speed, revive, double bomb stun
+142 Zoe | Poke > Q Q A > Throw far, redirect, then attack | All in > E Q R Q A > Bubble, star, blink, redirect, hit
+143 Zyra | Poke > Q W A > Spines, seed, hit | All in > E W R Q > Root, seed, stranglethorns, spines
