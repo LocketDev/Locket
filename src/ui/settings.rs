@@ -112,10 +112,13 @@ fn select(s: &State, room: f32) -> Vec<El> {
 
 fn game(s: &State) -> Vec<El> {
     let set = &s.settings;
-    let shows = switch("show", "Show over the game", if s.covered { "Hidden while League is in full screen" } else { "Drag any while you hold Tab" }, (None, None), set.show, |s, _| { s.settings.show = !s.settings.show; s.push_settings() });
+    let shows = switch("show", "Show over the game", if s.covered { "Hidden while League is in full screen" } else if s.odd_key { "Set League's scoreboard key to Tab" } else { "Drag any while you hold Tab" }, (None, None), set.show, |s, _| { s.settings.show = !s.settings.show; s.push_settings() });
+    let shows = if s.odd_key { shows.help("Locket can't tell when your scoreboard is open. Minions, gold leads and dragging wait for that") } else { shows };
     let mut first = vec![shows];
     if s.can_uncover() && set.show { first.push(line("Borderless", "Fills the screen too").child(use_borderless())) }
-    let marks = MARKS.iter().enumerate().map(|(i, &(name, about))| switch(name, name, about, (Some(looks_like(s, i, set.marks[i])), None), set.marks[i], move |s, _| if s.settings.show { s.settings.marks[i] = !s.settings.marks[i]; s.push_settings() })).collect();
+    // The table of a season nobody has looked at yet: see `live::timed`.
+    let late = s.view.statics.as_ref().is_some_and(|st| !crate::live::timed(&st.version));
+    let marks = MARKS.iter().enumerate().map(|(i, &(name, about))| switch(name, name, if i == 5 && late { "Back once this season's times are known" } else { about }, (Some(looks_like(s, i, set.marks[i])), None), set.marks[i], move |s, _| if s.settings.show { s.settings.marks[i] = !s.settings.marks[i]; s.push_settings() })).collect();
     let step = |key: &'static str, sign: &'static str, by: f32| button(row(), key, key).size(30.0, 28.0).radius(10.0).center().fill(theme().control_off).hover_fill(theme().indicator).on_press(move |s: &mut State| s.resize_marks(by)).child(label(sign, 17.0, 500.0, ink()));
     let now = if set.hud > 0.0 { format!("{:.0}%", set.hud * 100.0) } else { "Auto".into() };
     let size = line("Size", "If your next item doesn't line up").child(row().gap(4.0).items_center().child(step("Smaller", "-", -0.05)).child(row().w(56.0).center().child(label(now, 14.0, 500.0, ink()))).child(step("Larger", "+", 0.05)));

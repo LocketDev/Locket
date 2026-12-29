@@ -76,7 +76,8 @@ for (const name of ['"/locket/locket.exe": "locket.exe"']) if (!worker.includes(
 for (const [file, text] of [
   ["tools/release.js", "const EXE = 'locket.exe'"],
   [".github/workflows/release.yml", "sign target/dist/locket.exe"],
-  [".github/workflows/deploy-site.yml", "locket-downloads/locket.exe --file site/staged/locket.exe"],
+  [".github/workflows/deploy-site.yml", '"locket-downloads/$sum.exe" --file site/staged/locket.exe'],
+  ["site/download.js", "`${sum}.exe`"],
   [".github/workflows/smoke.yml", "https://gspil.dev/locket/locket.exe"],
 ]) if (!fs.readFileSync(path.join(site, "..", file), "utf8").includes(text)) fail(`${file} no longer has: ${text}`);
 

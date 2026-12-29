@@ -4,8 +4,9 @@
 //   node tools/installer-test.js target/release/installer.exe target/release/locket.exe  with the real one, in the tray, which has to quit when asked
 // The real one also takes what's ours out of a fake League. Add --open and it has its window up as well, and updates as the app does. Do that on the hidden desktop:
 //   powershell -File tools/e2e/hidden.ps1 node tools/installer-test.js <installer> <locket> --open
+// Add --window, there too, and it goes through the installer's own window with a mouse as well: that's what players see. Its picture is target/x/installer-window.png.
 const fs = require('fs'), os = require('os'), path = require('path'), https = require('https'), { spawn, spawnSync, execFile, execFileSync } = require('child_process');
-const [stub, real, mode] = process.argv.slice(2).map((a, i) => i < 2 ? path.resolve(a) : a);
+const said = process.argv.slice(2), [stub, real] = said.filter(a => !a.startsWith('--')).map(a => path.resolve(a)), mode = said.find(a => a == '--open'), byHand = said.includes('--window');
 if (!stub) { console.error('name the installer'); process.exit(1) }
 process.chdir(path.join(__dirname, '..'));
 const APP = 'locket-test', out = path.resolve('target/x/installer'), dir = path.join(out, 'a folder'), home = path.join(out, 'home'), data = path.join(home, APP);
@@ -49,6 +50,48 @@ const start = async (exe, how = '--tray') => {
   execFileSync('powershell', ['-NoProfile', '-Command', `$e=$null;foreach($i in 1..100){if([Threading.EventWaitHandle]::TryOpenExisting('${signal}',[ref]$e)){exit 0};Start-Sleep -Milliseconds 100};exit 1`]);
   p.on('exit', () => p.gone = true);
   return p;
+};
+
+/** Everything a player does in the installer's window: install, the switch, an older one, an update while Locket is open, and removing it. */
+const hand = async (now, old, running) => {
+  const p = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tools/e2e/stage.ps1'], { stdio: ['pipe', 'pipe', 'inherit'] }), waiting = [];
+  running.push(p);
+  require('readline').createInterface({ input: p.stdout }).on('line', l => { let v; try { v = JSON.parse(l) } catch { return } waiting.shift()?.(v) });
+  const next = () => new Promise(r => waiting.push(r)), ready = next();
+  const eyes = async (...c) => { await ready; const v = next(); p.stdin.write(c.join('|') + '\n'); return v };
+  /** What the window says, once its main button starts with this. */
+  const says = async (go, ms = 20000) => { const from = Date.now(); let s; do { s = await eyes('say'); if (s?.[1].startsWith(go)) return s; await sleep(100) } while (Date.now() - from < ms); return s };
+  const show = (file, ...a) => { const w = spawn(file, a, { env, stdio: 'ignore' }); w.on('exit', c => { w.gone = true; w.code = c }); running.push(w); return w };
+  const at = path.join(out, 'by hand'), exe = path.join(at, 'locket.exe'), whole = () => fs.existsSync(exe) && fs.readFileSync(exe).equals(fs.readFileSync(payload));
+
+  let w = show(now, `/D=${at}`), s = await says('Open Locket');
+  const [pic] = await eyes('shot', path.resolve('target/x/installer-window.png')), lit = pic ? pic.lit / pic.w / pic.h : 0;
+  check('window: it installs by itself, and is drawn', s?.[0] == 'Locket installer' && s[1].startsWith('Open Locket') && s[2] == 'Start with League, off' && whole() && lit > 0.2 && lit < 0.95, [s, pic]);
+  await eyes('press', 3);
+  check('window: the switch starts it with Windows', await until(() => value(RUN, APP) == `"${exe}" --tray`, 3000), value(RUN, APP));
+  await eyes('press', 3);
+  check('window: and no longer', await until(() => !value(RUN, APP), 3000), value(RUN, APP));
+  await eyes('press', 2);
+  check('window: closed, it ends and leaves Locket there', await until(() => w.gone, 8000) && w.code === 0 && whole() && fs.existsSync(shortcut), [w.gone, w.code]);
+
+  w = show(old); s = await says('Go back,');
+  check('window: an older one asks', s?.[1] == 'Go back, Go back to 0.9.0?, You have a newer one, 0.10.0', s);
+  await eyes('press', 2);
+  check('window: and closed, changes nothing', await until(() => w.gone, 8000) && value(LIST, 'DisplayVersion') == '0.10.0' && whole() && !fs.existsSync(path.join(at, 'locket.new')), [w.gone, value(LIST, 'DisplayVersion')]);
+
+  const app = await start(exe); running.push(app);
+  w = show(now); s = await says('Update,'); await sleep(500);
+  check('window: with Locket open it asks first', s?.[1] == 'Update, Update to 0.10.0, Locket closes and opens again' && !app.gone, [s, app.gone]);
+  await eyes('press', 1);
+  check('window: then closes it, updates and goes by itself', await until(() => app.gone && w.gone, 15000) && w.code === 0 && whole(), [app.gone, w.gone, w.code]);
+
+  if (real) await sleep(2000); // It's opened again: its window is up by then.
+  show(path.join(at, 'Uninstall.exe')); s = await says('Remove,');
+  check('window: removing asks first', s?.[0] == 'Remove Locket' && s[2] == 'Keep my settings, on' && whole(), s);
+  await eyes('press', 1); s = await says('Close, Removed', 30000);
+  check('window: and then removes it', s?.[1].startsWith('Close, Removed') && !fs.existsSync(at) && reg('query', LIST).status != 0 && !fs.existsSync(shortcut) && fs.existsSync(path.join(data, 'settings.txt')), s);
+  await eyes('press', 2);
+  check('window: no copy of the uninstaller stays behind', await until(() => !copies().length, 10000), copies());
 };
 
 const clean = () => { for (const k of [LIST, APPS]) reg('delete', k, '/f'); reg('delete', RUN, '/v', APP, '/f'); fs.rmSync(shortcut, { force: true }); fs.rmSync(out, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) };
@@ -100,6 +143,7 @@ const clean = () => { for (const k of [LIST, APPS]) reg('delete', k, '/f'); reg(
     await remove(data);
     check('uninstalling leaves the settings, and only those', await until(() => fs.existsSync(data) && fs.readdirSync(data).join() == 'settings.txt', 3000), fs.existsSync(data) && fs.readdirSync(data));
     check('no copy of the uninstaller stays behind', await until(() => !copies().length, 8000), copies());
+    if (byHand) await hand(now, old, running);
   } finally { for (const p of running) if (!p.gone) p.kill(); await sleep(300); clean() }
   console.log(bad ? `${bad} FAILED` : 'ALL PASS');
   process.exit(bad ? 1 : 0);

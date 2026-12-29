@@ -123,6 +123,10 @@ pub fn gather<T: Send + 'static>(show: impl Fn(T) + Send + Sync + 'static) -> im
 const ART: (i32, i32) = (768, 432);
 /// The same for the small pictures, and for those in a large window.
 const THUMB: [(i32, i32); 2] = [(320, 180), (512, 288)];
+/// How many of those are kept once they're off the screen, up to 0.6 MB each: the first screen's dozen and one champion looked up from there.
+const THUMBS: usize = 20;
+/// How many icons are kept as they came. What's drawn is `sized`, so they're only for a window of another size.
+const ICONS: usize = 200;
 
 pub struct State {
     view: View,
@@ -158,8 +162,9 @@ pub struct State {
     hues: RefCell<HashMap<i64, Option<rune::Color>>>,
     /// The sign that the import worked, which draws itself without the rest of the window.
     hex: rune::LiveShape,
-    /// The small pictures, by skin and whether it's the larger size, and those a screen wants for the first time.
-    thumbs: RefCell<HashMap<(i64, bool), Option<Pixels>>>,
+    /// The small pictures, by skin and whether it's the larger size, with the last drawing each was in, and those a screen wants for the first time.
+    thumbs: RefCell<HashMap<(i64, bool), (Option<Pixels>, u32)>>,
+    drawing: Cell<u32>,
     wanted_thumbs: RefCell<Vec<(i64, bool)>>,
     /// What things do, as Riot tells it. `None` is asked for and not here yet.
     told: RefCell<HashMap<What, Option<Arc<Told>>>>,
@@ -190,6 +195,8 @@ pub struct State {
     settings_open: bool,
     /// League runs in full screen, so nothing can be shown over it.
     covered: bool,
+    /// League's scoreboard is on a key we can't see held, so nothing that waits for it shows.
+    odd_key: bool,
     /// Whether switching League to Borderless worked, once asked for.
     uncovered: Option<bool>,
     boot: bool,
@@ -262,8 +269,8 @@ impl State {
     fn new() -> State {
         let (tx, rx) = mpsc::channel();
         State {
-            view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], artless: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, icon_time: Cell::new(Duration::ZERO), find: None, find_lane: "mid", drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
+            view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), drawing: Cell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], artless: vec![], cache: None, waker: None,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), odd_key: false, uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, icon_time: Cell::new(Duration::ZERO), find: None, find_lane: "mid", drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
     }
@@ -366,7 +373,7 @@ impl State {
                     if art.is_none() { self.artless.push(c) }
                     if let Some(a) = self.art.get_mut().iter_mut().find(|a| a.0 == c) { a.1 = art }
                 }
-                Loaded::Thumb(k, art) => if let Some(t) = self.thumbs.get_mut().get_mut(&k) { *t = art },
+                Loaded::Thumb(k, art) => if let Some(t) = self.thumbs.get_mut().get_mut(&k) { t.0 = art },
                 Loaded::Told(..) | Loaded::Update(_) => {}
             }
         }
@@ -608,7 +615,7 @@ impl State {
     fn open_settings(&mut self) {
         self.disarm();
         (self.settings_open, self.boot, self.delete, self.reported, self.covered) = (true, crate::win::starts_with_windows(), Delete::Idle, None, self.is_covered());
-        self.usual_size = if rune::is_headless() { 1.0 } else { crate::overlay::usual_size() };
+        (self.usual_size, self.odd_key) = if rune::is_headless() || self.demo.is_some() { (1.0, false) } else { (crate::overlay::usual_size(), crate::overlay::odd_key()) };
     }
 
     pub fn newer(&mut self, version: String) { (self.update, self.news) = (Some(version), self.news + 1) }
@@ -700,7 +707,11 @@ impl State {
             self.icon_time.set(self.icon_time.get() + at.elapsed());
             now
         } else { None };
-        self.icons.borrow_mut().insert(path.clone(), now.clone());
+        let mut all = self.icons.borrow_mut();
+        // Those still on their way stay, or they'd be asked for twice.
+        if all.len() >= ICONS { all.retain(|_, i| i.is_none()) }
+        all.insert(path.clone(), now.clone());
+        drop(all);
         if now.is_none() {
             self.coming.fetch_add(1, SeqCst);
             self.wanted.borrow_mut().push(path);
@@ -772,7 +783,7 @@ impl State {
         if let Some(h) = self.hues.borrow().get(&key) { return *h }
         let from = if z > 0.0 { self.sized(self.view.statics.as_ref()?.champion_icon(skin / 1000)?, pixels(self, z))? } else {
             let art = self.art.borrow().iter().find(|a| a.0 == skin).and_then(|a| a.1.clone());
-            art.or_else(|| { let t = self.thumbs.borrow(); [true, false].iter().find_map(|l| t.get(&(skin, *l))?.clone()) })?
+            art.or_else(|| { let t = self.thumbs.borrow(); [true, false].iter().find_map(|l| t.get(&(skin, *l))?.0.clone()) })?
         };
         let h = lane::raw(&from, looks::accent)?.map(|(chroma, hue)| rune::oklch(0.76, chroma, hue));
         self.hues.borrow_mut().insert(key, h);
@@ -784,11 +795,18 @@ impl State {
         match self.screen() { Screen::Home => home::on_top(self), Screen::Draft => draft::on_top(self), Screen::Build => self.worn(self.view.pick.champion), Screen::Find | Screen::Settings => self.yours() }
     }
 
+    /// A new drawing begins. Looking up one champion after another leaves their small pictures behind: with too many, those the last drawing didn't have go.
+    fn turn(&self) {
+        let last = self.drawing.replace(self.drawing.get().wrapping_add(1));
+        let mut all = self.thumbs.borrow_mut();
+        if all.len() > THUMBS { all.retain(|_, t| t.1 == last) }
+    }
+
     /// The art again, for a small picture. There can be a dozen, so they're read apart and a few at a time.
     fn thumb(&self, skin: i64, large: bool) -> Option<Pixels> {
-        if let Some(t) = self.thumbs.borrow().get(&(skin, large)) { return t.clone() }
+        if let Some(t) = self.thumbs.borrow_mut().get_mut(&(skin, large)) { t.1 = self.drawing.get(); return t.0.clone() }
         let now = if rune::is_headless() { picture(&self.paths(skin)?, THUMB[large as usize], statics::saved_icon) } else { None };
-        self.thumbs.borrow_mut().insert((skin, large), now.clone());
+        self.thumbs.borrow_mut().insert((skin, large), (now.clone(), self.drawing.get()));
         if now.is_none() && !rune::is_headless() {
             self.coming.fetch_add(1, SeqCst);
             self.wanted_thumbs.borrow_mut().push((skin, large));
@@ -937,7 +955,7 @@ fn forget_missing(s: &mut State, clock: f64) -> bool {
         match m {
             Missing::Icon(p) => { let icons = s.icons.get_mut(); if icons.get(p).is_some_and(Option::is_none) { icons.remove(p); } }
             Missing::Art(c) => s.art.get_mut().retain(|a| a.0 != *c || a.1.is_some()),
-            Missing::Thumb(k) => s.thumbs.get_mut().retain(|a, t| a != k || t.is_some()),
+            Missing::Thumb(k) => s.thumbs.get_mut().retain(|a, t| a != k || t.0.is_some()),
             // The abilities of a champion were asked for together.
             Missing::Told(what) => s.told.get_mut().retain(|w, t| t.is_some() || w != what && !matches!((w, what), (What::Ability(a, _), What::Ability(b, _)) if a == b)),
         }
@@ -1070,6 +1088,7 @@ pub fn app() -> App<State> {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Each drawing gets its own short while for icons read at once.
     s.icon_time.set(Duration::ZERO);
+    s.turn();
     let top = s.on_top();
     // The search has no art of its own to show.
     if top > 0 && s.screen() != Screen::Find { s.art(top); }
@@ -1930,6 +1949,24 @@ mod tests {
         s.coming.store(0, SeqCst);
         s.held = true;
         assert!(poll(&mut s, 3.0, &mut tx) && !s.held);
+    }
+
+    #[test]
+    fn an_evening_of_looking_champions_up_leaves_no_pictures_behind() {
+        let s = finding();
+        let look = |from: i64| {
+            s.turn();
+            for skin in from..from + 8 { s.thumbs.borrow_mut().entry((skin, true)).or_insert_with(|| (Some(Pixels::from_rgba(1, 1, vec![9; 4])), 0)); assert!(s.thumb(skin, true).is_some()) }
+        };
+        for n in 0..20 {
+            look(n * 8);
+            look(n * 8);
+            assert!(s.thumbs.borrow().len() <= THUMBS + 8 && (n * 8..n * 8 + 8).all(|c| s.thumbs.borrow().contains_key(&(c, true))), "what's on the screen stays");
+        }
+        let cache = ImageCache::new(Arc::new(|| {}));
+        for n in 0..ICONS { s.icons.borrow_mut().insert(format!("{n}.png"), (n > 0).then(|| cache.rgba(1, 1, vec![9; 4]))); }
+        s.image("another.png".into());
+        assert_eq!({ let mut all: Vec<_> = s.icons.borrow().keys().cloned().collect(); all.sort(); all }, ["0.png", "another.png"], "both are on their way");
     }
 
     #[test]

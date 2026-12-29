@@ -33,6 +33,8 @@ pub fn tune(want: Want) { *lock(&WANT) = want }
 fn on(key: u8, marks: &[bool; 6]) -> bool { marks[(key as usize).saturating_sub(19).min(5)] }
 /// How large League itself draws its HUD.
 pub fn usual_size() -> f32 { Screen::now().hud }
+/// The scoreboard is on no key we know, so what waits for it never shows.
+pub fn odd_key() -> bool { Screen::now().board.is_empty() }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|p| p.into_inner()) }
 
@@ -368,6 +370,8 @@ fn setting<'a>(file: &'a str, name: &str) -> Option<&'a str> {
 fn keys(bound: &str) -> Vec<Vec<i32>> {
     let key = |k: &str| Some(match k.to_ascii_lowercase().as_str() {
         "tab" => 0x09, "shift" => 0x10, "ctrl" => 0x11, "alt" => 0x12, "space" | " " => 0x20, "`" => 0xC0,
+        // The mouse's wheel and the two at its side.
+        "button 3" => 0x04, "button 4" => 0x05, "button 5" => 0x06,
         k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.as_bytes()[0].to_ascii_uppercase() as i32,
         k => 0x6F + k.strip_prefix('f')?.parse::<i32>().ok().filter(|n| (1..=12).contains(n))?,
     });
@@ -459,6 +463,7 @@ mod tests {
     #[test]
     fn the_scoreboard_can_be_on_any_key() {
         assert_eq!([keys("[Tab]"), keys("[`],[Space]"), keys("[f12]")], [vec![vec![9]], vec![vec![0xC0], vec![0x20]], vec![vec![0x7B]]]);
+        assert_eq!([keys("[Button 4]"), keys("[Tab],[[]")], [vec![vec![5]], vec![vec![9]]], "one we know is enough");
         assert_eq!([keys("[<Unbound>]"), keys("[Shift][Odd]"), keys("")], [const { Vec::<Vec<i32>>::new() }; 3], "none we know, so no marks without a scoreboard");
     }
 

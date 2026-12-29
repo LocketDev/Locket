@@ -4,12 +4,13 @@ import fs from "node:fs";
 
 const source = fs.readFileSync(new URL("./download.js", import.meta.url));
 const worker = (await import(`data:text/javascript;base64,${source.toString("base64")}`)).default;
-const file = "MZ0123456789", etag = '"new"';
+const file = "MZ0123456789", etag = '"new"', sum = "ab".repeat(32);
+let list = `${sum}  locket.exe\n`; // The site's own checksum file, or null before the first release.
 const env = {
-  ASSETS: { fetch: () => new Response("page") },
+  ASSETS: { fetch: (r) => !r.url.endsWith(".sha256") ? new Response("page") : list ? new Response(list) : new Response("no such page", { status: 404 }) },
   DOWNLOADS: {
     async get(key, { range, onlyIf } = {}) {
-      if (key != "locket.exe") return null;
+      if (key != `${sum}.exe`) return null;
       const object = { size: file.length, httpEtag: etag, writeHttpMetadata() {} };
       if (onlyIf?.get("if-none-match") == etag) return object;
       const [, from, to] = /bytes=(\d*)-(\d*)/.exec(range?.get("range") ?? "bytes=0-");
@@ -35,4 +36,9 @@ assert.equal((await ask({ "if-none-match": etag }))[0], 304);
 assert.deepEqual((await ask({}, "HEAD")).slice(0, 2), [200, ""]);
 assert.equal((await ask({}, "POST"))[0], 405);
 assert.equal((await ask({}, "GET", "privacy"))[1], "page");
+assert.match((await worker.fetch(new Request("https://gspil.dev/locket/locket.exe"), env)).headers.get("content-disposition"), /filename="locket\.exe"/, "saved under its own name");
+list = `${"cd".repeat(32)}  locket.exe\n`;
+assert.equal((await ask())[0], 404, "never the program of another release");
+list = null;
+assert.deepEqual((await ask()).slice(0, 2), [404, "Not out yet"]);
 console.log("download ok");

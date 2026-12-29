@@ -1,0 +1,27 @@
+name: Web
+
+# The website and the shared cache, before they reach master: ci.yml only runs for the app. Both are checked again when they're deployed.
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - "api/**"
+      - "tools/release.*"
+      - ".github/workflows/**" # site/check.js reads the names of the download in them.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: node site/check.js && node site/download-test.mjs
+      - run: node tools/release.js test
+      - run: node --test api/test.mjs

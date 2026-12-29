@@ -1,15 +1,18 @@
 // Patch-day tripwire: whether the game data Locket has saved still matches Riot's Data Dragon.
 //   node tools/e2e/patch-check.js           compare, exit 1 on drift
 //   node tools/e2e/patch-check.js --update  also print what to change
+//   node tools/e2e/patch-check.js --code    only what's written in the code, without saved data; smoke.yml does it daily
 //   node tools/e2e/patch-check.js <folder>  a Locket folder of another kind (default: LOCALAPPDATA/locket, else tools/e2e/seed/locket)
 // It only reads; downloads stay in memory. Run it on patch day, when a player could pick a champion Locket
 // doesn't know: GONE is an id Locket has that Riot dropped, NEW one Riot added that Locket doesn't know.
 // Also validates the hand-maintained ID tables hardcoded in the Rust source (counter.rs, styles.rs, live.rs):
 // a patch that removes one of those ids breaks advice silently, and no saved-data check would catch it.
+// CHECK is for the monsters' times in live.rs: Riot publishes them nowhere a program can read, so after each patch
+// somebody compares them with the LoL Wiki and sets CHECKED there. A new season hides them in the app until then.
 // Exit 75 means it couldn't check (no saved data, no internet), as in drift.js.
 const fs=require('fs'),path=require('path'),https=require('https');
 const CDN='https://ddragon.leagueoflegends.com',root=path.resolve(__dirname,'../..');
-const update=process.argv.includes('--update'),arg=process.argv.slice(2).find(a=>a!='--update');
+const update=process.argv.includes('--update'),code=process.argv.includes('--code'),arg=process.argv.slice(2).find(a=>!a.startsWith('--'));
 
 const get=url=>new Promise((ok,no)=>{const q=https.get(url,{timeout:20000},r=>{let b='';r.setEncoding('utf8');r.on('data',d=>b+=d).on('end',()=>r.statusCode==200?ok(b):no(Error(url+' answered '+r.statusCode)))});q.on('timeout',()=>q.destroy(Error('timeout')));q.on('error',no)});
 
@@ -112,15 +115,15 @@ const CATS=[['champions','champion'],['items','item'],['runes','rune'],['spells'
 (async()=>{
   const local=process.env.LOCALAPPDATA&&process.env.LOCALAPPDATA+'/locket';
   const home=arg?path.resolve(arg):(local&&fs.existsSync(local+'/patch.txt')?local:root+'/tools/e2e/seed/locket');
-  if(!fs.existsSync(home+'/patch.txt')){console.log('no saved game data in '+home+': run Locket once first');process.exit(75)}
-  const ours=saved(home);
-  if(!ours.champions.size&&!ours.runes.size){console.log('no saved game data in '+home+': run Locket once first');process.exit(75)}
+  if(!code&&!fs.existsSync(home+'/patch.txt')){console.log('no saved game data in '+home+': run Locket once first');process.exit(75)}
+  const ours=code?null:saved(home);
+  if(ours&&!ours.champions.size&&!ours.runes.size){console.log('no saved game data in '+home+': run Locket once first');process.exit(75)}
   const latest=JSON.parse(await get(CDN+'/api/versions.json')).find(v=>/^\d/.test(v));
   const theirs=await riot(latest);
-  console.log(`saved: patch ${ours.version} (${home})`);
-  console.log(`Riot's latest: ${latest}`+(ours.version==latest?'':' — the saved data is behind'));
+  if(ours)console.log(`saved: patch ${ours.version} (${home})`);
+  console.log(`Riot's latest: ${latest}`+(!ours||ours.version==latest?'':' — the saved data is behind'));
   let bad=0;const plan=[];
-  for(const[cat,one]of CATS){
+  if(ours)for(const[cat,one]of CATS){
     const gone=[...ours[cat].keys()].filter(id=>!theirs[cat].has(id)),fresh=[...theirs[cat].keys()].filter(id=>!ours[cat].has(id));
     for(const id of gone){console.log(`GONE ${one} ${id} "${ours[cat].get(id)}": Locket has it, Riot doesn't`);bad++;plan.push(`- ${one} ${id} "${ours[cat].get(id)}"`)}
     for(const id of fresh){console.log(`NEW ${one} ${id} "${theirs[cat].get(id)}": Riot has it, Locket doesn't`);bad++;plan.push(`+ ${one} ${id} "${theirs[cat].get(id)}"`)}
@@ -132,11 +135,15 @@ const CATS=[['champions','champion'],['items','item'],['runes','rune'],['spells'
     if(!ids){console.log(`WARN ${file}:${name}: couldn't parse, skipped`);continue}
     for(const id of ids){
       if(!theirs[cat].has(id)){
-        const label=theirs[cat].get(id)||ours[cat].get(id)||'?';
         console.log(`GONE ${cat==='champions'?'champion':'item'} ${id} in ${file}:${name}: hardcoded, Riot doesn't have it`);
         bad++;plan.push(`- ${file}:${name} id ${id}`);
       }
     }
+  }
+  const now=latest.split('.').slice(0,2).join('.'),times=(fs.readFileSync(root+'/src/game/live.rs','utf8').match(/const CHECKED: &str = "([\d.]+)"/)||[])[1];
+  if(times!=now){
+    console.log(`CHECK the monsters' times in src/game/live.rs: compared for patch ${times}, Riot is at ${now}. Compare them with the pit pages of wiki.leagueoflegends.com, then set CHECKED to ${now}`);
+    bad++;plan.push(`~ src/game/live.rs:CHECKED ${times} -> ${now}, once the times are compared`);
   }
   if(update&&bad){
     console.log('\n--update: what to change to match '+latest+':');

@@ -98,6 +98,13 @@ struct Times { first: f64, again: Option<f64>, gone: Option<f64> }
 /// every 5:00 after, the Elder instead once a team has taken its fourth drake and every 6:00 after, the Voidgrubs at
 /// 8:00 and gone at 14:45, the Herald at 15:00 and gone at 19:45, the Baron at 20:00 and every 6:00 after. Voidgrubs
 /// don't spawn twice any more. Every time the marks use is in this table; none is worked out anywhere else.
+/// After a patch: compare them with those pages, then put that patch here. `tools/e2e/patch-check.js` asks for it.
+const CHECKED: &str = "16.24";
+
+/// Whether the times still hold. A new season is when Riot moves them, and a wrong time is worse than none, so they wait until
+/// somebody has looked. Within a season they stay: they seldom change there, and a new Locket isn't out with every patch.
+pub fn timed(version: &str) -> bool { version.split('.').next() == CHECKED.split('.').next() }
+
 const CAMPS: [(Beast, Times); 5] = [
     (Beast::Dragon, Times { first: 300.0, again: Some(300.0), gone: None }),
     (Beast::Elder, Times { first: f64::INFINITY, again: Some(360.0), gone: None }),
@@ -307,7 +314,7 @@ pub fn look(plan: &Plan, lane: &Lane, now: &Now, tab: bool, ahead: Option<i64>, 
         fight: lane.light.as_ref().filter(|_| now.time < AFTER_LANE).and_then(|l| Fight::of(l, now.level)),
         cs: row.zip(ahead.filter(|n| n.abs() >= FEW)).map(|(row, ahead)| Cs { row, right: now.right, ahead }),
         leads,
-        beasts: now.beasts.iter().take(2).map(|d| Soon { beast: d.beast, left: (d.at > now.time).then(|| (d.at - now.time).ceil() as u64).map(|s| if s > 60 { s.div_ceil(60) * 60 } else { s }) }).collect(),
+        beasts: now.beasts.iter().filter(|_| timed(&statics.version)).take(2).map(|d| Soon { beast: d.beast, left: (d.at > now.time).then(|| (d.at - now.time).ceil() as u64).map(|s| if s > 60 { s.div_ceil(60) * 60 } else { s }) }).collect(),
         buy: buy(plan, now, statics),
         free: tab,
     }
@@ -447,7 +454,7 @@ mod tests {
 
     /// Cleaver 3000 = Phage 1100 + Hammer 1050 + 850; boots 1200 = Boots 300 + Cloth Armor 300 + 600.
     fn shop() -> Statics {
-        let s = Statics { champions: [(DARIUS, "Darius"), (VI, "Vi"), (AATROX, "Aatrox"), (SORAKA, "Soraka")].map(|(id, n)| (id, (n.to_string(), format!("{n}.png")))).into(), ..Default::default() };
+        let s = Statics { version: format!("{CHECKED}.1"), champions: [(DARIUS, "Darius"), (VI, "Vi"), (AATROX, "Aatrox"), (SORAKA, "Soraka")].map(|(id, n)| (id, (n.to_string(), format!("{n}.png")))).into(), ..Default::default() };
         let items: [(i64, i64, &[i64], &str); 9] = [(3071, 3000, &[3044, 3133], ""), (3044, 1100, &[1036, 1028], ""), (3133, 1050, &[1036, 1036], ""), (1036, 350, &[], ""), (1028, 400, &[], ""),
             (3047, 1200, &[1001, 1029], "Armor"), (1001, 300, &[], ""), (1029, 300, &[], "Armor"), (3174, 1200, &[3047], "Armor")];
         s.item_gold.set(items.iter().map(|i| (i.0, i.1)).chain([(3123, 800), (3004, 2900), (3042, 2900)]).collect()).unwrap();
@@ -626,6 +633,10 @@ mod tests {
         let up = Now { time: 1000.0, ..now.clone() };
         assert_eq!(look(&plan(), &Lane::default(), &up, false, None, &s).beasts, [Soon { beast: Beast::Dragon, left: None }, Soon { beast: Beast::Baron, left: Some(240) }], "there is no zero left");
         assert_eq!(look(&plan(), &Lane::default(), &at(300.0, &[]), false, None, &s).beasts, vec![], "ARAM times nothing");
+        let season = CHECKED.split('.').next().unwrap();
+        assert!(timed(&s.version) && timed(&format!("{season}.99.1")) && !timed(&format!("{season}0.1.1")) && !timed(""));
+        let next = Statics { version: format!("{season}0.1.1"), ..shop() };
+        assert_eq!(look(&plan(), &Lane::default(), &now, false, None, &next).beasts, vec![], "a new season's times aren't known yet");
     }
 
     fn game() -> Value {

@@ -9,6 +9,13 @@ permissions:
   contents: read
 
 jobs:
+  # Fails from the day of a new patch until somebody has compared the monsters' times and set CHECKED in live.rs.
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: node tools/e2e/patch-check.js --code
+
   site:
     runs-on: ubuntu-latest
     steps:

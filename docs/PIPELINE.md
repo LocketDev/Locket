@@ -31,10 +31,10 @@ Move right only when the step before is settled. The left side costs nothing, so
 | Parsing, matchups, saved data | `test` |
 | Importing, tray and window switching | `test`, then `e2e` |
 | The marks over the game | `test` (pictures in `target/x/panel/`), then `game`, and look at `target/x/game-*.png` |
-| A new patch | `live` for OP.GG and Riot's data, and `node tools/e2e/patch-check.js` for champions, items and runes our code names that are gone. With the League client open, `node tools/e2e/drift.js` says which fields our fake League has that the real one doesn't. With `watch` it follows along until the client closes |
+| A new patch | `live` for OP.GG and Riot's data, and `node tools/e2e/patch-check.js` for champions, items and runes our code names that are gone. It also asks for the monsters' times: compare them with the LoL Wiki's pit pages, then set `CHECKED` in `src/game/live.rs`. The daily check fails until that's done, and a new season hides them in the app. With the League client open, `node tools/e2e/drift.js` says which fields our fake League has that the real one doesn't. With `watch` it follows along until the client closes |
 | Speed or memory | `release` and `e2e`, which prints both |
 | Website | `node site/check.js`, and `node site/download-test.mjs` for `download.js` |
-| Installer | `design/installer.html`, then `release` and `tools/installer-test.js` |
+| Installer | `design/installer.html`, then `release` and `tools/installer-test.js`, with `--window` on the hidden desktop |
 | Docs | Nothing |
 
 ## Worktrees
@@ -58,7 +58,7 @@ When somebody sends a picture or says how a game went, check it against this lis
 
 - **Accept matches for me (F11):** that the real client takes it, in a normal queue and Swiftplay.
 - **The objective timers (F16):** whether anything of League's sits under the kills and score at the top right, that Swiftplay calls itself something other than `CLASSIC`, and that each Voidgrub comes as its own `HordeKill`.
-- **The marks (F16):** size and place now that `GlobalScale=0.0000` draws at 66% (measured on the ability bar only), and with the slider anywhere else; the loading screen's lower row, the scoreboard while Tab is held (its rows, a mirrored one, another key for it, Borderless at 1920x1080 on a 1920x1200 screen, and the blue side on the left also for a player on the red side), where the next item sits on the inventory's edge, that the curve at the top left clears the unit you clicked and its buffs, dragging it with Tab, frame rate, Vanguard, focus.
+- **The marks (F16):** size and place now that `GlobalScale=0.0000` draws at 66% (measured on the ability bar only), and with the slider anywhere else; the loading screen's lower row, the scoreboard while Tab is held (its rows, a mirrored one, another key for it, which side button of the mouse League calls `Button 4`, Borderless at 1920x1080 on a 1920x1200 screen, and the blue side on the left also for a player on the red side), where the next item sits on the inventory's edge, that the curve at the top left clears the unit you clicked and its buffs, dragging it with Tab, frame rate, Vanguard, focus.
 - **The window during a game:** its memory and CPU, that it stays behind League, and that it still has the game after the client or Locket restarts.
 - **Skins:** that the first screen shows ones they own, without a game played since.
 - **Import:** that every build of the champion shows in the rune menu and the shop with the chosen one selected, every rune slot full, a page they edited, "Import again", and whether League keeps Borderless. That League lists our page as selected and valid, so "imported" shows, and whether the log ever says "League hung up, and is back".
@@ -76,17 +76,18 @@ When somebody sends a picture or says how a game went, check it against this lis
 | Stage | Workflow | Does |
 |---|---|---|
 | Push to `master` or a PR that touches what `cargo test` sees | `ci.yml` | `cargo test --locked` on Windows, the installer's test, `e2e`, and a site check |
+| A PR touching `site/`, `api/`, `tools/release.*` or a workflow | `web.yml` | Checks the site, the download and the shared cache |
 | By hand | `ci.yml` | The same, and `cargo clippy` |
-| Push of a `v*` tag | `release.yml` | Tests, clean release build, the installer and its test, signed checksums, draft release. By hand on a branch: only a build |
+| Push of a `v*` tag | `release.yml` | Tests, clean release build, the installer's test and `e2e` with that build, signed checksums, draft release. By hand on a branch: the same without the release |
 | Publishing a release | `release.yml`, then `deploy-site.yml` | The website gets the download, and `version.json`, which the app asks for new versions |
-| Every day | `smoke.yml` | Fetches the live site, checks required text, headers, a 404, and the download against its checksum |
+| Every day | `smoke.yml` | Fetches the live site, checks required text, headers, a 404, and the download against its checksum. Compares our code with Riot's newest patch |
 | Push touching `site/` | `deploy-site.yml` | Checks the site, then deploys it |
 | By hand | `deploy-api.yml` | Tests the shared cache in `api/`, then deploys it |
 
 - **The daily check asks the way a browser does,** as bot protection turns plain `curl` away. When it's challenged anyway it fails with that said outright.
 - **CI stays small.** A new folder the build reads has to be added to `ci.yml`. Checks never call OP.GG; they use saved answers.
 - **`e2e` and `game` get OP.GG's answers from `tests/opgg/e2e.json`,** here and on GitHub. When Locket asks something new, they fail and say so: run `RECORD=1 ./x.cmd e2e` once (PowerShell: `$env:RECORD=1`, and take it away after),
-  which asks the real OP.GG and saves what it says. A champion that isn't saved is answered as if OP.GG is down. On GitHub `e2e` runs a debug build, without the speed numbers. `game` only runs locally.
+  which asks the real OP.GG and saves what it says. A champion that isn't saved is answered as if OP.GG is down. On GitHub `e2e` runs a debug build, and a release's own, without the speed numbers. `game` only runs locally.
 - **Clippy** warns in dozens of places, so there's no `-D warnings`. There's no `cargo fmt --check` either: it would rewrite the compact style.
 - **Shared cache:** `node --test api/test.mjs` tests it without internet; `node api/local.mjs` runs it against the real OP.GG. Any status but 200 means the app asks OP.GG itself.
 
@@ -95,10 +96,12 @@ When somebody sends a picture or says how a game went, check it against this lis
 - **To release:** change the version in `Cargo.toml`, run `node tools/logo.js` (it writes the version Windows shows) and get both onto `master`. Then `git tag v0.2.0` and `git push origin v0.2.0`.
   After changing a dependency, run `node tools/notices.js` too.
 - **A release is a draft** until it's published by hand. With the repository variable `RELEASE_LIVE` set to `yes`, a tag publishes and reaches the website by itself.
+  A draft doesn't follow `master`. To make it again, move the tag (`git tag -f v0.2.0`, `git push -f origin v0.2.0`): the new draft takes the old one's place. One that's published is never replaced.
 - **The checksum** is SHA-256, signed with an Ed25519 key. The secret half is only in the GitHub secret `RELEASE_KEY`, the public half is `tools/release.pem`. Every site deploy stops if the file, checksum and
   signature don't belong together. If the key is lost or leaks: delete `tools/release.pem`, run `node tools/release.js key` and make a new release.
   The app checks the same signature before it updates itself, with the public half it was built with. So after a new key, everyone's "Update" fails once and sends them to the website.
 - **The download is not in the site's own files,** as it can pass the host's limit for one file. `deploy-site.yml` puts it in storage beside the site, and `site/download.js` streams it from there, with ranges.
+  It's stored under its checksum, and the site's checksum file says which one is out, so the program and what the app checks it with change in the same moment. Older ones stay in storage.
   `tools/release.js` refuses anything over 200 MB, which would be a build gone wrong.
 - **Players download `locket.exe`, and it is an installer**, 9.6 MB: the small program in `src/installer/` with the app behind it, put there by `tools/pack.ps1`. What it does is in F11 of the spec.
   If Locket is open it asks, then has it quit through the event `Local\locket-quit`. It never stops programs by name: it's called `locket.exe` itself.

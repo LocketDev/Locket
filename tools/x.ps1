@@ -8,23 +8,26 @@ $out = Join-Path $root 'target\x'
 $jobs = 6          # of 16 threads, so the PC stays usable
 # GB free needed to start: what it uses and $stopRam. Measured in use: after an edit up to 0.8 (release 1.8), from nothing 2.0 with one job (release 4.1 with six).
 $release = $Task -eq 'release'
-$warm = Test-Path (Join-Path $root "target\$(if ($release) { 'release' } else { 'debug' })\deps\librune-*.rlib")
+# Where cargo has kept what it built since Rust 1.101. What older ones left in `deps` is of no use to it.
+$rune = 'build\rune\*\out\librune-*.rlib'
+$warm = Test-Path (Join-Path $root "target\$(if ($release) { 'release' } else { 'debug' })\$rune")
 # A new worktree takes Rune, already built, from another one with the same libraries and flags: seconds instead of 13 minutes.
 $debug = Join-Path $root 'target\debug'
 function Get-Libraries([string]$r) { ('Cargo.lock', 'Cargo.toml', 'tools\light.toml' | ForEach-Object { (Get-FileHash (Join-Path $r $_) -ErrorAction SilentlyContinue).Hash }) -join ' ' }
 $donor = if (-not $warm -and $Task -in 'test', 'snap', 'demo', 'game', 'e2e', 'live') {
     $same = Get-Libraries $root
     git -C $root worktree list --porcelain | Where-Object { $_ -like 'worktree *' } | ForEach-Object { $_.Substring(9).Replace('/', '\') } |
-        Where-Object { (Test-Path (Join-Path $_ 'target\debug\deps\librune-*.rlib')) -and (Get-Libraries $_) -eq $same } | Select-Object -First 1
+        Where-Object { (Test-Path (Join-Path $_ "target\debug\$rune")) -and (Get-Libraries $_) -eq $same } | Select-Object -First 1
 }
 function Copy-Rune([string]$from) {
     $seed = Join-Path $root 'target\seed'
     if (Test-Path $seed) { Remove-Item $seed -Recurse -Force }
     # Cargo goes by the files' times, so they stay. Locket itself is built here.
-    robocopy "$from\target\debug" $seed /E /COPY:DAT /DCOPY:DAT /XF *.rlib *.rmeta *locket* .cargo-* /XD incremental *locket* /NFL /NDL /NJH /NJS /NP | Out-Null
+    $built = "$from\target\debug\build"
+    robocopy $built "$seed\build" /E /COPY:DAT /DCOPY:DAT /XF *.rlib *.rmeta /XD locket /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy $LASTEXITCODE" }
     # One file on disk for all worktrees: these are never changed in place, only replaced or deleted.
-    foreach ($f in Get-ChildItem "$from\target\debug\deps\*" -Include *.rlib, *.rmeta) { $null = New-Item -ItemType HardLink -Path "$seed\deps\$($f.Name)" -Target $f.FullName -ErrorAction Stop }
+    foreach ($f in Get-ChildItem $built -Recurse -File -Include *.rlib, *.rmeta | Where-Object FullName -notlike "$built\locket\*") { $null = New-Item -ItemType HardLink -Path "$seed\build$($f.FullName.Substring($built.Length))" -Target $f.FullName -ErrorAction Stop }
     # What was here is a build that never got as far as Rune.
     if (Test-Path $debug) { Remove-Item $debug -Recurse -Force -ErrorAction Stop }
     Move-Item $seed $debug -ErrorAction Stop

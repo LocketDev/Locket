@@ -294,7 +294,7 @@ pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool, width:
     let one = |key: String, say: &str, means: &str, (rune, sub): (i64, i64), played: Option<(i64, i64)>, end: Vec<El>, on: bool| {
         let colour = match say { "Blue" => Color::srgb(0x5b9df0), "Red" => Color::srgb(0xf0636b), _ => tree(st.runes.get(&rune).and_then(|r| style_of(&r.1, rune)).unwrap_or(8000)) };
         // The percentage and its colour, then of how many games.
-        let won: Option<(String, Color, String)> = played.map(|(games, wins)| if games < TOO_FEW { ("Few games".into(), dim(), String::new()) } else {
+        let won: Option<(String, Color, String)> = played.map(|(games, wins)| if games < TOO_FEW { ("Too few games".into(), dim(), String::new()) } else {
             (percent(games, wins), won_in(games, wins), if narrow || packed { String::new() } else { format!("of {}", thousands(games)) })
         }).or_else(|| key.starts_with("own").then(|| (name(rune).to_string(), dim(), String::new())));
         // A rune's name is long, so where there's little room it has the first line to itself.
