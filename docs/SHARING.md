@@ -63,7 +63,7 @@ Every call the app makes to League. Keep this list true when `src/` changes.
 | `/lol-match-history/v1/products/lol/current-summoner/matches`, `/lol-match-history/v1/games/{id}` | The player's own last games, kept on this PC only. Of the others only champion, team and spells are read, to tell who was in their lane; never a name |
 | `/lol-end-of-game/v1/eog-stats-block` | The player's own results |
 | `/lol-game-settings/v1/game-settings` | Whether League's own camp timers are on, and turning them on when the player presses the button |
-| Live Client Data API, `/liveclientdata/allgamedata` | Marks over the game: own level, gold and minions, everyone's items. The enemy laner, where champ select didn't show one |
+| Live Client Data API, `/liveclientdata/allgamedata` and `/liveclientdata/activeplayer` | Marks over the game: own level, gold and minions, everyone's items. The enemy laner, where champ select didn't show one |
 
 It also changes one line of League's `game.cfg` (`WindowMode`), once by itself when its window first opens, and after that only when the player presses "Use Borderless".
 
