@@ -76,7 +76,6 @@ struct Rows { theirs: [i64; 5], ours: [i64; 5], ring: i64, fresh: Vec<i64> }
 #[derive(Clone)]
 struct Place { up: Option<(View, i64)>, find: Option<String>, lane: &'static str, top: f32, past: Option<past::Past> }
 
-/// So many steps back are kept.
 const STEPS_BACK: usize = 30;
 
 /// Where locking in is after `t` seconds, and when it next looks different: only then is it drawn. First the light on you, then rune by rune.

@@ -178,13 +178,6 @@ fn champion(s: &State, st: &Statics, c: i64, lane: &str, w: f32) -> El {
         .child(sheen(w, H)).child(words).children(curve).children(crest(s, c, 30.0).map(|e| e.absolute(w - 36.0, 5.0)))
 }
 
-/// Somebody to look out for, with their art at the end of the row.
-#[allow(clippy::too_many_arguments)]
-fn threat(s: &State, room: Room, c: i64, say: String, often: Option<String>, w: f32, key: String, name: String) -> El {
-    let often = often.filter(|_| room != Room::Small).map(|o| label(o, 13.5, 500.0, ink()));
-    button(rival(s, room, c, under(say), often.into_iter().collect(), w), key, name)
-}
-
 /// The row itself, `w` wide.
 pub fn rival(s: &State, room: Room, c: i64, under: El, end: Vec<El>, w: f32) -> El {
     let wide = w * 0.52;
@@ -196,7 +189,8 @@ pub fn rival(s: &State, room: Room, c: i64, under: El, end: Vec<El>, w: f32) -> 
 
 fn beat(s: &State, room: Room, st: &Statics, b: &Beat, w: f32) -> El {
     let (enemy, with, at) = (b.enemy, b.with, b.lane.clone());
-    threat(s, room, enemy, format!("Beat you {} of {} times", b.lost, b.games), met(s, enemy, &b.lane), w, format!("beat-{enemy}"), format!("{} into {}", st.champion(with), st.champion(enemy)))
+    let often = met(s, enemy, &b.lane).filter(|_| room != Room::Small).map(|o| label(o, 13.5, 500.0, ink()));
+    button(rival(s, room, enemy, under(format!("Beat you {} of {} times", b.lost, b.games)), often.into_iter().collect(), w), format!("beat-{enemy}"), format!("{} into {}", st.champion(with), st.champion(enemy)))
         .on_press(move |s: &mut State| s.browse(with, &at, enemy))
 }
 
