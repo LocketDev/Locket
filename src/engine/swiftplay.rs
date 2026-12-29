@@ -55,7 +55,7 @@ impl Engine {
             Some(Chosen::Page(key, sub)) => v.page = e.pages.iter().find(|p| p.primary.first() == Some(&key) && p.sub_style == sub).cloned(),
             None => {}
         }
-        v.advice = Arc::new(Advice { shoes: styles::shoes(&e.buys), pages: e.pages, slots: e.slots, styles, ..Default::default() });
+        v.advice = Arc::new(Advice { shoes: styles::shoes(&e.buys), pages: e.pages.clone(), slots: e.slots.clone(), styles, ..Default::default() });
         v
     }
 

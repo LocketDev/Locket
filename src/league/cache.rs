@@ -78,6 +78,12 @@ pub fn load(home: &Path, key: &str) -> Option<Saved> {
     Some(saved)
 }
 
+/// When a saved answer's file last changed and how large it is, so a parse of it can be kept while the file is unchanged.
+pub fn modified(home: &Path, key: &str) -> Option<(SystemTime, u64)> {
+    let m = std::fs::metadata(file(home, key)).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
 /// `3 hours ago`, `2 days ago`.
 pub fn ago(secs: u64) -> String {
     let (n, unit) = match secs / 3600 { 0 => return "less than an hour ago".into(), h @ 1..24 => (h, "hour"), h => (h / 24, "day") };

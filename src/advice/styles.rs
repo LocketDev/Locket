@@ -47,6 +47,9 @@ fn known(champion: i64, lane: &str) -> Vec<Known> {
     all.get(&format!("{champion}-{l}")).into_iter().flatten().map(|(name, keys, shoes, items)| (name.as_str(), &keys[..], &shoes[..], &items[..])).collect()
 }
 
+/// Whether this champion and lane have styles to tell apart, so their guides are worth reading for them.
+pub fn styled(champion: i64, lane: &str) -> bool { !known(champion, lane).is_empty() }
+
 const KNOWN: [(i64, &str, [Known; 2]); 8] = [
     (141, "jungle", [ // Kayn
         ("Blue", &[8128, 9923, 8112], &[3158], &[6699, 6697, 6696, 3814, 6694, 6695, 3142, 2520, 3179, 3026]),
@@ -397,6 +400,12 @@ mod tests {
         assert!(kayn("top").is_empty());
         assert!(of(141, "jungle", &vec![], &vec![], &[], &[]).is_empty());
         assert!(of(103, "mid", &slots(KAYN), &vec![], &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn only_champions_with_styles_are_styled() {
+        assert!(styled(141, "jungle") && styled(24, "top"));
+        assert!(!styled(103, "mid") && !styled(141, "top"));
     }
 
     #[test]
