@@ -132,7 +132,7 @@ const CATS=[['champions','champion'],['items','item'],['runes','rune'],['spells'
   // can't see them. A patch that removes one breaks advice silently.
   for(const[file,name,cat,kind]of RUST_TABLES){
     const ids=rustIds(file,name,kind);
-    if(!ids){console.log(`WARN ${file}:${name}: couldn't parse, skipped`);continue}
+    if(!ids||!ids.length){console.log(`WARN ${file}:${name}: couldn't parse, skipped`);continue}
     for(const id of ids){
       if(!theirs[cat].has(id)){
         console.log(`GONE ${cat==='champions'?'champion':'item'} ${id} in ${file}:${name}: hardcoded, Riot doesn't have it`);

@@ -106,6 +106,11 @@ try { $mine = $mutex.WaitOne($waitSec * 1000) } catch [System.Threading.Abandone
 if (-not $mine) { Stop-Here 75 "busy: $(Get-Content $ownerFile -ErrorAction SilentlyContinue). Do something else and try again later" }
 try {
     if (Get-Process cargo, rustc -ErrorAction SilentlyContinue) { Stop-Here 75 'a cargo build is already running outside x.cmd. Wait for it' }
+    # The mutex wait can take 90 s: re-sample what could have started meanwhile, like $ram below.
+    $game = Get-Process 'League of Legends' -ErrorAction SilentlyContinue
+    if ($game) { Stop-Here 75 'a League game started while this waited for the build queue. Do not build now; carry on with work that needs no build. If the user asked for this build, leave a background watcher that runs it when the game ends; do not ask them to say go' }
+    $app = Get-Process locket -ErrorAction SilentlyContinue
+    if ($app -and $Task -eq 'release') { Stop-Here 75 'Locket opened while this waited and this would replace it. If the user asked for this build, quit it through the event Local\locket-quit (rule 4 in AGENTS.md); never kill it' }
     $ram = Get-FreeRam
     if ($ram -lt $minRam) { Stop-Here 75 "only $ram GB RAM free, needs $minRam. Do not retry in a loop" }
     if ($disk -lt $minDisk) {

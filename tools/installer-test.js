@@ -25,7 +25,7 @@ const payload = real || path.join(process.env.SystemRoot, 'System32/whoami.exe')
 const pack = (v, to = path.join(out, v, 'locket.exe')) => new Promise((ok, no) => execFile('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tools/pack.ps1', stub, payload, v, to], (e, said, err) => e ? no(Error(said + err)) : ok(to)));
 const run = (exe, to, ...more) => spawnSync(exe, ['/S', ...more, ...(to ? [`/D=${to}`] : [])], { env, timeout: 60000 }).status;
 // The uninstaller goes on from a copy in Temp, so its end is when its entry is gone.
-const remove = async from => { spawnSync(path.join(from, 'Uninstall.exe'), ['/S'], { env }); return until(() => reg('query', LIST).status != 0 && !fs.existsSync(path.join(from, 'Uninstall.exe'))) };
+const remove = async from => { spawnSync(path.join(from, 'Uninstall.exe'), ['/S'], { env, timeout: 60000 }); return until(() => reg('query', LIST).status != 0 && !fs.existsSync(path.join(from, 'Uninstall.exe'))) };
 
 const copies = () => fs.readdirSync(os.tmpdir()).filter(f => f.startsWith(`${APP}-uninstall-`));
 /** The League client of tools/e2e, with a rune page and an item set of ours beside the player's own. */
@@ -36,7 +36,7 @@ const league = async () => {
   const p = spawn(process.execPath, [path.resolve('tools/e2e/fake.js')], { cwd: out, stdio: 'ignore' }), at = path.join(out, 'League/lockfile');
   await until(() => fs.existsSync(at));
   const [, , port, pass] = fs.readFileSync(at, 'utf8').split(':');
-  const ask = (method, url, body) => new Promise((ok, no) => https.request({ host: '127.0.0.1', port, path: url, method, rejectUnauthorized: false, auth: `riot:${pass}` }, r => { let b = ''; r.on('data', d => b += d).on('end', () => ok(b && JSON.parse(b))) }).on('error', no).end(body && JSON.stringify(body)));
+  const ask = (method, url, body) => new Promise((ok, no) => { const q = https.request({ host: '127.0.0.1', port, path: url, method, rejectUnauthorized: false, auth: `riot:${pass}`, timeout: 15000 }, r => { let b = ''; r.on('data', d => b += d).on('end', () => ok(b && JSON.parse(b))) }); q.on('timeout', () => q.destroy(Error('timeout'))); q.on('error', no); q.end(body && JSON.stringify(body)) });
   await ask('POST', '/lol-perks/v1/pages', { name: 'Locket: Ahri Mid', selectedPerkIds: [] });
   await ask('PUT', '/lol-item-sets/v1/item-sets/42/sets', { itemSets: [{ title: 'My own set' }, { title: 'Locket: Ahri Mid' }] });
   return { p, holds: async () => { const s = await ask('GET', '/_do/state'); return [...s.pages.map(p => p.name), ...s.sets.itemSets.map(s => s.title)].join() } };
