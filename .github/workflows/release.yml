@@ -18,6 +18,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  unit-test:
+    if: github.event_name != 'release'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+      # Ephemeral runner: real-time AV scans every extracted cache object, compiled rlib, and test binary.
+      - name: Disable Windows Defender real-time scanning
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: release-unit
+      - run: node tools/notices.js check
+      - run: cargo test --locked
+
   build:
     if: github.event_name != 'release'
     runs-on: windows-latest
@@ -35,8 +53,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: release
-      - run: node tools/notices.js check
-      - run: cargo test --locked
       # Smaller and a little faster, but far too slow to do on every local build.
       # Every panic in Rune names its file, about 3,000 times. Without the folders in front that's some 200 KB less;
       # cargo's own trim-paths is nightly only. The last flag that fits a path wins.
@@ -52,12 +68,54 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 4
       # The installer with Locket packed behind it, under the plain name players expect.
       - run: ./tools/pack.ps1 target/release/installer.exe target/release/locket.exe (node tools/release.js version) target/dist/locket.exe
+      - if: github.ref_type == 'tag'
+        run: node tools/release.js sign target/dist/locket.exe
+        env:
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: locket
+          path: target/dist/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-bins
+          path: |
+            target/release/locket.exe
+            target/release/installer.exe
+          retention-days: 1
+          if-no-files-found: error
+
+  verify-installer:
+    needs: build
+    if: github.event_name != 'release'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-bins
+          path: target/release
       # The tests press buttons by place, in a window larger than the runner's usual screen.
       - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
         shell: powershell
       # Installed, updated and removed for real, by itself and through its window, before anybody else does.
       - run: node tools/installer-test.js target/release/installer.exe target/release/locket.exe --open --window
         timeout-minutes: 10
+
+  verify-e2e:
+    needs: build
+    if: github.event_name != 'release'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-bins
+          path: target/release
+      # The tests press buttons by place, in a window larger than the runner's usual screen.
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        shell: powershell
       # Cache Riot's Data Dragon names and icons (tools/e2e/seed) per League patch so e2e skips downloading ~180 files every run.
       - id: ddragon
         shell: pwsh
@@ -71,18 +129,9 @@ jobs:
       # The exe players get, against a fake League. ci.yml only has a debug build, and this one is optimised as a whole.
       - run: node tools/e2e/run.js target/release/locket.exe
         timeout-minutes: 10
-      - if: github.ref_type == 'tag'
-        run: node tools/release.js sign target/dist/locket.exe
-        env:
-          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: locket
-          path: target/dist/*
-          if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [build, unit-test, verify-installer, verify-e2e]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
