@@ -50,6 +50,16 @@ jobs:
       # Installs, updates and removes a stand-in for Locket, by itself and through the installer's window.
       - run: node tools/installer-test.js target/debug/installer.exe --window
         timeout-minutes: 10
+      # Cache Riot's Data Dragon names and icons (tools/e2e/seed) per League patch so e2e skips downloading ~180 files every run.
+      - id: ddragon
+        shell: pwsh
+        run: |
+          try { $v = (Invoke-RestMethod -Uri https://ddragon.leagueoflegends.com/api/versions.json -TimeoutSec 10)[0] } catch { $v = 'fallback' }
+          "patch=$v" >> $env:GITHUB_OUTPUT
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/e2e/seed
+          key: e2e-seed-${{ steps.ddragon.outputs.patch }}-${{ hashFiles('tests/opgg/e2e.json') }}
       # The real exe against a fake League, with OP.GG's saved answers. Only Riot's names and pictures are downloaded.
       - run: node tools/e2e/run.js target/debug/locket.exe
         timeout-minutes: 10
