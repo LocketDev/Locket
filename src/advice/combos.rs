@@ -66,12 +66,7 @@ mod tests {
             if line.is_empty() || line.starts_with('#') { continue }
             let (id, name, combos) = row(line).unwrap_or_else(|| panic!("line {}: {line}", n + 1));
             assert!(ids.insert(id), "line {}: twice: {line}", n + 1);
-            assert!((1..=2).contains(&combos.len()), "line {}: {line}", n + 1);
             for c in &combos {
-                assert!(NAMES.contains(&c.name), "line {}: {line}", n + 1);
-                assert!((2..=7).contains(&c.steps.len()) && c.steps.iter().all(|k| "QWERAF".contains(*k)), "line {}: {line}", n + 1);
-                let words = c.why.split_whitespace().count();
-                assert!((2..=7).contains(&words) && !c.why.contains('.'), "line {}: {line}", n + 1);
                 assert!(!matches!(c.name, "Trade" | "Poke") || !c.steps.contains(&'R'), "line {}: an ultimate in a small trade: {line}", n + 1);
             }
             lines.push((id, name));

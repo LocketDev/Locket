@@ -153,7 +153,7 @@ pub fn is_anti_heal(item: i64) -> bool { ANTI_HEAL.contains(&item) }
 /// Why this item suits the enemy, but only when a simple rule supports it.
 pub fn reason(item: i64, tags: &[String], enemy: Option<Damage>, team: &Team) -> Option<Reason> {
     let has = |tag: &str| tags.iter().any(|t| t == tag);
-    if ANTI_HEAL.contains(&item) && !team.healers.is_empty() { return Some(Reason::AntiHeal) }
+    if is_anti_heal(item) && !team.healers.is_empty() { return Some(Reason::AntiHeal) }
     if has("Armor") && (enemy == Some(Damage::Physical) || team.physical >= 3) { return Some(Reason::Armour) }
     if has("SpellBlock") && (enemy == Some(Damage::Magic) || team.magic >= 3) { return Some(Reason::MagicResist) }
     None

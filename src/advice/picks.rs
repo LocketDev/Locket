@@ -163,7 +163,7 @@ fn usual(champion: i64, lane: usize, table: &[(i64, i64, i64)], lanes: &Lanes) -
 pub fn weighed(champion: i64, chances: &[(i64, f64)], lane: usize, tables: &Tables, lanes: &Lanes) -> Option<f64> {
     let table = tables.get(&champion)?;
     let (usual, mine) = (usual(champion, lane, table, lanes)?, lanes.win_rate(champion, lane));
-    let into = |enemy: i64| { let (games, wins) = table.iter().find(|x| x.0 == enemy).map_or((0, 0), |x| (x.1, x.2)); matchup::adjusted(games, wins, mine, lanes.win_rate(enemy, lane).or(mine)) };
+    let into = |enemy: i64| { let (games, wins) = table.iter().find(|x| x.0 == enemy).map_or((0, 0), |x| (x.1, x.2)); matchup::adjusted(games, wins, mine, lanes.win_rate(enemy, lane)) };
     let known: f64 = chances.iter().map(|c| c.1).sum();
     Some(chances.iter().map(|&(enemy, chance)| chance * into(enemy)).sum::<f64>() + (1.0 - known).max(0.0) * usual)
 }

@@ -116,7 +116,7 @@ pub fn usual_in(lane: usize) -> Vec<i64> {
 /// The enemy champions locked in so far. One they only hover may still change, so it doesn't count.
 /// Where nobody picks in turns, as in blind pick or ARAM, there's nothing to go by and all of them count.
 pub fn enemies(session: &Value) -> Vec<i64> {
-    let picks: Vec<&Value> = session["actions"].as_array().into_iter().flatten().flat_map(|r| r.as_array().into_iter().flatten()).filter(|a| a["type"] == "pick").collect();
+    let picks: Vec<&Value> = actions(session).filter(|a| a["type"] == "pick").collect();
     let hovering = |p: &Value| {
         let mut own = picks.iter().filter(|a| p["cellId"].is_i64() && a["actorCellId"] == p["cellId"]).peekable();
         own.peek().is_some() && own.all(|a| a["completed"] != true)
@@ -171,8 +171,7 @@ impl Board {
 /// Read the session without trusting any field: missing or odd values are simply ignored.
 pub fn board(session: &Value) -> Board {
     let local = session["localPlayerCellId"].as_i64();
-    let actions: Vec<&Value> = session["actions"].as_array().into_iter().flatten()
-        .flat_map(|r| r.as_array().into_iter().flatten()).collect();
+    let actions: Vec<&Value> = actions(session).collect();
     let phase = session["timer"]["phase"].as_str().unwrap_or("");
     let mine = |p: &Value| local.is_some() && p["cellId"].as_i64() == local;
     let actor_mine = |a: &Value| local.is_some() && a["actorCellId"].as_i64() == local;
@@ -252,11 +251,14 @@ pub fn laner(enemies: &[i64], lane: usize, lanes: &Lanes) -> Option<i64> {
     enemies.iter().copied().zip(chances(enemies, lane, lanes)).find(|c| c.1 >= CLEAR).map(|c| c.0)
 }
 
+/// Where each lane stands in a team, from top to support.
+const PLACES: [usize; 5] = [0, 2, 1, 3, 4];
+
 /// Where a lane stands in a team, from top to support.
-pub fn place(lane: usize) -> usize { [0, 2, 1, 3, 4].get(lane).copied().unwrap_or(4) }
+pub fn place(lane: usize) -> usize { PLACES.get(lane).copied().unwrap_or(4) }
 
 /// The lane of a place in a team.
-pub fn lane_at(place: usize) -> &'static str { LANES[[0, 2, 1, 3, 4].get(place).copied().unwrap_or(4)] }
+pub fn lane_at(place: usize) -> &'static str { LANES[PLACES.get(place).copied().unwrap_or(4)] }
 
 /// Your teammates by their places, with yours at `mine`: who has no lane of their own, or yours, gets one that's left. 0 hasn't shown anything.
 pub fn beside(mates: &[i64], spots: &[(i64, usize)], mine: usize) -> [i64; 5] {

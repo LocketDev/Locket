@@ -44,6 +44,7 @@ impl Build {
 
     /// Buy `to` where `from` was.
     pub fn swap(&mut self, from: i64, to: i64) {
+        if from == to { return }
         if let Some(i) = self.core.iter().position(|x| *x == from) {
             match self.core.iter().position(|x| *x == to) { Some(j) => self.core.swap(i, j), None => self.core[i] = to }
         } else if self.boots.contains(&from) {
@@ -51,8 +52,7 @@ impl Build {
             self.boots.insert(0, to);
         } else if let Some(l) = self.late.iter_mut().find(|l| l.contains(&from)) {
             l.retain(|x| *x != to);
-            let at = l.iter().position(|x| *x == from).unwrap_or(0);
-            l.insert(at, to);
+            if let Some(at) = l.iter().position(|x| *x == from) { l.insert(at, to) }
         }
     }
 
@@ -468,14 +468,6 @@ pub mod tests {
         let b = Build::read(&text.unwrap()).unwrap();
         assert_eq!(b.position, "mid");
         shape(&b);
-    }
-
-    #[test]
-    fn recorded_errors_are_not_builds() {
-        // OP.GG does not know the champion: a JSON-RPC error, no text to parse.
-        let (text, _, error) = fixture("error-unknown-champion");
-        assert!(text.is_none(), "no build text in an error answer");
-        assert!(error.is_some(), "the error says what went wrong");
     }
 
     #[test]

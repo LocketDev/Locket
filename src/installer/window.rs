@@ -197,7 +197,7 @@ fn name(s: &State, h: Hit) -> String {
     }
 }
 
-unsafe fn fill(g: P, c: u32, f: impl FnOnce(P)) { unsafe { let mut b = null_mut(); GdipCreateSolidFill(c, &mut b); f(b); GdipDeleteBrush(b); } let _ = g; }
+unsafe fn fill(c: u32, f: impl FnOnce(P)) { unsafe { let mut b = null_mut(); GdipCreateSolidFill(c, &mut b); f(b); GdipDeleteBrush(b); } }
 unsafe fn round(b: Box4, r: f32) -> P { unsafe {
     let (mut p, d) = (null_mut(), r * 2.);
     GdipCreatePath(0, &mut p);
@@ -205,7 +205,7 @@ unsafe fn round(b: Box4, r: f32) -> P { unsafe {
     GdipClosePathFigure(p);
     p
 } }
-unsafe fn card(g: P, b: Box4, r: f32, c: u32) { unsafe { let p = round(b, r); fill(g, c, |b| { GdipFillPath(g, b, p); }); GdipDeletePath(p); } }
+unsafe fn card(g: P, b: Box4, r: f32, c: u32) { unsafe { let p = round(b, r); fill(c, |b| { GdipFillPath(g, b, p); }); GdipDeletePath(p); } }
 
 unsafe fn draw(g: P, s: &State) { unsafe {
     let w = words(s);
@@ -214,21 +214,21 @@ unsafe fn draw(g: P, s: &State) { unsafe {
         let (mut p, t) = (null_mut(), wide(t));
         GdipCreatePath(1, &mut p);
         GdipAddPathString(p, t.as_ptr(), -1, s.families[family] as P, 0, size, &b, (if middle { s.middle } else { s.near }) as P);
-        fill(g, c, |brush| { GdipFillPath(g, brush, p); });
+        fill(c, |brush| { GdipFillPath(g, brush, p); });
         GdipDeletePath(p);
     };
-    fill(g, PAGE, |b| { GdipFillRectangle(g, b, -1., -1., W as f32 + 2., T as f32 + 2.); });
+    fill(PAGE, |b| { GdipFillRectangle(g, b, -1., -1., W as f32 + 2., T as f32 + 2.); });
     GdipDrawImageRect(g, s.art as P, 0., 0., W as f32, 270.);
     let (fade, mut b) = (Box4 { x: 0., y: 94., w: W as f32, h: 178. }, null_mut());
     GdipCreateLineBrushFromRect(&fade, PAGE & 0xffffff, PAGE, 1, 3, &mut b);
     GdipFillRectangle(g, b, -1., 95., W as f32 + 2., 176.);
     GdipDeleteBrush(b);
 
-    if s.hover == Hit::Close { fill(g, 0xffc42b1c, |b| { GdipFillRectangle(g, b, CLOSE.x, CLOSE.y, CLOSE.w + 1., CLOSE.h); }); }
+    if s.hover == Hit::Close { fill(0xffc42b1c, |b| { GdipFillRectangle(g, b, CLOSE.x, CLOSE.y, CLOSE.w + 1., CLOSE.h); }); }
     // A dark one under it, so it shows on any picture.
-    for (c, wide) in [(0x90101214, 3.2), (INK, 1.2)] {
+    for (c, w) in [(0x90101214, 3.2), (INK, 1.2)] {
         let mut pen = null_mut();
-        GdipCreatePen1(c, wide, 0, &mut pen);
+        GdipCreatePen1(c, w, 0, &mut pen);
         GdipDrawLine(g, pen, 312., 15., 322., 25.); GdipDrawLine(g, pen, 322., 15., 312., 25.);
         GdipDeletePen(pen);
     }
@@ -240,7 +240,7 @@ unsafe fn draw(g: P, s: &State) { unsafe {
     let (cx, cy) = (34., y - 16.);
     for (r, c) in [(13.7, INK), (8.7, PAGE), (4.2, INK)] {
         let hex = [(0., -1.), (0.866, -0.5), (0.866, 0.5), (0., 1.), (-0.866, 0.5), (-0.866, -0.5)].map(|(x, y)| [cx + r * x, cy + r * y]);
-        fill(g, c, |b| { GdipFillPolygon(g, b, hex.as_ptr(), 6, 0); });
+        fill(c, |b| { GdipFillPolygon(g, b, hex.as_ptr(), 6, 0); });
     }
     text(&w.title, 2, 28., Box4 { x: 58., y: y - 34., w: 280., h: 34. }, INK, false);
 
@@ -260,7 +260,7 @@ unsafe fn draw(g: P, s: &State) { unsafe {
         let done = 0.96 * (1. - (-s.began.elapsed().as_secs_f32() / 0.55).exp());
         let p = round(GO, 10.);
         GdipSetClipPath(g, p, 0);
-        fill(g, HI, |b| { GdipFillRectangle(g, b, GO.x, GO.y, GO.w * done, GO.h); });
+        fill(HI, |b| { GdipFillRectangle(g, b, GO.x, GO.y, GO.w * done, GO.h); });
         GdipResetClip(g);
         GdipDeletePath(p);
     } else { card(g, GO, 10., match (removes, s.hover == Hit::Go) { (true, true) => 0xffff9384, (true, false) => BAD, (false, true) => 0xffffffff, (false, false) => LIGHT }) }
@@ -345,8 +345,8 @@ fn switch(hwnd: H) {
 }
 fn leave(hwnd: H) {
     let (job, step) = with(|s| { s.unseen = true; (s.job.clone(), s.step) });
-    if step == Step::Busy { unsafe { ShowWindow(hwnd, 0); } return }
     unsafe { ShowWindow(hwnd, 0); }
+    if step == Step::Busy { return }
     if let (Job::Install(i), Step::Ask | Step::Failed(_)) = (&*job, step) { i.forget() }
     unsafe { DestroyWindow(hwnd); }
 }
