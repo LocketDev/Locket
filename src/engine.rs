@@ -265,7 +265,7 @@ impl Engine {
         let phase = self.lock().view.phase;
         if phase == Phase::Game && !(self.there)() { self.gone() }
         // Only a game that was planned for: it can also be a replay.
-        if phase == Phase::NoClient && self.plan().is_some() && (self.there)() { self.change(|i| i.view.phase = Phase::Game); self.resume(true) }
+        if phase == Phase::NoClient && (self.there)() && self.plan().is_some() { self.change(|i| i.view.phase = Phase::Game); self.resume(true) }
     }
 
     /// A client started again during a game says "None" until it finds that game. If it never does, the game's window tells when it's over.

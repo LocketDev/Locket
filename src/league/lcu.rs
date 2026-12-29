@@ -3,8 +3,9 @@
 
 use serde_json::{Value, json};
 use std::net::TcpStream;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
 use tungstenite::{Message, WebSocket, client::IntoClientRequest};
 
 /// Marks the rune pages and item sets this app made, and so may replace.
@@ -31,9 +32,22 @@ pub struct Lcu { agent: ureq::Agent, base: String, port: u16, auth: String }
 pub fn install_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("LOCKET_LEAGUE_DIR") { return d.into() }
     let data = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| "C:/ProgramData".into());
-    std::fs::read_to_string(data.join("Riot Games/Metadata/league_of_legends.live/league_of_legends.live.product_settings.yaml")).ok()
-        .and_then(|t| t.lines().find_map(|l| l.trim().strip_prefix("product_install_full_path:").map(|p| p.trim().trim_matches('"').into())))
-        .unwrap_or_else(|| "C:/Riot Games/League of Legends".into())
+    recorded(&data.join("Riot Games/Metadata/league_of_legends.live/league_of_legends.live.product_settings.yaml"))
+}
+
+/// Riot's record of where League is, read again only when the record has changed: League can be installed or moved while Locket runs.
+fn recorded(yaml: &Path) -> PathBuf {
+    static LAST: Mutex<Option<(PathBuf, Option<SystemTime>, PathBuf)>> = Mutex::new(None);
+    let at = std::fs::metadata(yaml).and_then(|m| m.modified()).ok();
+    let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((y, t, d)) = &*last && y.as_path() == yaml && *t == at { return d.clone() }
+    let read = std::fs::read_to_string(yaml);
+    let ok = read.is_ok();
+    let dir: PathBuf = read.ok().and_then(|t| t.lines().find_map(|l| l.trim().strip_prefix("product_install_full_path:").map(|p| p.trim().trim_matches('"').into())))
+        .unwrap_or_else(|| "C:/Riot Games/League of Legends".into());
+    // One that can't be read just now is tried again next time; a file created between the stat and the read is not cached under the wrong stamp.
+    if ok == at.is_some() { *last = Some((yaml.to_path_buf(), at, dir.clone())); }
+    dir
 }
 
 /// Another one each time League starts, and none while it's closed.
@@ -426,6 +440,19 @@ pub mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn riots_record_of_where_league_is_is_read_again_only_when_it_changes() {
+        let d = crate::cache::tests::home("install");
+        std::fs::create_dir_all(&d).unwrap();
+        let yaml = d.join("league_of_legends.live.product_settings.yaml");
+        std::fs::write(&yaml, "product_install_full_path: \"C:/Riot Games/League of Legends\"\n").unwrap();
+        assert_eq!(recorded(&yaml), PathBuf::from("C:/Riot Games/League of Legends"));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&yaml, "product_install_full_path: \"D:/Games/League\"\n").unwrap();
+        assert_eq!(recorded(&yaml), PathBuf::from("D:/Games/League"), "a moved League is found again");
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     /// A web server on this PC. `answer` gets `METHOD /path` and the body, and gives status, extra header and body; status 0 hangs up.
     pub fn serve(answer: impl Fn(&str, &str) -> (u16, &'static str, String) + Send + 'static) -> String {
