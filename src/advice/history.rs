@@ -66,9 +66,11 @@ pub fn load(home: &Path) -> Vec<Game> {
     let (at, len) = meta.as_ref().map_or((None, 0), |m| (m.modified().ok(), m.len()));
     let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
     if let Some((f, t, n, games)) = &*last && *f == path && *t == at && *n == len { return games.clone() }
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let games: Vec<Game> = serde_json::from_str::<Value>(&text).ok().and_then(|v| v.as_array().map(|l| l.iter().filter_map(parse).collect())).unwrap_or_default();
-    *last = Some((path, at, len, games.clone()));
+    let read = std::fs::read_to_string(&path);
+    let ok = read.is_ok();
+    let games: Vec<Game> = serde_json::from_str::<Value>(&read.unwrap_or_default()).ok().and_then(|v| v.as_array().map(|l| l.iter().filter_map(parse).collect())).unwrap_or_default();
+    // One that can't be read just now is tried again next time.
+    if ok || meta.is_none() { *last = Some((path, at, len, games.clone())); }
     games
 }
 
@@ -253,6 +255,8 @@ pub fn killers(games: &[Game], lane: &str) -> Vec<Killer> {
 
 /// "Delete my history": every saved personal file, missing ones are fine.
 pub fn forget(home: &Path) -> std::io::Result<()> {
+    // The files changed under the last read.
+    *LAST.lock().unwrap_or_else(|p| p.into_inner()) = None;
     let mut first = None;
     for name in [HISTORY, BAD, "picks.json", "plan.json", crate::styles::FILE, crate::pool::OWN, crate::me::FILE] {
         if let Err(e) = std::fs::remove_file(file(home, name)) {

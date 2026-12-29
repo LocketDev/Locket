@@ -246,15 +246,15 @@ impl Engine {
             let mut keys = cache::keys(&self.home, &format!("guide-{me}-{}-", draft::LANES[lane]));
             keys.sort_by_key(|k| Some(k.as_str()) != own.as_deref());
             // Each guide is read at most once, and only when the enemy's own is there to compare with.
-            let mut guides: Vec<(String, Extra)> = vec![];
+            let mut guides: Vec<Extra> = vec![];
             if let (Some(enemy), true) = (enemy, me > 0) {
                 a.record = history::record(&games, me, enemy);
                 let guide = guide_key(me, enemy, lane);
                 if let Some(s) = cache::load(&self.home, &guide) && let Some(e) = Extra::load(&s.text) {
                     let patch = self.patch();
-                    let rest: Vec<(String, String, Extra)> = keys.iter().filter(|k| **k != guide)
-                        .filter_map(|k| { let s = cache::load(&self.home, k)?; Some((k.clone(), s.patch, Extra::load(&s.text)?)) }).collect();
-                    let others: Vec<_> = rest.iter().filter(|(_, p, _)| *p == patch).map(|(_, _, e)| e.buys.clone()).collect();
+                    let rest: Vec<(String, Extra)> = keys.iter().filter(|k| **k != guide)
+                        .filter_map(|k| { let s = cache::load(&self.home, k)?; Some((s.patch, Extra::load(&s.text)?)) }).collect();
+                    let others: Vec<_> = rest.iter().filter(|(p, _)| *p == patch).map(|(_, e)| e.buys.clone()).collect();
                     let have: Vec<i64> = view.shown().iter().flat_map(|b| b.core.iter().chain(&b.boots).chain(&b.starter)).copied().collect();
                     let tags = view.statics.as_ref().and_then(|s| s.item_tags.get());
                     let reason = |item: i64| counter::reason(item, tags.and_then(|t| t.get(&item)).map_or(&[][..], |t| t), counter::damage(enemy), &a.team);
@@ -264,7 +264,7 @@ impl Engine {
                     a.good.retain(|g| times.allows(g.item));
                     a.shoes = styles::shoes(&e.buys);
                     (a.pages, a.slots) = (e.pages.clone(), e.slots.clone());
-                    guides = std::iter::once((guide, e)).chain(rest.into_iter().map(|(k, _, e)| (k, e))).collect();
+                    guides = std::iter::once(e).chain(rest.into_iter().map(|(_, e)| e)).collect();
                 }
             }
             if view.phase == Phase::Select && !view.pick.locked {
@@ -283,7 +283,7 @@ impl Engine {
             a.styles = if guides.is_empty() {
                 keys.iter().filter_map(|k| Extra::load(&cache::load(&self.home, k)?.text)).map(|e| styled(&e)).find(|s| !s.is_empty()).unwrap_or_default()
             } else {
-                guides.iter().map(|(_, e)| styled(e)).find(|s| !s.is_empty()).unwrap_or_default()
+                guides.iter().map(styled).find(|s| !s.is_empty()).unwrap_or_default()
             };
         }
         a.bench = self.bench().into_iter().filter_map(|c| { let (games, won) = self.saved(c, "aram", "")?.build.overall?; Some((c, games, won)) }).collect();
