@@ -81,7 +81,7 @@ fn upto(s: &State, all: impl Fn() -> El, front: f32, h: f32) -> Vec<El> {
 
 /// The curve, and under it the minutes where it turns, with the levels unless the title has `named` them. The rest is on hover.
 /// Less than all of it is `drawn` while it comes in, from the left.
-fn graph(s: &State, st: &Statics, c: &Curve, (me, foe): (i64, i64), w: f32, high: f32, drawn: f32, named: bool) -> El {
+fn graph(s: &State, st: &Statics, c: &Curve, (me, foe): (i64, i64), w: f32, high: f32, drawn: f32, named: bool, say: &str) -> El {
     const WIDE: f32 = 60.0;
     let l = power::light(c);
     let turns: Vec<_> = l.turns.iter().map(|&t| (t, (t as f32 - 1.0) / 17.0 * w, power::minute(t, draft::here(&s.view)))).collect();
@@ -93,7 +93,7 @@ fn graph(s: &State, st: &Statics, c: &Curve, (me, foe): (i64, i64), w: f32, high
     let mut wave = wave.help(format!("{} against {}, level 1 to 18", name(me), name(foe))).help_row("Green means you're stronger, red means they are, grey means even");
     for (who, c) in [("You", me), ("They", foe)] { if let Some(p) = power::power(c) { wave = wave.help_row(format!("{who} jump with {}", jumps(p))) } }
     if timed { wave = wave.help_row("The minutes are about right for your lane in a usual game") }
-    let mut e = el().size(w, high).role("img").label(advice(s, c)).child(wave.absolute(0.0, 0.0));
+    let mut e = el().size(w, high).role("img").label(say.to_string()).child(wave.absolute(0.0, 0.0));
     // Two turns close together still leave each other room for their words.
     let near = match turns[..] { [a, b] => (WIDE - (b.1 - a.1)).max(0.0) / 2.0, _ => 0.0 };
     for (i, &(t, x, minute)) in turns.iter().enumerate() {
@@ -243,7 +243,10 @@ impl Place {
     fn outer(&self, who: Who, w: f32, x: f32) -> f32 { if who == Who::Me { self.pad + x } else { self.w - self.pad - x - w } }
 }
 
-fn chart(s: &State, st: &Statics, c: &Option<Curve>, who: (i64, i64), w: f32, h: f32, drawn: f32, say: &str) -> Option<El> { c.as_ref().filter(|_| h >= 54.0).map(|c| graph(s, st, c, who, w, h, drawn, say == advice(s, c))) }
+/// `say` is the top's words when they may name the levels; without it the curve's own words do.
+fn chart(s: &State, st: &Statics, c: &Option<Curve>, who: (i64, i64), w: f32, h: f32, drawn: f32, say: Option<&str>) -> Option<El> {
+    c.as_ref().filter(|_| h >= 54.0).map(|c| { let text = advice(s, c); graph(s, st, c, who, w, h, drawn, say.is_none_or(|s| s == text), &text) })
+}
 fn say_size(room: Room) -> f32 { if room == Room::Small { 21.0 } else { 26.0 } }
 
 /// You alone: while you pick, and after that until it's clear who you're up against. `foe` is who the curve is against, or 0 for the average champion.
@@ -255,7 +258,7 @@ pub fn alone(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me, fo
     let w = width - x - pad;
     // Between the words and what's at the bottom.
     let rest = high - up - size * 1.25 - 34.0 - if t.foot.is_some() { 62.0 } else { 14.0 };
-    let graph = chart(s, st, &t.curve, (me, foe), w, rest.min(if width > 1000.0 { 130.0 } else { 180.0 }), 1.0, &t.say);
+    let graph = chart(s, st, &t.curve, (me, foe), w, rest.min(if width > 1000.0 { 130.0 } else { 180.0 }), 1.0, Some(&t.say));
     el().size(width, high).child(stand(s, s.worn(me), width, art_w, high, true))
         .child(col().absolute(x, up).size(w, high - up).gap(if small { 10.0 } else { 14.0 }).child(row().w_full().items_start().child(words).child(el().grow(1.0)).child(t.right)).children(graph))
         .children(t.foot.map(|f| row().absolute(x, high - 54.0).size(w, 40.0).items_center().child(f)))
@@ -269,7 +272,7 @@ pub fn study(s: &State, st: &Statics, room: Room, width: f32, high: f32, me: i64
     let (pad, up) = if small { (16.0, 42.0) } else { (28.0, 20.0) };
     let (art_w, x) = (width * if width > 1000.0 { 0.5 } else { 0.6 }, width * if width > 1000.0 { 0.42 } else { 0.45 });
     let w = width - x - pad;
-    let graph = chart(s, st, &t.curve, (me, 0), w, (high - up - size * 1.25 - 104.0).min(180.0), 1.0, &t.say);
+    let graph = chart(s, st, &t.curve, (me, 0), w, (high - up - size * 1.25 - 104.0).min(180.0), 1.0, Some(&t.say));
     let words = col().gap(if small { 1.0 } else { 3.0 }).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under);
     el().size(width, high).child(stand(s, s.worn(me), width, art_w, high, true)).children(corner(s, width))
         .child(col().absolute(x, up).size(w, high - up).gap(if small { 8.0 } else { 14.0 }).child(words).children(graph))
@@ -299,15 +302,21 @@ pub fn face_off(s: &State, st: &Statics, room: Room, width: f32, high: f32, (me,
     // They step in from the side, and the curve is drawn once they stand there.
     let come = s.beat(Moment::Foe);
     let drawn = come.map_or(1.0, |t| 1.0 - (1.0 - ((t - 0.3) / 0.55).clamp(0.0, 1.0)).powi(2));
+    // The names stand still while the curve comes in, so each of those drawings only makes the curve anew.
     let still = s.still("top", (width, high), || {
-        let t = top();
+        let names = s.still("versus", (width, high), || {
+            let t = top();
+            el().absolute(0.0, 0.0).size(width, high)
+                .child(col().absolute(0.0, 9.0).w(width).items_center().gap(1.0).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under))
+                .child(row().absolute(at.pad, high - 69.0).size(width - 2.0 * at.pad, 60.0).items_end().child(t.left).child(el().grow(1.0)).child(t.right))
+        });
+        let curve = curve_of(me, foe, s.view.advice.versus.as_ref().and_then(|e| e.matchup));
         let (x, y) = (at.art * 0.86, if small { 56.0 } else { 61.0 });
         el().size(width, high)
             // Its ends lie over the soft inner sides of the portraits.
-            .children(chart(s, st, &t.curve, (me, foe), width - 2.0 * x + 68.0, high - y - if small { 153.0 } else { 155.0 }, drawn, &t.say).map(|g| g.absolute(((x - 34.0) * s.px.get()).round() / s.px.get(), y)))
-            .child(col().absolute(0.0, 9.0).w(width).items_center().gap(1.0).child(label(t.say, size, 600.0, ink()).max_lines(1)).child(t.under))
-            .child(row().absolute(at.pad, high - 69.0).size(width - 2.0 * at.pad, 60.0).items_end().child(t.left).child(el().grow(1.0)).child(t.right))
-            .children((!all.is_empty()).then(|| words(s, st, (me, foe), &all, small).absolute(at.pad + 116.0, high - 6.0 - if small { 56.0 } else { 62.0 }).w(width - 2.0 * (at.pad + 116.0))))
+            .children(chart(s, st, &curve, (me, foe), width - 2.0 * x + 68.0, high - y - if small { 153.0 } else { 155.0 }, drawn, None).map(|g| g.absolute(((x - 34.0) * s.px.get()).round() / s.px.get(), y)))
+            .child(names)
+            .children((!all.is_empty()).then(|| s.still("words", (width, 0.0), || words(s, st, (me, foe), &all, small)).absolute(at.pad + 116.0, high - 6.0 - if small { 56.0 } else { 62.0 }).w(width - 2.0 * (at.pad + 116.0))))
     });
     el().size(width, high).child(behind(s, &at, me, foe, &marks, come).absolute(0.0, 0.0)).children(corner(s, width)).child(still.absolute(0.0, 0.0)).child(before(s, st, &at, me, foe, &marks, p).absolute(0.0, 0.0))
 }
@@ -350,7 +359,7 @@ fn behind(s: &State, at: &Place, me: i64, foe: i64, marks: &[Mark], come: Option
         let far = (x - at.home(who)) * at.k;
         let dx = (far.abs() * 0.36).min(at.art * (OVER - 0.03)).copysign(far);
         // In a few steps, as each size is a picture of its own. A large window leaves it out: those would take too much memory.
-        let z = if at.w * px > 1300.0 { 1.0 } else { (size * 30.0).round() / 30.0 };
+        let z = if at.w * px > 1300.0 { 1.0 } else { (size * 20.0).round() / 20.0 };
         let (ox, oy) = looks::anchor(mine);
         let (cx, cy) = (if mine { at.art * 0.4 } else { at.w - at.art * 0.4 } + dx, at.h * oy + (y - play::Y) * at.k * 0.30);
         let e = portrait(s, skin[!mine as usize], if mine { 0.0 } else { at.w - at.art * z }, at.art * z, at.h * z, mine, true, mood, &ground)?;
@@ -392,7 +401,8 @@ fn laid(s: &State, p: &Pixels, [x, y, w, h]: [f32; 4], a: f32) -> Option<El> {
     // From its first whole pixel to its last, as Rune would place it.
     let edge = |v: f32| (v * px).round();
     let (x, y, w, h) = (edge(x), edge(y), (edge(x + w) - edge(x)).max(1.0), (edge(y + h) - edge(y)).max(1.0));
-    let a = (a.clamp(0.0, 1.0) * 256.0) as u32;
+    // In steps like the rest of the lane, so a fade keeps its picture from one drawing to the next.
+    let a = (a.clamp(0.0, 1.0) * 32.0).round() as u32 * 8;
     if a == 0 { return None }
     let p = s.laid.borrow_mut().get((p.id(), w as u32, h as u32, a), || raw(p, |p| looks::sized(p, w as u32, h as u32, a)))?;
     Some(el().absolute(x / px, y / px).size(w / px, h / px).pixels(&p))
