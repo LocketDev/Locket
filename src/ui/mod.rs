@@ -181,6 +181,8 @@ pub struct State {
     retries: HashMap<String, Retry>,
     /// What couldn't be fetched, and until when it's left alone.
     missing: Vec<(f64, Missing)>,
+    /// The skins whose art didn't come the last time, also while it's asked for again.
+    artless: Vec<i64>,
     cache: Option<Arc<ImageCache>>,
     waker: Option<Waker>,
     tx: mpsc::Sender<Loaded>,
@@ -260,7 +262,7 @@ impl State {
     fn new() -> State {
         let (tx, rx) = mpsc::channel();
         State {
-            view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], cache: None, waker: None,
+            view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], artless: vec![], cache: None, waker: None,
             tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, icon_time: Cell::new(Duration::ZERO), find: None, find_lane: "mid", drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
@@ -359,7 +361,11 @@ impl State {
         for n in std::mem::take(&mut self.came) {
             match n {
                 Loaded::Icon(path, i) => { self.icons.get_mut().insert(path, i); }
-                Loaded::Art(c, art) => if let Some(a) = self.art.get_mut().iter_mut().find(|a| a.0 == c) { a.1 = art },
+                Loaded::Art(c, art) => {
+                    self.artless.retain(|a| *a != c);
+                    if art.is_none() { self.artless.push(c) }
+                    if let Some(a) = self.art.get_mut().iter_mut().find(|a| a.0 == c) { a.1 = art }
+                }
                 Loaded::Thumb(k, art) => if let Some(t) = self.thumbs.get_mut().get_mut(&k) { *t = art },
                 Loaded::Told(..) | Loaded::Update(_) => {}
             }
@@ -367,7 +373,10 @@ impl State {
         true
     }
 
-    /// Whether a skin's art may still be here in a moment, so nothing needs to stand in for it.
+    /// Whether something has to stand in for a skin's art: it couldn't be had. While it's on its way nothing does, however long it takes.
+    fn artless(&self, skin: i64) -> bool { rune::is_headless() || self.artless.contains(&skin) }
+
+    /// Whether a skin's art may still be here in a moment, so the news can wait for it.
     fn soon(&self, skin: i64) -> bool { self.coming.load(SeqCst) > 0 && !self.slow.load(SeqCst) && !self.missing.iter().any(|m| matches!(m.1, Missing::Art(c) if c == skin)) }
 
     /// What a thread brings a picture with. Only the last one on its way wakes the window, and when it takes long the first of each round.
@@ -1890,8 +1899,12 @@ mod tests {
         assert!(poll(&mut s, 1.1, &mut tx) && s.art.get_mut()[0].1.is_some());
         s.art.get_mut()[0].1 = None;
         s.coming.store(2, SeqCst);
-        assert!(s.soon(103) && !s.soon(1), "that one failed, so something has to stand in for it");
-        assert!(!poll(&mut s, 2.0, &mut tx) && poll(&mut s, 2.16, &mut tx) && !s.soon(103), "drawn again with what stands in");
+        assert!(s.soon(103) && !s.soon(1) && s.artless == [1], "that one failed, so something has to stand in for it");
+        assert!(!poll(&mut s, 2.0, &mut tx) && poll(&mut s, 2.16, &mut tx) && !s.soon(103), "no longer waited for");
+        assert_eq!(s.artless, [1], "nothing stands in for one that's only slow");
+        // Asked for again after a minute: what stands in stays until it's here.
+        forget_missing(&mut s, 70.0);
+        assert_eq!(s.artless, [1]);
         assert!(!poll(&mut s, 3.0, &mut tx), "nothing new");
         s.tx.send(art()).unwrap();
         assert!(!poll(&mut s, 4.0, &mut tx) && !poll(&mut s, 4.4, &mut tx) && poll(&mut s, 4.51, &mut tx) && s.art.get_mut()[0].1.is_some());

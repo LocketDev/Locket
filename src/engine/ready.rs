@@ -3,6 +3,9 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
+/// How many of a lane's commonest champions have their art fetched during a draft: 0.9 MB, the first time.
+const MEETS: usize = 8;
+
 impl Engine {
     /// The player's champions for this champ select, from the last look at them or else from the client.
     pub(super) fn know_pool(self: &Arc<Self>, lcu: &Lcu) {
@@ -159,17 +162,57 @@ impl Engine {
         let me = self.clone();
         std::thread::spawn(move || {
             std::thread::sleep(STAY);
-            let wanted = || { let i = me.lock(); (i.asked == asked && i.view.phase == Phase::Select && i.view.mode == "ranked" && !i.view.pick.locked).then(|| i.view.clone()) };
-            let Some((v, st, b)) = wanted().and_then(|v| Some((v.clone(), v.statics.clone()?, v.build.clone()?))) else { return };
-            let mut seen = HashSet::new();
-            let left: Vec<String> = drawn_with(&st, v.pick.champion, v.pick.skin, &b).into_iter().filter(|p| seen.insert(p.clone())).filter(|p| !statics::has_icon(p)).collect();
-            if left.is_empty() { return }
-            // Half of what the window may take: the matchup is being asked for too.
-            let many = left.len().min(statics::AT_ONCE / 2);
-            let left = Mutex::new(left);
-            let next = || left.lock().unwrap_or_else(|p| p.into_inner()).pop();
-            std::thread::scope(|t| for _ in 0..many { t.spawn(|| while wanted().is_some() && let Some(p) = next() { if statics::get_icon(&me.web, &p).is_err() { return } }); });
+            me.get_own(asked);
+            // Then of whom you may meet there.
+            if me.lock().asked == asked { me.get_foes() }
         });
+    }
+
+    fn get_own(&self, asked: u64) {
+        let wanted = || { let i = self.lock(); (i.asked == asked && i.view.phase == Phase::Select && i.view.mode == "ranked" && !i.view.pick.locked).then(|| i.view.clone()) };
+        let Some((v, st, b)) = wanted().and_then(|v| Some((v.clone(), v.statics.clone()?, v.build.clone()?))) else { return };
+        let mut seen = HashSet::new();
+        let left: Vec<String> = drawn_with(&st, v.pick.champion, v.pick.skin, &b).into_iter().filter(|p| seen.insert(p.clone())).filter(|p| !statics::has_icon(p)).collect();
+        if left.is_empty() { return }
+        // Half of what the window may take: the matchup is being asked for too.
+        let many = left.len().min(statics::AT_ONCE / 2);
+        let left = Mutex::new(left);
+        let next = || left.lock().unwrap_or_else(|p| p.into_inner()).pop();
+        std::thread::scope(|t| for _ in 0..many { t.spawn(|| while wanted().is_some() && let Some(p) = next() { if statics::get_icon(&self.web, &p).is_err() { return } }); });
+    }
+
+    /// The enemies' art before their lane is on screen, one at a time so that nothing you wait for has to share the line with much.
+    pub(super) fn get_foes(&self) {
+        if self.home != statics::dir() { return }
+        // Two calls can come close together; the second then finds what the first got.
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
+        let mut tried = HashSet::new();
+        // Asked anew each time, as the draft goes on meanwhile.
+        while let Some(p) = self.next_foe(|p| !tried.contains(p) && !statics::has_icon(p)) {
+            if statics::get_icon(&self.web, &p).is_err() { return }
+            tried.insert(p);
+        }
+    }
+
+    /// The first of their arts that's still `wanted`.
+    pub(super) fn next_foe(&self, wanted: impl Fn(&String) -> bool) -> Option<String> {
+        let st = self.lock().view.statics.clone()?; // Let go of before the next line, which locks it again.
+        self.may_meet().into_iter().filter_map(|c| st.art(c * 1000)).find(wanted)
+    }
+
+    /// Whose art the lane may need next: the enemies already there until you lock in, then whom your champion meets most.
+    /// Nobody once the enemy in your lane stands on your screen, as the window gets that one itself.
+    pub(super) fn may_meet(&self) -> Vec<i64> {
+        let (mut all, taken, champion, lane) = {
+            let i = self.lock();
+            let (p, shown) = (&i.view.pick, i.versus.is_some());
+            if i.view.phase != Phase::Select || i.view.mode != "ranked" || p.locked && shown { return vec![] }
+            let there = if p.locked { vec![] } else { i.enemies.clone() };
+            (there, i.enemies.iter().chain(&i.board.allies).copied().collect::<Vec<_>>(), if shown { 0 } else { p.champion }, i.view.position.clone())
+        };
+        if champion > 0 { all.extend(self.common(champion, &lane, MEETS).into_iter().filter(|c| !taken.contains(c))) }
+        all
     }
 
     /// The pictures those builds are drawn with, so that a pick has them at once, also on a slow line: about 0.3 MB for a

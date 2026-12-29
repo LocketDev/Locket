@@ -424,7 +424,8 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=new ./x.cm
 4. **Retry only temporary failures,** with growing random delays. Respect `Retry-After`. Never retry during a game. A matchup that didn't come is asked for once more after a second, as the enemy may be the last to pick.
 5. **Icons never block text.** Eight are fetched at a time, as Riot takes about half a second for each, and decoded outside the window. An icon already on disk is decoded at once, until about 8 ms of a drawing have gone: no new one is started after that, and the rest wait for the background. What stayed away is asked for again after a minute.
     While nothing is going on the pictures are fetched ahead, four at a time: those of your champions' builds, the art of whom the first three meet most, then every rune, every champion's face and every item (once, about 7 MB).
-    On a champion for 0.7 s in a draft, its art, abilities and items are fetched too, so they're there as you lock in.
+    On a champion for 0.7 s in a draft, its art, abilities and items are fetched too, so they're there as you lock in. Then, one at a time, the art of the enemies already there and of the 8 most met in that lane (0.9 MB the first time), until the enemy laner is on screen.
+    Art still on its way leaves its place empty, with only the light. The champion's small face stands in only when the art couldn't be had.
 6. **Trim game data.** `item.json` is two thirds of the start-up download; only needed fields are saved.
 7. **Read only the fields we need** from champ select messages, which arrive about once a second.
 8. **No internet in game.** The marks read only this PC; pictures they lack are fetched while the game loads.

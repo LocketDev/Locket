@@ -119,16 +119,17 @@ impl Engine {
     }
 
     pub(super) fn drafted(self: &Arc<Self>, enemies: Vec<i64>, board: Board) {
-        let turned = {
+        let (turned, new) = {
             let mut i = self.lock();
             if i.enemies == enemies && i.board == board { return }
-            let turned = i.board.act != board.act;
+            let (turned, new) = (i.board.act != board.act, i.enemies != enemies && !enemies.is_empty());
             // What came of the last turn says nothing about this one.
             if turned { i.view.sent = None }
             (i.enemies, i.board) = (enemies, board);
-            turned && i.board.act.is_some()
+            (turned && i.board.act.is_some(), new)
         };
         self.face(true);
+        if new { let me = self.clone(); std::thread::spawn(move || me.get_foes()); }
         if turned { self.look_whom_you_own() }
     }
 

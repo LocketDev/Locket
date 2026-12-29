@@ -131,12 +131,13 @@ fn glow(s: &State, g: &Ground) -> Option<El> {
 }
 
 /// A champion's art in one of its skins, running out into the page towards the middle and at the bottom, for a place `w` wide that starts at `x`.
-/// `left` is the side it stands on. With `over` there's more of it on both sides: outside to lean with, inside to run out softly. The face stands in when the art takes long.
+/// `left` is the side it stands on. With `over` there's more of it on both sides: outside to lean with, inside to run out softly. The face stands in when the art couldn't be had.
 /// It comes with its size, in whole pixels of the screen.
 #[allow(clippy::too_many_arguments)]
 fn portrait(s: &State, skin: i64, x: f32, w: f32, h: f32, left: bool, over: bool, mood: Mood, on: &Ground) -> Option<El> {
     let art = s.art(skin);
-    if art.is_none() && s.soon(skin) { return None }
+    // Only the light until then: a small face blown up to this size, and the art a moment later, looks broken.
+    if art.is_none() && !s.artless(skin) { return None }
     let id = if art.is_some() { skin } else { -skin };
     let from = art.or_else(|| Some(s.image(s.view.statics.as_ref()?.champion_icon(skin / 1000)?)?.pixels().clone()))?;
     let px = s.px.get();

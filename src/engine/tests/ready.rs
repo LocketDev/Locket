@@ -9,6 +9,29 @@ fn a_champions_pictures_are_its_own_skin_and_its_builds() {
     assert!(["champion/Aatrox.png", "item/3047.png", "item/3071.png"].iter().all(|p| has(0, p)));
 }
 
+#[test]
+fn whom_you_may_meet_is_known_before_their_lane_is_on_screen() {
+    let e = mids(&home("may-meet"), &real(Arc::new(Mutex::new(vec![]))));
+    let locked = |champion| Pick { locked: true, ..at_mid(champion) };
+    e.picked(at_mid(AHRI));
+    let all = e.may_meet();
+    assert!(all.len() == 8 && !all.contains(&AHRI), "the lane's commonest: {all:?}");
+    // One in another lane: he can still turn out to be yours.
+    e.drafted(vec![64], Board::default());
+    assert_eq!((e.may_meet()[0], e.may_meet().len()), (64, 9));
+    // Theirs is fetched first, and one that's there is passed over.
+    let art = |c: i64| format!("cdn/img/champion/centered/{c}_0.jpg");
+    { let mut i = e.lock(); let mut st = Statics::default(); st.champions = [64, all[0]].map(|c| (c, (String::new(), format!("{c}.png")))).into(); i.view.statics = Some(Arc::new(st)) }
+    assert_eq!((e.next_foe(|_| true), e.next_foe(|p| *p != art(64)), e.next_foe(|_| false)), (Some(art(64)), Some(art(all[0])), None));
+    e.picked(locked(AHRI));
+    assert_eq!(e.may_meet(), all,"locked in first, and still nobody in your lane");
+    e.drafted(vec![64, SYNDRA], Board::default());
+    until("he's in your lane", || e.versus().is_some());
+    assert!(e.may_meet().is_empty(), "the window gets his");
+    e.lock().view.phase = Phase::Game;
+    assert!(e.may_meet().is_empty());
+}
+
 /// Between games, with these champions played today.
 fn idle(home: &std::path::Path, url: &str, played: &[(i64, &str)]) -> Arc<Engine> {
     for (n, (c, lane)) in played.iter().enumerate() { pool::add(home, *c, lane, cache::now() - n as u64 * 3600) }
