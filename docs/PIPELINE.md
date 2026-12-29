@@ -93,7 +93,7 @@ When somebody sends a picture or says how a game went, check it against this lis
 
 ## Releasing
 
-- **To release:** change the version in `Cargo.toml`, run `node tools/logo.js` (it writes the version Windows shows) and get both onto `master`. Then `git tag v0.2.0` and `git push origin v0.2.0`.
+- **To release:** change the version in `Cargo.toml`, run `node tools/logo.js` (it writes the version Windows and the design page show) and `node tools/site-app.js`, and get all of it onto `master`. Then `git tag v0.2.0` and `git push origin v0.2.0`.
   After changing a dependency, run `node tools/notices.js` too.
 - **A release is a draft** until it's published by hand. With the repository variable `RELEASE_LIVE` set to `yes`, a tag publishes and reaches the website by itself.
   A draft doesn't follow `master`. To make it again, move the tag (`git tag -f v0.2.0`, `git push -f origin v0.2.0`): the new draft takes the old one's place. One that's published is never replaced.
@@ -106,7 +106,7 @@ When somebody sends a picture or says how a game went, check it against this lis
 - **Players download `locket.exe`, and it is an installer**, 9.6 MB: the small program in `src/installer/` with the app behind it, put there by `tools/pack.ps1`. What it does is in F11 of the spec.
   If Locket is open it asks, then has it quit through the event `Local\locket-quit`. It never stops programs by name: it's called `locket.exe` itself.
   `tools/installer-test.js` installs, updates and removes it for real, as `locket-test`. Run it after `./x.cmd release` when you change `src/installer/`; how is at the top of the file.
-- **A bad release:** every version stays on GitHub. Run `gh release edit v0.1.0 --latest` with the good one, then `deploy-site.yml` by hand: the website hands that one out again. Players who run it are asked if they want to go back.
+- **A bad release:** every version stays on GitHub. Run `gh release edit v0.1.0 --latest` with the good one, then `deploy-site.yml` by hand: the website hands that one out again. Players with the bad one are offered to go back, in Locket and by the installer.
 - **Fonts:** the three Barlow fonts only have ASCII, Europe's Latin letters and the few other signs our texts use. A new sign needs them cut again from the full ones, else Windows' own font shows it.
 - `node tools/release.js test` checks the rules without a release.
 

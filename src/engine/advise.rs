@@ -90,10 +90,14 @@ impl Engine {
         Some((saved, patch))
     }
 
-    /// Whether a saved answer is from this patch and less than a day old.
+    /// Whether a saved answer is from this patch and less than a day old. In a game any will do: only what's missing is asked for then.
     pub(super) fn fresh(&self, key: &str, patch: Option<&str>) -> bool {
-        self.meta(key).is_some_and(|(saved, at)| cache::now().saturating_sub(saved) < FRESH_LANES && Some(at.as_str()) == patch)
+        let playing = self.lock().view.phase == Phase::Game;
+        self.meta(key).is_some_and(|(saved, at)| playing || cache::now().saturating_sub(saved) < FRESH_LANES && Some(at.as_str()) == patch)
     }
+
+    /// Whether to ask for the lane list: it's missing, or old and there's no game on.
+    pub(super) fn lanes_due(&self, lanes: Option<&(Arc<Lanes>, bool)>) -> bool { lanes.is_none_or(|l| !l.1 && self.lock().view.phase != Phase::Game) }
 
     /// The lane list, parsed again only when its file changed.
     fn lanes(&self) -> Option<(Arc<Lanes>, bool)> {
@@ -154,7 +158,7 @@ impl Engine {
         // Before the enemy shows, lanes only help to rank the pool.
         let look = self.lock().view.look;
         let alone = champion > 0 && look.alone(chosen);
-        let mut missing = lanes.as_ref().is_none_or(|l| !l.1) && (!enemies.is_empty() || alone || !self.lock().pool.is_empty());
+        let mut missing = self.lanes_due(lanes.as_ref()) && (!enemies.is_empty() || alone || !self.lock().pool.is_empty());
         // Rune pages and items to choose from come with a guide, also while there's nobody to play against.
         missing |= alone && self.guide(champion, lane).is_none();
         // Whom it beats is most of what a champion's own screen says, so that has to be of this patch.
@@ -422,7 +426,8 @@ impl Engine {
         }
         let Ok(statics) = self.statics() else { return };
         let until = || Instant::now() + self.opgg.limit;
-        if self.lock().lanes.as_ref().is_none_or(|l| !l.1) {
+        let lanes = self.lock().lanes.clone();
+        if self.lanes_due(lanes.as_ref()) {
             if let Err(e) = self.ask_lanes(&statics, until()) { return self.again(e) }
             // Now it's known who the opponent is; ask about them next, unless a build is waiting.
             return self.face(true);

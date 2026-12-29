@@ -37,6 +37,29 @@ fn opened_during_a_game_it_shows_that_games_plan() {
 }
 
 #[test]
+fn in_a_game_only_what_is_missing_is_asked_for() {
+    let d = home("quiet");
+    let (url, asked) = fake(|_| (200, "", AATROX.into()));
+    save_old(&d, &key(266, "ranked", "top"), "16.23.1", AATROX, 48 * 3600);
+    Plan { champion: 266, lane: "top".into(), ..Default::default() }.save(&d);
+    let e = with(&d, &url, false);
+    let old = |e: &Engine| !e.fresh(&key(266, "ranked", "top"), Some("16.24.1"));
+    assert!(old(&e) && e.lanes_due(Some(&(Default::default(), false))));
+    e.lock().view.phase = Phase::Game;
+    assert!(!old(&e) && !e.lanes_due(Some(&(Default::default(), false))) && e.lanes_due(None));
+    e.check_patch();
+    assert!(e.lock().next_check.is_none(), "no new patch is looked for");
+    e.resume(true);
+    let v = settled(&e);
+    assert!(v.build.is_some() && v.note.is_some_and(|n| n.1.starts_with("Build saved 2 days ago")), "it says how old it is");
+    assert_eq!(asked.load(SeqCst), 0);
+    // Nothing saved for this one: that's worth asking.
+    Plan { champion: 267, lane: "top".into(), ..Default::default() }.save(&d);
+    e.resume(true);
+    assert!(settled(&e).build.is_some() && asked.load(SeqCst) > 0);
+}
+
+#[test]
 fn a_champion_is_looked_up_by_itself_unless_an_enemy_is_named() {
     let d = home("alone");
     let (url, log) = opponents();

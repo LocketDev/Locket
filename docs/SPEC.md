@@ -259,6 +259,7 @@ Your own champion is at the top. Four parts: **Look** (theme, each shown on a ve
 
 - **Report a problem** copies the version, the settings and a small log, without your Windows name or long ids, and opens a form on GitHub. Nothing is sent by itself.
 - **"Locket X is out"** shows on the first screen, the build and Settings, never while banning or picking, and beside a failed import that an update could fix. "Update" downloads the installer, checks that it's signed with our key (`src/signed.rs`), runs it silently and opens the new Locket. Nothing is downloaded before that press. If the download ends during champ select or a game it waits, unless it was asked for in that champ select. When it fails, Locket stays as it is and a button opens the website.
+  When the website went back to an older Locket because the new one was bad, that one is offered the same way: "Locket X works better for now" and "Go back". Its installer asks once more.
 - **Borderless.** No marks can show over full-screen League. The first time Locket's window opens it sets League to Borderless by itself and says so; Windows asks nothing. Only that once: someone who goes back to full screen keeps it, and is offered **Use Borderless**. It changes `WindowMode` in League's `game.cfg`, never during a game, and not with "Show over the game" off. Changed in League instead, the line goes within a few seconds.
 
 ### F12. Whole-team view
@@ -441,7 +442,8 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=new ./x.cm
     Art still on its way leaves its place empty, with only the light. The champion's small face stands in only when the art couldn't be had.
 6. **Trim game data.** `item.json` is two thirds of the start-up download; only needed fields are saved.
 7. **Read only the fields we need** from champ select messages, which arrive about once a second.
-8. **No internet in game.** The marks read only this PC; pictures they lack are fetched while the game loads.
+8. **No internet in game.** The marks read only this PC; pictures they lack are fetched while the game loads. Nothing saved is refreshed then, and no new patch or Locket is looked for.
+    Only what's missing altogether for the game that's on is asked for, as when Locket is opened after champ select, and a champion the player looks up.
 9. **A mark is drawn only when it changes.** Nothing moves.
 10. **The window draws on the processor** (`CpuFirst::Only`). The graphics driver alone took 60 MB, and the CPU use is the same.
     Art is made once for its place and size, solid and pixel for pixel: Rune copies that about a hundred times faster than something see-through or scaled.

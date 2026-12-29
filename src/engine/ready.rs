@@ -126,7 +126,7 @@ impl Engine {
                 // A client that just started can take a while to know who you are, and the next look is ten minutes away.
                 let list = lcu.as_ref().and_then(|l| (0..10).take_while(|_| idle()).find_map(|n| { if n > 0 { std::thread::sleep(pause) } Some(mastery(l)).filter(Value::is_array) })).unwrap_or_default();
                 if let Some(l) = &lcu {
-                    let rank = l.rank();
+                    let rank = me.ranked(l);
                     me.know(|m| { m.meet(l, rank); m.master(&list) });
                     let worn = me.lock().view.you.me.skins.clone();
                     let skins = me::owned(l, &worn);

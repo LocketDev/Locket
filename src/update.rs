@@ -18,20 +18,26 @@ fn parts(v: &str) -> Option<[u16; 3]> {
     all.try_into().ok()
 }
 
-fn newer(v: &str) -> Option<String> { (parts(v)? > parts(env!("CARGO_PKG_VERSION"))?).then(|| v.to_string()) }
+const OURS: &str = env!("CARGO_PKG_VERSION");
 
-/// The newer version known from last time, so the notice doesn't wait for the internet.
-pub fn known(home: &Path) -> Option<String> { newer(&cache::load(home, "update")?.text) }
+fn newer(v: &str) -> Option<String> { (parts(v)? > parts(OURS)?).then(|| v.to_string()) }
+
+/// Whether this is a version from before ours: the website went back to it, as ours turned out bad.
+pub fn older(v: &str) -> bool { parts(v).is_some_and(|v| Some(v) < parts(OURS)) }
+
+/// The version to change to known from last time, so the notice doesn't wait for the internet. An older one only counts
+/// when this version heard of it: right after an update, what the one before heard is old by itself.
+pub fn known(home: &Path) -> Option<String> { let s = cache::load(home, "update")?; newer(&s.text).or_else(|| (s.patch == OURS && older(&s.text)).then_some(s.text)) }
 
 /// Ask the website, unless that was done lately. When it can't be reached, what's known stays.
 pub fn check(web: &ureq::Agent, home: &Path) -> Option<String> { ask(web, home, URL) }
 
 fn ask(web: &ureq::Agent, home: &Path, url: &str) -> Option<String> {
-    if cache::load(home, "update").is_none_or(|s| s.age >= FRESH) {
+    if cache::load(home, "update").is_none_or(|s| s.age >= FRESH || s.patch != OURS) {
         let text = web.get(url).config().timeout_global(Some(Duration::from_secs(10))).build().header("user-agent", concat!("locket/", env!("CARGO_PKG_VERSION")))
             .call().ok().and_then(|mut r| r.body_mut().with_config().limit(1024).read_to_string().ok());
         let v: serde_json::Value = text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        if let Some(v) = v["version"].as_str().filter(|v| parts(v).is_some()) { cache::save(home, "update", "", v) }
+        if let Some(v) = v["version"].as_str().filter(|v| parts(v).is_some()) { cache::save(home, "update", OURS, v) }
     }
     known(home)
 }
@@ -66,11 +72,13 @@ fn fetch(web: &ureq::Agent, site: &str, ours: impl Fn(&str, &[u8], &str, &str) -
 const FILE: &str = "locket-update.exe";
 
 /// Run it. It closes Locket, takes its place and opens it again, so this only comes back when that failed.
-pub fn install(home: &Path, installer: &[u8]) {
+/// One that goes `back` shows its own window and asks, so also when the player thought better of it.
+/// False when it couldn't be started at all.
+pub fn install(home: &Path, installer: &[u8], back: bool) -> bool {
     let file = home.join(FILE);
-    if cache::write(&file, installer).is_err() { return }
+    if cache::write(&file, installer).is_err() { return false }
     rune::allow_foreground(None);
-    let _ = std::process::Command::new(&file).args(["/S", "/OPEN"]).current_dir(home).status();
+    std::process::Command::new(&file).args(if back { &[][..] } else { &["/S", "/OPEN"] }).current_dir(home).status().is_ok()
 }
 
 /// The installer that did the last update.
@@ -102,8 +110,20 @@ mod tests {
         assert_eq!(ask(&web(), &d, &bad).as_deref(), Some("99.1.0"));
         assert!(cache::load(&d, "update").unwrap().age >= FRESH);
         // Once the player has it, there's nothing to say.
-        save_old(&d, "update", "", env!("CARGO_PKG_VERSION"), 60);
+        save_old(&d, "update", OURS, OURS, 60);
         assert_eq!(ask(&web(), &d, &good), None);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_version_the_website_went_back_to_is_offered() {
+        let d = home("update-back");
+        let back = serve(|_, _| (200, "", r#"{"version": "0.0.9"}"#.into()));
+        // What the version before this one heard, just before it was updated.
+        save_old(&d, "update", "0.0.9", "0.0.9", 60);
+        assert_eq!(known(&d), None);
+        assert_eq!(ask(&web(), &d, &back).as_deref(), Some("0.0.9"), "asked again by this one");
+        assert!(older("0.0.9") && !older(OURS) && !older("99.0.0") && !older("junk"));
         let _ = std::fs::remove_dir_all(d);
     }
 

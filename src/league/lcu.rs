@@ -269,8 +269,11 @@ impl Lcu {
         (!list.is_empty()).then_some(list)
     }
 
-    /// The player's solo queue rank; `None` when unranked or unknown.
-    pub fn rank(&self) -> Option<Rank> { Rank::read(&self.get("/lol-ranked/v1/current-ranked-stats").ok()?["queueMap"]["RANKED_SOLO_5x5"]) }
+    /// The player's solo queue rank, `None` when unranked. An error when the client doesn't say, as in its first moments.
+    pub fn rank(&self) -> Result<Option<Rank>, String> {
+        let all = self.get("/lol-ranked/v1/current-ranked-stats")?;
+        if all["queueMap"].is_object() { Ok(Rank::read(&all["queueMap"]["RANKED_SOLO_5x5"])) } else { Err("League client: no ranks yet".into()) }
+    }
 
     /// The end-of-game stats block, when the client gives one as an object.
     pub fn results(&self) -> Option<Value> {
@@ -787,14 +790,15 @@ pub mod tests {
         }
         for raw in ["", "NONE", "gold", "UNRANKED"] { assert_eq!(rank_name(raw), None) }
         let (lcu, c) = Client::start(vec![], 3);
-        assert_eq!(lcu.rank(), None);
+        c.lock().unwrap().ranked = Value::Null;
+        assert!(lcu.rank().is_err(), "nothing said isn't unranked");
         c.lock().unwrap().ranked = json!({"queueMap": {"RANKED_SOLO_5x5": {"tier": "GOLD", "division": "II", "leaguePoints": 64}}});
-        assert_eq!(lcu.rank().map(|r| (r.name(), r.points)), Some(("Gold II".into(), 64)));
+        assert_eq!(lcu.rank().unwrap().map(|r| (r.name(), r.points)), Some(("Gold II".into(), 64)));
         assert_eq!(Rank::read(&json!({"tier": "MASTER", "division": "I", "leaguePoints": 210})).unwrap().name(), "Master");
         c.lock().unwrap().ranked = json!({"queueMap": {"RANKED_SOLO_5x5": {"tier": "NONE"}}});
-        assert_eq!(lcu.rank(), None);
+        assert_eq!(lcu.rank(), Ok(None));
         c.lock().unwrap().ranked = json!({"queueMap": {}});
-        assert_eq!(lcu.rank(), None);
+        assert_eq!(lcu.rank(), Ok(None));
     }
 
     #[test]
@@ -819,6 +823,7 @@ pub mod tests {
     #[test]
     fn new_endpoints_give_nothing_when_the_client_refuses() {
         let lcu = Lcu::test(serve(|_, _| (500, "", "{}".into())));
-        assert_eq!((lcu.pickable(), lcu.rank(), lcu.results()), (None, None, None));
+        assert_eq!((lcu.pickable(), lcu.results()), (None, None));
+        assert!(lcu.rank().is_err());
     }
 }

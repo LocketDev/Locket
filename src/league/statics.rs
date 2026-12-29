@@ -106,7 +106,7 @@ impl Statics {
         Statics::newer(agent, "")?.ok_or_else(|| "Riot sent no patch version".into())
     }
 
-    /// The newest patch, downloaded, unless it's the one we `have`.
+    /// The newest patch, downloaded, unless it's the one we `have`. It only counts as saved once `load_items` has the rest of it.
     pub fn newer(agent: &ureq::Agent, have: &str) -> Result<Option<Statics>, String> {
         let list: Vec<String> = serde_json::from_str(&text(agent, &format!("{CDN}/api/versions.json"), 5)?).unwrap_or_default();
         let version = list.into_iter().next().filter(|v| is_patch(v)).ok_or("Riot sent no patch version")?;
@@ -118,13 +118,19 @@ impl Statics {
         };
         let s = Statics::read(&version, |name| file(agent, &version, name))?;
         *s.items_inflight.lock().unwrap_or_else(|p| p.into_inner()) = Some(items);
-        cache::write(&dir().join("patch.txt"), &version).map_err(|e| format!("Couldn't save game data: {e}"))?;
-        // Patches before the last one are only ever ours: folders named by version inside our own folder.
-        for d in std::fs::read_dir(dir()).into_iter().flatten().flatten() {
-            let name = d.file_name().to_string_lossy().into_owned();
-            if name.contains('.') && name.chars().all(|c| c.is_ascii_digit() || c == '.') && name != version && name != have && d.path().is_dir() { let _ = std::fs::remove_dir_all(d.path()); }
-        }
         Ok(Some(s))
+    }
+
+    /// All of this patch is on disk: from now on it's the one a start reads, and those before the last one go.
+    fn settle(&self, home: &Path) {
+        let mark = home.join("patch.txt");
+        let had = std::fs::read_to_string(&mark).unwrap_or_default();
+        if had == self.version || cache::write(&mark, &self.version).is_err() { return }
+        // They're only ever ours: folders named by version inside our own folder.
+        for d in std::fs::read_dir(home).into_iter().flatten().flatten() {
+            let name = d.file_name().to_string_lossy().into_owned();
+            if name.contains('.') && name.chars().all(|c| c.is_ascii_digit() || c == '.') && name != self.version && name != had && d.path().is_dir() { let _ = std::fs::remove_dir_all(d.path()); }
+        }
     }
 
     fn read(version: &str, file: impl Fn(&str) -> Result<Value, String> + Sync) -> Result<Statics, String> {
@@ -153,11 +159,19 @@ impl Statics {
         Ok(s)
     }
 
-    pub fn load_items(&self, agent: &ureq::Agent) {
-        if self.items.get().is_some() { return }
+    /// The last and largest part of a patch. False when it couldn't be had: ask again later.
+    pub fn load_items(&self, agent: &ureq::Agent) -> bool {
+        let there = self.take_items(agent);
+        if there { self.settle(&dir()) }
+        there
+    }
+
+    fn take_items(&self, agent: &ureq::Agent) -> bool {
+        if self.items.get().is_some() { return true }
         let started = self.items_inflight.lock().unwrap_or_else(|p| p.into_inner()).take();
         let v = match started { Some(h) => h.join().ok().and_then(|r| r.ok()), None => file(agent, &self.version, "item.json").ok() };
         if let Some(v) = v { self.set_items(&v) }
+        self.items.get().is_some()
     }
 
     pub(crate) fn set_items(&self, v: &Value) {
@@ -371,13 +385,28 @@ mod tests {
     fn items_come_from_the_download_started_beside_the_others() {
         let s = Statics { version: "16.24.1".into(), ..Default::default() };
         *s.items_inflight.lock().unwrap() = Some(std::thread::spawn(|| Ok(json!({"data": {"1055": {"name": "Doran's Blade", "gold": {"total": 450}, "tags": ["Armor"], "from": ["1036"]}}}))));
-        s.load_items(&web());
+        assert!(s.take_items(&web()));
         assert_eq!((s.item(1055), s.gold(1055), s.parts(1055)), ("Doran's Blade", Some(450), &[1036][..]));
-        // A failed download says nothing, as before.
+        // A failed download says so, to be tried again.
         let s = Statics { version: "16.24.1".into(), ..Default::default() };
         *s.items_inflight.lock().unwrap() = Some(std::thread::spawn(|| Err("line down".into())));
-        s.load_items(&web());
+        assert!(!s.take_items(&web()));
         assert_eq!(s.item(1055), "Item");
+    }
+
+    #[test]
+    fn a_new_patch_takes_over_only_once_it_is_whole() {
+        let d = cache::tests::home("settle");
+        for v in ["16.22.1", "16.23.1", "16.24.1"] { cache::write(&d.join(v).join("champion.json"), "{}").unwrap() }
+        cache::write(&d.join("patch.txt"), "16.23.1").unwrap();
+        let there = || (std::fs::read_to_string(d.join("patch.txt")).unwrap(), ["16.22.1", "16.23.1", "16.24.1"].map(|v| d.join(v).is_dir()));
+        let s = Statics { version: "16.24.1".into(), ..Default::default() };
+        assert_eq!(there(), ("16.23.1".into(), [true; 3]), "until then the last one stays");
+        s.settle(&d);
+        assert_eq!(there(), ("16.24.1".into(), [false, true, true]), "and the one before it is kept");
+        s.settle(&d);
+        assert_eq!(there().1, [false, true, true], "again changes nothing");
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

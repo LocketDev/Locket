@@ -43,10 +43,12 @@ impl Engine {
         if saved.is_some() { self.look_ahead(asked) }
         let mut import = false;
         self.change(|i| if i.asked == asked && let Some(s) = saved {
-            i.view.loading = !s.fresh;
+            // In a game nothing is refreshed: what's saved is what you went in with, or close to it.
+            i.view.loading = !s.fresh && i.view.phase != Phase::Game;
             i.view.position = s.lane;
             i.view.build = Some(Arc::new(s.build));
             i.old = s.old;
+            if i.view.phase == Phase::Game && let Some(old) = &i.old { i.view.note = Some((false, old.clone())) }
             import = i.view.pick.locked && i.view.phase == Phase::Select;
         });
         if import { self.import_later(Import::Auto) }
