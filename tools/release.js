@@ -24,11 +24,25 @@ const wrong = (name, bytes, sums, sig, key) => bytes.length > MAX ? `${bytes.len
   : sums != sum(name, bytes) ? `the checksum doesn't match ${name}`
   : !crypto.verify(null, Buffer.from(sums), key, Buffer.from(sig, 'base64')) ? `the checksum isn't signed with our key` : '';
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const day = iso => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+};
+
 /** The page with the download in place of "Not out yet". */
-const page = (html, v, bytes) => html.includes(NONE) ? html.replace(NONE, `<a class="download" href="/locket/${EXE}" download>Download for Windows</a>
-    <p class="small">Version ${v}, ${Math.round(bytes / 1e6)} MB. No admin rights. Shows in your apps list. <a href="/locket/${EXE}.sha256">Checksum</a></p>
-    <p class="small">It sets itself up. To remove it, use Windows' own list of apps.</p>
-    <p class="small">If Windows warns you, press More info, then Run anyway.</p>`) : fail(`index.html no longer has: ${NONE}`);
+const page = (html, v, bytes, tag, at) => {
+  const date = day(at);
+  return html.includes(NONE) ? html.replace(NONE, `<div class="dl">
+    <a class="download" href="/locket/${EXE}" download>Download for Windows</a>
+    <p class="small">Version ${v}, ${(bytes / 1e6).toFixed(1)} MB.${date ? ` Released ${date}.` : ''}</p>
+    <p class="small">Free, open source (MIT). No account, no ads.</p>
+    <p class="small">No admin rights. About 7 MB in the tray. 64-76 MB open.</p>
+    <p class="small warn"><b>Windows may warn you.</b> Locket isn't code-signed yet. Press <b>More info</b>, then <b>Run anyway</b>.</p>
+    <p class="small">Remove it in Windows' apps list.</p>
+    <p class="small"><a href="/locket/${EXE}.sha256" title="SHA-256 checksum">Checksum</a> / <a href="https://github.com/LocketDev/Locket/releases/tag/${tag}" rel="noopener noreferrer">GitHub release</a></p>
+  </div>`) : fail(`index.html no longer has: ${NONE}`);
+};
 
 const [, , what, ...rest] = process.argv;
 if (what == 'key') {
@@ -58,9 +72,9 @@ if (what == 'key') {
 } else if (what == 'site') {
   if (!process.env.CI) fail('this changes index.html for the deploy only, so it runs on GitHub');
   // A failed question stops the deploy: an empty answer would take the download off the website.
-  const tag = JSON.parse(gh('release', 'list', '--exclude-drafts', '--exclude-pre-releases', '--json', 'tagName,isLatest')).find(r => r.isLatest)?.tagName;
-  if (!tag) { console.log('no release yet, so no download'); process.exit(0) }
-  const v = version(tag), at = f => path.join(SITE, f), staged = f => path.join(STAGED, f);
+  const rel = JSON.parse(gh('release', 'list', '--exclude-drafts', '--exclude-pre-releases', '--json', 'tagName,isLatest,publishedAt')).find(r => r.isLatest);
+  if (!rel) { console.log('no release yet, so no download'); process.exit(0) }
+  const tag = rel.tagName, v = version(tag), at = f => path.join(SITE, f), staged = f => path.join(STAGED, f);
   const all = [EXE, `${EXE}.sha256`, `${EXE}.sha256.sig`];
   // The checksum stays beside the page, where it is small enough to live. The program goes to R2, which
   // deploy-site.yml fills from here, because a file this big stops the site's own deploy.
@@ -74,7 +88,7 @@ if (what == 'key') {
   fs.copyFileSync(staged(`${EXE}.sha256.sig`), at(`${EXE}.sha256.sig`));
   // version.json is what the app asks for a newer Locket.
   fs.writeFileSync(at('version.json'), JSON.stringify({ version: v }) + '\n');
-  fs.writeFileSync(at('index.html'), page(fs.readFileSync(at('index.html'), 'utf8'), v, bytes.length));
+  fs.writeFileSync(at('index.html'), page(fs.readFileSync(at('index.html'), 'utf8'), v, bytes.length, tag, rel.publishedAt));
   console.log(`${tag} is on the site`);
 } else if (what == 'test') {
   const assert = require('assert'), pair = () => crypto.generateKeyPairSync('ed25519'), a = pair(), bytes = Buffer.from('MZ a program'), sums = sum(EXE, bytes);
@@ -86,8 +100,12 @@ if (what == 'key') {
   assert.match(wrong(EXE, Buffer.from('<html>'), sums, sign(a), a.publicKey), /Windows program/);
   assert.match(wrong(EXE, Buffer.alloc(MAX + 1), sums, sign(a), a.publicKey), /more than/);
   assert.equal(version('v0.2.0'), '0.2.0');
-  const shown = page(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), '1.2.3', 9320416);
-  assert.match(shown, /Version 1\.2\.3, 9 MB\. No admin rights\./);
+  const shown = page(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), '1.2.3', 9320416, 'v1.2.3', '2026-12-30T12:00:00Z');
+  assert.match(shown, /Version 1\.2\.3, 9\.3 MB\. Released 30 December 2026\./);
+  assert.match(shown, /No admin rights\. About 7 MB in the tray\. 64-76 MB open\./);
+  assert.match(shown, /<b>Windows may warn you\.<\/b> Locket isn't code-signed yet\. Press <b>More info<\/b>, then <b>Run anyway<\/b>\./);
+  assert.match(shown, /href="https:\/\/github\.com\/LocketDev\/Locket\/releases\/tag\/v1\.2\.3"/);
   assert.equal(shown.match(/class="download(?: small)?"/g).length, 1, 'one download, not two');
+  assert.ok(!page(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), '1.2.3', 9320416, 'v1.2.3', '').includes('Released .'), 'no empty date');
   console.log('release ok');
 } else fail('use key, check, version, sign, site or test');

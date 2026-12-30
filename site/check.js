@@ -49,7 +49,7 @@ for (const [name, texts] of Object.entries(required)) {
   for (const text of texts) if (!html.includes(text)) fail(`${name} is missing: ${text.slice(0, 60)}`);
   if (/<script\b/i.test(html.replace('<script src="/locket/lazy.js" defer></script>', ""))) fail(`${name} must not contain scripts`);
   if (/<style\b|\sstyle=/i.test(html)) fail(`${name} should keep its styles in style.css`);
-  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, "").replace(/href="https:\/\/github\.com\/LocketDev\/Locket"/g, ""))) fail(`${name} should only link out to OP.GG and GitHub`);
+  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, "").replace(/href="https:\/\/github\.com\/LocketDev\/Locket(?:\/releases\/tag\/v\d+\.\d+\.\d+)?"/g, ""))) fail(`${name} should only link out to OP.GG and GitHub`);
 }
 // The app on the page says the version that's built.
 const version = fs.readFileSync(path.join(site, "../Cargo.toml"), "utf8").match(/^version = "([\d.]+)"/m)[1];
