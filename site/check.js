@@ -57,7 +57,7 @@ for (const [name, texts] of Object.entries(required)) {
   for (const text of texts) if (!html.includes(text)) fail(`${name} is missing: ${text.slice(0, 60)}`);
   if (/<script\b/i.test(html.replace('<script src="/locket/lazy.js" defer></script>', "").replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, ""))) fail(`${name} must not contain scripts`);
   if (/<style\b|\sstyle=/i.test(html)) fail(`${name} should keep its styles in style.css`);
-  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/<link rel="canonical" href="https:\/\/gspil\.dev\/locket\/[^"]*">/g, "").replace(/href="https:\/\/op\.gg"/g, "").replace(/href="https:\/\/github\.com\/LocketDev\/Locket"/g, ""))) fail(`${name} should only link out to OP.GG and GitHub`);
+  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/<link rel="canonical" href="https:\/\/gspil\.dev\/locket\/[^"]*">/g, "").replace(/href="https:\/\/op\.gg"/g, "").replace(/href="https:\/\/github\.com\/LocketDev\/Locket(?:\/releases\/tag\/v\d+\.\d+\.\d+)?"/g, ""))) fail(`${name} should only link out to OP.GG and GitHub`);
 }
 const sitemap = fs.readFileSync(path.join(dir, "locket/sitemap.xml"), "utf8");
 for (const url of ["https://gspil.dev/locket/", "https://gspil.dev/locket/alternatives", "https://gspil.dev/locket/privacy"])

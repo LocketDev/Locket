@@ -25,10 +25,11 @@ const wrong = (name, bytes, sums, sig, key) => bytes.length > MAX ? `${bytes.len
   : !crypto.verify(null, Buffer.from(sums), key, Buffer.from(sig, 'base64')) ? `the checksum isn't signed with our key` : '';
 
 /** The page with the download in place of "Not out yet". */
-const page = (html, v, bytes) => html.includes(NONE) ? html.replace(NONE, `<a class="download" href="/locket/${EXE}" download>Download for Windows</a>
-    <p class="small">Version ${v}, ${Math.round(bytes / 1e6)} MB. No admin rights. Shows in your apps list. <a href="/locket/${EXE}.sha256">Checksum</a></p>
-    <p class="small">It sets itself up. To remove it, use Windows' own list of apps.</p>
-    <p class="small">If Windows warns you, press More info, then Run anyway.</p>`) : fail(`index.html no longer has: ${NONE}`);
+const page = (html, tag) => html.includes(NONE) ? html.replace(NONE, `<div class="dl">
+    <a class="download" href="/locket/${EXE}" download>Download for Windows</a>
+    <p class="small"><b>Windows may warn you.</b> Locket isn't code-signed yet. Press <b>More info</b>, then <b>Run anyway</b>.</p>
+    <p class="small"><a href="/locket/${EXE}.sha256" title="SHA-256 checksum">Checksum</a> / <a href="https://github.com/LocketDev/Locket/releases/tag/${tag}" rel="noopener noreferrer">GitHub release</a></p>
+  </div>`) : fail(`index.html no longer has: ${NONE}`);
 
 const [, , what, ...rest] = process.argv;
 if (what == 'key') {
@@ -74,7 +75,7 @@ if (what == 'key') {
   fs.copyFileSync(staged(`${EXE}.sha256.sig`), at(`${EXE}.sha256.sig`));
   // version.json is what the app asks for a newer Locket.
   fs.writeFileSync(at('version.json'), JSON.stringify({ version: v }) + '\n');
-  fs.writeFileSync(at('index.html'), page(fs.readFileSync(at('index.html'), 'utf8'), v, bytes.length));
+  fs.writeFileSync(at('index.html'), page(fs.readFileSync(at('index.html'), 'utf8'), tag));
   console.log(`${tag} is on the site`);
 } else if (what == 'test') {
   const assert = require('assert'), pair = () => crypto.generateKeyPairSync('ed25519'), a = pair(), bytes = Buffer.from('MZ a program'), sums = sum(EXE, bytes);
@@ -86,8 +87,10 @@ if (what == 'key') {
   assert.match(wrong(EXE, Buffer.from('<html>'), sums, sign(a), a.publicKey), /Windows program/);
   assert.match(wrong(EXE, Buffer.alloc(MAX + 1), sums, sign(a), a.publicKey), /more than/);
   assert.equal(version('v0.2.0'), '0.2.0');
-  const shown = page(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), '1.2.3', 9320416);
-  assert.match(shown, /Version 1\.2\.3, 9 MB\. No admin rights\./);
+  const shown = page(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), 'v1.2.3');
+  assert.match(shown, /<b>Windows may warn you\.<\/b> Locket isn't code-signed yet\. Press <b>More info<\/b>, then <b>Run anyway<\/b>\./);
+  assert.match(shown, /href="https:\/\/github\.com\/LocketDev\/Locket\/releases\/tag\/v1\.2\.3"/);
+  assert.ok(!shown.includes('Version ') && !shown.includes('Free, open source'), 'removed copy stays out');
   assert.equal(shown.match(/class="download(?: small)?"/g).length, 1, 'one download, not two');
   console.log('release ok');
 } else fail('use key, check, version, sign, site or test');
