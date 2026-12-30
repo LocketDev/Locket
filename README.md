@@ -2,7 +2,7 @@
 
 <img src="assets/logo/64.png" width="64" height="64" alt="">
 
-# Locket
+# Locket for League of Legends
 
 **Lock in, and your runes and items are already there.**
 
