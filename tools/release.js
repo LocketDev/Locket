@@ -35,11 +35,9 @@ const page = (html, v, bytes, tag, at) => {
   const date = day(at);
   return html.includes(NONE) ? html.replace(NONE, `<div class="dl">
     <a class="download" href="/locket/${EXE}" download>Download for Windows</a>
-    <p class="small">Version ${v}, ${(bytes / 1e6).toFixed(1)} MB.${date ? ` Released ${date}.` : ''}</p>
+    <p class="small">Version ${v}, ${(bytes / 1e6).toFixed(1)} MB.${date ? ` Released ${date}.` : ''} No admin rights.</p>
     <p class="small">Free, open source (MIT). No account, no ads.</p>
-    <p class="small">No admin rights. About 7 MB in the tray. 64-76 MB open.</p>
     <p class="small warn"><b>Windows may warn you.</b> Locket isn't code-signed yet. Press <b>More info</b>, then <b>Run anyway</b>.</p>
-    <p class="small">Remove it in Windows' apps list.</p>
     <p class="small"><a href="/locket/${EXE}.sha256" title="SHA-256 checksum">Checksum</a> / <a href="https://github.com/LocketDev/Locket/releases/tag/${tag}" rel="noopener noreferrer">GitHub release</a></p>
   </div>`) : fail(`index.html no longer has: ${NONE}`);
 };
@@ -101,8 +99,7 @@ if (what == 'key') {
   assert.match(wrong(EXE, Buffer.alloc(MAX + 1), sums, sign(a), a.publicKey), /more than/);
   assert.equal(version('v0.2.0'), '0.2.0');
   const shown = page(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), '1.2.3', 9320416, 'v1.2.3', '2026-12-30T12:00:00Z');
-  assert.match(shown, /Version 1\.2\.3, 9\.3 MB\. Released 30 December 2026\./);
-  assert.match(shown, /No admin rights\. About 7 MB in the tray\. 64-76 MB open\./);
+  assert.match(shown, /Version 1\.2\.3, 9\.3 MB\. Released 30 December 2026\. No admin rights\./);
   assert.match(shown, /<b>Windows may warn you\.<\/b> Locket isn't code-signed yet\. Press <b>More info<\/b>, then <b>Run anyway<\/b>\./);
   assert.match(shown, /href="https:\/\/github\.com\/LocketDev\/Locket\/releases\/tag\/v1\.2\.3"/);
   assert.equal(shown.match(/class="download(?: small)?"/g).length, 1, 'one download, not two');
