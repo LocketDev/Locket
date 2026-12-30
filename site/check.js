@@ -9,7 +9,7 @@ const fail = (why) => {
   process.exit(1);
 };
 
-const files = ["404.html", "barlow-400.woff", "barlow-500.woff", "barlow-600.woff", "barlow-license.txt", "favicon.svg", "index.html", "lazy.js", "privacy.html", "riot.txt", "style.css"]
+const files = ["404.html", "barlow-400.woff", "barlow-500.woff", "barlow-600.woff", "barlow-license.txt", "favicon.svg", "index.html", "lazy.js", "og.jpg", "privacy.html", "riot.txt", "style.css"]
   .map((name) => `locket/${name}`).concat("riot.txt", "_headers", "_redirects");
 let bytes = 0;
 const size = (name) => {
@@ -20,7 +20,7 @@ const size = (name) => {
   return s;
 };
 for (const name of files) {
-  const limit = (name.endsWith(".woff") ? 64 : 32) * 1024;
+  const limit = (name.endsWith(".woff") ? 64 : name.endsWith(".jpg") ? 256 : 32) * 1024;
   if (size(name) > limit) fail(`${name} is over ${limit} bytes`);
 }
 // The windows on the page, made by tools/site-app.js.
@@ -47,9 +47,9 @@ const required = {
 for (const [name, texts] of Object.entries(required)) {
   const html = fs.readFileSync(path.join(dir, "locket", name), "utf8");
   for (const text of texts) if (!html.includes(text)) fail(`${name} is missing: ${text.slice(0, 60)}`);
-  if (/<script\b/i.test(html.replace('<script src="/locket/lazy.js" defer></script>', ""))) fail(`${name} must not contain scripts`);
+  if (/<script\b/i.test(html.replace('<script src="/locket/lazy.js" defer></script>', "").replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, ""))) fail(`${name} must not contain scripts`);
   if (/<style\b|\sstyle=/i.test(html)) fail(`${name} should keep its styles in style.css`);
-  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, "").replace(/href="https:\/\/github\.com\/LocketDev\/Locket"/g, ""))) fail(`${name} should only link out to OP.GG and GitHub`);
+  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, "").replace(/href="https:\/\/github\.com\/LocketDev\/Locket"/g, "").replace(/<link rel="canonical" href="https:\/\/gspil\.dev\/locket\/">/g, ""))) fail(`${name} should only link out to OP.GG and GitHub`);
 }
 // The app on the page says the version that's built.
 const version = fs.readFileSync(path.join(site, "../Cargo.toml"), "utf8").match(/^version = "([\d.]+)"/m)[1];
