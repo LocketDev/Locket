@@ -29,74 +29,42 @@
 <script src="/locket/lazy.js" defer></script>
 </head>
 <body>
-<main>
+<main class="home">
   <header class="top">
-    <h1><img src="/locket/favicon.svg" width="30" height="30" alt="">Locket</h1>
-    <p>Lock in, and your runes and items are already there.</p>
-    <p class="lead">A lightweight League of Legends companion for Windows. Built for low-end PCs and laptops, with no browser running behind League, no Overwolf, no ads and no account.</p>
+    <div>
+      <h1><img src="/locket/favicon.svg" width="30" height="30" alt="">Locket</h1>
+      <p>Lock in, and your runes and items are already there.</p>
+    </div>
+    <div class="get">
     <!-- tools/release.js puts the download here once there's a release. -->
     <span class="download none">Not out yet</span>
+    </div>
   </header>
 
-  <section class="facts" aria-label="Locket's measured memory and installer size">
-    <div><strong>7 MB</strong><span>in the tray between games</span></div>
-    <div><strong>64–76 MB</strong><span>with the window open</span></div>
-    <div><strong>9.6 MB</strong><span>installer, no admin rights</span></div>
-  </section>
-  <div class="tags"><span>No ads</span><span>No account</span><span>No Overwolf</span><span>No browser</span></div>
-
-  <iframe src="/locket/app/#locked" title="The build screen: Ahri against Zed"></iframe>
-  <iframe data-src="/locket/app/#ban" title="The ban screen"></iframe>
-
-  <section class="band" id="why-light" aria-labelledby="why-title">
-    <h2 id="why-title">Why Locket stays light</h2>
-    <p>Locket is one Windows program with two modes: a tray watcher with no GPU, or its window. Only one runs at a time. Between games it sleeps until League needs it, and in a game it runs in Windows' efficiency mode.</p>
-    <p>The window draws on the processor, not the graphics driver. There is no browser engine and no Overwolf client running behind League. Locket reads League's local client APIs, never the game's memory.</p>
-  </section>
-
-  <section class="band" id="features" aria-labelledby="features-title">
-    <h2 id="features-title">What Locket does in League of Legends</h2>
-    <p>Built for ranked, draft, Swiftplay and ARAM.</p>
-    <div class="grid">
-      <article>
-        <h3>Builds are in League when you lock in</h3>
-        <p>Runes, items and summoner spells are imported from OP.GG's builds. Flash stays on the key you set.</p>
-      </article>
-      <article>
-        <h3>One line for the lane</h3>
-        <p>See when you are strong, when to be careful, and what to do about the enemy's key ability.</p>
-      </article>
-      <article>
-        <h3>Picks and bans from your pool</h3>
-        <p>Advice starts from your champions and your games. Every win rate shows its game count.</p>
-      </article>
-      <article>
-        <h3>Quiet marks over the game</h3>
-        <p>A few thin marks beside League's own HUD show ranks on the loading screen, item gold and timers in game. Each one can be turned off.</p>
-      </article>
-    </div>
-  </section>
-
-  <section class="band" id="install" aria-labelledby="install-title">
-    <h2 id="install-title">How to install Locket</h2>
-    <ol class="steps">
-      <li><strong>Run locket.exe</strong><span>The 9.6 MB installer needs no admin rights. It leaves starting with Windows off unless you turn it on.</span></li>
-      <li><strong>Open League of Legends</strong><span>Locket waits in the tray and opens again in champion select. You can also use it from the tray without the window.</span></li>
-      <li><strong>Lock in</strong><span>Your build goes into League. Close the window and Locket stays in the tray until the next game.</span></li>
-    </ol>
-  </section>
-
-  <section class="band" id="trust" aria-labelledby="trust-title">
-    <h2 id="trust-title">Free, open and clear about its numbers</h2>
-    <p>Locket is free and open source under the MIT licence. No ads, no account, no analytics and no crash reports. Builds and matchup numbers come from <a href="https://op.gg" rel="noopener noreferrer">OP.GG</a>.</p>
-    <p>Every win rate shows its game count, and too few games gets no verdict. Read the <a href="/locket/privacy">privacy page</a> or <a href="https://github.com/LocketDev/Locket" rel="noopener noreferrer">inspect the code on GitHub</a>.</p>
-  </section>
-
-  <section class="callout" aria-labelledby="compare-title">
-    <h2 id="compare-title">How does Locket compare?</h2>
-    <p>See Locket next to Blitz, Porofessor, OP.GG, Mobalytics and U.GG on installer size, measured memory, ads, accounts and Overwolf.</p>
-    <a class="cta" href="/locket/alternatives">Compare League companion apps</a>
-  </section>
+  <div class="row">
+    <iframe src="/locket/app/#locked" title="The build screen: Ahri against Zed"></iframe>
+    <section class="graph" title="RAM in game from iTero's review, March 2026. Locket's is our own, with its window maximised.">
+      <h2>RAM</h2>
+      <ul>
+        <li class="us"><span><img src="/locket/favicon.svg" alt="">Locket</span><b>82 MB</b><svg aria-hidden="true"><rect width="5.9%" height="16" rx="8"/></svg></li>
+        <li class="blitz"><span>Blitz</span><b>800 MB–1 GB</b><svg aria-hidden="true"><rect width="57.1%" height="10" rx="5"/></svg></li>
+        <li class="poro"><span>Porofessor</span><b>1 GB</b><svg aria-hidden="true"><rect width="71.4%" height="10" rx="5"/></svg></li>
+        <li class="moba"><span>Mobalytics</span><b>1.4 GB</b><svg aria-hidden="true"><rect width="100%" height="10" rx="5"/></svg></li>
+      </ul>
+    </section>
+  </div>
+  <div class="row">
+    <iframe data-src="/locket/app/#ban" title="The ban screen"></iframe>
+    <section class="graph">
+      <h2>Download</h2>
+      <ul>
+        <li class="us"><span><img src="/locket/favicon.svg" alt="">Locket</span><em>No ads</em><b>9.6 MB</b><svg aria-hidden="true"><rect width="6.8%" height="16" rx="8"/></svg></li>
+        <li class="poro"><span>Porofessor</span><em>Ads</em><b>123.5 MB</b><svg aria-hidden="true"><rect width="87.6%" height="10" rx="5"/></svg></li>
+        <li class="moba"><span>Mobalytics</span><em>Ads</em><b>124.7 MB</b><svg aria-hidden="true"><rect width="88.4%" height="10" rx="5"/></svg></li>
+        <li class="blitz"><span>Blitz</span><em>Ads</em><b>141 MB</b><svg aria-hidden="true"><rect width="100%" height="10" rx="5"/></svg></li>
+      </ul>
+    </section>
+  </div>
 </main>
 
 <footer>
