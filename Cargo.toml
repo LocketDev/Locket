@@ -3,6 +3,13 @@ name = "locket"
 version = "0.1.0"
 edition = "2024"
 default-run = "locket"
+description = "A light League of Legends companion for Windows. No ads, no account, no browser running behind your game."
+homepage = "https://gspil.dev/locket/"
+repository = "https://github.com/LocketDev/Locket"
+license = "MIT"
+readme = "README.md"
+keywords = ["league-of-legends", "leagueoflegends", "lol", "companion-app", "windows"]
+categories = ["games"]
 
 # What players download, with Locket packed behind it: tools/pack.ps1. It uses none of the libraries below.
 [[bin]]

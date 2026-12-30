@@ -9,8 +9,8 @@ const fail = (why) => {
   process.exit(1);
 };
 
-const files = ["404.html", "barlow-400.woff", "barlow-500.woff", "barlow-600.woff", "barlow-license.txt", "favicon.svg", "index.html", "lazy.js", "privacy.html", "riot.txt", "style.css"]
-  .map((name) => `locket/${name}`).concat("riot.txt", "_headers", "_redirects");
+const files = ["404.html", "alternatives.html", "barlow-400.woff", "barlow-500.woff", "barlow-600.woff", "barlow-license.txt", "favicon.svg", "index.html", "lazy.js", "og.jpg", "privacy.html", "riot.txt", "robots.txt", "sitemap.xml", "style.css"]
+  .map((name) => `locket/${name}`).concat("riot.txt", "robots.txt", "_headers", "_redirects");
 let bytes = 0;
 const size = (name) => {
   const file = path.join(dir, name);
@@ -20,7 +20,7 @@ const size = (name) => {
   return s;
 };
 for (const name of files) {
-  const limit = (name.endsWith(".woff") ? 64 : 32) * 1024;
+  const limit = (name.endsWith(".woff") ? 64 : name.endsWith(".jpg") ? 256 : 32) * 1024;
   if (size(name) > limit) fail(`${name} is over ${limit} bytes`);
 }
 // The windows on the page, made by tools/site-app.js.
@@ -42,15 +42,26 @@ const required = {
     'href="https://github.com/LocketDev/Locket"',
   ],
   "privacy.html": ['href="/locket/"', "%LOCALAPPDATA%\\locket", "OP.GG", "IP address"],
+  "alternatives.html": [
+    'Locket was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.',
+    "Locket isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. OP.GG doesn't endorse Locket either.",
+    'href="https://op.gg"',
+    'href="/locket/privacy"',
+    'href="/locket/"',
+    'href="https://github.com/LocketDev/Locket"',
+  ],
   "404.html": ['href="/locket/"'],
 };
 for (const [name, texts] of Object.entries(required)) {
   const html = fs.readFileSync(path.join(dir, "locket", name), "utf8");
   for (const text of texts) if (!html.includes(text)) fail(`${name} is missing: ${text.slice(0, 60)}`);
-  if (/<script\b/i.test(html.replace('<script src="/locket/lazy.js" defer></script>', ""))) fail(`${name} must not contain scripts`);
+  if (/<script\b/i.test(html.replace('<script src="/locket/lazy.js" defer></script>', "").replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, ""))) fail(`${name} must not contain scripts`);
   if (/<style\b|\sstyle=/i.test(html)) fail(`${name} should keep its styles in style.css`);
-  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, "").replace(/href="https:\/\/github\.com\/LocketDev\/Locket(?:\/releases\/tag\/v\d+\.\d+\.\d+)?"/g, ""))) fail(`${name} should only link out to OP.GG and GitHub`);
+  if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/<link rel="canonical" href="https:\/\/gspil\.dev\/locket\/[^"]*">/g, "").replace(/href="https:\/\/op\.gg"/g, "").replace(/href="https:\/\/github\.com\/LocketDev\/Locket(?:\/releases\/tag\/v\d+\.\d+\.\d+)?"/g, ""))) fail(`${name} should only link out to OP.GG and GitHub`);
 }
+const sitemap = fs.readFileSync(path.join(dir, "locket/sitemap.xml"), "utf8");
+for (const url of ["https://gspil.dev/locket/", "https://gspil.dev/locket/alternatives", "https://gspil.dev/locket/privacy"])
+  if (!sitemap.includes(`<loc>${url}</loc>`)) fail(`sitemap.xml is missing: ${url}`);
 // The app on the page says the version that's built.
 const version = fs.readFileSync(path.join(site, "../Cargo.toml"), "utf8").match(/^version = "([\d.]+)"/m)[1];
 if (!fs.readFileSync(path.join(dir, "locket/app/ui.js"), "utf8").includes(`line('Locket ${version}'`)) fail("the app on the page says another version: run node tools/logo.js, then node tools/site-app.js");
@@ -62,6 +73,8 @@ const kept = ["locket.exe.sha256", "locket.exe.sha256.sig", "version.json"];
 const release = kept.filter((name) => fs.existsSync(path.join(dir, "locket", name)));
 if (home.includes('href="/locket/locket.exe"') ? release.length < kept.length : release.length || !home.includes("Not out yet")) fail(`the download button and the files don't belong together: ${release.join(", ") || "no files"}`);
 if (fs.readdirSync(path.join(dir, "locket")).some((name) => name.endsWith(".exe"))) fail("a program is in the site's own files: it goes to R2, or the deploy stops at Cloudflare's 25 MiB");
+
+if (!fs.readFileSync(path.join(dir, "locket/robots.txt"), "utf8").includes("Sitemap: https://gspil.dev/locket/sitemap.xml")) fail("locket/robots.txt is missing: Sitemap: https://gspil.dev/locket/sitemap.xml");
 
 if (/url\(\s*["']?(?:https?:)?\/\//i.test(fs.readFileSync(path.join(dir, "locket/style.css"), "utf8"))) fail("style.css must not load remote files");
 
