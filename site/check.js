@@ -9,7 +9,7 @@ const fail = (why) => {
   process.exit(1);
 };
 
-const files = ["404.html", "barlow-400.woff", "barlow-500.woff", "barlow-600.woff", "barlow-license.txt", "favicon.svg", "index.html", "lazy.js", "og.jpg", "privacy.html", "riot.txt", "style.css"]
+const files = ["404.html", "barlow-400.woff", "barlow-500.woff", "barlow-600.woff", "barlow-license.txt", "favicon.svg", "index.html", "lazy.js", "og.jpg", "privacy.html", "riot.txt", "sitemap.xml", "style.css"]
   .map((name) => `locket/${name}`).concat("riot.txt", "_headers", "_redirects");
 let bytes = 0;
 const size = (name) => {
@@ -51,6 +51,9 @@ for (const [name, texts] of Object.entries(required)) {
   if (/<style\b|\sstyle=/i.test(html)) fail(`${name} should keep its styles in style.css`);
   if (/(?:src|href)\s*=\s*["'](?:https?:)?\/\//i.test(html.replace(/href="https:\/\/op\.gg"/g, "").replace(/href="https:\/\/github\.com\/LocketDev\/Locket"/g, "").replace(/<link rel="canonical" href="https:\/\/gspil\.dev\/locket\/">/g, ""))) fail(`${name} should only link out to OP.GG and GitHub`);
 }
+const sitemap = fs.readFileSync(path.join(dir, "locket/sitemap.xml"), "utf8");
+for (const url of ["https://gspil.dev/locket/", "https://gspil.dev/locket/privacy"])
+  if (!sitemap.includes(`<loc>${url}</loc>`)) fail(`sitemap.xml is missing: ${url}`);
 // The app on the page says the version that's built.
 const version = fs.readFileSync(path.join(site, "../Cargo.toml"), "utf8").match(/^version = "([\d.]+)"/m)[1];
 if (!fs.readFileSync(path.join(dir, "locket/app/ui.js"), "utf8").includes(`line('Locket ${version}'`)) fail("the app on the page says another version: run node tools/logo.js, then node tools/site-app.js");
