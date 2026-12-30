@@ -9,6 +9,7 @@
 <meta name="theme-color" content="#101214">
 <link rel="icon" href="/locket/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/locket/style.css">
+<link rel="canonical" href="https://gspil.dev/locket/">
 <script src="/locket/lazy.js" defer></script>
 </head>
 <body>
@@ -16,19 +17,77 @@
   <header class="top">
     <h1><img src="/locket/favicon.svg" width="30" height="30" alt="">Locket</h1>
     <p>Lock in, and your runes and items are already there.</p>
+    <p class="lead">A lightweight League of Legends companion for Windows. Built for low-end PCs and laptops, with no browser running behind League, no Overwolf, no ads and no account.</p>
     <!-- tools/release.js puts the download here once there's a release. -->
     <span class="download none">Not out yet</span>
   </header>
 
+  <section class="facts" aria-label="Locket's measured memory and installer size">
+    <div><strong>7 MB</strong><span>in the tray between games</span></div>
+    <div><strong>64–76 MB</strong><span>with the window open</span></div>
+    <div><strong>9.6 MB</strong><span>installer, no admin rights</span></div>
+  </section>
+  <div class="tags"><span>No ads</span><span>No account</span><span>No Overwolf</span><span>No browser</span></div>
+
   <iframe src="/locket/app/#locked" title="The build screen: Ahri against Zed"></iframe>
   <iframe data-src="/locket/app/#ban" title="The ban screen"></iframe>
+
+  <section class="band" id="why-light" aria-labelledby="why-title">
+    <h2 id="why-title">Why Locket stays light</h2>
+    <p>Locket is one Windows program with two modes: a tray watcher with no GPU, or its window. Only one runs at a time. Between games it sleeps until League needs it, and in a game it runs in Windows' efficiency mode.</p>
+    <p>The window draws on the processor, not the graphics driver. There is no browser engine and no Overwolf client running behind League. Locket reads League's local client APIs, never the game's memory.</p>
+  </section>
+
+  <section class="band" id="features" aria-labelledby="features-title">
+    <h2 id="features-title">What Locket does in League of Legends</h2>
+    <p>Built for ranked, draft, Swiftplay and ARAM.</p>
+    <div class="grid">
+      <article>
+        <h3>Builds are in League when you lock in</h3>
+        <p>Runes, items and summoner spells are imported from OP.GG's builds. Flash stays on the key you set.</p>
+      </article>
+      <article>
+        <h3>One line for the lane</h3>
+        <p>See when you are strong, when to be careful, and what to do about the enemy's key ability.</p>
+      </article>
+      <article>
+        <h3>Picks and bans from your pool</h3>
+        <p>Advice starts from your champions and your games. Every win rate shows its game count.</p>
+      </article>
+      <article>
+        <h3>Quiet marks over the game</h3>
+        <p>A few thin marks beside League's own HUD show ranks on the loading screen, item gold and timers in game. Each one can be turned off.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="band" id="install" aria-labelledby="install-title">
+    <h2 id="install-title">How to install Locket</h2>
+    <ol class="steps">
+      <li><strong>Run locket.exe</strong><span>The 9.6 MB installer needs no admin rights. It leaves starting with Windows off unless you turn it on.</span></li>
+      <li><strong>Open League of Legends</strong><span>Locket waits in the tray and opens again in champion select. You can also use it from the tray without the window.</span></li>
+      <li><strong>Lock in</strong><span>Your build goes into League. Close the window and Locket stays in the tray until the next game.</span></li>
+    </ol>
+  </section>
+
+  <section class="band" id="trust" aria-labelledby="trust-title">
+    <h2 id="trust-title">Free, open and clear about its numbers</h2>
+    <p>Locket is free and open source under the MIT licence. No ads, no account, no analytics and no crash reports. Builds and matchup numbers come from <a href="https://op.gg" rel="noopener noreferrer">OP.GG</a>.</p>
+    <p>Every win rate shows its game count, and too few games gets no verdict. Read the <a href="/locket/privacy">privacy page</a> or <a href="https://github.com/LocketDev/Locket" rel="noopener noreferrer">inspect the code on GitHub</a>.</p>
+  </section>
+
+  <section class="callout" aria-labelledby="compare-title">
+    <h2 id="compare-title">How does Locket compare?</h2>
+    <p>See Locket next to Blitz, Porofessor, OP.GG, Mobalytics and U.GG on installer size, measured memory, ads, accounts and Overwolf.</p>
+    <a class="cta" href="/locket/alternatives">Compare League companion apps</a>
+  </section>
 </main>
 
 <footer>
   <p>Builds come from <a href="https://op.gg" rel="noopener noreferrer">OP.GG</a>.</p>
   <p>Locket was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
   <p>Locket isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. OP.GG doesn't endorse Locket either.</p>
-  <p class="links"><a href="/locket/privacy">Privacy</a><a class="gh" href="https://github.com/LocketDev/Locket" aria-label="Locket on GitHub" title="Locket on GitHub" rel="noopener noreferrer"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.53-.49-.23-.59-.58-.74-.58-.74-.58.4-.01 1.02.29 1.02.29.6.66 1.43.53 1.77.2.37.56.53.94.57.3-.53.43-.94.5-1.14-1.93-.22-2.55-.94-2.55-.94-.43-.6-1.06-.76-1.06-.76-.86-.59.07-.58.07-.58.95.07 1.45 1.01 1.45 1.01.85 1.45 2.23 1.03 2.77.79.09-.61.33-1.03.61-1.27-1.54-.18-3.16-.77-3.16-3.42 0-.76.27-1.38.71-1.86-.07-.18-.31-.89.07-1.84 0 0 .58-.18 1.89.71a6.6 6.6 0 0 1 3.44 0c1.31-.89 1.89-.71 1.89-.71.38.95.14 1.66.07 1.84.44.48.71 1.1.71 1.86 0 2.66-1.62 3.24-3.17 3.41.25.22.47.64.47 1.29 0 .93-.01 1.69-.01 1.92 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a></p>
+  <p class="links"><a href="/locket/privacy">Privacy</a><a href="/locket/alternatives">Compare</a><a class="gh" href="https://github.com/LocketDev/Locket" aria-label="Locket on GitHub" title="Locket on GitHub" rel="noopener noreferrer"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.53-.49-.23-.59-.58-.74-.58-.74-.58.4-.01 1.02.29 1.02.29.6.66 1.43.53 1.77.2.37.56.53.94.57.3-.53.43-.94.5-1.14-1.93-.22-2.55-.94-2.55-.94-.43-.6-1.06-.76-1.06-.76-.86-.59.07-.58.07-.58.95.07 1.45 1.01 1.45 1.01.85 1.45 2.23 1.03 2.77.79.09-.61.33-1.03.61-1.27-1.54-.18-3.16-.77-3.16-3.42 0-.76.27-1.38.71-1.86-.07-.18-.31-.89.07-1.84 0 0 .58-.18 1.89.71a6.6 6.6 0 0 1 3.44 0c1.31-.89 1.89-.71 1.89-.71.38.95.14 1.66.07 1.84.44.48.71 1.1.71 1.86 0 2.66-1.62 3.24-3.17 3.41.25.22.47.64.47 1.29 0 .93-.01 1.69-.01 1.92 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a></p>
 </footer>
 </body>
 </html>
