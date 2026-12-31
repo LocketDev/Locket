@@ -12,7 +12,6 @@ use rune::{Color, El, col, el, row};
 
 pub fn view(s: &State, room: Room, width: f32, inner: f32, high: f32, tall: f32) -> (El, El) {
     let v = &s.view;
-    let page = col().w_full().gap(if room == Room::Small { 16.0 } else { 20.0 });
     let pad = if room == Room::Small { 16.0 } else { 28.0 };
     let over = |top: El| {
         // In the middle of the window, clear of its own buttons.
@@ -25,7 +24,7 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, high: f32, tall: f32)
     let top = |say: &str, under: El, skin: i64| over(lane::hero(s, room, width, tall, skin, say, under));
     let Some(st) = v.statics.as_deref() else {
         let (say, words) = if v.phase == Phase::NoClient { ("Waiting for League", "Loading champions") } else { ("Ready", "Loading names and icons") };
-        return (top(say, under(words), 0), page)
+        return (top(say, under(words), 0), col().w_full().gap(if room == Room::Small { 16.0 } else { 20.0 }))
     };
     // The champion you play most stands for you until there's a draft.
     let me = v.ready.first().map_or(0, |r| r.0);
@@ -38,6 +37,27 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, high: f32, tall: f32)
         None if me == 0 => under("Your build shows up here in champ select"),
         None => under(lane_name(&v.ready[0].1)),
     };
+    // It stands still, so that pointing at a game or a face costs only what it shows.
+    let page = rune::memo("m-home-body", (s.news, s.find_lane, me, s.px.get().to_bits(), room as u8, inner.to_bits(), high.to_bits(), tall.to_bits()), || body(s, st, room, inner, high, tall, me));
+    let lock = s.beat(super::Moment::Lock).map(super::lit_up);
+    if !known {
+        let hero = rune::memo("m-home-hero", (s.news, lock, skin, s.px.get().to_bits(), room as u8, width.to_bits(), tall.to_bits()), || lane::hero(s, room, width, tall, skin, &say, under));
+        return (over(hero), page)
+    }
+    let tall = if skin == 0 { 150.0 } else { tall };
+    // The same for the art behind the words: the glass over it moves without it.
+    let stage = rune::memo("m-home-stage", (s.news, lock, skin, s.px.get().to_bits(), room as u8, width.to_bits(), tall.to_bits()), || {
+        let foot = row().absolute(pad, tall - 84.0).size((width - 2.0 * pad).min(720.0), 68.0).items_center().gap(14.0).child(you(s)).child(el().grow(1.0)).children(v.ready.first().map(|r| main(s, st, r.0, &r.1)));
+        lane::stage(s, width, tall, skin).child(foot)
+    });
+    (over(stage), page)
+}
+
+/// What's under the top: your champions, who beats you, the last games, and looking one up.
+fn body(s: &State, st: &Statics, room: Room, inner: f32, high: f32, tall: f32, me: i64) -> El {
+    let v = &s.view;
+    // Home from the Swiftplay lobby, which is still there.
+    let mut page = col().w_full().gap(if room == Room::Small { 16.0 } else { 20.0 }).children(build::two(s, st));
     let (few, full) = (v.recent.is_empty(), room == Room::Full);
     // The one you play most is at the top already. All you added are there, in full lines.
     // One you play in two lanes has one card, unless you added the other lane yourself.
@@ -47,8 +67,6 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, high: f32, tall: f32)
     let (gap, half) = (if room == Room::Small { 6.0 } else { 8.0 }, (inner - GAP) / 2.0);
     let wide = (inner - gap * (across as f32 - 1.0)) / across as f32;
     let champions = rest.into_iter().map(|(c, lane, _)| champion(s, st, *c, lane, wide)).collect::<Vec<_>>();
-    // Home from the Swiftplay lobby, which is still there.
-    let mut page = page.children(build::two(s, st));
     if !champions.is_empty() { page = page.child(group("Your champions", None, columns(champions, across, gap))) }
     // A full screen has who beats you beside the last games, so there's room for more of both.
     // Until somebody has beaten you twice, whom everybody does worst against with your champion stands there.
@@ -83,10 +101,7 @@ pub fn view(s: &State, room: Room, width: f32, inner: f32, high: f32, tall: f32)
         let lines = (left / find::CELL) as usize;
         if lines > 0 { page = page.child(find::champions(s, st, room, inner, Some(lines))) }
     }
-    if !known { return (top(&say, under, skin), page) }
-    let tall = if skin == 0 { 150.0 } else { tall };
-    let foot = row().absolute(pad, tall - 84.0).size((width - 2.0 * pad).min(720.0), 68.0).items_center().gap(14.0).child(you(s)).child(el().grow(1.0)).children(v.ready.first().map(|r| main(s, st, r.0, &r.1)));
-    (over(lane::stage(s, width, tall, skin).child(foot)), page)
+    page
 }
 
 /// The skin at the top: yours, or what's strong in the lane listed while nobody's known.
