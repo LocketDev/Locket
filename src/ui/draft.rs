@@ -50,13 +50,18 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
         // Without bans there's no heading to change the lane in, and another lane may well have some.
         let below = if on.is_none() && v.mode == "ranked" && !here(v).is_empty() { row().child(place(s, "")) } else { under(why) };
         let below = match act(s, st) { Some(e) => col().items_start().gap(9.0).child(below).child(e), None => below };
-        let head = lane::hero(s, room, full, tall, who, &say, below);
-        let mut left = col().w_full();
+        // Still, so that pointing at a ban below costs only the ban itself.
+        let lock = s.beat(Moment::Lock).map(super::lit_up);
+        let head = rune::memo("m-draft-ban-head", (s.news, s.ask_lane, lock, s.px.get().to_bits(), room as u8, full.to_bits(), tall.to_bits()), || lane::hero(s, room, full, tall, who, &say, below));
         // The lane sits at the end of the picks it filters, not floating between the columns; with no picks it stays on the bans.
         let show_lane = v.mode == "ranked" && !v.pick.position.is_empty();
-        if !bans.is_empty() { left = left.child(heading(if a.filled { "Strongest now" } else { "Worst for you" }, (show_lane && known.is_empty()).then(|| place(s, "")))).child(col().w_full().gap(GAP).children(bans.iter().map(|b| ban(s, st, room, half, b, b.champion * 1000 == who, known.first().map_or(0, |c| c.0.champion))).collect::<Vec<_>>())) }
-        if !a.mates.is_empty() { left = left.child(heading("Your team wants to play", None).mt(12.0)).child(faces(s, &a.mates, 40.0)) }
-        return (head, page.child(two(left, mine(s, st, room, half, &known, 0, (show_lane && !known.is_empty()).then(|| place(s, ""))))), None)
+        let body = rune::memo("m-draft-ban-body", (s.news, s.ask_lane, s.px.get().to_bits(), room as u8, width.to_bits()), || {
+            let mut left = col().w_full();
+            if !bans.is_empty() { left = left.child(heading(if a.filled { "Strongest now" } else { "Worst for you" }, (show_lane && known.is_empty()).then(|| place(s, "")))).child(col().w_full().gap(GAP).children(bans.iter().map(|b| ban(s, st, room, half, b, b.champion * 1000 == who, known.first().map_or(0, |c| c.0.champion))).collect::<Vec<_>>())) }
+            if !a.mates.is_empty() { left = left.child(heading("Your team wants to play", None).mt(12.0)).child(faces(s, &a.mates, 40.0)) }
+            two(left, mine(s, st, room, half, &known, 0, (show_lane && !known.is_empty()).then(|| place(s, ""))))
+        });
+        return (head, page.child(body), None)
     }
     let Some(now) = current(s, &known) else {
         let sub = if v.mode != "ranked" { "Hover a champion to see its build" } else if here(v).is_empty() { "Which lane are you?" } else { lane_name(here(v)) };
@@ -67,7 +72,12 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
     let b = build_of(s, me);
     let list = b.as_deref().map(|b| build::order(s, me, b));
     let need = rows_high(known.len().min(5)).max(HEAD + ROW + GAP + b.as_deref().zip(list.as_ref()).map_or(0.0, |(b, l)| build::list_high(st, b, l, true, 6, build::upgrade(s, me))));
-    if let Some(line) = teams(s, st, room, half, me) { page = page.child(line); taken += TEAMS + gap }
+    if v.mode == "ranked" && crate::draft::lane(here(v)).is_some() {
+        let pick = s.beat(Moment::Pick).map(f32::to_bits);
+        let line = rune::memo("m-draft-teams", (s.news, pick, s.px.get().to_bits(), room as u8, half.to_bits(), me), || teams(s, st, room, half, me).unwrap_or_else(el));
+        page = page.child(line);
+        taken += TEAMS + gap;
+    }
     let rest = everyone(s, &known);
     // A full screen shows everyone at once, in a column of their own; else they're in the drawer.
     let open = room == Room::Full && width >= 1240.0 && !rest.is_empty();
@@ -76,19 +86,30 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, high: f3
     let across = (third / 50.0).floor().max(1.0) as usize;
     let need = if open { need.max(HEAD + rest.len().div_ceil(across) as f32 * (CELL.1 + CELL.2)) } else { need };
     let tall = (high - taken - need - if rest.is_empty() || open { 0.0 } else { SHUT }).clamp(if small { 200.0 } else { 196.0 }, 460.0);
-    let head = face(s, st, room, full, tall, &now, &known);
-    let drawer = (!rest.is_empty() && !open).then(|| drawer(s, st, room, full, high, &rest));
-    // Whose build it is, and how often its runes win.
-    let won = b.as_deref().filter(|b| b.rune_games >= lane::FEW).map(|b| row().items_center().gap(5.0).child(label(percent(b.rune_games, b.rune_wins), 14.0, 600.0, ink())).child(label(format!("of {}", thousands(b.rune_games)), 14.0, 400.0, dim())).help("Games won with these runes"));
-    let name = heading("Build", won);
-    let play = match (&b, list) {
-        (Some(b), Some(list)) => col().w_full().child(name).child(keystone(s, st, room, second, b)).child(build::list(s, st, b, &list, me, room, true, 6).mt(GAP)),
-        _ if v.loading => col().w_full().child(name).child(el().w_full().h(200.0).radius(18.0).fill(card())),
-        _ => col().w_full().child(name).child(label(format!("Hover {} in League to see it", st.champion(me)), 14.0, 400.0, dim()).wrap().w_full()),
-    };
-    let mine = mine(s, st, room, first, &known, me, None);
+    // Still, and apart from the teams' line, so a pick drawn there leaves this as it is.
+    let lock = s.beat(Moment::Lock).map(super::lit_up);
+    let head = rune::memo("m-draft-head", (s.news, s.ask_lane, lock, s.px.get().to_bits(), room as u8, full.to_bits(), tall.to_bits()), || face(s, st, room, full, tall, &now, &known));
+    let drawer = (!rest.is_empty() && !open).then(|| {
+        let key = (s.news, s.ask_lane, s.drawer, s.px.get().to_bits(), room as u8, full.to_bits(), high.to_bits());
+        // Shut, only its bar stands out of the window's foot; open, the rows under it too.
+        (rune::memo("m-draft-drawer", key, || drawer(s, st, room, full, high, &rest)), if s.drawer == Some(true) { drawer_high(room, full, high, &rest) } else { SHUT })
+    });
+    let play = rune::memo("m-draft-play", (s.news, s.ask_lane, s.px.get().to_bits(), room as u8, second.to_bits()), || {
+        // Whose build it is, and how often its runes win.
+        let won = b.as_deref().filter(|b| b.rune_games >= lane::FEW).map(|b| row().items_center().gap(5.0).child(label(percent(b.rune_games, b.rune_wins), 14.0, 600.0, ink())).child(label(format!("of {}", thousands(b.rune_games)), 14.0, 400.0, dim())).help("Games won with these runes"));
+        let name = heading("Build", won);
+        match (&b, list) {
+            (Some(b), Some(list)) => col().w_full().child(name).child(keystone(s, st, room, second, b)).child(build::list(s, st, b, &list, me, room, true, 6).mt(GAP)),
+            _ if v.loading => col().w_full().child(name).child(el().w_full().h(200.0).radius(18.0).fill(card())),
+            _ => col().w_full().child(name).child(label(format!("Hover {} in League to see it", st.champion(me)), 14.0, 400.0, dim()).wrap().w_full()),
+        }
+    });
+    let mine = rune::memo("m-draft-mine", (s.news, s.ask_lane, s.px.get().to_bits(), room as u8, first.to_bits()), || mine(s, st, room, first, &known, me, None));
     if !open { return (head, page.child(two(mine, play)), drawer) }
-    let others = col().w(third).child(heading("Everyone else", None)).child(columns(rest.iter().map(|o| other(s, st, o, true)).collect(), across, 0.0).gap(CELL.2));
+    let others = rune::memo("m-draft-else", (s.news, s.ask_lane, s.px.get().to_bits(), room as u8, third.to_bits()), || {
+        let cells = rest.iter().map(|o| other(s, st, o, true)).collect();
+        col().w(third).child(heading("Everyone else", None)).child(columns(cells, across, 0.0).gap(CELL.2))
+    });
     (head, page.child(row().w_full().items_start().gap(apart).child(col().w(first).child(mine)).child(col().w(second).child(play)).child(others)), None)
 }
 
@@ -340,8 +361,15 @@ fn other(s: &State, st: &Statics, o: &Odds, open: bool) -> El {
     if s.enemy() > 0 { e.help_row(out_of(o.matchup)) } else { e }
 }
 
+/// How high the drawer's rows stand: the window's foot takes only a part of it.
+fn drawer_high(room: Room, width: f32, high: f32, all: &[&Odds]) -> f32 {
+    let across = ((width - 2.0 * (if room == Room::Small { 16.0 } else { 28.0 }) + 10.0) / CELL.0).floor().max(1.0) as usize;
+    let lines = all.len().div_ceil(across) as f32;
+    (OPEN + 2.0 + lines * (CELL.1 + CELL.2) - CELL.2 + 15.0).min(high * 0.6)
+}
+
 /// They're in a drawer at the window's foot: low rows of faces on the page itself, so your picks and the build stay in view. Shut, its bar shows the best three.
-fn drawer(s: &State, st: &Statics, room: Room, width: f32, high: f32, all: &[&Odds]) -> (El, f32) {
+fn drawer(s: &State, st: &Statics, room: Room, width: f32, high: f32, all: &[&Odds]) -> El {
     let (small, open, c) = (room == Room::Small, s.drawer == Some(true), dim());
     let (pad, gap) = if small { (16.0, 12.0) } else { (28.0, 16.0) };
     let (tip, end) = if open { (9.5, 4.5) } else { (4.5, 9.5) };
@@ -351,13 +379,12 @@ fn drawer(s: &State, st: &Statics, room: Room, width: f32, high: f32, all: &[&Od
         .on_press(move |s: &mut State| { s.disarm(); (s.drawer, s.news) = (Some(!open), s.news + 1) })
         .child(label("Everyone else", 13.0, 500.0, dim()).group_color(ink())).child(el().grow(1.0)).children(best).child(el().size(14.0, 14.0).shape(arrow));
     let across = ((width - 2.0 * pad + 10.0) / CELL.0).floor().max(1.0) as usize;
-    let lines = all.len().div_ceil(across) as f32;
-    let tall = (OPEN + 2.0 + lines * (CELL.1 + CELL.2) - CELL.2 + 15.0).min(high * 0.6);
+    let tall = drawer_high(room, width, high, all);
     // Filled the first time it's opened: most drafts never need those faces.
     let rest = s.drawer.is_some().then(|| col().key("else").w_full().grow(1.0).min_h(0.0).scroll(Default::default()).child(col().w_full().px(pad - 5.0).pt(2.0).pb(15.0).child(columns(all.iter().map(|o| other(s, st, o, open)).collect(), across, 0.0).gap(CELL.2))));
     // The page fades out over it.
     let fade = open.then(|| el().absolute(0.0, -46.0).size(width, 46.0).gradient(theme().bg.alpha(0.0), theme().bg));
-    (col().w(width).h(tall).fill(theme().bg).children(fade).child(bar).children(rest), if open { tall } else { SHUT })
+    col().w(width).h(tall).fill(theme().bg).children(fade).child(bar).children(rest)
 }
 
 /// Your lane under your name; a press changes it, for a swap.

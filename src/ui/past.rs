@@ -19,6 +19,13 @@ const EDGE: f32 = 6.0;
 const FIRST: usize = 30;
 
 pub fn view(s: &State, st: &Statics, room: Room, width: f32) -> El {
+    if s.past.is_none() { return el() }
+    // It stands still: pointing at a face or an item in the list costs only the card it shows.
+    rune::memo("m-past", (s.news, s.px.get().to_bits(), room as u8, width.to_bits(), s.buttons.get().to_bits()), || listed(s, st, room, width))
+}
+
+/// Every game there is to see, with the filters over them.
+fn listed(s: &State, st: &Statics, room: Room, width: f32) -> El {
     let Some(p) = s.past.as_ref() else { return el() };
     let games: Vec<&Game> = p.games.iter().filter(|g| p.filter.fits(g)).collect();
     let r = history::won(&games);

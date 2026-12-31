@@ -22,6 +22,11 @@ pub const CELL: f32 = 114.0;
 
 /// A lane's champions, or those that fit what's typed. On the first screen only the best few `lines`, as yours are there already.
 pub fn champions(s: &State, st: &Statics, room: Room, width: f32, lines: Option<usize>) -> El {
+    // It stands still: pointing at a face, or scrolling past it, asks nothing of the whole list again.
+    rune::memo("m-find-grid", (s.news, s.find_lane, s.px.get().to_bits(), room as u8, width.to_bits(), lines), || grid(s, st, room, width, lines))
+}
+
+fn grid(s: &State, st: &Statics, room: Room, width: f32, lines: Option<usize>) -> El {
     let typed = s.find.as_deref().unwrap_or("");
     let lanes = s.view.lanes.as_deref();
     let mut list = list(st, lanes, s.find_lane, typed);
@@ -60,17 +65,21 @@ fn short(name: &str) -> String { name.split(|c: char| !c.is_alphanumeric()).filt
 /// by games won, or while that isn't known by how much they're played.
 pub fn list(st: &Statics, lanes: Option<&Lanes>, lane: &str, typed: &str) -> Vec<i64> {
     let q = flat(typed);
-    let mut all: Vec<(i64, String)> = st.champions.iter().map(|(id, c)| (*id, flat(&c.0))).collect();
+    let at = draft::lane(lane);
+    // Without letters, a lane's champions are known by their numbers before their names are made flat: the rest never is.
+    let lane_now = lanes.zip(at).filter(|_| q.is_empty());
+    let total = lane_now.map_or(0, |(l, lane)| l.total(lane));
+    let usual = at.filter(|_| q.is_empty() && lanes.is_none()).map(draft::usual_in);
+    // Below this it's somebody trying things out.
+    let common = |c: &i64| usual.as_deref().is_none_or(|u| u.contains(c)) && lane_now.is_none_or(|(l, lane)| total > 0 && l.0.get(c).map_or(0, |x| x[lane].0) as f64 / total as f64 > 0.005);
+    let mut all: Vec<(i64, String)> = st.champions.keys().filter(|&c| common(c)).map(|&c| (c, flat(st.champion(c)))).collect();
     all.sort_by(|a, b| a.1.cmp(&b.1));
     if !q.is_empty() {
         let called = |c: i64| NICK.contains(&(q.as_str(), c)) || q.chars().count() > 1 && short(st.champion(c)) == q;
         all.retain(|c| c.1.contains(&q) || called(c.0));
         all.sort_by_key(|c| (!called(c.0), !c.1.starts_with(&q)));
-    } else if let Some(lane) = draft::lane(lane) {
-        // Below this it's somebody trying things out.
+    } else if let Some(lane) = at {
         if let Some(l) = lanes {
-            let total = l.total(lane);
-            all.retain(|c| total > 0 && l.0.get(&c.0).map_or(0, |x| x[lane].0) as f64 / total as f64 > 0.005);
             all.sort_by(|a, b| l.win_rate(b.0, lane).unwrap_or(0.0).total_cmp(&l.win_rate(a.0, lane).unwrap_or(0.0)));
         } else {
             let usual = draft::usual_in(lane);
