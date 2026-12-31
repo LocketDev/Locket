@@ -62,7 +62,7 @@ fn come_back(window: bool) -> impl Fn(bool) + Send + Sync + 'static {
         // A damaged file would do it again at every start, also after reinstalling. These are only here to be quick.
         if soon {
             let home = statics::dir();
-            for f in ["icons/ready.bin", "window.json"] { let _ = std::fs::remove_file(home.join(f)); }
+            for f in ["icons/ready.bin", "window.json", "ahead.txt"] { let _ = std::fs::remove_file(home.join(f)); }
             let _ = std::fs::remove_dir_all(home.join("builds"));
         }
         if !QUIT.load(SeqCst) && let Some(mode) = back(window, soon) { start(mode) }

@@ -167,7 +167,7 @@ impl Engine {
         });
     }
 
-    /// Every ranked build and table in one file, new once a day: about 110 KB. Not during a game, whose plan is made.
+    /// Every ranked build and table in one file, new once a day: about 110 KB. Not during a game, as its plan is made.
     pub(super) fn get_everything(self: &Arc<Self>) {
         if self.opgg.shared.is_empty() || !self.matchups { return }
         // Whoever comes second waits for the first, and then finds it there.
