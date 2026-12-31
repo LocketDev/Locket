@@ -41,7 +41,7 @@ module.exports=(data,keep)=>{
       const{unknown}=await t.opgg();t.check('OP.GG is asked the way the saved answers were (else run it once with RECORD=1)',!unknown.length,unknown)}catch(e){console.error('FAIL',e);t.bad++}
       await stop();fake.kill();opgg.kill();if(other&&fs.existsSync(drawn))fs.copyFileSync(drawn,sized);if(!t.bad&&!keep)save();console.log(t.bad?t.bad+' FAILED':'ALL PASS');process.exit(t.bad?1:0)},
     /// What OP.GG was asked so far, and what it was never asked before in that way.
-    opgg:async()=>(await fetch(opggUrl()+'/_asked')).json(),
+    opgg:async()=>(await fetch(opggUrl()+'/_asked')).json(),opggUrl,
     /// How many pictures the app had to download so far.
     fetched:()=>saved(data).length-had,
     /// A PowerShell script that answers a line with a line.

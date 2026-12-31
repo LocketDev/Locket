@@ -3,6 +3,7 @@
 //
 //   /v1/build/<ranked|aram>/<lane>/<CHAMPION>   /v1/lane/<CHAMPION>
 //   /v1/guide/<lane>/<CHAMPION>/<ENEMY>         /v1/lanes
+//   /v1/all                                     Every ranked build and win-rate table, made once a day by all.mjs
 //
 // The body is OP.GG's text as it came, which is what the app already reads. Any status but 200
 // means "ask OP.GG yourself"; 404 means OP.GG has nothing either.
@@ -118,10 +119,21 @@ export function make(io) {
   const give = (s, source) => say(200, s.text, { "x-locket-source": source, "x-locket-age": String(Math.max(0, Math.round((io.now() - s.at) / 1000))), "x-locket-patch": s.patch });
   const nothing = () => say(404, "OP.GG has nothing for this\n");
 
+  /** Today's file. Who has it already is told so, which costs nothing on a slow line. Its age is counted here: players' clocks can be wrong. */
+  async function everything(request) {
+    // On its way through Cloudflare's packing a tag gets a W/ in front.
+    const have = request.headers.get("if-none-match")?.replace(/^W\//, "").replace(/^"|"$/g, "");
+    const file = await Promise.resolve().then(() => io.all?.(have)).catch(() => null);
+    if (!file) return say(404, "Not made yet\n");
+    const headers = { etag: `"${file.etag}"`, "x-locket-age": String(Math.max(0, Math.round((io.now() - file.at) / 1000))) };
+    return file.body ? say(200, file.body, headers) : say(304, null, headers);
+  }
+
   /** `allow` says whether this address may ask OP.GG something new. Refused, it gets what's saved, or asks OP.GG itself. */
   return async function answer(request, later, allow = async () => true) {
     if (request.method !== "GET") return say(405, "GET only\n", { allow: "GET" });
     const path = new URL(request.url).pathname.replace(/^\/locket(?=\/)/, ""); // gspil.dev/locket/v1/… and locket.gspil.dev/v1/… are the same.
+    if (path === "/v1/all") return everything(request);
     const want = route(path);
     if (!want) return say(404, "No such lookup\n");
     if (!facts) try { facts = JSON.parse((await load("/facts")).text) } catch {}
@@ -153,6 +165,11 @@ export function make(io) {
   };
 }
 
-const answer = make({ fetch: (...a) => fetch(...a), cache: () => caches.default, now: Date.now, oldAfter: 1500, giveUp: 4000 });
-export default { fetch: (request, env, ctx) => answer(request, (p) => ctx.waitUntil(p),
+/** Today's file as R2 has it: { etag, at, body }, without the body for who `have`s it. */
+const stored = (bucket) => async (have) => {
+  const o = await bucket?.get("all.txt", have ? { onlyIf: { etagDoesNotMatch: have } } : {});
+  return o && { etag: o.etag, at: o.uploaded.getTime(), body: o.body };
+};
+let answer; // One for every request, as it remembers what's being asked.
+export default { fetch: (request, env, ctx) => (answer ??= make({ fetch: (...a) => fetch(...a), cache: () => caches.default, now: Date.now, oldAfter: 1500, giveUp: 4000, all: stored(env.FILES) }))(request, (p) => ctx.waitUntil(p),
   async () => !env.LIMIT || (await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "" })).success) };

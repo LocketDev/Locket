@@ -156,7 +156,7 @@ jobs:
       # Window launch, League rune menu sync, and custom rune editing.
       - run: node tools/e2e/run.js target/debug/locket.exe
         env:
-          ONLY: launch,menu,own
+          ONLY: ahead,launch,menu,own
         timeout-minutes: 10
 
   e2e-act:

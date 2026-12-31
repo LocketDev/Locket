@@ -109,7 +109,8 @@ The window stays behind the game with the build and the lane, for a second scree
 
 - Saved data shows at once, is refreshed in the background, and the screen changes only if it did.
 - Data older than a day, or from an older patch, says so: "Build saved 2 days ago, patch 16.23".
-- With nothing saved and OP.GG not answering, it says so within 5 seconds, and asks again after 4, 8 and then every 16 seconds until champ select ends. The runes go in as soon as it answers.
+- Every ranked champion's usual build and win rates come ahead, once a day in one small file from our site. So a champion you never picked is there at once too, also on a slow line or with OP.GG down. It covers Emerald+, the usual choice. Tips aren't in it.
+- With nothing saved, not in that file either, and OP.GG not answering, it says so within 5 seconds, and asks again after 4, 8 and then every 16 seconds until champ select ends. The runes go in as soon as it answers.
 
 ### F2. Safe import
 
@@ -367,6 +368,7 @@ The moment: you're locked in with a champion you haven't played for a while, or 
 |---|---|---|
 | League client (local) | Draft, imports, mastery, results | **Use.** Not officially supported by Riot, so expect changes. Every call is in [SHARING.md](SHARING.md) |
 | Our shared cache (`api/`) | OP.GG's answers, saved for everyone | **Asked first,** 2 s at most, then OP.GG itself. Left alone for 5 minutes after trouble. One address gets 60 new questions a minute, then only saved answers |
+| The daily file (`/locket/v1/all`) | Every ranked build and win-rate table for Emerald+, and the lane list | **Fetched ahead,** about 110 KB once a day. `api/all.mjs` makes it from about 530 OP.GG answers, for everyone at once |
 | OP.GG MCP | Builds, matchups, tips, lane list | **Main source.** Public, no key, and made for apps to call |
 | Riot Data Dragon | Names, icons, item types, art of skins | **Use** |
 | Our own site (`/locket/art/`) | Everyone's art, made smaller by `tools/site-art.js` at each deploy | **Asked first,** then Riot |
@@ -402,6 +404,7 @@ In `%LOCALAPPDATA%\locket`:
 | Builds, by champion, lane, mode and rank | 12 hours | 800 files with the next three, about 2 MB |
 | Matchup tables, guides and teammates' partners | 24 hours, or a new patch | |
 | Lane list | 24 hours | |
+| The daily file (`ahead.txt`), used where nothing newer of the above is saved. Its age counts from when it was made | As the above | One, under 1 MB |
 | Names and item types, reduced to needed fields, and the few read at each start (`names.json`) | Until the next patch | Two patches |
 | Icons, one file each whatever the patch. After a patch each is compared by size with Riot's, and only those that changed are fetched | Forever | None: about 18 MB |
 | Icons as the last windows drew them (`icons/ready.bin`), written when the window closes | Until one of them changes | 3 MB |
@@ -506,7 +509,7 @@ Two processes, one exe: the window, and a tray without a window or the GPU. JSON
 | `engine/act.rs`, `accept.rs` | Declares, bans and locks in when the player pressed for it; accepts matches where they turned that on |
 | `engine/ready.rs`, `swiftplay.rs`, `browse.rs`, `demo.rs`, `view.rs` | Your champions, fetched ahead; Swiftplay's two; looking a champion up; made-up drafts; what the window gets, and the settings. `engine/tests/` has a file for each |
 | `league/lcu.rs`, `opgg.rs`, `statics.rs`, `me.rs` | League's client, OP.GG and our cache, Riot's names and icons, who you are |
-| `league/cache.rs`, `words.rs`, `players.rs`, `riot.rs` | Saving; what an item, rune or ability does; everyone's rank for the loading screen; Riot's small icons |
+| `league/cache.rs`, `ahead.rs`, `words.rs`, `players.rs`, `riot.rs` | Saving; the daily file; what an item, rune or ability does; everyone's rank for the loading screen; Riot's small icons |
 | `advice/pool.rs`, `draft.rs` | The champions you play; both teams, bans and lanes |
 | `advice/matchup.rs`, `picks.rs`, `counter.rs`, `styles.rs` | Verdicts; counterpicks and bans; item reasons; build styles and what goes with a keystone |
 | `advice/history.rs`, `farm.rs` | Your results, and what they're compared with |
