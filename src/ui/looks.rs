@@ -236,7 +236,8 @@ pub fn accent((w, h, rgba): (u32, u32, &[u8])) -> Option<(f32, f32)> {
 /// Hues near the red and green that mean bad and good move to the nearest one that can't be taken for them.
 fn steer(hue: f32) -> f32 { [(2.0, 54.0), (126.0, 178.0)].into_iter().find(|r| hue > r.0 && hue < r.1).map_or(hue, |(a, b)| if hue - a < b - hue { a } else { b }) }
 
-/// A colour with the lamps on it.
+/// A colour with the lamps on it, worked out a pixel at a time: what the test of the quick way goes by.
+#[cfg(test)]
 fn lit(mut c: [f32; 3], lamps: &[Lamp], x: f32, y: f32) -> [f32; 3] {
     for l in lamps {
         let far = ((x - l.at.0 as f32) / l.reach.0 as f32).powi(2) + ((y - l.at.1 as f32) / l.reach.1 as f32).powi(2);
@@ -254,23 +255,42 @@ fn spread(c: [f32; 3], x: usize, y: usize) -> [u8; 3] { c.map(|v| (v + (SPREAD[y
 #[allow(clippy::too_many_arguments)]
 pub fn card(w: u32, h: u32, all: u32, round: u32, line: u32, card: [u8; 3], lamps: &[Lamp], edge: Option<[u8; 3]>) -> Picture {
     let (ground, round, line, half) = (card.map(f32::from), round as f32, line as f32, (all as f32 / 2.0, h as f32 / 2.0));
-    let mut rgba = vec![255; (w * h * 4) as usize];
-    for (y, row) in rgba.chunks_exact_mut((w * 4).max(4) as usize).enumerate() {
-        for (x, p) in row.chunks_exact_mut(4).enumerate() {
-            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-            let mut c = lit(ground, lamps, px, py);
+    let each: Vec<_> = lamps.iter().map(|l| (l.at.0 as f32, l.at.1 as f32, 1.0 / l.reach.0 as f32, 1.0 / l.reach.1 as f32, l.seep as f32 / 1000.0, l.colour.map(f32::from))).collect();
+    let mut rgba = vec![0; (w * h * 4) as usize];
+    let mut row = Vec::with_capacity(each.len());
+    let stride = (w * 4) as usize;
+    for y in 0..h {
+        let down = y as f32 + 0.5;
+        // What's left of each lamp down this row; those that don't reach it at all go.
+        row.clear();
+        row.extend(each.iter().filter_map(|&(ax, ay, rx, ry, seep, to)| { let dy = ((down - ay) * ry).powi(2); (dy < 1.0).then_some((ax, rx, dy, seep, to)) }));
+        for x in 0..w {
+            let across = x as f32 + 0.5;
+            let mut c = ground;
+            let mut on = false;
+            for &(ax, rx, dy, seep, to) in &row {
+                let far = ((across - ax) * rx).powi(2) + dy;
+                if far >= 1.0 { continue }
+                on = true;
+                let a = seep * (1.0 - far.sqrt());
+                for (c, to) in c.iter_mut().zip(to) { *c += (to - *c) * a }
+            }
+            let at = y as usize * stride + x as usize * 4;
+            // Out of reach of every lamp it's the card's own colour, which the spread rounds back to itself.
+            if !on && edge.is_none() { rgba[at..][..4].copy_from_slice(&[card[0], card[1], card[2], 255]); continue }
             if let Some(e) = edge {
-                let (dx, dy) = ((px - half.0).abs() - half.0 + round, (py - half.1).abs() - half.1 + round);
+                let (dx, dy) = ((across - half.0).abs() - half.0 + round, (down - half.1).abs() - half.1 + round);
                 let deep = round - dx.max(0.0).hypot(dy.max(0.0)) - dx.max(dy).min(0.0);
-                let on = (line - deep + 0.5).clamp(0.0, 1.0);
-                if on > 0.0 {
+                let stroke = (line - deep + 0.5).clamp(0.0, 1.0);
+                if stroke > 0.0 {
                     // Strongest at the top left, over the same thin line all around.
-                    let near = 0.72 * (1.0 - ((px - 33.0 * line) / (260.0 * line)).hypot(py / (130.0 * line))).max(0.0);
-                    let a = on * (1.0 - (1.0 - near) * (1.0 - EDGE));
+                    let near = 0.72 * (1.0 - ((across - 33.0 * line) / (260.0 * line)).hypot(down / (130.0 * line))).max(0.0);
+                    let a = stroke * (1.0 - (1.0 - near) * (1.0 - EDGE));
                     for (c, to) in c.iter_mut().zip(e) { *c += (to as f32 - *c) * a }
                 }
             }
-            p[..3].copy_from_slice(&spread(c, x, y));
+            rgba[at..][..3].copy_from_slice(&spread(c, x as usize, y as usize));
+            rgba[at + 3] = 255;
         }
     }
     Picture { w, h, rgba }
@@ -280,12 +300,24 @@ pub const EDGE: f32 = 0.17;
 
 pub fn around(size: u32, round: u32, rim: u32, colour: [u8; 3]) -> Picture {
     let (all, half, round, rim) = (size + 2 * rim, size as f32 / 2.0, round as f32, rim as f32);
-    let [r, g, b] = colour.map(f32::from);
-    paint(all, all, |x, y| {
-        let far = |v: f32| (v - all as f32 / 2.0).abs() - half + round;
-        let d = far(x).max(0.0).hypot(far(y).max(0.0)) + far(x).max(far(y)).min(0.0) - round;
-        [r, g, b, if d < -2.0 { 0.0 } else { 255.0 * 0.2 * (1.0 - d.max(0.0) / rim).max(0.0).powi(2) }]
-    })
+    // Nobody's light reaches further out than the rim does, and what's left of it there is nothing.
+    let reach = rim + round;
+    let far = |v: f32| (v - all as f32 / 2.0).abs() - half + round;
+    let mut rgba = vec![0; (all * all * 4) as usize];
+    let stride = (all * 4) as usize;
+    for y in 0..all {
+        let down = far(y as f32 + 0.5);
+        if down >= reach { continue }
+        for x in 0..all {
+            let across = far(x as f32 + 0.5);
+            if across >= reach { continue }
+            let d = across.max(0.0).hypot(down.max(0.0)) + across.max(down).min(0.0) - round;
+            if d < -2.0 { continue }
+            let a = 255.0 * 0.2 * (1.0 - d.max(0.0) / rim).max(0.0).powi(2);
+            rgba[y as usize * stride + x as usize * 4..][..4].copy_from_slice(&[colour[0], colour[1], colour[2], (a + 0.5) as u8]);
+        }
+    }
+    Picture { w: all, h: all, rgba }
 }
 
 pub fn poster(art: (u32, u32, &[u8]), w: u32, h: u32, cut: Cut, card: [u8; 3], lamps: &[Lamp]) -> Picture {
@@ -309,13 +341,28 @@ pub fn poster(art: (u32, u32, &[u8]), w: u32, h: u32, cut: Cut, card: [u8; 3], l
     if lamps.is_empty() { return p }
     // The card's own light, as far as it's seen behind the art.
     let ground = card.map(f32::from);
+    let each: Vec<_> = lamps.iter().map(|l| (l.at.0 as f32, l.at.1 as f32, 1.0 / l.reach.0 as f32, 1.0 / l.reach.1 as f32, l.seep as f32 / 1000.0, l.colour.map(f32::from))).collect();
+    // Across the rows the art covers from edge to edge nothing of the card shows, so they're left as they are.
+    let flat = side.iter().all(|&s| s == 1.0);
+    let mut on = Vec::with_capacity(each.len());
     for (y, row) in p.rgba.chunks_exact_mut((w * 4).max(4) as usize).enumerate() {
+        if flat && down[y] == 1.0 { continue }
+        let py = y as f32 + 0.5;
+        on.clear();
+        on.extend(each.iter().filter_map(|&(ax, ay, rx, ry, seep, to)| { let dy = ((py - ay) * ry).powi(2); (dy < 1.0).then_some((ax, rx, dy, seep, to)) }));
         for (x, p) in row.chunks_exact_mut(4).enumerate() {
             let seen = 1.0 - side[x] * down[y];
             if seen <= 0.0 { continue }
             if p[3] == 0 { p.copy_from_slice(&[card[0], card[1], card[2], 255]) }
-            let on = lit(ground, lamps, x as f32 + 0.5, y as f32 + 0.5);
-            let c = spread(std::array::from_fn(|i| (p[i] as f32 + (on[i] - ground[i]) * seen).clamp(0.0, 254.9)), x, y);
+            let mut now = ground;
+            let across = x as f32 + 0.5;
+            for &(ax, rx, dy, seep, to) in &on {
+                let far = ((across - ax) * rx).powi(2) + dy;
+                if far >= 1.0 { continue }
+                let a = seep * (1.0 - far.sqrt());
+                for (c, to) in now.iter_mut().zip(to) { *c += (to - *c) * a }
+            }
+            let c = spread(std::array::from_fn(|i| (p[i] as f32 + (now[i] - ground[i]) * seen).clamp(0.0, 254.9)), x, y);
             p[..3].copy_from_slice(&c);
         }
     }
@@ -324,14 +371,26 @@ pub fn poster(art: (u32, u32, &[u8]), w: u32, h: u32, cut: Cut, card: [u8; 3], l
 
 pub fn halo(size: u32, rim: u32, colour: [u8; 3]) -> Picture {
     let (all, r, rim) = (size + 2 * rim, size as f32 / 2.0, rim as f32);
-    let c = colour.map(f32::from);
-    paint(all, all, |x, y| {
-        let d = (x - all as f32 / 2.0).hypot(y - all as f32 / 2.0);
-        let inside = (r - d + 0.5).clamp(0.0, 1.0);
-        let shine = 0.38 * (1.0 - d / (0.72 * r)).clamp(0.0, 1.0);
-        let around = 0.55 * (1.0 - (d - r) / rim).clamp(0.0, 1.0).powi(2);
-        [c[0], c[1], c[2], 255.0 * (shine * inside + around * (1.0 - inside))]
-    })
+    let middle = all as f32 / 2.0;
+    // Its corners reach nowhere: nothing is lit out there.
+    let edge = (r + rim) * (r + rim);
+    let mut rgba = vec![0; (all * all * 4) as usize];
+    let stride = (all * 4) as usize;
+    for y in 0..all {
+        let down = y as f32 + 0.5 - middle;
+        let dy = down * down;
+        for x in 0..all {
+            let across = x as f32 + 0.5 - middle;
+            if across * across + dy >= edge { continue }
+            let d = across.hypot(down);
+            let inside = (r - d + 0.5).clamp(0.0, 1.0);
+            let shine = 0.38 * (1.0 - d / (0.72 * r)).clamp(0.0, 1.0);
+            let ring = 0.55 * (1.0 - (d - r) / rim).clamp(0.0, 1.0).powi(2);
+            let a = 255.0 * (shine * inside + ring * (1.0 - inside));
+            rgba[y as usize * stride + x as usize * 4..][..4].copy_from_slice(&[colour[0], colour[1], colour[2], (a + 0.5) as u8]);
+        }
+    }
+    Picture { w: all, h: all, rgba }
 }
 
 /// Where a portrait shrinks and tilts about, as parts of its size. `left` is the side it stands on.
@@ -464,6 +523,8 @@ fn upright(art: (u32, u32, &[u8]), w: u32, h: u32, place: (f32, f32, f32), ends:
 /// A light between the two champions: high where you're ahead, low where they are, and brighter the further it is from even.
 /// `colours` are yours, theirs and even.
 pub fn light(l: &crate::power::Light, w: u32, h: u32, line: f32, fade: bool, colours: [[u8; 3]; 3]) -> Picture {
+    let mut rgba = vec![0; (w * h * 4) as usize];
+    if h == 0 || w == 0 { return Picture { w, h, rgba } }
     let (wide, high, half) = (w as f32, h as f32, line / 2.0);
     let place = |x: f32| half + 0.5 + crate::power::smooth(&l.y, 1.0 + x / wide * 17.0) * (high - line - 1.0);
     let across: Vec<(f32, f32, [f32; 3], f32)> = (0..w).map(|x| {
@@ -474,23 +535,29 @@ pub fn light(l: &crate::power::Light, w: u32, h: u32, line: f32, fade: bool, col
         let end = if fade { (x.min(wide - x) / wide / 0.13).min(1.0) } else { 1.0 };
         (place(x), slope.hypot(1.0), std::array::from_fn(|i| colours[2][i] as f32 + (side[i] as f32 - colours[2][i] as f32) * whose.abs().min(1.0)), end)
     }).collect();
-    let mid = high / 2.0;
-    paint(w, h, |x, y| {
-        let (at, slope, c, end) = across[x as usize];
-        // Most of it is empty: everything there is lies between the line and the middle, or on one of them.
-        let reach = ((half + 0.5) * slope).max(line * 0.27 + 0.5) + 0.5;
-        if y < at.min(mid) - reach || y > at.max(mid) + reach { return [c[0], c[1], c[2], 0.0] }
-        let stroke = (half + 0.5 - (y - at).abs() / slope).clamp(0.0, 1.0);
-        // Its edge at the middle and at the line is soft too.
-        let inside = ((y - at.min(mid) + 0.5).clamp(0.0, 1.0) * (at.max(mid) - y + 0.5).clamp(0.0, 1.0)).min(1.0);
-        let fill = inside * (0.1 + 0.75 * ((y - mid).abs() / mid));
-        let under = stroke + fill * (1.0 - stroke);
-        // A dotted line where nobody is ahead, behind the curve. The small curves in lists go without.
-        let dot = if fade { (line * 0.27 + 0.5 - (x.rem_euclid(line * 1.7) - line * 0.85).hypot(y - mid)).clamp(0.0, 1.0) * 0.8 * (1.0 - stroke) } else { 0.0 };
-        let all = dot + under * (1.0 - dot);
-        let mix = |i: usize| c[i] + (colours[2][i] as f32 - c[i]) * dot / all.max(0.001);
-        [mix(0), mix(1), mix(2), 255.0 * end * all]
-    })
+    let (mid, least) = (high / 2.0, line * 0.27 + 0.5);
+    let stride = (w * 4) as usize;
+    for (x, &(at, slope, c, end)) in across.iter().enumerate() {
+        // Most of a column is empty: everything there is lies between the line and the middle, or on one of them.
+        let reach = ((half + 0.5) * slope).max(least) + 0.5;
+        let (top, bottom) = (at.min(mid) - reach, at.max(mid) + reach);
+        let from = (top - 1.0).max(0.0) as u32;
+        for row in from..=((bottom + 1.0).max(0.0) as u32).min(h - 1) {
+            let y = row as f32 + 0.5;
+            if y < top || y > bottom { continue }
+            let stroke = (half + 0.5 - (y - at).abs() / slope).clamp(0.0, 1.0);
+            // Its edge at the middle and at the line is soft too.
+            let inside = ((y - at.min(mid) + 0.5).clamp(0.0, 1.0) * (at.max(mid) - y + 0.5).clamp(0.0, 1.0)).min(1.0);
+            let fill = inside * (0.1 + 0.75 * ((y - mid).abs() / mid));
+            let under = stroke + fill * (1.0 - stroke);
+            // A dotted line where nobody is ahead, behind the curve. The small curves in lists go without.
+            let dot = if fade { (least - ((x as f32 + 0.5).rem_euclid(line * 1.7) - line * 0.85).hypot(y - mid)).clamp(0.0, 1.0) * 0.8 * (1.0 - stroke) } else { 0.0 };
+            let all = dot + under * (1.0 - dot);
+            let mix = |i: usize| c[i] + (colours[2][i] as f32 - c[i]) * dot / all.max(0.001);
+            rgba[row as usize * stride + x * 4..][..4].copy_from_slice(&[mix(0), mix(1), mix(2), 255.0 * end * all].map(|v| (v + 0.5) as u8));
+        }
+    }
+    Picture { w, h, rgba }
 }
 
 /// The page's colour in the top right corner, running out to the left and at the bottom.
@@ -503,13 +570,24 @@ pub fn corner(w: u32, h: u32, page: [u8; 3]) -> Picture {
 pub fn soft(icon: (u32, u32, &[u8]), part: crate::play::Part) -> Picture {
     let z = icon.0;
     let size = z as f32;
-    paint(z, z, |x, y| {
-        let (dx, dy) = (x / size - 0.5, y / size - 0.5);
-        if match part { crate::play::Part::Left => dx > 0.0, crate::play::Part::Right => dx < 0.0, _ => false } { return [0.0; 4] }
-        let a = 1.0 - ((dx.hypot(dy) - 0.33) / 0.18).clamp(0.0, 1.0);
-        let c = sample(icon, (0.5 + dx * 0.9) * size, (0.5 + dy * 0.9) * icon.1 as f32).map(|v| (v * 1.35).min(255.0));
-        [c[0], c[1], c[2], a * 255.0]
-    })
+    // A stopped one keeps only its own half (with the middle column on both sides for an odd width).
+    let (from, to) = match part { crate::play::Part::Left => (0, z.div_ceil(2)), crate::play::Part::Right => (z / 2, z), _ => (0, z) };
+    let edge = 0.51 * 0.51;
+    let stride = (z * 4) as usize;
+    let mut rgba = vec![0; (z * z * 4) as usize];
+    for y in 0..z {
+        let dy = (y as f32 + 0.5) / size - 0.5;
+        let dy2 = dy * dy;
+        for x in from..to {
+            let dx = (x as f32 + 0.5) / size - 0.5;
+            // Past where it fades it's empty: the corners are never looked at.
+            if dx * dx + dy2 >= edge { continue }
+            let a = 1.0 - ((dx.hypot(dy) - 0.33) / 0.18).clamp(0.0, 1.0);
+            let c = sample(icon, (0.5 + dx * 0.9) * size, (0.5 + dy * 0.9) * icon.1 as f32).map(|v| (v * 1.35).min(255.0));
+            rgba[y as usize * stride + x as usize * 4..][..4].copy_from_slice(&[c[0], c[1], c[2], a * 255.0].map(|v| (v + 0.5) as u8));
+        }
+    }
+    Picture { w: z, h: z, rgba }
 }
 
 pub fn used(icon: (u32, u32, &[u8])) -> Picture {
@@ -735,5 +813,90 @@ mod tests {
         assert_eq!((at(50, 1), at(120, 38)), (&[0, 200, 0, 255][..], &[200, 0, 0, 255][..]));
         assert!(alpha(&p, 50, 30) == 0 && alpha(&p, 120, 8) == 0 && alpha(&p, 50, 5) > alpha(&p, 50, 17));
         assert!(alpha(&p, 0, 1) < 20 && alpha(&p, 169, 38) < 20, "its ends run out");
+    }
+
+    /// What the quick way leaves out is empty indeed, and the rest is what making every pixel gave.
+    fn same(got: &Picture, want: &Picture) {
+        assert_eq!((got.w, got.h), (want.w, want.h));
+        for (i, (got, want)) in got.rgba.chunks(4).zip(want.rgba.chunks(4)).enumerate() {
+            if got[..3] == [0; 3] && got[3] == 0 { assert_eq!(want[3], 0, "{i} left empty"); continue }
+            assert_eq!(got[3], want[3], "{i}: alpha");
+            assert!((0..3).all(|c| got[c].abs_diff(want[c]) <= 1), "{i}: {got:?} for {want:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_out_of_reach_is_skipped_and_the_rest_is_what_making_every_pixel_gave() {
+        let (w, h, line, half) = (120u32, 48u32, 2.0, 1.0);
+        let l = crate::power::Light { y: std::array::from_fn(|i| 0.2 + 0.02 * i as f32), whose: std::array::from_fn(|i| 1.0 - 0.13 * i as f32), turns: vec![] };
+        let colours = [[0, 200, 0], [200, 0, 0], [90, 90, 90]];
+        let (wide, high) = (w as f32, h as f32);
+        let place = |x: f32| half + 0.5 + crate::power::smooth(&l.y, 1.0 + x / wide * 17.0) * (high - line - 1.0);
+        let across: Vec<(f32, f32, [f32; 3], f32)> = (0..w).map(|x| {
+            let x = x as f32 + 0.5;
+            let whose = crate::power::at(&l.whose, 1.0 + x / wide * 17.0);
+            let side = colours[(whose < 0.0) as usize];
+            (place(x), ((place(x + 1.0) - place(x - 1.0)) / 2.0).hypot(1.0), std::array::from_fn(|i| colours[2][i] as f32 + (side[i] as f32 - colours[2][i] as f32) * whose.abs().min(1.0)), (x.min(wide - x) / wide / 0.13).min(1.0))
+        }).collect();
+        let mid = high / 2.0;
+        let every = paint(w, h, |x, y| {
+            let (at, slope, c, end) = across[x as usize];
+            let stroke = (half + 0.5 - (y - at).abs() / slope).clamp(0.0, 1.0);
+            let inside = ((y - at.min(mid) + 0.5).clamp(0.0, 1.0) * (at.max(mid) - y + 0.5).clamp(0.0, 1.0)).min(1.0);
+            let under = stroke + inside * (0.1 + 0.75 * ((y - mid).abs() / mid)) * (1.0 - stroke);
+            let dot = (line * 0.27 + 0.5 - (x.rem_euclid(line * 1.7) - line * 0.85).hypot(y - mid)).clamp(0.0, 1.0) * 0.8 * (1.0 - stroke);
+            let all = dot + under * (1.0 - dot);
+            let mix = |i: usize| c[i] + (colours[2][i] as f32 - c[i]) * dot / all.max(0.001);
+            [mix(0), mix(1), mix(2), 255.0 * end * all]
+        });
+        same(&light(&l, w, h, line, true, colours), &every);
+
+        let (cw, ch, own) = (200u32, 60u32, [27, 29, 33]);
+        let lamps = [Lamp { at: (26, 31), reach: (300, 170), colour: [60, 200, 220], seep: 240 }, Lamp { at: (150, 60), reach: (60, 40), colour: [255, 40, 40], seep: 400 }];
+        let ground = own.map(f32::from);
+        let every = (0..cw * ch).flat_map(|i| {
+            let (x, y) = (i % cw, i / cw);
+            let mut p = [0, 0, 0, 255];
+            p[..3].copy_from_slice(&spread(lit(ground, &lamps, x as f32 + 0.5, y as f32 + 0.5), x as usize, y as usize));
+            p
+        }).collect();
+        same(&card(cw, ch, 430, 14, 1, own, &lamps, None), &Picture { w: cw, h: ch, rgba: every });
+        assert!(card(cw, ch, 430, 14, 1, own, &[], None).rgba.chunks(4).all(|p| p[3] == 255 && p[..3] == own), "a card no light reaches is its own colour");
+
+        let (size, rim) = (40u32, 9u32);
+        let r = size as f32 / 2.0;
+        let all = size + 2 * rim;
+        let every = paint(all, all, |x, y| {
+            let d = (x - all as f32 / 2.0).hypot(y - all as f32 / 2.0);
+            let inside = (r - d + 0.5).clamp(0.0, 1.0);
+            let shine = 0.38 * (1.0 - d / (0.72 * r)).clamp(0.0, 1.0);
+            let around = 0.55 * (1.0 - (d - r) / rim as f32).clamp(0.0, 1.0).powi(2);
+            [255.0, 96.0, 80.0, 255.0 * (shine * inside + around * (1.0 - inside))]
+        });
+        same(&halo(size, rim, [255, 96, 80]), &every);
+
+        let (size, round, rim) = (36u32, 8u32, 6u32);
+        let all = size + 2 * rim;
+        let every = paint(all, all, |x, y| {
+            let far = |v: f32| (v - all as f32 / 2.0).abs() - size as f32 / 2.0 + round as f32;
+            let d = far(x).max(0.0).hypot(far(y).max(0.0)) + far(x).max(far(y)).min(0.0) - round as f32;
+            [200.0, 200.0, 200.0, if d < -2.0 { 0.0 } else { 255.0 * 0.2 * (1.0 - d.max(0.0) / rim as f32).max(0.0).powi(2) }]
+        });
+        same(&around(size, round, rim, [200, 200, 200]), &every);
+
+        for z in [40u32, 41u32] {
+            let art = vec![200u8; (z * z * 4) as usize];
+            let icon = (z, z, &art[..]);
+            for part in [crate::play::Part::Whole, crate::play::Part::Left, crate::play::Part::Right] {
+                let every = paint(z, z, |x, y| {
+                    let (dx, dy) = (x / z as f32 - 0.5, y / z as f32 - 0.5);
+                    if match part { crate::play::Part::Left => dx > 0.0, crate::play::Part::Right => dx < 0.0, _ => false } { return [0.0; 4] }
+                    let a = 1.0 - ((dx.hypot(dy) - 0.33) / 0.18).clamp(0.0, 1.0);
+                    let c = sample(icon, (0.5 + dx * 0.9) * z as f32, (0.5 + dy * 0.9) * z as f32).map(|v| (v * 1.35).min(255.0));
+                    [c[0], c[1], c[2], a * 255.0]
+                });
+                same(&soft(icon, part), &every);
+            }
+        }
     }
 }
