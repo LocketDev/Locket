@@ -178,6 +178,17 @@ impl Engine {
                 while me.lock().view.phase == Phase::Game { std::thread::sleep(STATICS_RETRY) }
             }
             me.change(|_| {});
+            // Just installed, or a new patch, and League isn't open yet: the best time there is for pictures. Once it is, they come with your champions' builds.
+            if !crate::win::test() && !cfg!(test) {
+                let me = me.clone();
+                std::thread::spawn(move || {
+                    let closed = || me.lock().view.phase == Phase::NoClient;
+                    for wait in [5, 60, 300] {
+                        std::thread::sleep(Duration::from_secs(wait));
+                        if !closed() || me.get_pictures(Duration::from_millis(100), &closed) { return }
+                    }
+                });
+            }
             // With League open they come with your champions' builds. Before that the first screen lists them by lane too.
             while window && me.lock().view.phase == Phase::NoClient && me.known_lanes().is_none_or(|l| !l.1) {
                 if me.ask_lanes(&s, Instant::now() + me.opgg.limit).is_ok() { return me.list_ready() }

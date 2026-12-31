@@ -32,6 +32,16 @@ fn whom_you_may_meet_is_known_before_their_lane_is_on_screen() {
     assert!(e.may_meet().is_empty());
 }
 
+#[test]
+fn everyones_art_comes_in_the_order_you_meet_them() {
+    let e = mids(&home("everyone"), &real(Arc::new(Mutex::new(vec![]))));
+    let all = e.by_meeting(&[(AHRI, "mid".into())], vec![SYNDRA, AHRI, 99_999]);
+    let mids = e.common(AHRI, "mid", usize::MAX);
+    assert_eq!(all[..mids.len()], mids);
+    assert_eq!(all.iter().filter(|c| **c == SYNDRA).count(), 1);
+    assert!(all.ends_with(&[AHRI, 99_999]), "and nobody is left out: {all:?}");
+}
+
 /// Between games, with these champions played today.
 fn idle(home: &std::path::Path, url: &str, played: &[(i64, &str)]) -> Arc<Engine> {
     for (n, (c, lane)) in played.iter().enumerate() { pool::add(home, *c, lane, cache::now() - n as u64 * 3600) }

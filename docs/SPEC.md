@@ -368,7 +368,8 @@ The moment: you're locked in with a champion you haven't played for a while, or 
 | League client (local) | Draft, imports, mastery, results | **Use.** Not officially supported by Riot, so expect changes. Every call is in [SHARING.md](SHARING.md) |
 | Our shared cache (`api/`) | OP.GG's answers, saved for everyone | **Asked first,** 2 s at most, then OP.GG itself. Left alone for 5 minutes after trouble. One address gets 60 new questions a minute, then only saved answers |
 | OP.GG MCP | Builds, matchups, tips, lane list | **Main source.** Public, no key, and made for apps to call |
-| Riot Data Dragon | Names, icons, item types | **Use** |
+| Riot Data Dragon | Names, icons, item types, art of skins | **Use** |
+| Our own site (`/locket/art/`) | Everyone's art, made smaller by `tools/site-art.js` at each deploy | **Asked first,** then Riot |
 | CommunityDragon | League's fonts and where its HUD has things, for the marks over the game (F16) | **Fonts once,** places once per patch, then from disk |
 | U.GG, Lolalytics, Blitz, Mobalytics and others | – | **Don't scrape.** Their terms forbid it |
 | Riot match API | – | **Not now** (section 2) |
@@ -402,7 +403,7 @@ In `%LOCALAPPDATA%\locket`:
 | Matchup tables, guides and teammates' partners | 24 hours, or a new patch | |
 | Lane list | 24 hours | |
 | Names and item types, reduced to needed fields, and the few read at each start (`names.json`) | Until the next patch | Two patches |
-| Icons, one file each whatever the patch. After a patch each is compared by size with Riot's, and only those that changed are fetched | Forever | None: about 12 MB |
+| Icons, one file each whatever the patch. After a patch each is compared by size with Riot's, and only those that changed are fetched | Forever | None: about 18 MB |
 | Icons as the last windows drew them (`icons/ready.bin`), written when the window closes | Until one of them changes | 3 MB |
 | Picks (`picks.json`: champion, lane, time) | Forever | Last 300 |
 | Results (`history.json`, F10), chosen styles, champions added or taken off (`own.json`), your name, rank, mastery and skins (`me.json`, deleted with the results), settings, the window's size (`window.json`) | Forever | – |
@@ -436,9 +437,12 @@ A feature that breaks the tray or in-game limits doesn't ship. `FRESH=new ./x.cm
 3. **5 seconds in total** for a build in champ select, including one retry. Longer for background work.
     Our cache gets 2 s of it for a build and 4.3 s for a matchup: one nobody asked for lately takes OP.GG 2.5 s, whoever asks. Only when the cache itself is in trouble is it left alone for 5 minutes.
 4. **Retry only temporary failures,** with growing random delays. Respect `Retry-After`. Never retry during a game. A matchup that didn't come is asked for once more after a second, as the enemy may be the last to pick.
-5. **Icons never block text.** Eight are fetched at a time, as Riot takes about half a second for each, and decoded outside the window. An icon already on disk is decoded at once, until about 8 ms of a drawing have gone: no new one is started after that, and the rest wait for the background. What stayed away is asked for again after a minute.
-    While nothing is going on the pictures are fetched ahead, four at a time: those of your champions' builds, the art of whom the first three meet most, then every rune, every champion's face and every item (once, about 7 MB).
-    On a champion for 0.7 s in a draft, its art, abilities and items are fetched too, so they're there as you lock in. Then, one at a time, the art of the enemies already there and of the 8 most met in that lane (0.9 MB the first time), until the enemy laner is on screen.
+5. **Icons never block text.** Eight are fetched at a time, as Riot takes about half a second for each, and decoded outside the window. An icon already on disk is decoded at once, until about 8 ms of a drawing have gone: no new one is started after that, and the rest wait for the background. What stayed away is asked for again after a minute, art after 10 s.
+    While nothing is going on the pictures are fetched ahead, four at a time: those of your champions' builds, the art of whom the first three meet most, then every rune, every champion's face and every item (once, about 7 MB). Last, one at a time, everyone's art, whom you meet most first (once, about 6 MB), so no pick waits for the line. This also runs before League is open, and when OP.GG is down.
+    A picture that fails is passed over and tried again after two minutes; three in a row stop the round. What's fetched ahead waits while the window wants something, and a picture already on its way is never asked for twice.
+    A champion's art as it comes is asked from our own site first, in the size the window keeps: 36 KB instead of 109. Riot has the other skins, new champions, and all of it when our site doesn't answer within 4 s, which then rests for 5 minutes.
+    Riot has 12 s to answer and 45 s to send a file, so a slow line still gets there.
+    On a champion for 0.7 s in a draft, its art, abilities and items are fetched too, so they're there as you lock in. Then, one at a time, the art of the enemies already there and of the 8 most met in that lane (0.3 MB the first time), until the enemy laner is on screen.
     Art still on its way leaves its place empty, with only the light. The champion's small face stands in only when the art couldn't be had.
 6. **Trim game data.** `item.json` is two thirds of the start-up download; only needed fields are saved.
 7. **Read only the fields we need** from champ select messages, which arrive about once a second.

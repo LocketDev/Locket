@@ -2,12 +2,17 @@
 
 use crate::cache;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const CDN: &str = "https://ddragon.leagueoflegends.com";
+/// How long Riot may take to answer, our own site, which Riot stands in for, and either to send all of a picture or data file.
+const ANSWER: Duration = Duration::from_secs(12);
+const OURS: Duration = Duration::from_secs(4);
+const WHOLE: Duration = Duration::from_secs(45);
 
 #[derive(Default)]
 pub struct Statics {
@@ -39,7 +44,7 @@ pub fn dir() -> PathBuf {
 }
 
 fn text(agent: &ureq::Agent, url: &str, secs: u64) -> Result<String, String> {
-    agent.get(url).config().timeout_global(Some(std::time::Duration::from_secs(secs))).build().call().and_then(|mut r| r.body_mut().with_config().limit(32 << 20).read_to_string())
+    agent.get(url).config().timeout_connect(Some(ANSWER)).timeout_recv_response(Some(ANSWER)).timeout_global(Some(Duration::from_secs(secs))).build().call().and_then(|mut r| r.body_mut().with_config().limit(32 << 20).read_to_string())
         .map_err(|e| format!("Couldn't download game data: {e}"))
 }
 
@@ -49,7 +54,7 @@ fn file(agent: &ureq::Agent, version: &str, name: &str) -> Result<Value, String>
 }
 
 pub fn fetch(agent: &ureq::Agent, version: &str, name: &str) -> Result<Value, String> {
-    let t = text(agent, &format!("{CDN}/cdn/{version}/data/en_US/{name}"), 20)?;
+    let t = text(agent, &format!("{CDN}/cdn/{version}/data/en_US/{name}"), WHOLE.as_secs())?;
     let mut v: Value = serde_json::from_str(&t).map_err(|e| format!("Bad game data: {e}"))?;
     // Two thirds of the download is this file, and half of it is never used.
     if name == "item.json" {
@@ -190,7 +195,7 @@ impl Statics {
     /// By Riot's own key for it, such as `MonkeyKing`.
     pub fn champion_key(&self, key: &str) -> Option<i64> { self.champions.iter().find(|c| c.1.1.strip_suffix(".png").is_some_and(|k| k.eq_ignore_ascii_case(key))).map(|c| *c.0) }
     pub fn champion_icon(&self, id: i64) -> Option<String> { self.champions.get(&id).map(|c| format!("cdn/{}/img/champion/{}", self.version, c.1)) }
-    /// The art of a skin, about 110 KB. A skin is its champion times 1000, plus which one it is; 0 is the champion as it comes.
+    /// The art of a skin, about 110 KB from Riot. A skin is its champion times 1000, plus which one it is; 0 is the champion as it comes.
     pub fn art(&self, skin: i64) -> Option<String> { self.champions.get(&(skin / 1000)).and_then(|c| c.1.strip_suffix(".png")).map(|key| format!("cdn/img/champion/centered/{key}_{}.jpg", skin % 1000)) }
     pub fn profile_icon(&self, id: i64) -> String { format!("cdn/{}/img/profileicon/{id}.png", self.version) }
     pub fn item_icon(&self, id: i64) -> String { format!("cdn/{}/img/item/{id}.png", self.version) }
@@ -246,11 +251,65 @@ pub fn has_icon(path: &str) -> bool {
 }
 
 /// An icon's bytes, from disk or else Riot's CDN.
-pub fn icon(agent: &ureq::Agent, path: &str) -> Option<Vec<u8>> { saved_icon(path).or_else(|| new_icon(agent, path).ok().flatten()) }
+pub fn icon(agent: &ureq::Agent, path: &str) -> Option<Vec<u8>> {
+    saved_icon(path).or_else(|| {
+        struct Waited;
+        impl Drop for Waited { fn drop(&mut self) { WAITED.fetch_sub(1, SeqCst); } }
+        WAITED.fetch_add(1, SeqCst);
+        let _waited = Waited;
+        new_icon(agent, path).ok().flatten()
+    })
+}
+
+/// How many pictures the window is waiting for right now.
+static WAITED: AtomicUsize = AtomicUsize::new(0);
+
+/// What's fetched ahead leaves the line to what the window waits for, for as long as it's `going` on at all.
+pub fn give_way(going: &dyn Fn() -> bool) { while WAITED.load(SeqCst) > 0 && going() { std::thread::sleep(Duration::from_millis(50)) } }
+
+/// Each picture comes down once: whoever wants one that's already on its way waits for that, and only gets it anew if it isn't `there` then.
+/// On a slow line the window otherwise starts over on an art that was nearly here.
+fn once<T>(name: &str, there: impl Fn() -> Option<T>, get: impl FnOnce() -> T) -> T {
+    static COMING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    static CAME: Condvar = Condvar::new();
+    struct Done<'a>(&'a str);
+    impl Drop for Done<'_> { fn drop(&mut self) { COMING.lock().unwrap_or_else(|p| p.into_inner()).remove(self.0); CAME.notify_all(); } }
+    let mut coming = COMING.lock().unwrap_or_else(|p| p.into_inner());
+    let mut waited = false;
+    while coming.contains(name) { waited = true; coming = CAME.wait(coming).unwrap_or_else(|p| p.into_inner()); }
+    if waited && let Some(t) = there() { return t }
+    coming.insert(name.into());
+    drop(coming);
+    let _done = Done(name);
+    get()
+}
 
 /// From Riot's CDN, and kept. `None` is one it doesn't have.
-fn new_icon(agent: &ureq::Agent, path: &str) -> Result<Option<Vec<u8>>, ()> {
-    let mut r = agent.get(format!("{CDN}/{path}")).config().http_status_as_error(false).build().call().map_err(|_| ())?;
+fn new_icon(agent: &ureq::Agent, path: &str) -> Result<Option<Vec<u8>>, ()> { once(&icon_name(path), || saved_icon(path).map(|b| Ok(Some(b))), || download(agent, path)) }
+
+/// Our own copy of an art, in the size the window keeps: a third of Riot's. Only of champions as they come, other skins are Riot's alone.
+fn small(path: &str) -> Option<String> { Some(format!("{}art/{}.jpg", crate::update::SITE, path.strip_prefix("cdn/img/champion/centered/")?.strip_suffix("_0.jpg")?)) }
+
+/// That copy. `None` for whatever reason means asking Riot: a champion of today isn't there yet, and our site can be down.
+fn from_us(agent: &ureq::Agent, url: &str) -> Option<Vec<u8>> {
+    // After trouble it's left alone for a while, or every art would first wait for it.
+    static REST: Mutex<Option<Instant>> = Mutex::new(None);
+    let rest = || REST.lock().unwrap_or_else(|p| p.into_inner());
+    if rest().is_some_and(|t| t.elapsed() < Duration::from_secs(300)) { return None }
+    let got = agent.get(url).config().http_status_as_error(false).timeout_connect(Some(OURS)).timeout_recv_response(Some(OURS)).timeout_global(Some(WHOLE)).build().call();
+    let Ok(mut r) = got else { *rest() = Some(Instant::now()); return None };
+    if r.status() != 200 { return None }
+    // Anything but a JPEG, such as the login page of a hotel's Wi-Fi, would stay for good.
+    r.body_mut().with_config().limit(1 << 20).read_to_vec().ok().filter(|b| b.starts_with(&[0xff, 0xd8, 0xff]))
+}
+
+fn download(agent: &ureq::Agent, path: &str) -> Result<Option<Vec<u8>>, ()> {
+    if let Some(b) = small(path).and_then(|url| from_us(agent, &url)) {
+        let _ = cache::write(&icons().join(icon_name(path)), &b);
+        return Ok(Some(b))
+    }
+    // A dead line shows within seconds, but a slow one gets the time to finish: cut off, all that came was for nothing.
+    let mut r = agent.get(format!("{CDN}/{path}")).config().http_status_as_error(false).timeout_connect(Some(ANSWER)).timeout_recv_response(Some(ANSWER)).timeout_global(Some(WHOLE)).build().call().map_err(|_| ())?;
     if matches!(r.status().as_u16(), 403 | 404) { return Ok(None) }
     if r.status() != 200 { return Err(()) }
     let b = r.body_mut().with_config().limit(4 << 20).read_to_vec().map_err(|_| ())?;
@@ -259,7 +318,27 @@ fn new_icon(agent: &ureq::Agent, path: &str) -> Result<Option<Vec<u8>>, ()> {
 }
 
 /// Gets an icon ahead of when it's drawn. An error means the line or Riot is down.
-pub fn get_icon(agent: &ureq::Agent, path: &str) -> Result<(), ()> { new_icon(agent, path).map(drop) }
+pub fn get_icon(agent: &ureq::Agent, path: &str) -> Result<(), ()> { if has_icon(path) { Ok(()) } else { new_icon(agent, path).map(drop) } }
+
+/// Gets these ahead, `many` at a time, for as long as it's `going` on. One that fails is passed over; three in a row are the line.
+/// `None` when it was cut short, else whether all of them came.
+pub fn get_ahead(paths: Vec<String>, many: usize, pause: Duration, going: &(dyn Fn() -> bool + Sync), get: &(dyn Fn(&str) -> Result<(), ()> + Sync)) -> Option<bool> {
+    let (many, next) = (paths.len().min(many), Mutex::new(paths.into_iter()));
+    let (cut, row, missed) = (AtomicBool::new(false), AtomicUsize::new(0), AtomicBool::new(false));
+    std::thread::scope(|t| for _ in 0..many {
+        t.spawn(|| while !cut.load(SeqCst) {
+            give_way(going);
+            if !going() { return cut.store(true, SeqCst) }
+            let Some(path) = next.lock().unwrap_or_else(|p| p.into_inner()).next() else { return };
+            if get(&path).is_ok() { row.store(0, SeqCst) } else {
+                missed.store(true, SeqCst);
+                if row.fetch_add(1, SeqCst) >= 2 { cut.store(true, SeqCst) }
+            }
+            std::thread::sleep(pause);
+        });
+    });
+    (!cut.load(SeqCst)).then(|| !missed.load(SeqCst))
+}
 
 /// Whether Riot has an icon of another size than the one on disk. Only asks, which is a hundredth of getting it.
 pub fn is_other(agent: &ureq::Agent, path: &str, size: u64) -> Result<bool, ()> {
@@ -379,6 +458,77 @@ mod tests {
         }
         for path in ["cdn/img/champion/centered/Aatrox_0.jpg", "cdn/img/perk-images/Styles/7201_Precision.png"] { assert_eq!((icon_name(path), icon_path(&icon_name(path), "17.1.1")), (flat(path), None)) }
         assert_eq!(icon_path("patch.txt", "17.1.1"), None);
+    }
+
+    #[test]
+    fn a_champions_own_art_comes_from_us_and_the_rest_from_riot() {
+        assert_eq!(small("cdn/img/champion/centered/MonkeyKing_0.jpg").as_deref(), Some("https://gspil.dev/locket/art/MonkeyKing.jpg"));
+        for path in ["cdn/img/champion/centered/Ahri_10.jpg", "cdn/img/champion/centered/Ahri_66.jpg", "cdn/16.24.1/img/champion/Ahri.png", "cdn/img/perk-images/Styles/7201_Precision.png"] { assert_eq!(small(path), None, "{path}") }
+    }
+
+    /// The first lines of what our site says, each on a server of its own.
+    #[test]
+    fn only_a_real_picture_from_our_site_is_kept() {
+        let jpeg = "HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\n".bytes().chain([0xff, 0xd8, 0xff, 0xe0]).collect::<Vec<u8>>();
+        let ask = |answer: Vec<u8>| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/art/Ahri.jpg", l.local_addr().unwrap());
+            let t = std::thread::spawn(move || { use std::io::{Read, Write}; let (mut s, _) = l.accept().unwrap(); let _ = s.read(&mut [0; 2048]); let _ = s.write_all(&answer); });
+            let got = from_us(&web(), &url);
+            t.join().unwrap();
+            got
+        };
+        assert_eq!(ask(jpeg), Some(vec![0xff, 0xd8, 0xff, 0xe0]));
+        assert_eq!(ask(b"HTTP/1.1 200 OK\r\ncontent-length: 6\r\nconnection: close\r\n\r\n<html>".to_vec()), None, "a login page");
+        assert_eq!(ask(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec()), None, "a new champion");
+        // Nobody answers there: from now on it isn't even asked.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/art/Ahri.jpg", l.local_addr().unwrap());
+        drop(l);
+        assert_eq!(from_us(&web(), &url), None);
+        let at = Instant::now();
+        assert!(from_us(&web(), "http://10.255.255.1/art/Ahri.jpg").is_none() && at.elapsed() < Duration::from_millis(200));
+    }
+
+    /// The enemy picks the champion whose art is just being fetched ahead.
+    #[test]
+    fn a_picture_on_its_way_is_waited_for_and_not_fetched_twice() {
+        let (kept, asked) = (Mutex::new(None), AtomicUsize::new(0));
+        let get = |came: Option<i32>| once("test-once", || *kept.lock().unwrap(), || {
+            asked.fetch_add(1, SeqCst);
+            std::thread::sleep(Duration::from_millis(150));
+            *kept.lock().unwrap() = came;
+            came.unwrap_or(0)
+        });
+        std::thread::scope(|t| {
+            t.spawn(|| get(Some(7)));
+            std::thread::sleep(Duration::from_millis(40));
+            assert_eq!(get(Some(8)), 7, "the first one's");
+        });
+        assert_eq!(asked.load(SeqCst), 1);
+        // That one failed: whoever waited asks for it itself.
+        *kept.lock().unwrap() = None;
+        std::thread::scope(|t| {
+            t.spawn(|| get(None));
+            std::thread::sleep(Duration::from_millis(40));
+            assert_eq!(get(Some(9)), 9);
+        });
+        assert_eq!(asked.load(SeqCst), 3);
+    }
+
+    #[test]
+    fn a_lost_picture_does_not_end_the_rest_but_a_dead_line_does() {
+        let paths = || (0..12).map(|n| n.to_string()).collect::<Vec<_>>();
+        let run = |many, going: &(dyn Fn() -> bool + Sync), fails: &(dyn Fn(&str) -> bool + Sync)| {
+            let asked = AtomicUsize::new(0);
+            let all = get_ahead(paths(), many, Duration::ZERO, going, &|p| { asked.fetch_add(1, SeqCst); if fails(p) { Err(()) } else { Ok(()) } });
+            (all, asked.load(SeqCst))
+        };
+        assert_eq!(run(4, &|| true, &|_| false), (Some(true), 12));
+        assert_eq!(run(1, &|| true, &|p| p == "3" || p == "7"), (Some(false), 12), "the others came all the same");
+        assert_eq!(run(1, &|| true, &|_| true), (None, 3));
+        assert_eq!(run(4, &|| false, &|_| false), (None, 0), "champ select");
+        assert_eq!(get_ahead(vec![], 4, Duration::ZERO, &|| true, &|_| Err(())), Some(true));
     }
 
     #[test]

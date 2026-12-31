@@ -1,9 +1,8 @@
 //! The player's champions, and what is fetched for them while nothing is going on.
 
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
-/// How many of a lane's commonest champions have their art fetched during a draft: 0.9 MB, the first time.
+/// How many of a lane's commonest champions have their art fetched during a draft: 0.3 MB, the first time.
 const MEETS: usize = 8;
 
 impl Engine {
@@ -154,11 +153,14 @@ impl Engine {
                 }
                 if me.matchups { me.study_pool(&pool, &patch, pause / 5, &idle)? }
                 me.list_ready();
-                if me.matchups { me.get_pictures(&pool, pause / 50, &idle) }
                 Ok(())
             };
-            // Mostly there's nothing to fetch, so looking again is cheap. After an error, leave OP.GG alone for longer.
-            let wait = if go().is_ok() { 600 } else { 1800 };
+            let asked = go();
+            // The pictures are Riot's: OP.GG being down is no reason to go without.
+            let all = !me.matchups || !idle() || me.get_pictures(pause / 50, &idle);
+            // Mostly there's nothing to fetch, so looking again is cheap. After an error, leave OP.GG alone for longer, unless
+            // pictures stayed away too: then it's the line, which can be back in a moment.
+            let wait = if !all { 120 } else if asked.is_ok() { 600 } else { 1800 };
             me.lock().next_ready = Some(Instant::now() + Duration::from_secs(wait));
         });
     }
@@ -199,6 +201,7 @@ impl Engine {
         let mut tried = HashSet::new();
         // Asked anew each time, as the draft goes on meanwhile.
         while let Some(p) = self.next_foe(|p| !tried.contains(p) && !statics::has_icon(p)) {
+            statics::give_way(&|| self.lock().view.phase == Phase::Select);
             if statics::get_icon(&self.web, &p).is_err() { return }
             tried.insert(p);
         }
@@ -226,44 +229,43 @@ impl Engine {
 
     /// The pictures those builds are drawn with, so that a pick has them at once, also on a slow line: about 0.3 MB for a
     /// champion the first time. And the art of whom the first few meet most. After a patch, the icons again.
-    fn get_pictures(&self, pool: &[(i64, String)], pause: Duration, idle: &(dyn Fn() -> bool + Sync)) {
-        let Ok(st) = self.statics() else { return };
+    /// False when some are still missing.
+    pub(super) fn get_pictures(&self, pause: Duration, idle: &(dyn Fn() -> bool + Sync)) -> bool {
         // The test client's champions have no pictures.
-        if self.home != statics::dir() { return }
+        if self.home != statics::dir() { return true }
+        let Ok(st) = self.statics() else { return false };
         statics::renew_icons(&self.web, &st.version, idle);
-        let skins = self.lock().view.you.me.skins.clone();
+        let (pool, skins) = (self.yours(self.saved_pool()), self.lock().view.you.me.skins.clone());
+        let mut whole = statics::icons_are_of(&st.version);
         // A few at a time, as the window fetches them: one at a time, a first run's 7 MB takes minutes.
-        let get = |all: &mut dyn Iterator<Item = String>| {
+        let mut get = |all: &mut dyn Iterator<Item = String>, many: usize| {
             let mut seen = HashSet::new();
-            let paths: Vec<String> = all.filter(|p| seen.insert(p.clone())).filter(|p| !statics::has_icon(p)).collect();
-            if paths.is_empty() { return true }
-            let many = paths.len().min(statics::AT_ONCE / 2);
-            let next = Mutex::new(paths.into_iter());
-            let ok = AtomicBool::new(true);
-            let web = &self.web;
-            std::thread::scope(|t| for _ in 0..many {
-                let (next, ok) = (&next, &ok);
-                t.spawn(move || loop {
-                    if !ok.load(SeqCst) { return }
-                    if !idle() { ok.store(false, SeqCst); return }
-                    let Some(path) = next.lock().unwrap_or_else(|p| p.into_inner()).next() else { return };
-                    if statics::get_icon(web, &path).is_err() { ok.store(false, SeqCst); return }
-                    std::thread::sleep(pause);
-                });
-            });
-            ok.load(SeqCst)
+            let paths = all.filter(|p| seen.insert(p.clone())).filter(|p| !statics::has_icon(p)).collect();
+            let came = statics::get_ahead(paths, many, pause, idle, &|p| statics::get_icon(&self.web, p));
+            whole &= came == Some(true);
+            came.is_some()
         };
+        let few = statics::AT_ONCE / 2;
         for (n,(champion, lane)) in pool.iter().enumerate() {
             let b = self.saved(*champion, "ranked", lane).map(|s| s.build).unwrap_or_default();
             let foes = self.common(*champion, lane, if n < 3 { 4 } else { 0 });
             let all = drawn_with(&st, *champion, skins.get(champion).copied().unwrap_or(0), &b);
-            if !get(&mut all.into_iter().chain(foes.into_iter().flat_map(|f| [st.art(f * 1000), st.champion_icon(f)]).flatten())) { return }
+            if !get(&mut all.into_iter().chain(foes.into_iter().flat_map(|f| [st.art(f * 1000), st.champion_icon(f)]).flatten()), few) { return false }
         }
         // Then what every page and every draft has: the board shows all runes of a tree, and everyone's champion has a face.
         // And every item, as those are most of what a champion you never picked is drawn with. Once, 7 MB.
         let mut faces: Vec<_> = st.champions.keys().copied().collect();
         faces.sort_unstable();
-        get(&mut st.runes.keys().filter_map(|&r| st.rune_icon(r)).chain(faces.into_iter().filter_map(|c| st.champion_icon(c))).chain(st.shop().into_iter().map(|i| st.item_icon(i))).chain(st.spells.keys().filter_map(|&s| st.spell_icon(s))));
+        if !get(&mut st.runes.keys().filter_map(|&r| st.rune_icon(r)).chain(faces.iter().filter_map(|&c| st.champion_icon(c))).chain(st.shop().into_iter().map(|i| st.item_icon(i))).chain(st.spells.keys().filter_map(|&s| st.spell_icon(s))), few) { return false }
+        // Last everyone's art, so that no pick by anyone has to wait for the line: once, 6 MB from our own site. One at a time, as others may be using that line.
+        if !crate::win::test() { get(&mut self.by_meeting(&pool, faces).into_iter().filter_map(|c| st.art(c * 1000)), 1); }
+        whole
+    }
+
+    /// Everyone, with those your champions meet first, the commonest before the rest.
+    pub(super) fn by_meeting(&self, pool: &[(i64, String)], everyone: Vec<i64>) -> Vec<i64> {
+        let mut seen = HashSet::new();
+        pool.iter().flat_map(|(c, lane)| self.common(*c, lane, usize::MAX)).chain(everyone).filter(|c| seen.insert(*c)).collect()
     }
 
     /// Matchups for the player's champions: a day old at most, and enough enemies of the first few to

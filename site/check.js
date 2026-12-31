@@ -31,6 +31,12 @@ for (const [, name] of app.matchAll(/(?:src|href)="([^"]+)"/g)) size(`locket/app
 const pictures = fs.readdirSync(path.join(dir, "locket/img"), { recursive: true }).filter((name) => /\.(webp|png)$/.test(name));
 for (const name of pictures) if (size(`locket/img/${name}`) > 96 * 1024) fail(`${name} is too large: run node tools/site-images.js`);
 if (pictures.length < 50) fail("the pictures are missing: run node tools/site-images.js");
+// Everyone's art for the app, made by tools/site-art.js just before a deploy. Not part of the page, so not of its size.
+if (process.argv[2] === "art") {
+  const art = path.join(dir, "locket/art"), all = fs.existsSync(art) ? fs.readdirSync(art) : [];
+  if (all.length < 170) fail(`only ${all.length} arts: run node tools/site-art.js`);
+  for (const name of all) if (fs.statSync(path.join(art, name)).size > 96 * 1024) fail(`art/${name} is too large`);
+}
 if (bytes > 1536 * 1024) fail(`public is ${bytes} bytes, limit is ${1536 * 1024}`);
 
 const required = {
