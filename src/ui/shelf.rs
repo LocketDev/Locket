@@ -40,7 +40,8 @@ impl Shelf {
     /// Keeps the ones used this time, and as many of the others as there's room for. When they're all here already there's nothing to do.
     pub fn save(&self, file: &Path, used: &HashMap<Key, Pixels>) {
         if used.keys().all(|k| self.0.contains_key(k)) { return }
-        let mut out = START.to_vec();
+        let mut out = Vec::with_capacity(MOST.min(START.len() + (used.len() + self.0.len()) * 10_000));
+        out.extend_from_slice(START);
         let mut put = |key: &Key, w: u32, h: u32, p: &[u8]| {
             if out.len() + p.len() + key.0.len() + 8 > MOST || w > 512 || h > 512 { return }
             for n in [key.0.len() as u32, key.1, w, h] { out.extend((n as u16).to_le_bytes()) }
