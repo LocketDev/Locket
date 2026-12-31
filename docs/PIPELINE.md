@@ -81,7 +81,7 @@ When somebody sends a picture or says how a game went, check it against this lis
 | Push of a `v*` tag | `release.yml` | Tests, clean release build, the installer's test and `e2e` with that build, signed checksums, draft release. By hand on a branch: the same without the release |
 | Publishing a release | `release.yml`, then `deploy-site.yml` | The website gets the download, and `version.json`, which the app asks for new versions |
 | Every day | `smoke.yml` | Fetches the live site, checks required text, headers, a 404, and the download against its checksum. Compares our code with Riot's newest patch |
-| Push touching `site/` | `deploy-site.yml` | Checks the site, then deploys it |
+| Push touching `site/` | `deploy-site.yml` | Makes everyone's art for the app (`tools/site-art.js`), checks the site, then deploys it. Run it by hand after a new champion: until then its art comes from Riot |
 | By hand | `deploy-api.yml` | Tests the shared cache in `api/`, then deploys it |
 
 - **The daily check asks the way a browser does,** as bot protection turns plain `curl` away. When it's challenged anyway it fails with that said outright.

@@ -43,6 +43,8 @@ const HANG_WAKE: WakeKey = WakeKey::new(4);
 const ARM_WAKE: WakeKey = WakeKey::new(5);
 /// What stayed away can be asked for again after this long, if a screen still wants it.
 const AGAIN_SECS: f64 = 60.0;
+/// The art is most of the screen, and a pick doesn't last much longer than a minute.
+const ART_AGAIN_SECS: f64 = 10.0;
 /// How many times the lane plays before it stands still.
 const PLAY_LOOPS: f32 = 3.0;
 /// How often it's drawn in a second, and in a large window, where each drawing takes twice the work.
@@ -948,7 +950,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
             Loaded::Icon(path, Some(i)) => { s.retries.remove(&path); s.came.push(Loaded::Icon(path, Some(i))); continue }
             Loaded::Icon(path, None) => path,
             Loaded::Update(u) => { (s.updating, changed) = (u, true); s.install(); continue }
-            Loaded::Art(c, art) => { if art.is_none() { s.missing.push((clock + AGAIN_SECS, Missing::Art(c))) } s.came.push(Loaded::Art(c, art)); continue }
+            Loaded::Art(c, art) => { if art.is_none() { s.missing.push((clock + ART_AGAIN_SECS, Missing::Art(c))) } s.came.push(Loaded::Art(c, art)); continue }
             Loaded::Thumb(k, art) => { if art.is_none() { s.missing.push((clock + AGAIN_SECS, Missing::Thumb(k))) } s.came.push(Loaded::Thumb(k, art)); continue }
             Loaded::Told(what, all) => { changed = true; if all.is_empty() { s.missing.push((clock + AGAIN_SECS, Missing::Told(what))) } s.told.get_mut().extend(all.into_iter().map(|(w, t)| (w, Some(Arc::new(t))))); continue }
         };
@@ -2036,7 +2038,7 @@ mod tests {
         assert!(s.soon(103) && !s.soon(1) && s.artless == [1], "that one failed, so something has to stand in for it");
         assert!(!poll(&mut s, 2.0, &mut tx) && poll(&mut s, 2.16, &mut tx) && !s.soon(103), "no longer waited for");
         assert_eq!(s.artless, [1], "nothing stands in for one that's only slow");
-        // Asked for again after a minute: what stands in stays until it's here.
+        // Asked for again after ten seconds: what stands in stays until it's here.
         forget_missing(&mut s, 70.0);
         assert_eq!(s.artless, [1]);
         assert!(!poll(&mut s, 3.0, &mut tx), "nothing new");

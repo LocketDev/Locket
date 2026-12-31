@@ -6,6 +6,7 @@ on:
     paths:
       - "site/**"
       - "tools/release.*"
+      - "tools/site-art.js"
       - ".github/workflows/deploy-site.yml"
   workflow_dispatch:
 
@@ -29,7 +30,9 @@ jobs:
       - run: node tools/release.js test && node tools/release.js site
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: node site/check.js && node site/download-test.mjs
+      # Not in git either: a deploy without them would take them off the site, so one that can't make them stops here.
+      - run: sudo apt-get update -qq && sudo apt-get install -yqq imagemagick && node tools/site-art.js
+      - run: node site/check.js art && node site/download-test.mjs
       # The R2 binding needs its bucket before the worker can deploy. Create it once; later deploys pass the list check.
       - name: Make sure the downloads bucket exists
         run: npx --yes wrangler@4.177.0 r2 bucket create locket-downloads || npx --yes wrangler@4.177.0 r2 bucket list | grep -qw locket-downloads
