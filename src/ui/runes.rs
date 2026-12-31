@@ -35,7 +35,11 @@ fn style_of(icon: &str, id: i64) -> Option<i64> {
 
 /// One row of a tree: the runes in the client's order, and which one is chosen.
 fn tree_row(st: &Statics, style: i64, row: usize, chosen: &[i64]) -> (Vec<i64>, Option<usize>) {
-    let mut ids: Vec<i64> = st.runes.iter().filter(|(id, r)| r.2 == row && **id != style && style_of(&r.1, **id) == Some(style)).map(|(id, _)| *id).collect();
+    placed(st, st.runes.iter().filter(|(id, r)| r.2 == row && **id != style && style_of(&r.1, **id) == Some(style)).map(|(id, _)| *id).collect(), row, chosen)
+}
+
+/// The runes of one row as it's shown: in the client's order, and where the chosen one stands in it.
+fn placed(st: &Statics, mut ids: Vec<i64>, row: usize, chosen: &[i64]) -> (Vec<i64>, Option<usize>) {
     ids.sort_by_key(|id| (st.rune_place.get(id).copied(), *id));
     let hit = chosen.iter().copied().find(|id| st.runes.get(id).is_some_and(|r| r.2 == row));
     if let Some(id) = hit && !ids.contains(&id) { ids.push(id) }
@@ -195,8 +199,14 @@ fn column(s: &State, lines: &[Line], from: Option<([f32; 2], f32)>, w: f32, h: f
             // The newest one is a little larger for as long as it's the newest. With `scale` Rune would draw the window at full speed until it rests.
             let (usual, k) = (z, if now && l.nth + 1 == lit { 1.18 } else { 1.0 });
             let z = z * k;
-            // A rune has a card with what it does; a shard is only its name.
-            let e = if l.part != SMALL { pic(s, path.clone(), z, z / 2.0).role("img").label(name.clone()) } else { icon(s, path.clone(), name, z, z / 2.0) };
+            // A rune has a card with what it does; a shard is only its name. While it pops for one step it reuses its resting picture instead of making a one-frame size.
+            let pic_at = if on && now && (z - l.on).abs() > 0.01 {
+                match path.as_ref().and_then(|p| s.sized(p.clone(), pixels(s, l.on))) {
+                    Some(p) => el().size(z, z).radius(z / 2.0).pixels(&p),
+                    None => el().size(z, z).radius(z / 2.0).fill(Color::WHITE.alpha(0.06)),
+                }
+            } else { pic(s, path.clone(), z, z / 2.0) };
+            let e = if l.part != SMALL { pic_at.role("img").label(name.clone()) } else { pic_at.role("img").label(name.clone()).help(name.clone()) };
             let e = if key { e } else if now { match colour { Some(c) => e.outline(2.0 * k, 0.0, c), None => e } } else if edit { e.group_opacity(if l.part == SMALL { 0.4 } else { 0.6 }, 1.0) } else { e.opacity(0.3) };
             let e = if l.part != SMALL { about(e, What::Rune(id), "rune", "") } else { e };
             // What's pressed is a little larger than what's seen.
@@ -228,12 +238,20 @@ pub fn board(s: &State, st: &Statics, b: &Build, width: f32, u: f32) -> El {
     let (key, step, pad) = (50.0 * u, 36.0 * u, if u < 1.0 { 8.0 } else { 14.0 });
     let y = |r: usize| if r == 0 { key / 2.0 } else { key + step * (r as f32 - 0.5) };
     let h = key + 3.0 * step;
-    let line = |part: usize, style: i64, r: usize, chosen: &[i64], nth: usize| { let (ids, at) = tree_row(st, style, r, chosen); Line { part, row: r, nth, icons: ids.into_iter().map(rune).collect(), at, y: y(r), on: if r == 0 { key } else { 31.0 * u }, off: if r == 0 { 29.0 * u } else { 23.0 * u } } };
+    // The whole board from one look at the runes: a row of each tree, in the client's order, the chosen ones last in theirs.
+    let mut first_rows: [Vec<i64>; 4] = Default::default();
+    let mut second_rows: [Vec<i64>; 3] = Default::default();
+    for (id, r) in st.runes.iter() {
+        let Some(tree) = style_of(&r.1, *id) else { continue };
+        if tree == b.primary_style && *id != b.primary_style && r.2 < 4 { first_rows[r.2].push(*id) }
+        if tree == b.sub_style && *id != b.sub_style && r.2 > 0 && r.2 < 4 { second_rows[r.2 - 1].push(*id) }
+    }
+    let line = |part: usize, r: usize, nth: usize, (ids, at): (Vec<i64>, Option<usize>)| Line { part, row: r, nth, icons: ids.into_iter().map(rune).collect(), at, y: y(r), on: if r == 0 { key } else { 31.0 * u }, off: if r == 0 { 29.0 * u } else { 23.0 * u } };
     let inner = width - 2.0 * pad;
     let (w1, w2, w3) = (inner * 0.43, inner * 0.31, inner * 0.21);
-    let first: Vec<Line> = (0..4).map(|r| line(FIRST, b.primary_style, r, &b.primary, r)).collect();
+    let first: Vec<Line> = first_rows.into_iter().enumerate().map(|(r, ids)| line(FIRST, r, r, placed(st, ids, r, &b.primary))).collect();
     let mut n = 3;
-    let second: Vec<Line> = (1..4).map(|r| { let mut l = line(SECOND, b.sub_style, r, &b.secondary, 0); if l.at.is_some() { n += 1 } l.nth = n; l }).collect();
+    let second: Vec<Line> = second_rows.into_iter().enumerate().map(|(i, ids)| { let (ids, at) = placed(st, ids, i + 1, &b.secondary); if at.is_some() { n += 1 } line(SECOND, i + 1, n, (ids, at)) }).collect();
     let shards: Vec<Line> = (0..3).map(|r| {
         let mut ids = SHARDS[r].to_vec();
         let hit = b.shards.get(r).copied();
@@ -267,7 +285,7 @@ pub fn board(s: &State, st: &Statics, b: &Build, width: f32, u: f32) -> El {
 }
 
 /// How many builds there are to choose from.
-pub fn count(v: &View) -> usize { let ways = ways(v).len(); (if ways > 0 { ways } else { 1 + alt_pages(v).len() }) + v.own.is_some() as usize + v.hand.is_some() as usize }
+pub fn count(v: &View) -> usize { let ways = if v.build.is_some() { v.advice.styles.len() } else { 0 }; (if ways > 0 { ways } else { 1 + alt_pages(v).len() }) + v.own.is_some() as usize + v.hand.is_some() as usize }
 
 /// Green from half of the games won, red below. Grey while there are too few to go by.
 fn won_in(games: i64, wins: i64) -> Color { if games < lane::FEW { dim() } else if wins * 2 >= games { good() } else { bad() } }

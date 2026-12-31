@@ -46,11 +46,11 @@ fn rest(s: &State, st: &Statics, b: &Build, room: Room, width: f32, (gap, apart)
     // Each part of the build that doesn't move is kept while the runes light up, so locking in only builds the board anew.
     let cards = |down: bool, w: f32| s.still("cards", (w, (room as u8 * 2 + down as u8) as f32), || runes::cards(s, st, b, small, down, w));
     let any = runes::count(v) > 1 || runes::fresh(v);
-    let choose = if super::ways(v).is_empty() { "Runes" } else { "Ways to play" };
+    let choose = if v.build.is_none() || v.advice.styles.is_empty() { "Runes" } else { "Ways to play" };
     let column = |w: f32, all: Vec<El>| col().w(w).gap(gap).children(all);
     let board = |w: f32, u: f32| s.still("runes", (w, 0.0), || runes::board(s, st, b, w, u));
-    let order = order(s, v.pick.champion, b);
-    let buy = |w: f32| s.still("path", (w, 0.0), || col().w_full().child(heading("Buy in order", None).h(24.0)).child(list(s, st, b, &order, v.pick.champion, room, false, 9)));
+    // What's bought is the same while the runes light up, so its order is only worked out when it's built anew.
+    let buy = |w: f32| s.still("path", (w, 0.0), || { let order = order(s, v.pick.champion, b); col().w_full().child(heading("Buy in order", None).h(24.0)).child(list(s, st, b, &order, v.pick.champion, room, false, 9)) });
     let extremes = extremes(s, st, room, width);
     let body = if room == Room::Full {
         let space = width - 2.0 * apart;
@@ -345,15 +345,18 @@ fn extremes(s: &State, st: &Statics, room: Room, width: f32) -> Option<El> {
     let table = v.advice.tables.get(&v.pick.champion).filter(|_| v.look == Look::Browse)?;
     let [best, worst] = picks::extremes(table, 4);
     if best.is_empty() { return None }
-    let gap = if room == Room::Small { 14.0 } else { 28.0 };
-    // A full screen has them two by two, so they fit under the build.
-    let across = if room == Room::Full { 2 } else { 1 };
-    let w = ((width - gap) / 2.0 - GAP * (across as f32 - 1.0)) / across as f32;
-    let side = |name: &str, all: &[(i64, i64, i64)], colour| col().w((width - gap) / 2.0).child(heading(name, None)).child(columns(all.iter().map(|&(c, games, wins)| {
-        let end = vec![label(percent(games, wins), 16.0, 600.0, colour)];
-        button(home::rival(s, room, c, under(format!("{} games", thousands(games))), end, w), format!("into-{c}"), format!("{} into {}", st.champion(v.pick.champion), st.champion(c))).on_press(move |s: &mut State| s.look_into(c))
-    }).collect(), across, GAP));
-    Some(row().w_full().gap(gap).child(side("Best against", &best, good())).child(side("Hardest against", &worst, bad())))
+    // Kept while the runes light up, as it's beside them and doesn't change with them.
+    Some(rune::memo("m-build-extremes", (s.news, s.px.get().to_bits(), room as u8, width.to_bits()), || {
+        let gap = if room == Room::Small { 14.0 } else { 28.0 };
+        // A full screen has them two by two, so they fit under the build.
+        let across = if room == Room::Full { 2 } else { 1 };
+        let w = ((width - gap) / 2.0 - GAP * (across as f32 - 1.0)) / across as f32;
+        let side = |name: &str, all: &[(i64, i64, i64)], colour| col().w((width - gap) / 2.0).child(heading(name, None)).child(columns(all.iter().map(|&(c, games, wins)| {
+            let end = vec![label(percent(games, wins), 16.0, 600.0, colour)];
+            button(home::rival(s, room, c, under(format!("{} games", thousands(games))), end, w), format!("into-{c}"), format!("{} into {}", st.champion(v.pick.champion), st.champion(c))).on_press(move |s: &mut State| s.look_into(c))
+        }).collect(), across, GAP));
+        row().w_full().gap(gap).child(side("Best against", &best, good())).child(side("Hardest against", &worst, bad()))
+    }))
 }
 
 /// `2 days old`, from a note that says the build was saved a while ago.
