@@ -147,10 +147,10 @@ pub struct State {
     scrolled: f32,
     /// Held for its icon, which goes when this drops.
     pub tray: Option<rune::Tray>,
-    /// `None` is asked for and not here yet.
-    icons: RefCell<HashMap<String, Option<Image>>>,
-    /// The same as they're drawn, by how many pixels wide.
-    sized: RefCell<HashMap<shelf::Key, Pixels>>,
+    /// `None` is asked for and not here yet, with the last drawing it was wanted in.
+    icons: RefCell<HashMap<String, (Option<Image>, u64)>>,
+    /// The same as they're drawn, by how many pixels wide, with the last drawing each was used in.
+    sized: RefCell<HashMap<shelf::Key, (Pixels, u64)>>,
     /// Those the last windows left, read when the first icon is drawn.
     shelf: std::cell::OnceCell<shelf::Shelf>,
     /// The icons on disk were this patch's when this window read them. Older ones aren't kept for the next.
@@ -165,8 +165,10 @@ pub struct State {
     /// The sign that the import worked, which draws itself without the rest of the window.
     hex: rune::LiveShape,
     /// The small pictures, by skin and whether it's the larger size, with the last drawing each was in, and those a screen wants for the first time.
-    thumbs: RefCell<HashMap<(i64, bool), (Option<Pixels>, u32)>>,
-    drawing: Cell<u32>,
+    thumbs: RefCell<HashMap<(i64, bool), (Option<Pixels>, u64)>>,
+    drawing: Cell<u64>,
+    /// The news count at the last `turn()`, so hover/scroll frames don't age out memoised screens' pictures.
+    turned: Cell<u64>,
     wanted_thumbs: RefCell<Vec<(i64, bool)>>,
     /// What things do, as Riot tells it. `None` is asked for and not here yet.
     told: RefCell<HashMap<What, Option<Arc<Told>>>>,
@@ -273,7 +275,7 @@ impl State {
     fn new() -> State {
         let (tx, rx) = mpsc::channel();
         State {
-            view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), drawing: Cell::default(), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], artless: vec![], cache: None, waker: None,
+            view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), drawing: Cell::default(), turned: Cell::new(u64::MAX), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], artless: vec![], cache: None, waker: None,
             tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), odd_key: false, uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, icon_time: Cell::new(Duration::ZERO), find: None, find_lane: "mid", past: None, drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
@@ -372,7 +374,7 @@ impl State {
         if nothing { return false }
         for n in std::mem::take(&mut self.came) {
             match n {
-                Loaded::Icon(path, i) => { self.icons.get_mut().insert(path, i); }
+                Loaded::Icon(path, i) => { self.icons.get_mut().insert(path, (i, self.drawing.get())); }
                 Loaded::Art(c, art) => {
                     self.artless.retain(|a| *a != c);
                     if art.is_none() { self.artless.push(c) }
@@ -729,7 +731,8 @@ impl State {
 
     /// An icon, or `None` until it's there. What's on disk is decoded at once while that's cheap, so a saved picture costs no second drawing; what has to be downloaded, or comes after that (no new one is started after ICON_TIME), waits.
     fn image(&self, path: String) -> Option<Image> {
-        if let Some(i) = self.icons.borrow().get(&path) { return i.clone() }
+        let stamp = self.drawing.get();
+        if let Some(i) = self.icons.borrow_mut().get_mut(&path) { i.1 = stamp; return i.0.clone() }
         let now = if rune::is_headless() || self.icon_time.get() < ICON_TIME {
             let at = Instant::now();
             let now = ours(&path).unwrap_or_else(|| statics::saved_icon(&path)).and_then(|bytes| decode(self.cache.as_ref()?, &path, Some(bytes)));
@@ -737,9 +740,9 @@ impl State {
             now
         } else { None };
         let mut all = self.icons.borrow_mut();
-        // Those still on their way stay, or they'd be asked for twice.
-        if all.len() >= ICONS { all.retain(|_, i| i.is_none()) }
-        all.insert(path.clone(), now.clone());
+        // Those still on their way stay, or they'd be asked for twice; of the rest the oldest go first.
+        evict(&mut all, ICONS, stamp, |i| i.is_none());
+        all.insert(path.clone(), (now.clone(), stamp));
         drop(all);
         if now.is_none() {
             self.coming.fetch_add(1, SeqCst);
@@ -752,7 +755,8 @@ impl State {
     /// An icon in the size it's drawn at, in pixels, or with 0 in its own.
     fn sized(&self, path: String, px: u32) -> Option<Pixels> {
         let key = (path, px);
-        if let Some(p) = self.sized.borrow().get(&key) { return Some(p.clone()) }
+        let stamp = self.drawing.get();
+        if let Some(p) = self.sized.borrow_mut().get_mut(&key) { p.1 = stamp; return Some(p.0.clone()) }
         let kept = if rune::is_headless() { None } else { self.shelf.get_or_init(|| {
             self.of_now.set(self.view.statics.as_ref().is_some_and(|s| statics::icons_are_of(&s.version)));
             shelf::Shelf::load(&statics::dir().join(SHELF))
@@ -760,20 +764,26 @@ impl State {
         let p = match kept {
             Some(p) => p,
             None => {
-                let (w, h, p) = self.image(key.0.clone())?.pixels().to_rgba()?;
-                if px == 0 { Pixels::from_rgba(w, h, p) } else { let p = looks::sized((w, h, &p), px, px, 256); Pixels::from_rgba(p.w, p.h, p.rgba) }
+                let img = self.image(key.0.clone())?;
+                // As it comes when it's already the size it's drawn at; otherwise made once, not copied on every drawing.
+                if px == 0 { img.pixels().clone() } else {
+                    match lane::raw(img.pixels(), |(w, h, raw)| if w == px && h == px { None } else { Some(looks::sized((w, h, raw), px, px, 256)) })? {
+                        Some(p) => Pixels::from_rgba(p.w, p.h, p.rgba),
+                        None => img.pixels().clone(),
+                    }
+                }
             }
         };
         let mut all = self.sized.borrow_mut();
-        // A window being resized goes through a few sizes.
-        if all.len() >= 600 { all.clear() }
-        all.insert(key, p.clone());
+        // A window being resized goes through a few sizes; the oldest go first.
+        evict(&mut all, 600, stamp, |_| false);
+        all.insert(key, (p.clone(), stamp));
         Some(p)
     }
 
     /// The icons of this window for the next one. The ones in the exe can change with it, so they stay out.
     fn keep_icons(&self) {
-        let used: HashMap<_, _> = self.sized.borrow().iter().filter(|(k, _)| !k.0.starts_with("riot/")).map(|(k, p)| ((statics::icon_name(&k.0), k.1), p.clone())).collect();
+        let used: HashMap<_, _> = self.sized.borrow().iter().filter(|(k, _)| !k.0.starts_with("riot/")).map(|(k, (p, _))| ((statics::icon_name(&k.0), k.1), p.clone())).collect();
         if let Some(s) = self.shelf.get().filter(|_| self.of_now.get()) { s.save(&statics::dir().join(SHELF), &used) }
     }
 
@@ -982,7 +992,7 @@ fn forget_missing(s: &mut State, clock: f64) -> bool {
     s.missing = wait;
     for (_, m) in &due {
         match m {
-            Missing::Icon(p) => { let icons = s.icons.get_mut(); if icons.get(p).is_some_and(Option::is_none) { icons.remove(p); } }
+            Missing::Icon(p) => { let icons = s.icons.get_mut(); if icons.get(p).is_some_and(|(i, _)| i.is_none()) { icons.remove(p); } }
             Missing::Art(c) => s.art.get_mut().retain(|a| a.0 != *c || a.1.is_some()),
             Missing::Thumb(k) => s.thumbs.get_mut().retain(|a, t| a != k || t.0.is_some()),
             // The abilities of a champion were asked for together.
@@ -990,6 +1000,21 @@ fn forget_missing(s: &mut State, clock: f64) -> bool {
         }
     }
     !due.is_empty()
+}
+
+/// When a cache is full the oldest go first, a quarter at a time: what's on its way stays, and what the last two
+/// drawings used stays unless even that fills the cache.
+fn evict<K: Eq + std::hash::Hash, V>(all: &mut HashMap<K, (V, u64)>, cap: usize, now: u64, keep: impl Fn(&V) -> bool) {
+    if all.len() < cap { return }
+    all.retain(|_, (v, at)| keep(v) || *at >= now.saturating_sub(1));
+    if all.len() < cap { return }
+    let mut stamps: Vec<u64> = all.values().filter(|(v, _)| !keep(v)).map(|(_, at)| *at).collect();
+    let drop = (all.len() / 4).min(stamps.len());
+    if drop == 0 { return }
+    let cut = *stamps.select_nth_unstable(drop - 1).1;
+    let under = stamps.iter().filter(|&&t| t < cut).count();
+    let mut at_cut = drop.saturating_sub(under);
+    all.retain(|_, (v, at)| keep(v) || *at > cut || (*at == cut && if at_cut > 0 { at_cut -= 1; false } else { true }));
 }
 
 /// Plays the lane a few times when it's a new one or another answer is pressed, and stops at the frame that says most.
@@ -1117,7 +1142,8 @@ pub fn app() -> App<State> {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Each drawing gets its own short while for icons read at once.
     s.icon_time.set(Duration::ZERO);
-    s.turn();
+    // Only advance the picture clock when news changed, so hover/scroll frames don't age out memoised screens' pictures.
+    if s.turned.replace(s.news) != s.news { s.turn(); }
     let top = s.on_top();
     // The search has no art of its own to show.
     if top > 0 && !matches!(s.screen(), Screen::Find | Screen::Past) { s.art(top); }
@@ -1628,6 +1654,72 @@ mod tests {
     }
 
     #[test]
+    fn every_screens_memos_stay_fresh_across_hovers_and_picks() {
+        let mut st = statics::Statics::default();
+        for (id, name) in [(103, "Ahri"), (1, "Annie"), (157, "Yasuo"), (238, "Zed")] { st.champions.insert(id, (name.into(), String::new())); }
+        let st = Arc::new(st);
+
+        // Draft (Pick + Ban) across Moment::Pick, ask_lane, and tooltip hovers.
+        let mut s = State::new();
+        s.show(View { phase: Phase::Idle, statics: Some(st.clone()), ..View::default() });
+        let mut v = drafting(&s, false, 157);
+        v.ready = Arc::new(vec![(103, "mid".into(), None), (1, "mid".into(), None)]);
+        {
+            let a = Arc::get_mut(&mut v.advice).unwrap();
+            a.enemies = vec![157];
+            a.odds = vec![crate::picks::Odds { champion: 238, chance: 0.52, matchup: None, with: None }];
+        }
+        s.show(v.clone());
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.verify_memos(rune::memo::MemoVerifyMode::STRICT);
+        for step in [Some((Moment::Pick, 0.0)), Some((Moment::Pick, 0.15)), None, Some((Moment::Lock, 0.1)), None] {
+            rt.update(|s, tx| { s.beat = step; tx.instant() });
+            rt.frame(0.0);
+        }
+        rt.update(|s, tx| { s.ask_lane = true; tx.instant() });
+        rt.frame(0.0);
+        rt.click("drawer");
+        rt.frame(0.0);
+        // Ban screen.
+        let mut ban_v = v;
+        Arc::make_mut(&mut ban_v.advice).banning = true;
+        rt.update(move |s, tx| { s.show(ban_v.clone()); tx.instant() });
+        rt.frame(0.0);
+        rt.update(|s, tx| { s.beat = Some((Moment::Lock, 0.1)); tx.instant() });
+        rt.frame(0.0);
+
+        // Home (both !known and known) across gleam hover and scroll threshold.
+        let mut s = State::new();
+        let mut hv = View { phase: Phase::Idle, statics: Some(st.clone()), ready: Arc::new(vec![(103, "mid".into(), None), (1, "mid".into(), None)]), ..View::default() };
+        s.show(hv.clone());
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.verify_memos(rune::memo::MemoVerifyMode::STRICT);
+        rt.frame(0.0);
+        rt.update(|s, tx| { s.gleam += 1; tx.instant() });
+        rt.frame(0.0);
+        Arc::make_mut(&mut hv.you).me.name = "Player".into();
+        rt.update(move |s, tx| { s.show(hv.clone()); tx.instant() });
+        rt.frame(0.0);
+        rt.update(|s, tx| { s.gleam += 1; s.moved = true; tx.instant() });
+        rt.frame(0.0);
+
+        // Find and Past across hover/scroll and filter clicks.
+        rt.update(|s, tx| { s.type_in("ah".into()); tx.instant() });
+        rt.frame(0.0);
+        rt.update(|s, tx| { s.moved = false; tx.instant() });
+        rt.frame(0.0);
+        rt.update(|s, tx| {
+            s.find = None;
+            s.past = Some(past::Past { games: Arc::new(vec![crate::history::Game { id: 1, at: crate::cache::now(), champion: 103, lane: "mid".into(), enemy: 157, won: true, ..Default::default() }]), filter: Default::default(), shown: 30, open: None });
+            s.news += 1;
+            tx.instant();
+        });
+        rt.frame(0.0);
+        rt.update(|s, tx| { s.moved = true; tx.instant() });
+        rt.frame(0.0);
+    }
+
+    #[test]
     fn settings_open_from_the_build_during_a_game_and_back_goes_to_it() {
         let mut s = finding();
         s.find = None;
@@ -2081,9 +2173,43 @@ mod tests {
             assert!(s.thumbs.borrow().len() <= THUMBS + 8 && (n * 8..n * 8 + 8).all(|c| s.thumbs.borrow().contains_key(&(c, true))), "what's on the screen stays");
         }
         let cache = ImageCache::new(Arc::new(|| {}));
-        for n in 0..ICONS { s.icons.borrow_mut().insert(format!("{n}.png"), (n > 0).then(|| cache.rgba(1, 1, vec![9; 4]))); }
+        // A full cache from drawings long past, with one icon still on its way.
+        s.drawing.set(ICONS as u64);
+        for n in 0..ICONS { s.icons.borrow_mut().insert(format!("{n}.png"), ((n > 0).then(|| cache.rgba(1, 1, vec![9; 4])), n as u64)); }
         s.image("another.png".into());
-        assert_eq!({ let mut all: Vec<_> = s.icons.borrow().keys().cloned().collect(); all.sort(); all }, ["0.png", "another.png"], "both are on their way");
+        let all = s.icons.borrow();
+        assert!(all.get("0.png").is_some_and(|(i, _)| i.is_none()) && all.get("another.png").is_some_and(|(i, _)| i.is_none()), "both are on their way");
+        assert!(all.len() < ICONS && all.values().any(|(i, _)| i.is_some()), "the oldest went, not all of them");
+    }
+
+    #[test]
+    fn a_full_sized_cache_drops_the_oldest_and_keeps_this_drawings() {
+        let s = finding();
+        let cache = ImageCache::new(Arc::new(|| {}));
+        // An empty shelf, so nothing comes from the last windows.
+        let _ = s.shelf.set(shelf::Shelf::default());
+        let icon = |n: u8| Pixels::from_rgba(1, 1, vec![n; 4]);
+        s.drawing.set(1000);
+        // What this drawing and the one before it used, already decoded.
+        s.icons.borrow_mut().insert("now.png".into(), (Some(cache.rgba(1, 1, vec![7; 4])), 1000));
+        s.sized.borrow_mut().insert(("now.png".into(), 0), (icon(7), 1000));
+        s.sized.borrow_mut().insert(("before.png".into(), 0), (icon(6), 999));
+        // 600 from drawings long past.
+        for n in 0..600u64 { s.sized.borrow_mut().insert((format!("old{n}.png"), 0), (icon(n as u8), n)); }
+        // A new one asked for makes room: the old go, what's in use stays.
+        s.icons.borrow_mut().insert("new.png".into(), (Some(cache.rgba(1, 1, vec![8; 4])), 1000));
+        assert!(s.sized("new.png".into(), 0).is_some());
+        let all = s.sized.borrow();
+        assert!(all.contains_key(&("now.png".into(), 0)) && all.contains_key(&("before.png".into(), 0)) && all.contains_key(&("new.png".into(), 0)), "what's in use stays");
+        assert_eq!(all.len(), 3, "the oldest went");
+        // Even when the last two drawings fill it, only the oldest quarter goes, not all.
+        drop(all);
+        for n in 0..600u64 { s.sized.borrow_mut().insert((format!("full{n}.png"), 0), (icon(n as u8), 999)); }
+        s.icons.borrow_mut().insert("more.png".into(), (Some(cache.rgba(1, 1, vec![9; 4])), 1000));
+        assert!(s.sized("more.png".into(), 0).is_some());
+        let all = s.sized.borrow();
+        assert!(all.contains_key(&("now.png".into(), 0)), "this drawing's stays");
+        assert_eq!(all.len(), 3 + 600 - 150 + 1, "a quarter of the oldest went");
     }
 
     #[test]
@@ -2091,7 +2217,7 @@ mod tests {
         let mut s = finding();
         let q = What::Ability(103, 'Q');
         s.told.get_mut().extend([(q, None), (What::Ability(103, 'W'), None), (What::Item(1), None)]);
-        s.icons.get_mut().insert("a.png".into(), None);
+        s.icons.get_mut().insert("a.png".into(), (None, 0));
         s.art.get_mut().push((103, None));
         s.missing = vec![(60.0, Missing::Told(q)), (60.0, Missing::Icon("a.png".into())), (60.0, Missing::Art(103))];
         assert!(!forget_missing(&mut s, 59.0) && s.told.get_mut().len() == 3);
