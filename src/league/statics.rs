@@ -196,7 +196,11 @@ impl Statics {
     pub fn champion_key(&self, key: &str) -> Option<i64> { self.champions.iter().find(|c| c.1.1.strip_suffix(".png").is_some_and(|k| k.eq_ignore_ascii_case(key))).map(|c| *c.0) }
     pub fn champion_icon(&self, id: i64) -> Option<String> { self.champions.get(&id).map(|c| format!("cdn/{}/img/champion/{}", self.version, c.1)) }
     /// The art of a skin, about 110 KB from Riot. A skin is its champion times 1000, plus which one it is; 0 is the champion as it comes.
-    pub fn art(&self, skin: i64) -> Option<String> { self.champions.get(&(skin / 1000)).and_then(|c| c.1.strip_suffix(".png")).map(|key| format!("cdn/img/champion/centered/{key}_{}.jpg", skin % 1000)) }
+    /// Riot writes one champion's name differently there than everywhere else, and capitals count.
+    pub fn art(&self, skin: i64) -> Option<String> {
+        let key = self.champions.get(&(skin / 1000))?.1.strip_suffix(".png")?;
+        Some(format!("cdn/img/champion/centered/{}_{}.jpg", if key == "Fiddlesticks" { "FiddleSticks" } else { key }, skin % 1000))
+    }
     pub fn profile_icon(&self, id: i64) -> String { format!("cdn/{}/img/profileicon/{id}.png", self.version) }
     pub fn item_icon(&self, id: i64) -> String { format!("cdn/{}/img/item/{id}.png", self.version) }
     pub fn spell_icon(&self, id: i64) -> Option<String> { self.spells.get(&id).map(|s| format!("cdn/{}/img/spell/{}", self.version, s.1)) }
@@ -458,6 +462,13 @@ mod tests {
         }
         for path in ["cdn/img/champion/centered/Aatrox_0.jpg", "cdn/img/perk-images/Styles/7201_Precision.png"] { assert_eq!((icon_name(path), icon_path(&icon_name(path), "17.1.1")), (flat(path), None)) }
         assert_eq!(icon_path("patch.txt", "17.1.1"), None);
+    }
+
+    #[test]
+    fn fiddlesticks_art_is_asked_for_as_riot_spells_it_there() {
+        let s = Statics { version: "1.1".into(), champions: [(9, ("Fiddlesticks".into(), "Fiddlesticks.png".into())), (103, ("Ahri".into(), "Ahri.png".into()))].into(), ..Default::default() };
+        assert_eq!([s.art(9000), s.art(9027), s.art(103_000)].map(Option::unwrap), ["FiddleSticks_0", "FiddleSticks_27", "Ahri_0"].map(|n| format!("cdn/img/champion/centered/{n}.jpg")));
+        assert_eq!(s.champion_icon(9).unwrap(), "cdn/1.1/img/champion/Fiddlesticks.png");
     }
 
     #[test]
