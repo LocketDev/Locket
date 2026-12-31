@@ -11,6 +11,11 @@ routes = [
   { pattern = "locket.gspil.dev/v1/*", zone_id = "f051689931581d646536131a4d062b9b" }
 ]
 
+# all.txt, which all.yml puts there once a day. The same bucket as the program players download.
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "locket-downloads"
+
 # New questions to OP.GG from one address in a minute. Saved answers aren't counted.
 # The most Locket asks in a row is about 30, one at a time, when it gets your champions ready.
 [[ratelimits]]

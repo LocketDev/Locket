@@ -121,6 +121,8 @@ impl Engine {
                 std::thread::sleep(pause); // The client is busy just after it starts and after a game.
                 if !idle() { return Ok(()) }
                 let statics = me.statics()?; // Decides which patch counts as current.
+                // First, as it saves most of the questions below.
+                me.get_everything();
                 let lcu = me.lock().lcu.clone();
                 // A client that just started can take a while to know who you are, and the next look is ten minutes away.
                 let list = lcu.as_ref().and_then(|l| (0..10).take_while(|_| idle()).find_map(|n| { if n > 0 { std::thread::sleep(pause) } Some(mastery(l)).filter(Value::is_array) })).unwrap_or_default();
@@ -163,6 +165,25 @@ impl Engine {
             let wait = if !all { 120 } else if asked.is_ok() { 600 } else { 1800 };
             me.lock().next_ready = Some(Instant::now() + Duration::from_secs(wait));
         });
+    }
+
+    /// Every ranked build and table in one file, new once a day: about 110 KB. Not during a game, as its plan is made.
+    pub(super) fn get_everything(self: &Arc<Self>) {
+        if self.opgg.shared.is_empty() || !self.matchups { return }
+        // Whoever comes second waits for the first, and then finds it there.
+        let mut next = self.everything.lock().unwrap_or_else(|p| p.into_inner());
+        let patch = self.patch();
+        if ahead::have(&self.home).is_some_and(|(age, of)| age < FRESH_LANES && of == patch) || next.is_some_and(|t| Instant::now() < t) || self.lock().view.phase == Phase::Game { return }
+        let came = ahead::renew(&self.web, &self.opgg.shared, &self.home);
+        // There's a new one at the same hour each day, give or take. A line that's down can be back in a minute.
+        *next = Some(Instant::now() + Duration::from_secs(if came.is_ok() { 3600 } else { 60 }));
+        drop(next);
+        if came != Ok(true) { return }
+        self.list_ready();
+        let (waits, select) = { let i = self.lock(); let v = &i.view; (v.phase == Phase::Select && v.pick.champion > 0 && v.build.is_none() && v.open(), v.phase == Phase::Select) };
+        // Installed, and straight into a draft: whoever is picked there still waits for OP.GG.
+        if waits { self.fetch() }
+        if select { self.face(true) }
     }
 
     /// You stay on a champion: get the pictures its own screen has, so that they're there as you lock in. From then on the window gets them.

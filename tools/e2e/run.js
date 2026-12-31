@@ -77,10 +77,26 @@ const launch=async()=>{
   await step('close');await sleep(5000);await step('launch');p=await untilPs(p=>p.length==1&&p[0].mode=='--open',10000);check('League starts again: so does the window',p.length==1&&p[0].mode=='--open',p);
   await halt();
 };
+// Today's file of every build from our own site: a champion never picked before, with nothing saved and OP.GG out of reach.
+const ahead=async()=>{
+  await halt();for(const f of ['builds','ahead.txt'])fs.rmSync('data/locket/'+f,{recursive:true,force:true});
+  // The real lines of four champions, as of the patch this runs on, and enough others for a whole file.
+  const real=fs.readFileSync('../../tests/opgg/all.txt','utf8').trim().split('\n').slice(1,-1),lines=[...real,...Array.from({length:250},(_,i)=>`vs-${90000+i}-top\t[[1,1,1]]`)];
+  fs.writeFileSync('all.txt',[`1 5 ${fs.readFileSync('data/locket/patch.txt','utf8').trim()}`,...lines,'end '+lines.length,''].join('\n'));
+  try{
+    fs.writeFileSync('data/locket/settings.json','{"popup":false}');await step('room');await step('lobby');for(const p of mine(await step('state')))await step('drop?id='+p.id);
+    const env={LOCKET_OPGG_URL:'http://127.0.0.1:1',LOCKET_SHARED_URL:t.opggUrl()},has=()=>fs.existsSync('data/locket/ahead.txt'),count=async()=>(await t.opgg()).all;
+    start(['--tray'],env);await until(s=>s.clients==1);for(let i=0;i<75&&!has();i++)await sleep(200);check('every build comes by itself, in one file',has());
+    await step('select');await step('hover?c=62');const from=Date.now();await step('lock');let s=await until(s=>mine(s).length&&s.sets.itemSets.some(x=>x.title=='Locket: Wukong Top'),8000);
+    console.log('never picked before, OP.GG down: imported after',Date.now()-from,'ms');check('a champion never picked before goes in with OP.GG down',mine(s).length==1&&mine(s)[0].name=='Locket: Wukong Top'&&mine(s)[0].selectedPerkIds.length==9&&mine(s)[0].current&&s.sets.itemSets.some(x=>x.title=='Locket: Wukong Top'),{pages:s.pages,sets:s.sets});
+    await step('lobby');await halt();start(['--tray'],env);await until(s=>s.clients==1);await sleep(3000);const n=await count();check('and it comes once a day',n==1,n);
+    await halt();
+  }finally{fs.rmSync('all.txt',{force:true});fs.rmSync('data/locket/ahead.txt',{force:true})}
+};
 t.run(async()=>{
-  // ONLY=core skips launch/menu/own/act; ONLY=launch,menu,own,act (or any comma-separated subset) runs just those.
+  // ONLY=core skips ahead/launch/menu/own/act; ONLY=launch,menu,own,act (or any comma-separated subset) runs just those.
   const only=process.env.ONLY?process.env.ONLY.split(','):null;
-  const parts={launch,menu,own,act};
+  const parts={ahead,launch,menu,own,act};
   if(only&&!only.includes('core')){for(const k of only)if(parts[k])await parts[k]();return}
   // SIZE=640,720 opens the window that large.
   if(process.env.SIZE)fs.writeFileSync('data/locket/window.json',`[${process.env.SIZE}]`);
@@ -190,5 +206,5 @@ t.run(async()=>{
    await tray(true);await step('found?said=Declined');await sleep(4500);s=await step('state');check('F: declined stays declined',!took(s),s.log);
    await step('lobby');await step('found');await sleep(1000);s=await step('state');check('F: the player has a moment to answer',!took(s),s.log);
    s=await until(took,5000);check('F: then it is accepted, once',took(s)==1,s.log)}
-  if(!only){await launch();await menu();await own();await act();}
+  if(!only){await ahead();await launch();await menu();await own();await act();}
 });

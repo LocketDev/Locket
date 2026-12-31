@@ -1,6 +1,8 @@
 //! Answers saved on disk, so champ select doesn't wait for the internet.
-//! A file is `<unix time> <patch>` on the first line, then OP.GG's answer as it came.
+//! A file is `<unix time> <patch>` on the first line, then OP.GG's answer as it came. What isn't there, or is older, can be in
+//! today's file of everything: `ahead.rs`.
 
+use crate::ahead;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -69,9 +71,16 @@ fn trim(dir: &Path, keep: usize) {
 static READ: LazyLock<Mutex<HashMap<PathBuf, (Option<SystemTime>, u64, u64, String, String)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 const READ_KEEP: usize = 128;
 
+/// What today's file from our site has, if nothing newer is `saved` here.
+fn ahead(home: &Path, key: &str, saved: Option<&std::fs::Metadata>) -> Option<ahead::Found> {
+    ahead::find(home, key).filter(|a| saved.and_then(|m| m.modified().ok()).is_none_or(|t| a.after(t)))
+}
+
 pub fn load(home: &Path, key: &str) -> Option<Saved> {
     let path = file(home, key);
-    let meta = std::fs::metadata(&path).ok()?;
+    let meta = std::fs::metadata(&path).ok();
+    if let Some(a) = ahead(home, key, meta.as_ref()) && let Some(text) = a.text() { return Some(Saved { age: now().saturating_sub(a.at), patch: a.patch, text }) }
+    let meta = meta?;
     let (stamp, len) = (meta.modified().ok(), meta.len());
     {
         let read = READ.lock().unwrap_or_else(|p| p.into_inner());
@@ -92,7 +101,9 @@ pub fn load(home: &Path, key: &str) -> Option<Saved> {
 
 /// When a saved answer's file last changed and how large it is, so a parse of it can be kept while the file is unchanged.
 pub fn modified(home: &Path, key: &str) -> Option<(SystemTime, u64)> {
-    let m = std::fs::metadata(file(home, key)).ok()?;
+    let m = std::fs::metadata(file(home, key)).ok();
+    if let Some(a) = ahead(home, key, m.as_ref()) { return Some(a.stamp) }
+    let m = m?;
     Some((m.modified().ok()?, m.len()))
 }
 
@@ -176,6 +187,30 @@ pub mod tests {
         assert_eq!(load(&d, "a").map(|s| s.text), Some("two".into()), "a saved file is read again");
         std::fs::write(file(&d, "a"), format!("{} 16.24.1\nthree", now())).unwrap();
         assert_eq!(load(&d, "a").map(|s| s.text), Some("three".into()), "a file written behind the cache is noticed");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_newer_of_todays_file_and_what_was_saved_goes_first() {
+        let d = home("ahead");
+        let text = |key: &str| load(&d, key).map(|s| (s.text, s.patch));
+        let said = |text: &str, patch: &str| Some((text.to_string(), patch.to_string()));
+        ahead::tests::save(&d, 7200, "16.25.1", &[("vs-1-top", "[[1,2,3]]"), ("ranked-1-top-emerald_plus", "a \"build\"\nin lines"), ("lanes", "[]")]);
+        // Never asked for here.
+        assert_eq!((text("vs-1-top"), text("ranked-1-top-emerald_plus")), (said("[[1,2,3]]", "16.25.1"), said("a \"build\"\nin lines", "16.25.1")));
+        assert!((7200..7210).contains(&load(&d, "vs-1-top").unwrap().age) && modified(&d, "vs-1-top").is_some());
+        assert!(text("vs-2-top").is_none() && modified(&d, "vs-2-top").is_none());
+        // Asked for since: that one.
+        let file_of_all = modified(&d, "vs-1-top");
+        save(&d, "vs-1-top", "16.25.1", "[[1,5,5]]");
+        assert_eq!(text("vs-1-top"), said("[[1,5,5]]", "16.25.1"));
+        assert_ne!(modified(&d, "vs-1-top"), file_of_all, "a parse kept of the other one is dropped");
+        // The next day's file is newer than that.
+        let saved = std::fs::File::options().write(true).open(file(&d, "vs-1-top")).unwrap();
+        saved.set_modified(SystemTime::now() - std::time::Duration::from_secs(9000)).unwrap();
+        assert_eq!((text("vs-1-top"), modified(&d, "vs-1-top")), (said("[[1,2,3]]", "16.25.1"), file_of_all));
+        // Nothing of the player's own is looked for in it, and the keys saved here stay those.
+        assert_eq!(keys(&d, "vs-"), ["vs-1-top"]);
         let _ = std::fs::remove_dir_all(d);
     }
 

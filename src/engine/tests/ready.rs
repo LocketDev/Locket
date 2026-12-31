@@ -42,6 +42,104 @@ fn everyones_art_comes_in_the_order_you_meet_them() {
     assert!(all.ends_with(&[AHRI, 99_999]), "and nobody is left out: {all:?}");
 }
 
+/// Our site with today's file and nothing else, counting how often that's asked for.
+fn site(lines: Vec<String>) -> (String, Arc<AtomicUsize>) {
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    (serve(move |what, _| if what.ends_with("/v1/all") { seen.fetch_add(1, SeqCst); (200, "etag: \"a\"\r\n", ahead::tests::file(&lines)) } else { (503, "", String::new()) }), count)
+}
+fn at_site(e: Arc<Engine>, url: &str) -> Arc<Engine> { let Ok(mut e) = Arc::try_unwrap(e) else { panic!("in use") }; e.opgg.shared = url.into(); Arc::new(e) }
+/// Aatrox's build for these, whom they meet, and where they're played.
+fn day() -> Vec<String> {
+    let mut lanes = crate::draft::Lanes::default();
+    for c in [266, 238, 103] { lanes.0.entry(c).or_default()[1] = (9000, 4500) }
+    vec![ahead::tests::build(&key(266, "ranked", "mid"), AATROX), "vs-266-mid\t[[238,1000,600],[103,900,400]]".into(), "vs-238-mid\t[[266,1000,400]]".into(), format!("lanes\t{}", lanes.save())]
+}
+
+#[test]
+fn a_champion_never_picked_before_is_there_at_once_with_opgg_down() {
+    let d = home("everything");
+    let (url, count) = site(day());
+    let e = at_site(against(&d, DEAD), &url);
+    e.lock().view.phase = Phase::Idle;
+    e.get_everything();
+    e.get_everything();
+    assert_eq!(count.load(SeqCst), 1, "today's is there");
+    // Into a draft: the build and how the lane goes are there before anybody could have answered.
+    e.lock().view.phase = Phase::Select;
+    e.picked(mid());
+    { let i = e.lock(); assert!(i.view.build.as_ref().is_some_and(|b| b.core == [6692, 6610, 6333]) && !i.view.loading, "nothing to ask for") }
+    e.drafted(with_others(&[238]), Board::default());
+    let v = e.versus().expect("Zed is known");
+    assert_eq!((v.enemy, v.matchup.as_ref().map(|m| m.games)), (238, Some(1000)));
+    // It's as good as asked for just now, so nothing is said about its age.
+    assert!(settled(&e).note.is_none());
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn it_comes_during_the_first_draft_too() {
+    let d = home("everything-late");
+    let (url, _) = site(day());
+    let (down, asked) = fake(|_| (503, "", String::new()));
+    let e = at_site(against(&d, &down), &url);
+    e.picked(Pick { locked: true, ..mid() });
+    until("OP.GG is down and nothing is saved", || { let i = e.lock(); i.view.build.is_none() && i.view.note.is_some() });
+    e.get_everything();
+    until("the build is there", || { let i = e.lock(); i.view.build.is_some() && !i.view.loading && i.view.note.is_none() });
+    // And OP.GG isn't asked for it any more.
+    settled(&e);
+    let builds = asked.load(SeqCst);
+    std::thread::sleep(RETRY * 5);
+    assert!(e.lock().view.build.is_some() && asked.load(SeqCst) <= builds + 1, "{builds}, then {}", asked.load(SeqCst));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn yesterdays_file_is_shown_and_asked_about_again() {
+    let d = home("everything-old");
+    ahead::tests::save(&d, 13 * 3600, "16.24.1", &[(&key(266, "ranked", "top"), AATROX), ("vs-266-top", "[[238,1000,600]]")]);
+    let (url, count) = fake(|_| (200, "", other()));
+    let e = with(&d, &url, false);
+    e.picked(pick(266));
+    { let i = e.lock(); assert!(i.view.build.as_ref().is_some_and(|b| b.core[0] == 6692) && i.view.loading, "there at once, and looked at again") }
+    assert_eq!(settled(&e).build.unwrap().core[0], 3071);
+    assert_eq!(count.load(SeqCst), 1);
+    // From then on what OP.GG said since goes first.
+    assert_eq!(e.saved(266, "ranked", "top").unwrap().build.core[0], 3071);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_file_is_left_alone_during_a_game_and_when_our_site_has_none() {
+    let d = home("everything-not");
+    let (url, count) = site(vec![]); // Half made: nothing to keep.
+    let e = at_site(against(&d, DEAD), &url);
+    e.lock().view.phase = Phase::Game;
+    e.get_everything();
+    assert_eq!(count.load(SeqCst), 0);
+    e.lock().view.phase = Phase::Idle;
+    e.get_everything();
+    e.get_everything();
+    assert_eq!((count.load(SeqCst), ahead::have(&d).is_none()), (1, true), "and not asked for again at once");
+    // Without our cache there's nobody to ask.
+    let none = against(&d, DEAD);
+    none.get_everything();
+    assert!(none.everything.lock().unwrap().is_none());
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn todays_file_leaves_nothing_to_ask_about_your_champions_builds() {
+    let d = home("everything-pool");
+    let (url, count) = fake(|_| (200, "", AATROX.into()));
+    ahead::tests::save(&d, 23 * 3600, "16.24.1", &[(&key(266, "ranked", "top"), AATROX), (&key(267, "ranked", "mid"), AATROX)]);
+    let e = idle(&d, &url, &[(266, "top"), (267, "mid"), (268, "adc")]);
+    readied(&e);
+    assert_eq!(count.load(SeqCst), 1, "only the one that isn't in it");
+    let _ = std::fs::remove_dir_all(d);
+}
+
 /// Between games, with these champions played today.
 fn idle(home: &std::path::Path, url: &str, played: &[(i64, &str)]) -> Arc<Engine> {
     for (n, (c, lane)) in played.iter().enumerate() { pool::add(home, *c, lane, cache::now() - n as u64 * 3600) }
