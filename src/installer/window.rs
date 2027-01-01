@@ -3,7 +3,7 @@
 //! Its three buttons are Windows' own, only drawn by us: that gives them Tab, Space and a name for screen readers.
 
 use crate::sys::{P, wide};
-use crate::{Done, Install};
+use crate::Install;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -125,24 +125,29 @@ const W: i32 = 340; const T: i32 = 400;
 
 pub enum Job { Install(Install), Remove(PathBuf) }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Step { Ask, Busy, Done, Failed(&'static str) }
+#[derive(Clone, Copy)]
+enum Step {
+    Ask,
+    /** `hidden`: the player closed the window while it worked, so it goes on unseen and ends. `closed`: an earlier try closed Locket. */
+    Busy { since: Instant, hidden: bool, closed: bool },
+    /** `left`: Locket is gone, but League wasn't open to take our runes out of it. */
+    Done { left: bool },
+    /** `closed`: Locket was closed for this, and there's no new one to open instead. */
+    Failed { why: &'static str, closed: bool },
+}
+impl Step { fn busy(self) -> bool { matches!(self, Step::Busy { .. }) } }
 /** The numbers are what Windows knows the buttons by; Esc presses 2 by itself. */
 #[derive(Clone, Copy, PartialEq)]
 enum Hit { Nothing = 0, Go = 1, Close = 2, Switch = 3 }
 const BUTTONS: [(Hit, Box4); 3] = [(Hit::Switch, SWITCH), (Hit::Go, GO), (Hit::Close, CLOSE)]; // As Tab goes.
 
 struct State {
-    job: Arc<Job>, step: Step, on: bool, hover: Hit, began: Instant,
+    job: Arc<Job>, step: Step, on: bool, hover: Hit,
     /// Where Tab is, and whether the player uses the keyboard: only then it shows.
     focus: Hit, keys: bool,
-    /// Locket is gone, but League wasn't open to take our runes out of it.
-    left: bool,
     /// What the buttons are called now, for screen readers.
     names: [String; 3],
-    /// The player closed the window while it worked: it goes on, unseen, and ends.
-    unseen: bool,
-    /// Locket was open, so it opens again by itself.
+    /// Locket was open, so once it's installed it opens again by itself.
     reopen: bool,
     working: Option<std::thread::JoinHandle<()>>,
     art: usize, families: [usize; 3], near: usize, middle: usize,
@@ -154,24 +159,25 @@ struct Words { title: String, sub: String, switch: Option<(&'static str, &'stati
 
 fn words(s: &State) -> Words {
     let (job, step, keep) = (&*s.job, s.step, s.on);
+    let (ask, done) = (matches!(step, Step::Ask), matches!(step, Step::Done { .. }));
     let w = |title: String, sub: String, switch, go| Words { title, sub, switch, go };
     let mut words = match job {
         Job::Remove(_) => match step {
-            Step::Done => w("Removed".into(), if s.left { "Your Locket rune page stays in League".into() } else if keep { "Your settings are still here".into() } else { String::new() }, None, "Close"),
-            _ => w("Remove Locket?".into(), String::new(), Some(("Keep my settings", "Champions and last games too")), if step == Step::Busy { "Removing" } else { "Remove" }),
+            Step::Done { left } => w("Removed".into(), if left { "Your Locket rune page stays in League".into() } else if keep { "Your settings are still here".into() } else { String::new() }, None, "Close"),
+            _ => w("Remove Locket?".into(), String::new(), Some(("Keep my settings", "Champions and last games too")), if step.busy() { "Removing" } else { "Remove" }),
         },
         Job::Install(i) => {
-            let (v, asks) = (&i.payload.version, matches!(step, Step::Ask | Step::Failed(_)));
+            let (v, asks) = (&i.payload.version, matches!(step, Step::Ask | Step::Failed { .. }));
             match &i.have {
-                None => w("Locket".into(), if step == Step::Ask { "Locket closes and opens again" } else { "Builds that import themselves" }.into(),
-                    (step != Step::Ask).then_some(("Start with League", "Waits in the tray once Windows starts")), if asks { "Install" } else if step == Step::Busy { "Installing" } else { "Open Locket" }),
-                Some(h) if i.older() => w(format!("Go back to {v}?"), format!("You have a newer one, {h}"), None, if asks { "Go back" } else if step == Step::Busy { "Going back" } else { "Open Locket" }),
-                Some(_) => w(if step == Step::Done { format!("Locket {v}") } else { format!("Update to {v}") }, if step == Step::Done { "Up to date" } else if step == Step::Ask { "Locket closes and opens again" } else { "Your settings stay" }.into(),
-                    None, if asks { "Update" } else if step == Step::Busy { "Updating" } else { "Open Locket" }),
+                None => w("Locket".into(), if ask { "Locket closes and opens again" } else { "Builds that import themselves" }.into(),
+                    (!ask).then_some(("Start with League", "Waits in the tray once Windows starts")), if asks { "Install" } else if step.busy() { "Installing" } else { "Open Locket" }),
+                Some(h) if i.older() => w(format!("Go back to {v}?"), format!("You have a newer one, {h}"), None, if asks { "Go back" } else if step.busy() { "Going back" } else { "Open Locket" }),
+                Some(_) => w(if done { format!("Locket {v}") } else { format!("Update to {v}") }, if done { "Up to date" } else if ask { "Locket closes and opens again" } else { "Your settings stay" }.into(),
+                    None, if asks { "Update" } else if step.busy() { "Updating" } else { "Open Locket" }),
             }
         }
     };
-    if let Step::Failed(why) = step { words.sub = why.into(); words.go = "Try again" }
+    if let Step::Failed { why, .. } = step { words.sub = why.into(); words.go = "Try again" }
     words
 }
 
@@ -182,9 +188,9 @@ const CLOSE: Box4 = Box4 { x: 294., y: 0., w: 46., h: 40. };
 
 fn usable(s: &State, h: Hit) -> bool {
     match h {
-        Hit::Nothing => false, Hit::Close => true, Hit::Go => s.step != Step::Busy,
+        Hit::Nothing => false, Hit::Close => true, Hit::Go => !s.step.busy(),
         // Too late once it's being removed.
-        Hit::Switch => words(s).switch.is_some() && !(s.step == Step::Busy && matches!(*s.job, Job::Remove(_))),
+        Hit::Switch => words(s).switch.is_some() && !(s.step.busy() && matches!(*s.job, Job::Remove(_))),
     }
 }
 /// What a screen reader says of a button. The main one also tells what's going on, since that changes with it.
@@ -236,7 +242,7 @@ unsafe fn draw(g: P, s: &State) { unsafe {
     // From the bottom up, as in the design.
     let mut y = GO.y - 12.;
     if w.switch.is_some() { y = SWITCH.y - 16. }
-    if !w.sub.is_empty() { text(&w.sub, 1, 14., Box4 { x: 20., y: y - 18., w: 300., h: 18. }, if matches!(s.step, Step::Failed(_)) { BAD } else { DIM }, false); y -= 22. }
+    if !w.sub.is_empty() { text(&w.sub, 1, 14., Box4 { x: 20., y: y - 18., w: 300., h: 18. }, if matches!(s.step, Step::Failed { .. }) { BAD } else { DIM }, false); y -= 22. }
     let (cx, cy) = (34., y - 16.);
     for (r, c) in [(13.7, INK), (8.7, PAGE), (4.2, INK)] {
         let hex = [(0., -1.), (0.866, -0.5), (0.866, 0.5), (0., 1.), (-0.866, 0.5), (-0.866, -0.5)].map(|(x, y)| [cx + r * x, cy + r * y]);
@@ -253,11 +259,11 @@ unsafe fn draw(g: P, s: &State) { unsafe {
         card(g, Box4 { x: at.x + if s.on { 14. } else { 2. }, y: at.y + 2., w: 12., h: 12. }, 6., if s.on { PAGE } else { DIM });
     }
 
-    let (removes, busy) = (matches!(*s.job, Job::Remove(_)) && s.step != Step::Done, s.step == Step::Busy);
-    if busy {
+    let (removes, busy) = (matches!(*s.job, Job::Remove(_)) && !matches!(s.step, Step::Done { .. }), s.step.busy());
+    if let Step::Busy { since, .. } = s.step {
         card(g, GO, 10., CARD);
         // Nobody knows how far it is, only that it takes about a second.
-        let done = 0.96 * (1. - (-s.began.elapsed().as_secs_f32() / 0.55).exp());
+        let done = 0.96 * (1. - (-since.elapsed().as_secs_f32() / 0.55).exp());
         let p = round(GO, 10.);
         GdipSetClipPath(g, p, 0);
         fill(HI, |b| { GdipFillRectangle(g, b, GO.x, GO.y, GO.w * done, GO.h); });
@@ -314,17 +320,25 @@ const DONE: u32 = 0x8001;
 
 /// Everything slow, away from the window.
 fn work(hwnd: H) {
-    let (job, on) = with(|s| { s.step = Step::Busy; s.began = Instant::now(); s.hover = Hit::Nothing; (s.job.clone(), s.on) });
+    let (job, on) = with(|s| {
+        let closed = matches!(s.step, Step::Failed { closed: true, .. });
+        (s.step, s.hover) = (Step::Busy { since: Instant::now(), hidden: false, closed }, Hit::Nothing);
+        (s.job.clone(), s.on)
+    });
     refresh(hwnd);
     unsafe { SetTimer(hwnd, 1, 15, 0); }
     let working = std::thread::spawn(move || {
-        let done: Done = match &*job { Job::Install(i) => i.run(), Job::Remove(dir) => crate::remove(dir, on).map(|out| with(|s| s.left = !out)) };
-        with(|s| {
-            s.step = match done { Ok(()) => Step::Done, Err(why) => Step::Failed(why) };
-            if let (Ok(()), Job::Install(Install { have: None, .. })) = (done, &*job) { choose(&job, s.on) }
+        let was = crate::running();
+        let done = match &*job { Job::Install(i) => i.run().map(|()| false), Job::Remove(dir) => crate::remove(dir, on).map(|out| !out) };
+        let now = was && !crate::running();
+        let hidden = with(|s| {
+            let (hidden, before) = match s.step { Step::Busy { hidden, closed, .. } => (hidden, closed), _ => (false, false) };
+            s.step = match done { Ok(left) => Step::Done { left }, Err(why) => Step::Failed { why, closed: before || now } };
+            if let (Ok(_), Job::Install(Install { have: None, .. })) = (done, &*job) { choose(&job, s.on) }
+            hidden
         });
-        unsafe { PostMessageW(hwnd, DONE, 0, 0); }
-        if let (Ok(()), Job::Install(i)) = (done, &*job) { i.finish() }
+        unsafe { PostMessageW(hwnd, DONE, hidden as usize, 0); }
+        if let (Ok(_), Job::Install(i)) = (done, &*job) { i.finish() }
     });
     with(|s| s.working = Some(working));
 }
@@ -333,21 +347,31 @@ fn choose(job: &Job, on: bool) { if let Job::Install(i) = job { if on != crate::
 fn go(hwnd: H) {
     let (job, step) = with(|s| (s.job.clone(), s.step));
     match (step, &*job) {
-        (Step::Busy, _) => {}
-        (Step::Done, Job::Install(i)) => { i.open(); unsafe { DestroyWindow(hwnd); } }
-        (Step::Done, _) => unsafe { DestroyWindow(hwnd); },
+        (Step::Busy { .. }, _) => {}
+        (Step::Done { .. }, Job::Install(i)) => { i.open(); unsafe { DestroyWindow(hwnd); } }
+        (Step::Done { .. }, _) => unsafe { DestroyWindow(hwnd); },
         _ => work(hwnd),
     }
 }
 fn switch(hwnd: H) {
-    with(|s| { s.on = !s.on; if s.step == Step::Done { choose(&s.job, s.on) } });
+    with(|s| { s.on = !s.on; if matches!(s.step, Step::Done { .. }) { choose(&s.job, s.on) } });
     refresh(hwnd);
 }
 fn leave(hwnd: H) {
-    let (job, step) = with(|s| { s.unseen = true; (s.job.clone(), s.step) });
+    with(|s| if let Step::Busy { hidden, .. } = &mut s.step { *hidden = true });
     unsafe { ShowWindow(hwnd, 0); }
-    if step == Step::Busy { return }
-    if let (Job::Install(i), Step::Ask | Step::Failed(_)) = (&*job, step) { i.forget() }
+    end(hwnd);
+}
+/// Nothing is left to do here. A Locket that was closed for this opens again, whether it worked or not.
+fn end(hwnd: H) {
+    let (job, step, reopen) = with(|s| (s.job.clone(), s.step, s.reopen));
+    match (step, &*job) {
+        (Step::Busy { .. }, _) => return,
+        (Step::Ask, Job::Install(i)) => i.forget(),
+        (Step::Failed { closed, .. }, Job::Install(i)) => { i.forget(); if closed && !crate::running() { i.open() } }
+        (Step::Done { .. }, Job::Install(i)) => if reopen { i.open() },
+        (_, Job::Remove(_)) => {}
+    }
     unsafe { DestroyWindow(hwnd); }
 }
 fn hover(hwnd: H, h: Hit) { if with(|s| { let h = if usable(s, h) { h } else { Hit::Nothing }; std::mem::replace(&mut s.hover, h) != h }) { redraw(hwnd) } }
@@ -394,10 +418,8 @@ unsafe extern "system" fn events(hwnd: H, m: u32, w: usize, l: isize) -> isize {
         0x0113 => { InvalidateRect(GetDlgItem(hwnd, 1), null(), 0); 0 } // Only the bar moves.
         DONE => {
             KillTimer(hwnd, 1);
-            let (job, step, unseen, reopen) = with(|s| (s.job.clone(), s.step, s.unseen, s.reopen));
-            if let (Job::Install(i), Step::Done, true) = (&*job, step, reopen) { i.open(); DestroyWindow(hwnd); }
-            else if unseen { DestroyWindow(hwnd); }
-            else { refresh(hwnd) }
+            // `w`: the window was closed meanwhile.
+            if w != 0 || with(|s| s.reopen && matches!((s.step, &*s.job), (Step::Done { .. }, Job::Install(_)))) { end(hwnd) } else { refresh(hwnd) }
             0
         }
         0x02e0 => { let r = &*(l as *const Rect); SetWindowPos(hwnd, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14); place(hwnd); redraw(hwnd); 0 } // On another screen.
@@ -428,7 +450,7 @@ pub fn show(job: Job) {
         let on = match &job { Job::Install(_) => crate::starts(), Job::Remove(_) => true };
         let title = wide(match &job { Job::Install(_) => "Locket installer", Job::Remove(_) => "Remove Locket" });
         let job = Arc::new(job);
-        STATE.get_or_init(|| Mutex::new(State { job: job.clone(), step: Step::Ask, on, hover: Hit::Nothing, focus: Hit::Go, keys: false, left: false, names: Default::default(), began: Instant::now(), unseen: false, reopen: open, working: None, art: art as usize, families, near: near as usize, middle: middle as usize }));
+        STATE.get_or_init(|| Mutex::new(State { job: job.clone(), step: Step::Ask, on, hover: Hit::Nothing, focus: Hit::Go, keys: false, names: Default::default(), reopen: open, working: None, art: art as usize, families, near: near as usize, middle: middle as usize }));
 
         let (me, name) = (GetModuleHandleW(null()), wide("locket-installer"));
         let icon = LoadIconW(me, 1);
