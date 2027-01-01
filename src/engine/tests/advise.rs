@@ -467,6 +467,34 @@ fn another_rune_page_brings_the_items_that_go_with_it() {
     assert_eq!(e.lock().view.shown().unwrap().core, [3100, 4645, 3157]);
 }
 
+/// Real numbers for Mel's Arcane Comet (OP.GG, patch 16.24): 39% into Talon, 49% into Zed.
+#[test]
+fn the_usual_runes_say_how_often_they_win_into_the_enemy_you_look_at() {
+    const MEL: i64 = 800;
+    const TALON: i64 = 91;
+    let d = home("usual-won");
+    let page = |key, sub, games, wins| Page { sub_style: sub, primary: vec![key, 8226, 8210, 8237], games, wins, ..Default::default() };
+    let save = |enemy, pages| cache::save(&d, &guide_key(MEL, enemy, draft::lane("mid").unwrap()), "16.24.1", &Extra { tip: String::new(), buys: vec![], pages, slots: vec![], firsts: vec![] }.save());
+    save(TALON, vec![page(8229, 8000, 61, 24)]);
+    save(ZED, vec![page(8229, 8000, 321, 156)]);
+    save(AHRI, vec![page(8369, 8200, 300, 150)]);
+    let e = mids(&d, DEAD);
+    let won = |enemy: Option<i64>| {
+        { let mut i = e.lock();
+            (i.view.look, i.view.mode, i.view.position, i.chosen_enemy, i.enemies) = (Look::Browse, "ranked".into(), "mid".into(), enemy, enemy.into_iter().collect());
+            i.versus = enemy.map(|enemy| Arc::new(Versus { enemy, matchup: None, tip: None }));
+            i.view.pick = at_mid(MEL);
+            i.view.build = Some(Arc::new(Build { primary: vec![8229, 8226, 8210, 8237], sub_style: 8000, rune_games: 72533, rune_wins: 35686, ..Default::default() })) }
+        e.advise();
+        let v = e.lock().view.clone();
+        v.usual_won()
+    };
+    assert_eq!([won(Some(TALON)), won(Some(ZED))], [Some((61, 24)), Some((321, 156))]);
+    assert_eq!(won(None), Some((72533, 35686)), "by itself, into everyone");
+    assert_eq!(won(Some(AHRI)), Some((0, 0)), "too few play them into her");
+    assert_eq!(won(Some(KATARINA)), None, "not there yet: no number that isn't about her");
+}
+
 #[test]
 fn autofilled_support_gets_picks_and_bans_and_what_every_support_buys() {
     let e = mids(&home("autofill"), DEAD);
