@@ -21,6 +21,18 @@ test('catches offscreen button like the home See all bug', () => {
   assert.match(res.errors[0]!.detail, /See all/);
 });
 
+test('catches text past the edge of a page that clips, as wide as the window', () => {
+  const tree = {
+    viewport: [800, 833],
+    warnings: [],
+    elements: [
+      { path: 'root/body', clips: true, opacity: 1, rect: [0, 0, 800, 833] },
+      { path: 'root/body/note/words', role: 'text', text: 'All your rune pages are in use', opacity: 1, rect: [62, 281, 1102, 17.5] },
+    ],
+  };
+  assert.deepEqual(auditTree(tree, null).errors.map((e) => e.kind), ['offscreen-text']);
+});
+
 test('ignores decorative elements clipped inside a clipping ancestor', () => {
   const tree = {
     viewport: [960, 1000],

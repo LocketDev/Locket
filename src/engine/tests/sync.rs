@@ -62,19 +62,19 @@ fn runes_changed_in_league_are_your_own_build_from_then_on() {
     let (e, lcu, c, d) = locked("sync-edit");
     change(&c, TITLE, |p| p["selectedPerkIds"][1] = json!(9101));
     e.follow(false);
-    { let v = e.lock().view.clone(); assert!(v.mine && v.shown().unwrap().primary == [8010, 9101, 9105, 8299]); }
+    { let v = e.lock().view.clone(); assert!(v.play.mine() && v.shown().unwrap().primary == [8010, 9101, 9105, 8299]); }
     until("the usual build has a page again", || names(&c) == ["Mine", TITLE, SPARE, "Locket: Champ 266 Conqueror"]);
     assert_eq!(on(&c), TITLE);
     // Next game, with everything of ours gone in between.
     c.lock().unwrap().pages.truncate(1);
     let e = again(&d, &lcu);
-    assert!(e.lock().view.mine);
+    assert!(e.lock().view.play.mine());
     assert_eq!((on(&c), c.lock().unwrap().pages.iter().find(|p| p["name"] == TITLE).unwrap()["selectedPerkIds"][1].clone()), (TITLE.into(), json!(9101)));
     // The usual one again, from Locket: theirs stays beside it.
     e.set_page(None);
     until("they changed places", || names(&c).contains(&"Locket: Champ 266 Yours".into()) && on(&c) == TITLE);
     let v = e.lock().view.clone();
-    assert_eq!((v.shown().unwrap().primary[0], v.mine, v.own.is_some()), (8010, false, true));
+    assert_eq!((v.shown().unwrap().primary[0], v.play.mine(), v.play.own().is_some()), (8010, false, true));
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn a_name_given_in_league_is_the_builds_name() {
     select(&c, "Mine");
     c.lock().unwrap().pages.retain(|p| !p["name"].as_str().unwrap().starts_with("Locket"));
     let e = again(&d, &lcu);
-    assert_eq!((on(&c), e.lock().view.mine), ("My Zed".into(), true));
+    assert_eq!((on(&c), e.lock().view.play.mine()), ("My Zed".into(), true));
     assert!(names(&c).iter().filter(|n| n.contains("Zed")).count() == 1);
 }
 
@@ -111,7 +111,7 @@ fn a_page_deleted_in_league_is_deleted() {
     c.lock().unwrap().pages.retain(|p| p["name"] != TITLE && p["name"] != SPARE);
     select(&c, "Locket: Champ 266 Conqueror");
     e.follow(false);
-    assert_eq!((styles::own(&d, 266, "top"), styles::chosen(&d, 266, "top"), e.lock().view.mine), (None, None, false));
+    assert_eq!((styles::own(&d, 266, "top"), styles::chosen(&d, 266, "top"), e.lock().view.play.mine()), (None, None, false));
     std::thread::sleep(RETRY);
     e.import(Import::Items);
     assert_eq!(names(&c), ["Mine", "Locket: Champ 266 Conqueror"], "not put back while you're still choosing");
@@ -145,7 +145,7 @@ fn your_own_page_selected_in_league_stays_and_shows_what_it_is() {
 #[test]
 fn a_build_made_here_goes_into_league_when_you_pause_and_the_next_game_has_it() {
     let (e, lcu, c, d) = locked("own-made");
-    let own = |f: &dyn Fn(&mut Own)| { let v = e.lock().view.clone(); let mut o = v.own.clone().or_else(|| v.copy()).unwrap(); f(&mut o); e.change_own(o) };
+    let own = |f: &dyn Fn(&mut Own)| { let v = e.lock().view.clone(); let mut o = v.play.own().cloned().or_else(|| v.copy()).unwrap(); f(&mut o); e.change_own(o) };
     own(&|_| {});
     own(&|o| o.page.primary[1] = 9101);
     assert_eq!((styles::own(&d, 266, "top").unwrap().page.primary[1], styles::chosen(&d, 266, "top")), (9101, Some(Chosen::Yours)), "kept at once");
@@ -160,7 +160,7 @@ fn a_build_made_here_goes_into_league_when_you_pause_and_the_next_game_has_it() 
     c.lock().unwrap().pages.truncate(1);
     let e = again(&d, &lcu);
     let v = e.lock().view.clone();
-    assert_eq!((v.own.as_ref().unwrap().name.as_str(), v.mine, on(&c).as_str()), ("Zed killer", true, "Locket: Zed killer"));
+    assert_eq!((v.play.own().unwrap().name.as_str(), v.play.mine(), on(&c).as_str()), ("Zed killer", true, "Locket: Zed killer"));
 }
 
 #[test]

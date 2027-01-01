@@ -7,9 +7,9 @@
 #![windows_subsystem = "windows"]
 
 /// What to do: pure rules and tables, no network and no window.
-mod advice { pub mod cards; pub mod combos; pub mod counter; pub mod draft; pub mod duels; pub mod farm; pub mod history; pub mod matchup; pub mod picks; pub mod play; pub mod pool; pub mod power; pub mod styles; }
+mod advice { pub mod cards; pub mod combos; pub mod counter; pub mod draft; pub mod duels; pub mod farm; pub mod habits; pub mod history; pub mod matchup; pub mod picks; pub mod play; pub mod pool; pub mod power; pub mod profile; pub mod styles; }
 /// The outside: the League client, OP.GG, Riot's game data, and what is saved of them.
-mod league { pub mod ahead; pub mod cache; pub mod lcu; pub mod me; pub mod opgg; pub mod players; pub mod riot; pub mod statics; pub mod words; }
+mod league { pub mod ahead; pub mod away; pub mod cache; pub mod lcu; pub mod me; pub mod opgg; pub mod players; pub mod riot; pub mod statics; pub mod words; }
 /// The marks over the game.
 mod game { pub mod hud; pub mod live; pub mod overlay; pub mod panel; }
 mod engine;
@@ -21,7 +21,7 @@ mod win;
 
 use advice::{cards, counter, draft, duels, farm, history, matchup, picks, play, pool, power, styles};
 use game::{hud, live, overlay, panel};
-use league::{ahead, cache, lcu, me, opgg, players, riot, statics, words};
+use league::{ahead, away, cache, lcu, me, opgg, players, riot, statics, words};
 
 use engine::{Engine, Phase, Settings};
 use rune::{Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};

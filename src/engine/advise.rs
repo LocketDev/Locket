@@ -121,7 +121,7 @@ impl Engine {
     /// The player says who they're up against.
     pub fn set_enemy(self: &Arc<Self>, champion: i64) {
         // Another enemy has its own pages; what you chose is found again among them.
-        { let mut i = self.lock(); i.chosen_enemy = Some(champion); if !i.view.pick.locked { i.view.page = None } }
+        { let mut i = self.lock(); i.chosen_enemy = Some(champion); if !i.view.pick.locked && let Play::Usual(way @ Way::Page(_), _) = &mut i.view.play { *way = Way::Usual } }
         self.face(true);
     }
 
@@ -373,27 +373,25 @@ impl Engine {
             let mut recalled = false;
             // Read only now, so that a change you make meanwhile isn't taken back.
             let own = if view.mode == "ranked" && me > 0 { styles::own(&self.home, me, &view.position) } else { None };
-            let made = i.view.own != own;
-            i.view.own = own;
+            // In the game you still play the one that was deleted since.
+            let made = i.view.play.own() != own.as_ref() && !(own.is_none() && i.view.play.mine() && i.view.look == Look::Game);
+            if made { i.view.set_own(own) }
             // The items it belongs to may only be known now.
-            if i.view.mine && i.view.style.is_none() { i.view.take_own(&a.styles) }
-            if i.view.style.is_none() && i.view.page.is_none() && !(i.view.pick.locked && i.view.note.is_some()) {
-                match &again {
-                    Some(Chosen::Yours) => i.view.take_own(&a.styles),
-                    Some(Chosen::Style(name)) => i.view.style = a.styles.iter().find(|s| s.name == name).cloned(),
-                    // Chosen before its builds had names.
-                    Some(Chosen::Page(key, sub)) if !a.styles.is_empty() => i.view.style = styles::with(&a.styles, *key, *sub),
-                    Some(Chosen::Page(key, sub)) => i.view.page = a.pages.iter().find(|p| p.primary.first() == Some(key) && p.sub_style == *sub).cloned(),
-                    None => {}
-                }
-                recalled = i.view.style.is_some() || i.view.page.is_some();
+            if matches!(i.view.play, Play::Yours(_, None)) { i.view.take_own(&a.styles) }
+            if let Some(last) = &again && i.view.play.usual() && !(i.view.pick.locked && i.landed) {
+                i.view.recall(last, &a.styles, &a.pages);
+                recalled = !i.view.play.usual();
             }
             // Items for this enemy, or other builds, came after the import: add them. The runes you have on never change by themselves.
-            let items = (i.view.advice.good != a.good || i.view.advice.pages != a.pages || i.view.advice.styles != a.styles) &&i.view.pick.locked && i.view.note.is_some() && i.view.phase == Phase::Select;
+            let items = (i.view.advice.good != a.good || i.view.advice.pages != a.pages || i.view.advice.styles != a.styles) && i.view.pick.locked && i.landed && i.view.phase == Phase::Select;
             if *i.view.advice == a { (recalled || made, false, recalled) } else { i.view.advice = Arc::new(a); (true, items, recalled) }
         };
         // Items for this enemy are worked out beside the build that is there now.
-        if recalled { self.advise() }
+        if recalled {
+            self.advise();
+            // An import that began before this puts the usual runes in: these go in after it.
+            if { let i = self.lock(); i.view.pick.locked && i.view.phase == Phase::Select } { self.import_later(Import::Auto) }
+        }
         if told { self.change(|_| {}) }
         if items { self.import_later(Import::Items) }
     }

@@ -59,7 +59,9 @@ Every call the app makes to League. Keep this list true when `src/` changes.
 | `/lol-inventory/v2/inventory/CHAMPION_SKIN` | Which skins the player owns, to show their champions in them |
 | `/lol-ranked/v1/current-ranked-stats` | The player's own rank, for "My rank" and the first screen |
 | `/lol-game-data/assets/v1/champions/{id}.json` | Which skin a chroma belongs to, for the art |
-| `/lol-ranked/v1/ranked-stats/{puuid}`, `/lol-match-history/v1/products/lol/{puuid}/matches` | Rank and form on the loading screen, never saved; the player's own usual minions |
+| `/lol-summoner/v1/alias/lookup`, `/lol-summoner/v1/summoners-by-puuid-cached/{puuid}` | Player page from a live game (only when not hidden by streamer mode) or Search (`Name#Tag`), kept in memory only and never saved |
+| `/lol-ranked/v1/ranked-stats/{puuid}`, `/lol-match-history/v1/products/lol/{puuid}/matches` | Rank and recent non-custom Rift games on the loading screen and player page, never saved; the player's own usual minions |
+| `/lol-match-history/v1/game-timelines/{id}`, and `/lol-match-history/v1/games/{id}` for a support | How somebody plays their lane, on their player page: where the ten players of their last 12 games stood each minute, kills, dragons, the first bot tower and vision score. Read only when the page is opened, kept in memory only, never a name |
 | `/lol-match-history/v1/products/lol/current-summoner/matches`, `/lol-match-history/v1/games/{id}` | The player's own last games, kept on this PC only. Of the others only champion, team and spells are read, to tell who was in their lane; never a name |
 | `/lol-end-of-game/v1/eog-stats-block` | The player's own results |
 | `/lol-game-settings/v1/game-settings` | Whether League's own camp timers are on, and turning them on when the player presses the button |
@@ -77,6 +79,8 @@ It also changes one line of League's `game.cfg` (`WindowMode`), once by itself w
 - **You must be old enough to sign a contract** where you live.
 
 Without registration Riot can cut off access, take legal action, or shut the project down at any time. Registration lowers that risk but doesn't remove it.
+
+**Player search while League is closed** uses no Riot endpoint: the typed `Name#Tag` and server go to OP.GG (`lol_get_summoner_profile`, `lol_list_summoner_matches`), decided by the user on 1 January 2027. Never a name from a game, never through our cache, never saved.
 
 ## 3. Keep these true
 

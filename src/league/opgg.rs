@@ -187,6 +187,28 @@ impl OpGg {
         synergy_rows(&t).ok_or_else(|| Fail::Never(format!("OP.GG has no {mine} partners for {champion}")))
     }
 
+    /// Somebody's profile and last games on one server, and `None` when nobody there is called that. Never through our cache: whom a player looks up is their own business.
+    pub fn player(&self, name: &str, tag: &str, server: &str, until: Instant) -> Result<Option<(Value, Value)>, Fail> {
+        let ask = |tool: &str, more: Value| {
+            let mut args = json!({"game_name": name, "tag_line": tag, "region": server});
+            args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            self.call(tool, args, until)
+        };
+        let (who, games) = std::thread::scope(|s| {
+            let games = s.spawn(|| ask("lol_list_summoner_matches", json!({"limit": 20, "desired_output_fields": [
+                "data.game_history[].{created_at,game_length_second,game_type}", "data.game_history[].participants[].{champion_id,position,items[],spells[]}", "data.game_history[].participants[].rune.primary_rune_id",
+                "data.game_history[].participants[].stats.{kill,death,assist,minion_kill,neutral_minion_kill,gold_earned,total_damage_dealt_to_champions,vision_wards_bought_in_game,result}"]})));
+            let who = ask("lol_get_summoner_profile", json!({"desired_output_fields": [
+                "data.summoner.{game_name,tagline,level,profile_image_url}", "data.summoner.league_stats[].{game_type,win,lose}", "data.summoner.league_stats[].tier_info.{division,lp,tier}",
+                "data.summoner.most_champions.champion_stats[].{id,play,win,lose,kill,death,assist}",
+                "data.summoner.previous_season_tiers[].rank_entries[].game_type", "data.summoner.previous_season_tiers[].rank_entries[].high_rank_info.{tier,division}"]}));
+            (who, games.join())
+        });
+        let who = match who { Ok(t) => parse(&t).map_err(Fail::Never)?, Err(Fail::Never(e)) if e.contains("not found") => return Ok(None), Err(e) => return Err(e) };
+        // Without their games there's still their rank and champions.
+        Ok(Some((who, games.ok().and_then(Result::ok).and_then(|t| parse(&t).ok()).unwrap_or_default())))
+    }
+
     /// The lane a champion is played in most, for queues that don't assign one.
     pub fn main_position(&self, champion: &str, until: Instant) -> Result<String, Fail> {
         if let Some(lane) = self.saved(&format!("lane/{}", champion_key(champion)), SHARED_LIMIT, until).and_then(|t| main_lane(&parse(&t).ok()?)) { return Ok(lane) }

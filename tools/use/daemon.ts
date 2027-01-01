@@ -6,10 +6,11 @@ import path from 'node:path';
 import http from 'node:http';
 import https from 'node:https';
 import readline from 'node:readline';
-import { spawn, execSync, execFileSync, type ChildProcess } from 'node:child_process';
+import { spawn, execFile, execSync, execFileSync, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { auditTree, summarizeDiff } from './check.ts';
-import type { StageWindow, TreeElement, TreePayload } from '../e2e/types.ts';
+import { fetchNames } from '../e2e/league.ts';
+import type { FakeState, SavedMode, StageWindow, TreeElement, TreePayload } from '../e2e/types.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -122,6 +123,50 @@ export function prepareOutputPath(dir: string, rawName: string, ext: string): st
   fs.mkdirSync(dir, { recursive: true });
   fs.rmSync(outPath, { force: true });
   return outPath;
+}
+
+export function validateSavedMode(raw: unknown): SavedMode {
+  if (raw === 'none' || raw === 'fresh' || raw === 'old') return raw;
+  throw new Error(`saved is none, fresh or old, not "${raw}"`);
+}
+
+/** What Locket downloaded and how its window is. Anything else in its folder is what it knows of the player and the builds. */
+const KEPT_FILES = /^(patch\.txt|icons|window\.json|settings\.json|\d+\.\d+(\.\d+)?)$/;
+
+/**
+ * Makes Locket's folder that of a player with no builds saved, or with those of `answers` (the recorded OP.GG answers)
+ * as it would have saved them: `<unix time> <patch>\n<answer>`. Returns their names.
+ */
+export function seedSavedBuilds(home: string, mode: SavedMode, answers: string, now = Math.floor(Date.now() / 1000)): string[] {
+  for (const f of fs.readdirSync(home)) if (!KEPT_FILES.test(f)) fs.rmSync(path.join(home, f), { recursive: true, force: true });
+  if (mode === 'none') return [];
+  const patch = fs.readFileSync(path.join(home, 'patch.txt'), 'utf8').trim();
+  const champions = (JSON.parse(fs.readFileSync(path.join(home, patch, 'champion.json'), 'utf8')) as { data: Record<string, { key: string }> }).data;
+  const ids = new Map(Object.entries(champions).map(([name, c]) => [name.toUpperCase(), c.key]));
+  const at = mode === 'fresh' ? now : now - 3 * 86400;
+  const names: string[] = [];
+  fs.mkdirSync(path.join(home, 'builds'));
+  for (const [asked, a] of Object.entries(JSON.parse(fs.readFileSync(answers, 'utf8')) as Record<string, { text?: string }>)) {
+    // Which lane a champion is played in is asked for in the same way; only a build has runes.
+    if (!asked.startsWith('lol_get_champion_analysis ') || !a.text?.includes('Runes(')) continue;
+    const q = JSON.parse(asked.slice(asked.indexOf('{'))) as { champion: string; game_mode: string; position: string; tier?: string };
+    const id = ids.get(q.champion.replace(/[^A-Z]/g, ''));
+    if (!id) throw new Error(`no champion is called ${q.champion}`);
+    const name = `${q.game_mode}-${id}-${q.position}-${q.tier ?? 'emerald_plus'}.txt`;
+    fs.writeFileSync(path.join(home, 'builds', name), `${at} ${patch}\n${a.text}`);
+    names.push(name);
+  }
+  return names;
+}
+
+/** Whether what `tasklist /FO CSV /NH` says has a League game in it. The client is another program. */
+export function isLeagueGameRunning(tasklist: string): boolean {
+  return /^"League of Legends\.exe"/im.test(tasklist);
+}
+
+/** Calls back with whether a League game is running on this PC. */
+export function askForGame(then: (running: boolean) => void) {
+  execFile('tasklist', ['/FI', 'IMAGENAME eq League of Legends.exe', '/FO', 'CSV', '/NH'], { encoding: 'utf8', timeout: 4000, windowsHide: true }, (_, out) => then(isLeagueGameRunning(out || '')));
 }
 
 interface DaemonOptions {
@@ -317,6 +362,8 @@ async function main() {
       },
     });
   }
+  // The items too: what to buy is among the first things looked at.
+  if (opts.mode !== 'demo' && !fs.existsSync(path.join(locketHome, 'patch.txt'))) await fetchNames(locketHome, ['champion.json', 'summoner.json', 'runesReforged.json', 'item.json']);
   // Demo mode stores its files under data/locket/demo; copy seed patch/icons there too if present.
   if (opts.mode === 'demo' && fs.existsSync(path.join(locketHome, 'patch.txt'))) {
     const demoDir = path.join(locketHome, 'demo');
@@ -331,10 +378,12 @@ async function main() {
     }
   }
 
-  const [winW, winH] = parseSize(opts.size);
-  fs.writeFileSync(path.join(locketHome, 'window.json'), JSON.stringify([winW, winH]));
-  const settings = { show: true, popup: true, ...(opts.theme != null && !Number.isNaN(opts.theme) ? { theme: opts.theme } : {}) };
-  fs.writeFileSync(path.join(locketHome, 'settings.json'), JSON.stringify(settings));
+  const writeSettings = () => {
+    fs.writeFileSync(path.join(locketHome, 'window.json'), JSON.stringify(parseSize(opts.size)));
+    const settings = { show: true, popup: true, ...(opts.theme != null && !Number.isNaN(opts.theme) ? { theme: opts.theme } : {}) };
+    fs.writeFileSync(path.join(locketHome, 'settings.json'), JSON.stringify(settings));
+  };
+  writeSettings();
 
   let gameW = 1920;
   let gameH = 1080;
@@ -350,9 +399,22 @@ async function main() {
   } catch {
     fs.copyFileSync(opts.exe, exeCopy);
   }
+  // With its symbols beside it, a crash says where. Without them, as on GitHub, only how.
+  try {
+    fs.linkSync(opts.exe.replace(/\.exe$/, '.pdb'), path.join(runDir, 'locket.pdb'));
+  } catch {}
 
   const children: ChildProcess[] = [];
+  let appExited: { code: number | null; sig: string | null } | null = null;
+  // After a crash Locket starts itself again, which is none of our children, and its tray may open a window meanwhile. Only what runs from this session's own copy is ended.
+  const endReturned = () => {
+    if (!appExited?.code) return;
+    try {
+      execFileSync('powershell', ['-NoProfile', '-Command', 'while ($p = Get-Process | Where-Object Path -eq $env:LOCKET_COPY) { $p | ForEach-Object { Stop-Process -Id $_.Id -Force }; Start-Sleep -Milliseconds 200 }'], { env: { ...process.env, LOCKET_COPY: exeCopy }, stdio: 'ignore', timeout: 10000 });
+    } catch {}
+  };
   const killChildren = () => {
+    endReturned();
     for (const c of children) {
       try {
         c.kill();
@@ -386,6 +448,7 @@ async function main() {
   const env = {
     ...process.env,
     LOCKET_TEST: '1',
+    RUST_BACKTRACE: 'full',
     LOCALAPPDATA: dataDir,
     LOCKET_LEAGUE_DIR: leagueDir,
     LOCKET_OPGG_URL: `http://127.0.0.1:${opggPort}`,
@@ -395,46 +458,57 @@ async function main() {
   };
   const locketArgs = opts.mode === 'demo' ? ['--demo', '--inspect-socket', 'stdin', '--inspect-background'] : ['--open', '--inspect-socket', 'stdin', '--inspect-background'];
 
-  const appProc = spawn(exeCopy, locketArgs, { cwd: USE_DIR, env, stdio: ['pipe', 'pipe', 'pipe'] });
-  children.push(appProc);
-
-  const stderrLines: string[] = [];
+  let appProc!: ChildProcess;
+  let stderrLines: string[] = [];
   let stderrCursor = 0;
   let logOffset = 0;
   const logFile = path.join(locketHome, 'log.txt');
 
-  readline.createInterface({ input: appProc.stderr! }).on('line', (line) => {
-    if (!line.trim()) return;
-    stderrLines.push(line);
-    if (stderrLines.length > 500) {
-      stderrLines.shift();
-      stderrCursor = Math.max(0, stderrCursor - 1);
-    }
-  });
-
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   let rpcId = 0;
-  let appExited: { code: number | null; sig: string | null } | null = null;
 
-  readline.createInterface({ input: appProc.stdout! }).on('line', (line) => {
-    let msg: { id: number; error?: { message?: string }; result?: unknown };
-    try {
-      msg = JSON.parse(line);
-    } catch {
-      return;
-    }
-    const cb = pending.get(msg.id);
-    if (!cb) return;
-    pending.delete(msg.id);
-    if (msg.error) cb.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-    else cb.resolve(msg.result);
-  });
+  function spawnApp() {
+    const p = spawn(exeCopy, locketArgs, { cwd: USE_DIR, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    children.push(p);
+    const lines: string[] = [];
+    let crashed = false;
+    [appProc, appExited, stderrLines, stderrCursor, logOffset] = [p, null, lines, 0, 0];
 
-  appProc.on('exit', (code, sig) => {
-    appExited = { code, sig };
-    for (const [, cb] of pending) cb.reject(new Error(`locket exited (${code ?? sig})`));
-    pending.clear();
-  });
+    readline.createInterface({ input: p.stderr! }).on('line', (line) => {
+      if (!line.trim()) return;
+      // A crash goes into the log whole, with how it got there.
+      crashed ||= /panicked/i.test(line);
+      if (crashed) fs.appendFileSync(path.join(USE_DIR, 'daemon.log'), line + '\n');
+      lines.push(line);
+      if (lines.length > 500) {
+        lines.shift();
+        stderrCursor = Math.max(0, stderrCursor - 1);
+      }
+    });
+
+    readline.createInterface({ input: p.stdout! }).on('line', (line) => {
+      let msg: { id: number; error?: { message?: string }; result?: unknown };
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        return;
+      }
+      const cb = pending.get(msg.id);
+      if (!cb) return;
+      pending.delete(msg.id);
+      if (msg.error) cb.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+      else cb.resolve(msg.result);
+    });
+
+    // Written to after it ended, its stdin says so here; who asked hears it from the exit.
+    p.stdin!.on('error', () => {});
+    p.on('exit', (code, sig) => {
+      children.splice(children.indexOf(p), 1);
+      appExited = { code, sig };
+      for (const [, cb] of pending) cb.reject(new Error(`locket exited (${code ?? sig})`));
+      pending.clear();
+    });
+  }
 
   function rpc(method: string, params: Record<string, unknown> = {}, timeoutMs = 15000): Promise<unknown> {
     if (appExited) return Promise.reject(new Error(`locket already exited (${appExited.code ?? appExited.sig})`));
@@ -457,7 +531,7 @@ async function main() {
     });
   }
 
-  function drainDiagnostics() {
+  function drainDiagnostics(ram = true) {
     const newStderr = stderrLines.slice(stderrCursor);
     stderrCursor = stderrLines.length;
     let newLogs: string[] = [];
@@ -472,28 +546,68 @@ async function main() {
         newLogs = buf.toString('utf8').split(/\r?\n/).filter(Boolean);
       }
     } catch {}
-    const perfWarnings = newStderr.filter((l) => l.startsWith('rune:') || /panicked/i.test(l));
-    return { stderr: newStderr, perfWarnings, log: newLogs, ramMb: readRamMb(appProc.pid) };
+    // What went wrong is on the lines after the one that says where.
+    const perfWarnings = newStderr.flatMap((l, i) => (/panicked/i.test(l) ? [newStderr.slice(i, i + 4).join(' ')] : l.startsWith('rune:') ? [l] : []));
+    return { stderr: newStderr, perfWarnings, log: newLogs, ramMb: ram ? readRamMb(appProc.pid) : null };
   }
 
-  // Handshake and wait for first presented frame.
-  const hello = (await rpc('hello')) as { protocol?: string };
-  let windowSize: [number, number] = [winW, winH];
-  try {
-    await rpc('wait', { frame: 1, timeout: 10 });
-  } catch {}
-  try {
-    const resized = (await rpc('window.resize', { width: winW, height: winH, awaitFrame: true })) as { width?: number; height?: number };
-    if (typeof resized?.width === 'number' && typeof resized?.height === 'number' && resized.width > 0 && resized.height > 0) {
-      windowSize = [resized.width, resized.height];
-    }
-  } catch {}
-  await new Promise((r) => setTimeout(r, 400));
+  let hello: { protocol?: string } = {};
+  let windowSize = parseSize(opts.size);
   let lastRevision = 0;
-  try {
-    const initDiff = (await rpc('tree.diff', {})) as { revision?: number };
-    lastRevision = initDiff?.revision || 0;
-  } catch {}
+
+  /** Starts Locket, with a handshake and a wait for its first presented frame. */
+  async function startApp() {
+    spawnApp();
+    try {
+      hello = (await rpc('hello')) as { protocol?: string };
+    } catch (e) {
+      // That's how a second one ends.
+      throw appExited?.code === 0 ? new Error('another Locket for tests is open, maybe from another worktree') : e;
+    }
+    const [width, height] = parseSize(opts.size);
+    windowSize = [width, height];
+    try {
+      await rpc('wait', { frame: 1, timeout: 10 });
+    } catch {}
+    try {
+      const resized = (await rpc('window.resize', { width, height, awaitFrame: true })) as { width?: number; height?: number };
+      if (typeof resized?.width === 'number' && typeof resized?.height === 'number' && resized.width > 0 && resized.height > 0) {
+        windowSize = [resized.width, resized.height];
+      }
+    } catch {}
+    await new Promise((r) => setTimeout(r, 400));
+    lastRevision = 0;
+    try {
+      const initDiff = (await rpc('tree.diff', {})) as { revision?: number };
+      lastRevision = initDiff?.revision || 0;
+    } catch {}
+  }
+
+  /** Quits Locket as the player does, and waits until it's gone. */
+  async function stopApp() {
+    if (!appExited) {
+      const p = appProc;
+      const gone = new Promise((r) => p.once('exit', r));
+      rpc('quit', { confirm: true }, 2000).catch(() => {});
+      const late = setTimeout(() => p.kill(), 3000);
+      await gone;
+      clearTimeout(late);
+    }
+    endReturned();
+  }
+
+  /** Until Locket listens to the fake client and knows who the player is. */
+  async function connected() {
+    const end = Date.now() + 15000;
+    while (Date.now() < end) {
+      const s = (await httpGetJson(lcuPort!, '/_do/state', true)).body as FakeState;
+      if (s.clients > 0 && s.log.includes('GET /lol-summoner/v1/current-summoner')) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error('Locket did not connect to the fake League client');
+  }
+
+  await startApp();
 
   async function resolveTarget(target: string): Promise<TreeElement> {
     if (!target) throw new Error('missing target');
@@ -550,6 +664,28 @@ async function main() {
 
   const startedAt = Date.now();
   let shuttingDown = false;
+  const cleanup = () => {
+    killChildren();
+    try {
+      fs.rmSync(opts.session, { force: true });
+    } catch {}
+    process.exit(0);
+  };
+  async function shutDown() {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    try {
+      await rpc('quit', { confirm: true }, 2000);
+    } catch {}
+    setTimeout(cleanup, 250);
+  }
+  // The player's own game comes first: with one on, nothing here keeps running.
+  const watch = setInterval(() => askForGame((on) => {
+    if (!on || shuttingDown) return;
+    fs.appendFileSync(path.join(USE_DIR, 'daemon.log'), 'a League game started, so this session ended\n');
+    void shutDown();
+  }), 5000);
+  watch.unref();
 
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -579,6 +715,7 @@ async function main() {
             lcuPort,
             opggPort,
             stderrCount: stderrLines.length,
+            icons: fs.existsSync(path.join(locketHome, 'icons')) ? fs.readdirSync(path.join(locketHome, 'icons')).length : 0,
             exited: appExited,
             protocol: hello?.protocol || 'rune-inspect',
           });
@@ -676,11 +813,14 @@ async function main() {
         if (req.url === '/resize') {
           const width = Number(body.width);
           const height = Number(body.height);
-          const resized = (await rpc('window.resize', { width, height, awaitFrame: true })) as { width?: number; height?: number };
-          if (typeof resized?.width === 'number' && typeof resized?.height === 'number' && resized.width > 0 && resized.height > 0) {
-            windowSize = [resized.width, resized.height];
-          } else {
-            windowSize = [width, height];
+          // To the size it has already, no frame is drawn and waiting for one takes ten seconds.
+          if (width !== windowSize[0] || height !== windowSize[1]) {
+            const resized = (await rpc('window.resize', { width, height, awaitFrame: true })) as { width?: number; height?: number };
+            if (typeof resized?.width === 'number' && typeof resized?.height === 'number' && resized.width > 0 && resized.height > 0) {
+              windowSize = [resized.width, resized.height];
+            } else {
+              windowSize = [width, height];
+            }
           }
           await waitIdle(2.5);
           const state = await inspect({ snap: body.snap as string | undefined, a11y: true });
@@ -710,10 +850,39 @@ async function main() {
           if (!lcuPort) return send({ error: 'session not started in --mode lcu or --mode game' }, 400);
           const step = String(body.step || 'state');
           const out = await httpGetJson(lcuPort, `/_do/${step}`, true);
-          await new Promise((r) => setTimeout(r, 350));
-          const diag = drainDiagnostics();
-          return send({ step, lcu: out.body, ...diag });
+          if (out.status !== 200) return send({ error: `the fake client knows no step "${step}"` }, 400);
+          await new Promise((r) => setTimeout(r, Number(body.waitMs ?? 350)));
+          return send({ step, lcu: out.body, ...drainDiagnostics(body.waitMs == null) });
         }
+
+        // What's on the screen, without the audit: for asking five times a second.
+        if (req.url === '/tree') {
+          const tree = appExited ? null : await getTree();
+          return send({ tree, exited: appExited, ...drainDiagnostics(false) });
+        }
+
+        // Another player's evening: Locket anew with these builds saved, and League and OP.GG as they start.
+        if (req.url === '/restart') {
+          if (!lcuPort) return send({ error: 'session not started in --mode lcu or --mode game' }, 400);
+          let saved: SavedMode;
+          try {
+            saved = validateSavedMode(body.saved ?? 'none');
+          } catch (e) {
+            return send({ error: (e as Error).message }, 400);
+          }
+          if (body.size) opts.size = String(body.size);
+          await stopApp();
+          await httpGetJson(opggPort, '/_chaos?off');
+          await httpGetJson(lcuPort, '/_do/reset', true);
+          const builds = seedSavedBuilds(locketHome, saved, path.join(ROOT, 'tests', 'opgg', 'e2e.json'));
+          writeSettings();
+          await startApp();
+          await connected();
+          writeSession();
+          return send({ ok: true, pid: appProc.pid, saved, builds, size: opts.size });
+        }
+
+        if (req.url === '/opgg-asked') return send((await httpGetJson(opggPort, '/_asked')).body);
 
         if (req.url === '/chaos') {
           const query = String(body.query || '');
@@ -759,20 +928,8 @@ async function main() {
         }
 
         if (req.url === '/stop') {
-          if (shuttingDown) return send({ ok: true });
-          shuttingDown = true;
           send({ ok: true });
-          try {
-            await rpc('quit', { confirm: true }, 2000);
-          } catch {}
-          setTimeout(() => {
-            killChildren();
-            try {
-              fs.rmSync(opts.session, { force: true });
-            } catch {}
-            process.exit(0);
-          }, 250);
-          return;
+          return void shutDown();
         }
 
         return send({ error: `unknown endpoint: ${req.url}` }, 404);
@@ -784,18 +941,13 @@ async function main() {
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as import('node:net').AddressInfo).port;
-  fs.writeFileSync(
-    opts.session,
-    JSON.stringify({ port, daemonPid: process.pid, appPid: appProc.pid, mode: opts.mode, size: opts.size, lcuPort, opggPort, startedAt }, null, 2),
-  );
-
-  const cleanup = () => {
-    killChildren();
-    try {
-      fs.rmSync(opts.session, { force: true });
-    } catch {}
-    process.exit(0);
-  };
+  function writeSession() {
+    fs.writeFileSync(
+      opts.session,
+      JSON.stringify({ port, daemonPid: process.pid, appPid: appProc.pid, mode: opts.mode, size: opts.size, lcuPort, opggPort, startedAt }, null, 2),
+    );
+  }
+  writeSession();
   process.on('SIGINT', cleanup);
   process.on('SIGTERM', cleanup);
 }

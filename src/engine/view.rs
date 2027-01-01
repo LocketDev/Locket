@@ -128,6 +128,29 @@ pub struct Sent { pub act: Act, pub champion: i64, pub no: bool }
 /// What the build you made is called until you name it.
 pub const YOURS: &str = "Yours";
 
+/// How the usual build is played: as it is, with another rune page, or, for the few champions that have two, the other way.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Way { #[default] Usual, Page(Page), Style(Style) }
+
+/// The build that's chosen. The one you made can only be on while there is one.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Play { /** A usual one, and yours beside it if you made one. */ Usual(Way, Option<Own>), /** Yours, with the style its items come from once that's known. */ Yours(Own, Option<Style>) }
+
+impl Default for Play { fn default() -> Play { Play::Usual(Way::Usual, None) } }
+
+impl Play {
+    /// The build you made for this champion and lane.
+    pub fn own(&self) -> Option<&Own> { match self { Play::Usual(_, o) => o.as_ref(), Play::Yours(o, _) => Some(o) } }
+    /// Whether that's the one chosen.
+    pub fn mine(&self) -> bool { matches!(self, Play::Yours(..)) }
+    /// The rune page chosen instead of the build's own.
+    pub fn page(&self) -> Option<&Page> { match self { Play::Usual(Way::Page(p), _) => Some(p), Play::Yours(o, None) => Some(&o.page), _ => None } }
+    /// The way to play chosen instead.
+    pub fn style(&self) -> Option<&Style> { match self { Play::Usual(Way::Style(s), _) | Play::Yours(_, Some(s)) => Some(s), _ => None } }
+    /// Nothing but the usual build is chosen.
+    pub fn usual(&self) -> bool { matches!(self, Play::Usual(Way::Usual, _)) }
+}
+
 /// Everything the window shows.
 #[derive(Clone, Default)]
 pub struct View {
@@ -143,13 +166,8 @@ pub struct View {
     pub note: Option<(bool, String)>,
     pub statics: Option<Arc<Statics>>,
     pub advice: Arc<Advice>,
-    /// The rune page chosen instead of the build's own.
-    pub page: Option<Page>,
-    /// The way to play chosen instead, for the few champions that have two.
-    pub style: Option<Style>,
-    /// The build you made for this champion and lane, and whether it's the one chosen. `page` or `style` then say which items go with it.
-    pub own: Option<Own>,
-    pub mine: bool,
+    /// Which build is chosen, and the one you made for this champion and lane.
+    pub play: Play,
     /// A rune page of your own that you selected in League, with its name. The items stay those of the build.
     pub hand: Option<(String, Page)>,
     /// Your champions with their lane, and how each does as an early pick, where that's known.
@@ -169,13 +187,46 @@ pub struct View {
     /// For a jungler. `None` when there's nothing to say about them.
     pub timers: Option<Timers>,
     pub sent: Option<Sent>,
+    /// The five enemies of a running game, with their visible names and ranks. Empty outside a game.
+    pub scouts: Vec<crate::players::EnemyScout>,
+    /// The player page that's open, with everything worked out from their games. `None` when none is.
+    pub profile: Option<Arc<PlayerProfile>>,
+    /// A player page is being read from the client.
+    pub profile_loading: bool,
+    /// The searched `Name#Tag` that found nobody.
+    pub profile_miss: Option<String>,
+    /// Who was searched for while League is closed, and on which server.
+    pub asked: Option<(String, &'static str)>,
+}
+
+/// A player page as the window shows it: who they are, and what their games say.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlayerProfile {
+    /** "Name#Tag"; empty when hidden. */
+    pub name: String,
+    pub icon: i64,
+    pub level: i64,
+    pub solo: crate::advice::profile::RankSummary,
+    pub flex: crate::advice::profile::RankSummary,
+    /** The split's highest rank, when a full tier above the current. */
+    pub peak: String,
+    /** The champion they're on in this game; 0 from Search. */
+    pub champion: i64,
+    /** That one first, then those they play most. */
+    pub plays: Vec<crate::advice::profile::Plays>,
+    pub last_games: Vec<crate::advice::profile::LastGame>,
+    /** Their lane in this game, or else the one they usually play; empty while nobody knows. The numbers beside their games suit it. */
+    pub lane: String,
+    pub habits: crate::advice::habits::Habits,
+    /** True when this page was opened from a live game, not Search. */
+    pub live: bool,
 }
 
 impl View {
     /// There's a champion's build to work on: in champ select, or opened outside it.
     pub(super) fn open(&self) -> bool { self.phase == Phase::Select || self.look != Look::No }
     /// What stays when a draft begins or ends.
-    pub(super) fn afresh(&self) -> View { View { phase: self.phase, statics: self.statics.clone(), ready: self.ready.clone(), added: self.added, recent: self.recent.clone(), you: self.you.clone(), lanes: self.lanes.clone(), two: self.two.clone(), timers: self.timers, ..View::default() } }
+    pub(super) fn afresh(&self) -> View { View { phase: self.phase, statics: self.statics.clone(), ready: self.ready.clone(), added: self.added, recent: self.recent.clone(), you: self.you.clone(), lanes: self.lanes.clone(), two: self.two.clone(), timers: self.timers, scouts: self.scouts.clone(), ..View::default() } }
 
     /// What a support's World Atlas should become.
     pub fn quest(&self) -> Option<i64> {
@@ -185,17 +236,17 @@ impl View {
 
     /// How much more or less items are bought with this page than usual.
     pub(super) fn times(&self, page: Option<(i64, i64)>) -> styles::Times {
-        match page { Some(p) if self.style.is_none() && self.mode == "ranked" => styles::times(self.pick.champion, &self.position, &self.advice.pages, p), _ => Default::default() }
+        match page { Some(p) if self.play.style().is_none() && self.mode == "ranked" => styles::times(self.pick.champion, &self.position, &self.advice.pages, p), _ => Default::default() }
     }
-    pub(super) fn chosen(&self) -> Option<(i64, i64)> { self.page.as_ref().map(|p| (p.primary.first().copied().unwrap_or(0), p.sub_style)) }
+    pub(super) fn chosen(&self) -> Option<(i64, i64)> { self.play.page().map(|p| (p.primary.first().copied().unwrap_or(0), p.sub_style)) }
 
     /// What's bought first, second and so on with these runes. A style has its own items only.
     pub fn slots(&self) -> styles::Slots {
         let own = self.build.as_deref().map(|b| (b.primary.first().copied().unwrap_or(0), b.sub_style));
         let styles = &self.advice.styles;
         if let (Some(b), false) = (self.build.as_deref(), styles.is_empty()) {
-            let now = self.style.as_ref().or_else(|| styles::popular(styles, own.map_or(0, |o| o.0), &b.core).map(|n| &styles[n]));
-            let other = |i: &i64| !now.is_some_and(|s| s.items.contains(i)) && (self.style.is_some() || styles.iter().any(|s| s.items.contains(i)));
+            let now = self.play.style().or_else(|| styles::popular(styles, own.map_or(0, |o| o.0), &b.core).map(|n| &styles[n]));
+            let other = |i: &i64| !now.is_some_and(|s| s.items.contains(i)) && (self.play.style().is_some() || styles.iter().any(|s| s.items.contains(i)));
             return self.advice.slots.iter().map(|s| s.iter().filter(|x| !other(&x.0)).copied().collect()).collect();
         }
         let times = self.times(self.chosen().or(own));
@@ -208,7 +259,7 @@ impl View {
 
     /// One item for each page (`None` is the build's own) that tells them apart, or nothing where they all buy the same.
     pub fn signs(&self, pages: &[Option<Page>]) -> Option<Vec<i64>> {
-        let cores: Vec<Vec<i64>> = pages.iter().map(|p| Some(View { page: p.clone(), style: None, swaps: vec![], ..self.clone() }.shown()?.core)).collect::<Option<_>>()?;
+        let cores: Vec<Vec<i64>> = pages.iter().map(|p| Some(View { play: Play::Usual(p.clone().map_or(Way::Usual, Way::Page), None), swaps: vec![], ..self.clone() }.shown()?.core)).collect::<Option<_>>()?;
         let n = (0..cores.iter().map(Vec::len).min()?).find(|&n| cores.iter().any(|c| c[n] != cores[0][n]))?;
         Some(cores.iter().map(|c| c[n]).collect())
     }
@@ -241,9 +292,33 @@ impl View {
 
     /// Choose the build you made, with the items it belongs to among `styles`.
     pub fn take_own(&mut self, styles: &[Style]) {
-        let Some(o) = &self.own else { return };
+        let Some(o) = self.play.own().cloned() else { return };
         let style = o.style.as_ref().and_then(|n| styles.iter().find(|s| s.name == *n)).cloned();
-        (self.page, self.style, self.mine) = (style.is_none().then(|| o.page.clone()), style, true);
+        self.play = Play::Yours(o, style);
+    }
+
+    /// Choose a usual build. Yours stays beside it, and a page selected in League makes way.
+    pub fn choose(&mut self, way: Way) { (self.play, self.hand) = (Play::Usual(way, self.play.own().cloned()), None) }
+
+    /// The build you made, as it is now. Without one the usual build is on, and what was put in the place of an item goes too.
+    pub fn set_own(&mut self, own: Option<Own>) {
+        self.play = match (std::mem::take(&mut self.play), own) {
+            (Play::Usual(way, _), own) => Play::Usual(way, own),
+            (Play::Yours(_, style), Some(o)) => Play::Yours(o, style),
+            (Play::Yours(..), None) => { self.swaps.clear(); Play::default() }
+        }
+    }
+
+    /// What was chosen the last time, as far as it's among these.
+    pub(super) fn recall(&mut self, last: &Chosen, styles: &[Style], pages: &[Page]) {
+        let way = match last {
+            Chosen::Yours => return self.take_own(styles),
+            Chosen::Style(name) => styles.iter().find(|s| s.name == name).cloned().map(Way::Style),
+            // Chosen before its builds had names.
+            Chosen::Page(key, sub) if !styles.is_empty() => styles::with(styles, *key, *sub).map(Way::Style),
+            Chosen::Page(key, sub) => pages.iter().find(|p| p.primary.first() == Some(key) && p.sub_style == *sub).cloned().map(Way::Page),
+        };
+        if let Some(w) = way { self.play = Play::Usual(w, self.play.own().cloned()) }
     }
 
     /// Whether a build of your own can be made or changed here: during the game it's too late for this one.
@@ -258,32 +333,32 @@ impl View {
 
     /// Which of the champion's builds is chosen, the same word for as long as it's that one.
     pub(super) fn key(&self) -> String {
-        if self.mine { return YOURS.into() }
-        if let Some(n) = self.style.as_ref().map(|s| s.name).or_else(|| self.ways().first().map(|w| w.1.name)) { return n.into() }
+        if self.play.mine() { return YOURS.into() }
+        if let Some(n) = self.play.style().map(|s| s.name).or_else(|| self.ways().first().map(|w| w.1.name)) { return n.into() }
         View { hand: None, ..self.clone() }.shown().map_or(String::new(), |b| format!("{}/{}", b.primary.first().unwrap_or(&0), b.sub_style))
     }
 
     /// The other builds there are to choose from, each as it would be with that one chosen, and its name. Yours comes first.
     pub(super) fn others(&self) -> Vec<(String, View)> {
         let mut all = vec![];
-        if let Some(o) = self.own.as_ref().filter(|_| !self.mine) {
+        if let Play::Usual(_, Some(o)) = &self.play {
             let mut v = View { swaps: vec![], hand: None, ..self.clone() };
             v.take_own(&self.advice.styles);
             all.push((if o.name.is_empty() { YOURS.into() } else { o.name.clone() }, v));
         }
         let Some(st) = &self.statics else { return all };
-        let with = |style: Option<Style>, page: Option<Page>| View { style, page, swaps: vec![], mine: false, hand: None, ..self.clone() };
-        let ways = self.ways();
+        let with = |way: Way| { let mut v = View { swaps: vec![], ..self.clone() }; v.choose(way); v };
+        let (ways, mine) = (self.ways(), self.play.mine());
         if !ways.is_empty() {
-            let now = self.style.as_ref().map(|s| s.name);
-            all.extend(ways.into_iter().filter(|(set, way)| self.mine || now.map_or(set.is_some(), |n| n != way.name)).map(|(set, way)| (way.name.to_string(), with(set, None))));
+            let now = self.play.style().map(|s| s.name);
+            all.extend(ways.into_iter().filter(|(set, way)| mine || now.map_or(set.is_some(), |n| n != way.name)).map(|(set, way)| (way.name.to_string(), with(set.map_or(Way::Usual, Way::Style)))));
             return all
         }
         let name = |id: i64| st.runes.get(&id).map_or("", |r| r.0.as_str());
         let key = |v: &View| v.shown().map(|b| (b.primary.first().copied().unwrap_or(0), b.sub_style));
-        let mut seen: Vec<(i64, i64)> = if self.mine { vec![] } else { key(&View { hand: None, ..self.clone() }).into_iter().collect() };
-        for page in [None].into_iter().chain(self.alt_pages().into_iter().map(Some)) {
-            let v = with(None, page);
+        let mut seen: Vec<(i64, i64)> = if mine { vec![] } else { key(&View { hand: None, ..self.clone() }).into_iter().collect() };
+        for way in [Way::Usual].into_iter().chain(self.alt_pages().into_iter().map(Way::Page)) {
+            let v = with(way);
             let Some(k) = key(&v).filter(|k| !seen.contains(k)) else { continue };
             // The same keystone twice: the second tree tells them apart.
             let words = if seen.iter().any(|s| s.0 == k.0) { format!("{} {}", name(k.0), name(k.1)) } else { name(k.0).to_string() };
@@ -296,20 +371,20 @@ impl View {
     /// The build as it will be imported: with the style or rune page the player chose, and the items that go with it.
     pub fn shown(&self) -> Option<Build> {
         let mut b = self.build.as_deref()?.clone();
-        if let Some(s) = self.style.clone() {
+        if let Some(s) = self.play.style().cloned() {
             // Other runes than the build's own mean another start as well.
             if let Some(p) = s.page.as_ref().filter(|p| p.primary.first() != b.primary.first()) { styles::times(self.pick.champion, &self.position, &self.advice.pages, (p.primary.first().copied().unwrap_or(0), p.sub_style)).begin(&mut b.starter) }
             (b.core, b.late) = (s.core, s.late);
             if !s.boots.is_empty() { b.boots = s.boots }
-        } else if self.page.is_some() {
+        } else if self.play.page().is_some() {
             styles::suit(&mut b, &self.advice.slots, &self.advice.shoes, &self.times(self.chosen()));
         }
         for &(from, to) in &self.swaps { b.swap(from, to) }
         // OP.GG leaves out what every support starts with.
         if self.quest().is_some() && !b.starter.contains(&counter::ATLAS) { b.starter.insert(0, counter::ATLAS) }
         if !self.two.is_empty() && self.look != Look::Browse { for i in &mut b.starter { *i = counter::swift(*i) } }
-        let own = self.hand.as_ref().map(|h| &h.1).or(self.own.as_ref().filter(|_| self.mine).map(|o| &o.page));
-        Some(match own.cloned().or_else(|| self.style.as_ref().map_or(&self.page, |s| &s.page).clone()) {
+        let page = self.hand.as_ref().map(|h| &h.1).or(match &self.play { Play::Yours(o, _) => Some(&o.page), Play::Usual(Way::Style(s), _) => s.page.as_ref(), Play::Usual(Way::Page(p), _) => Some(p), Play::Usual(Way::Usual, _) => None });
+        Some(match page.cloned() {
             Some(p) => Build { primary_style: p.primary_style, sub_style: p.sub_style, primary: p.primary, secondary: p.secondary, shards: p.shards, rune_games: p.games, rune_wins: p.wins, ..b },
             None => b,
         })

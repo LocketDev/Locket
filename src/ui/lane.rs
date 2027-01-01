@@ -158,6 +158,13 @@ fn stand(s: &State, skin: i64, width: f32, w: f32, h: f32, left: bool) -> El {
     el().absolute(0.0, 0.0).size(width, h).children(glow(s, &g)).children(portrait(s, skin, x, w, h, left, false, Mood { hit, ..PLAIN }, &g).map(|p| p.absolute(x, 0.0)))
 }
 
+/// A champion's seamless right-side splash art and ambient glow for full-bleed headers (such as a player page).
+pub fn right_hero(s: &State, skin: i64, width: f32, high: f32) -> El {
+    if skin <= 0 { return el().size(width, high) }
+    let w = width * if width > 1000.0 { 0.46 } else { 0.56 };
+    stand(s, skin, width, w, high, false)
+}
+
 /// A champion as a small picture on a card. `None` until its art is there.
 pub fn poster(s: &State, skin: i64, cut: looks::Cut, w: f32, h: f32, lights: &[Light]) -> Option<El> { poster_on(s, skin, cut, w, h, card(), lights) }
 
@@ -216,8 +223,22 @@ pub fn halo(s: &State, z: f32, colour: Color) -> Option<El> {
 }
 pub const RIM: f32 = 20.0;
 
-/// Darkens what's behind the window's buttons.
+/// Your game's own art, for the strip of it over another page, `width` wide. Whoever's art isn't there yet is left out until it is.
+pub fn strip(s: &State, skins: [i64; 2], width: f32, buttons: f32) -> Option<El> {
+    let (px, page, w) = (s.px.get(), bytes(theme().bg), (width * s.px.get()).round().max(1.0) as u32);
+    let look = |skins| Pic::Strip { skins, w, px: px.to_bits(), buttons: buttons.to_bits(), page };
+    // Once it's made the arts can go.
+    let have = s.looks.borrow().has(&look(skins));
+    let arts = if have { [None, None] } else { skins.map(|k| if k > 0 { s.art(k) } else { None }) };
+    let here = if have { skins } else { std::array::from_fn(|i| if arts[i].is_some() { skins[i] } else { 0 }) };
+    let all = arts.each_ref().map(|a| a.as_ref().and_then(|p| raw(p, |(w, h, p)| (w, h, p.to_vec()))));
+    let p = made(s, look(here), || Some(looks::strip(all.each_ref().map(|a| a.as_ref().map(|(w, h, p)| (*w, *h, &p[..]))), here.map(looks::face_in), w, px, buttons, page)))?;
+    Some(el().size(w as f32 / px, ((looks::ABOVE + looks::STRIP + looks::BELOW) * px).round() / px).pixels(&p))
+}
+
+/// Darkens what's behind the window's buttons. Over a game those are on the strip.
 pub fn corner(s: &State, width: f32) -> Option<El> {
+    if s.up.get() == Some(true) { return None }
     let (px, page) = (s.px.get(), bytes(theme().bg));
     let (w, h) = ((210.0 * px).round() as u32, (super::BAR * px).round() as u32);
     let p = s.looks.borrow_mut().get(Pic::Corner { w, h, page }, || Some(looks::corner(w, h, page)))?;
@@ -484,10 +505,11 @@ pub fn hero(s: &State, room: Room, width: f32, high: f32, skin: i64, say: &str, 
 }
 
 /// The enemy laner's name, which opens them, and who comes with them.
-pub fn foe_name(s: &State, st: &Statics, enemy: i64, room: Room) -> El {
+/// `under` stands in the partner's place under the name: the scouting pill while in game.
+pub fn foe_name(s: &State, st: &Statics, enemy: i64, room: Room, under: Option<El>) -> El {
     let lane = draft::here(&s.view).to_string();
     let name = button(row(), "foe", st.champion(enemy)).on_press(move |s: &mut State| s.browse(enemy, &lane, 0)).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1).group_color(accent()));
-    col().items_end().gap(0.0).child(name).child(partner(s, st, "With").unwrap_or_else(|| el().h(17.0)))
+    col().items_end().gap(0.0).child(name).child(under.unwrap_or_else(|| partner(s, st, "With").unwrap_or_else(|| el().h(17.0))))
 }
 
 /// The other one you face in a bot lane, once that's clear.

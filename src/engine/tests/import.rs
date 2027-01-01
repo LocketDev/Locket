@@ -189,6 +189,88 @@ fn when_runes_fail_the_note_says_what_did_work() {
     assert_eq!(c.lock().unwrap().sets["itemSets"].as_array().unwrap().len(), 2);
 }
 
+/// Kayn in the jungle, last played the way whose keystone this is. His guide, which says what his ways are, isn't here yet.
+fn kayn(d: &Home, url: &str, lcu: Lcu) -> (Arc<Engine>, &'static str) {
+    let e = quick(d, url);
+    let st = Statics { version: "16.24.1".into(), champions: [(141, ("Kayn".to_string(), String::new()))].into(), ..Default::default() };
+    { let mut i = e.lock(); i.view.statics = Some(Arc::new(st)); i.lcu = Some(lcu); i.settings = Settings { runes: true, items: true, spells: true, popup: false, show: false, ..Settings::default() } }
+    let t = styles::KAYN;
+    let way = styles::of(141, "jungle", &styles::slots(t), &styles::firsts(t), &counter::buys(t).unwrap(), &counter::pages(t)).into_iter().find(|s| s.page.as_ref().is_some_and(|p| p.primary[0] == 8128)).unwrap();
+    styles::choose(d, 141, "jungle", Some(Chosen::Style(way.name.into())));
+    (e, way.name)
+}
+fn kayns_guide(d: &Home) {
+    let t = styles::KAYN;
+    let guide = Extra { tip: String::new(), buys: counter::buys(t).unwrap(), pages: counter::pages(t), slots: styles::slots(t), firsts: styles::firsts(t) };
+    cache::save(d, &guide_key(141, 64, draft::lane("jungle").unwrap()), "16.24.1", &guide.save());
+}
+fn jungle() -> Pick { Pick { locked: true, position: "jungle".into(), ..pick(141) } }
+fn way(e: &Engine) -> Option<&'static str> { e.lock().view.play.style().map(|s| s.name) }
+
+/// League's client answers nothing while you lock in, and only then the guide comes.
+#[test]
+fn what_you_chose_last_time_still_counts_after_an_import_that_failed() {
+    let (d, (lcu, c)) = (home("recall-failed"), Client::start(vec![], 5));
+    { let mut c = c.lock().unwrap(); (c.no_runes, c.no_items, c.no_spells) = (true, true, true); }
+    save_old(&d, &key(141, "ranked", "jungle"), "16.24.1", AATROX, 60);
+    let (e, name) = kayn(&d, DEAD, lcu);
+    e.picked(jungle());
+    until("nothing went in", || e.lock().view.note.as_ref().is_some_and(|n| n.1.starts_with("Couldn't import")));
+    kayns_guide(&d);
+    e.advise();
+    assert_eq!(way(&e), Some(name));
+    { let mut c = c.lock().unwrap(); (c.no_runes, c.no_items, c.no_spells) = (false, false, false); }
+    until("its runes are in", || c.lock().unwrap().pages.iter().any(|p| p["current"] == true && p["selectedPerkIds"][0] == 8128));
+}
+
+#[test]
+fn what_you_chose_last_time_still_counts_after_opgg_was_down() {
+    let (d, (lcu, c)) = (home("recall-down"), Client::start(vec![], 5));
+    let back = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let up = back.clone();
+    let (url, _) = fake(move |_| if up.load(SeqCst) { (200, "", AATROX.into()) } else { (500, "", String::new()) });
+    let (e, name) = kayn(&d, &url, lcu);
+    e.picked(jungle());
+    until("OP.GG is down", || e.lock().view.note.as_ref().is_some_and(|n| !n.0));
+    kayns_guide(&d);
+    e.advise();
+    assert_eq!(way(&e), Some(name));
+    back.store(true, SeqCst);
+    until("its runes are in", || c.lock().unwrap().pages.iter().any(|p| p["current"] == true && p["selectedPerkIds"][0] == 8128));
+}
+
+/// The guide comes while the popular build is still on its way into a slow client.
+#[test]
+fn what_you_chose_last_time_goes_in_when_it_is_known_during_the_import() {
+    let (d, (lcu, c)) = (home("recall-during"), Client::start(vec![], 5));
+    save_old(&d, &key(141, "ranked", "jungle"), "16.24.1", AATROX, 60);
+    let (e, name) = kayn(&d, DEAD, lcu);
+    let slow = c.lock().unwrap();
+    e.picked(jungle());
+    until("it's going in", || e.importing.try_lock().is_err());
+    std::thread::sleep(Duration::from_millis(100));
+    kayns_guide(&d);
+    e.advise();
+    assert_eq!(way(&e), Some(name));
+    drop(slow);
+    until("its runes are in", || c.lock().unwrap().pages.iter().any(|p| p["current"] == true && p["selectedPerkIds"][0] == 8128));
+    assert_eq!(way(&e), Some(name));
+}
+
+/// The popular build is in: the runes you have on never change by themselves.
+#[test]
+fn what_went_in_stays_when_the_guide_comes_later() {
+    let (d, (lcu, c)) = (home("recall-in"), Client::start(vec![], 5));
+    save_old(&d, &key(141, "ranked", "jungle"), "16.24.1", AATROX, 60);
+    let (e, _) = kayn(&d, DEAD, lcu);
+    e.picked(jungle());
+    until("it's in", || e.lock().view.note.as_ref().is_some_and(|n| n.0));
+    kayns_guide(&d);
+    e.advise();
+    assert_eq!(way(&e), None);
+    assert!(c.lock().unwrap().pages.iter().all(|p| p["current"] != true || p["selectedPerkIds"][0] == 8010));
+}
+
 #[test]
 fn runes_arrive_by_themselves_once_there_is_room() {
     let (lcu, c) = Client::start(vec![page(1, "Mine", &[7])], 1);
@@ -290,7 +372,7 @@ fn a_retry_with_nothing_left_to_try_clears_the_error() {
     c.lock().unwrap().no_runes = true;
     // Another rune page is chosen, so the runes do have to be written.
     let p = Page { primary_style: 8100, sub_style: 8200, primary: vec![8112, 8139, 8140, 8106], secondary: vec![8210, 8237], shards: vec![5008, 5008, 5001], games: 300, wins: 150 };
-    e.lock().view.page = Some(p.clone());
+    e.lock().view.choose(Way::Page(p.clone()));
     e.import(Import::Runes);
     let failed = e.lock().view.note.clone().unwrap();
     assert!(!failed.0 && failed.1.starts_with("Couldn't import runes"), "{failed:?}");

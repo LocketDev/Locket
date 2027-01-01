@@ -5,7 +5,7 @@ use super::lane::{self, TOO_FEW, percent};
 use super::tip::{about, choice};
 use super::{Moment, Screen, State, alt_pages, ways};
 use crate::counter::Page;
-use crate::engine::{View, YOURS};
+use crate::engine::{Play, View, YOURS};
 use crate::opgg::Build;
 use crate::statics::Statics;
 use crate::styles;
@@ -81,15 +81,15 @@ fn put_tree(st: &Statics, p: &mut Page, first: bool, tree: i64, known: &[Page]) 
 }
 
 /// There's no build of yours yet, and one can be made from what's shown.
-pub fn fresh(v: &View) -> bool { v.own.is_none() && v.copy().is_some() }
+pub fn fresh(v: &View) -> bool { v.play.own().is_none() && v.copy().is_some() }
 
 impl State {
     /// Whether the runes on screen are being changed.
-    fn edits(&self) -> bool { let v = &self.view; self.edit && v.mine && v.hand.is_none() && v.own.is_some() && v.makes() }
+    fn edits(&self) -> bool { let v = &self.view; self.edit && v.play.mine() && v.hand.is_none() && v.makes() }
 
     /// Your build as you've just changed it.
     fn tune(&mut self, own: Own) {
-        self.view.own = Some(own.clone());
+        self.view.set_own(Some(own.clone()));
         self.view.hand = None;
         let styles = self.view.advice.styles.clone();
         self.view.take_own(&styles);
@@ -107,21 +107,21 @@ impl State {
     /// Change your build, or make one out of what's shown.
     fn press_pencil(&mut self) {
         if self.edits() { return self.done() }
-        match self.view.own { None => { let Some(o) = self.view.copy() else { return }; self.tune(o) } Some(_) if !self.view.mine || self.view.hand.is_some() => self.play_own(), _ => {} }
+        match self.view.play { Play::Usual(_, None) => { let Some(o) = self.view.copy() else { return }; self.tune(o) } Play::Yours(..) if self.view.hand.is_none() => {} _ => self.play_own() }
         (self.edit, self.naming, self.sure, self.tip, self.news) = (true, None, false, None, self.news + 1);
     }
 
     fn done(&mut self) { (self.edit, self.naming, self.news) = (false, None, self.news + 1) }
 
     pub(super) fn drop_own(&mut self) {
-        if self.view.mine { (self.view.page, self.view.style, self.view.mine) = (None, None, false) }
-        (self.view.own, self.sure, self.tip) = (None, false, None);
+        self.view.set_own(None);
+        (self.sure, self.tip) = (false, None);
         self.done();
-        for e in self.choosers() { e.drop_own() }
+        for e in self.at().into_iter().chain(self.engine.as_ref().filter(|_| self.drops_under())) { e.drop_own() }
     }
 
     fn change(&mut self, f: impl FnOnce(&Statics, &mut Page, &[Page])) {
-        let (Some(mut o), Some(st)) = (self.view.own.clone().filter(|_| self.edits()), self.view.statics.clone()) else { return };
+        let (Some(mut o), Some(st)) = (self.view.play.own().cloned().filter(|_| self.edits()), self.view.statics.clone()) else { return };
         let usual = self.view.build.as_deref().map(|b| Page { primary_style: b.primary_style, sub_style: b.sub_style, primary: b.primary.clone(), secondary: b.secondary.clone(), ..Default::default() });
         let known: Vec<Page> = usual.into_iter().chain(self.view.advice.pages.iter().cloned()).collect();
         f(&st, &mut o.page, &known);
@@ -131,7 +131,7 @@ impl State {
     /// Press on your card: play it, or while you change it, name it.
     fn press_own(&mut self) {
         if !self.edits() { return self.play_own() }
-        if self.naming.is_none() { self.naming = self.view.own.as_ref().map(|o| o.name.clone()) }
+        if self.naming.is_none() { self.naming = self.view.play.own().map(|o| o.name.clone()) }
         (self.sure, self.tip, self.news) = (false, None, self.news + 1);
     }
 }
@@ -154,7 +154,7 @@ pub fn typing(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
         _ => return false,
     }
     s.naming = Some(t.clone());
-    if let Some(o) = s.view.own.clone() { s.tune(Own { name: t.trim().into(), ..o }) }
+    if let Some(o) = s.view.play.own().cloned() { s.tune(Own { name: t.trim().into(), ..o }) }
     true
 }
 
@@ -285,7 +285,7 @@ pub fn board(s: &State, st: &Statics, b: &Build, width: f32, u: f32) -> El {
 }
 
 /// How many builds there are to choose from.
-pub fn count(v: &View) -> usize { let ways = if v.build.is_some() { v.advice.styles.len() } else { 0 }; (if ways > 0 { ways } else { 1 + alt_pages(v).len() }) + v.own.is_some() as usize + v.hand.is_some() as usize }
+pub fn count(v: &View) -> usize { let ways = if v.build.is_some() { v.advice.styles.len() } else { 0 }; (if ways > 0 { ways } else { 1 + alt_pages(v).len() }) + v.play.own().is_some() as usize + v.hand.is_some() as usize }
 
 /// Green from half of the games won, red below. Grey while there are too few to go by.
 fn won_in(games: i64, wins: i64) -> Color { if games < lane::FEW { dim() } else if wins * 2 >= games { good() } else { bad() } }
@@ -322,7 +322,7 @@ pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool, width:
             row().grow(1.0).min_w(0.0).gap(4.0).child(label(t, low, 400.0, ink).max_lines(1)).child(label(of, low, 400.0, dim()).max_lines(1).grow(1.0).min_w(0.0))
         });
         let mine = key == "own";
-        let first = if mine && s.sure { label("Delete?", big, 600.0, bad()).max_lines(1) } else if mine && s.edits() { name_field(s, v.own.as_ref().map_or("", |o| &o.name), big) } else { label(say, big, 600.0, ink()).max_lines(1) };
+        let first = if mine && s.sure { label("Delete?", big, 600.0, bad()).max_lines(1) } else if mine && s.edits() { name_field(s, v.play.own().map_or("", |o| &o.name), big) } else { label(say, big, 600.0, ink()).max_lines(1) };
         let won = if mine && s.sure { Some(label("Press again", low, 400.0, dim()).max_lines(1).grow(1.0).min_w(0.0)) } else { won };
         let words = col().grow(1.0).min_w(0.0).gap(0.0).child(first).child(row().w_full().items_center().children(won).children(under));
         let runes = format!("{} and {}", name(rune), name(sub));
@@ -334,16 +334,16 @@ pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool, width:
     let item = |i: i64, z: f32| pic(s, Some(st.item_icon(i)), z, z / 4.5).role("img").label(st.item(i).to_string());
     let ways = ways(v);
     // Yours, or a page only League has, is on instead of any of these.
-    let theirs = v.mine || v.hand.is_some();
+    let theirs = v.play.mine() || v.hand.is_some();
     let mut all: Vec<El> = if !ways.is_empty() {
-        let now = v.style.as_ref().map(|x| x.name);
+        let now = v.play.style().map(|x| x.name);
         ways.into_iter().enumerate().map(|(i, (set, way))| {
             let on = !theirs && now.map_or(set.is_none(), |n| n == way.name);
             // Without a page of its own it goes with the build's, whichever is chosen now.
             let usual = v.build.as_deref().unwrap_or(b);
             let runes = way.page.as_ref().map_or((&usual.primary, usual.sub_style), |p| (&p.primary, p.sub_style));
             let end = styles::tells(&v.advice.styles, &way).into_iter().map(|i| item(i, if small { 24.0 } else { 27.0 })).collect();
-            one(format!("way-{i}"), way.name, "", (runes.0.first().copied().unwrap_or(0), runes.1), way.played, end, on).on_press(move |s: &mut State| { (s.view.mine, s.view.hand) = (false, None); s.apply_style(set.clone()) })
+            one(format!("way-{i}"), way.name, "", (runes.0.first().copied().unwrap_or(0), runes.1), way.played, end, on).on_press(move |s: &mut State| s.apply_style(set.clone()))
         }).collect()
     } else {
         let usual = v.build.as_deref().unwrap_or(b);
@@ -352,15 +352,15 @@ pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool, width:
         let all: Vec<_> = [first].into_iter().chain(alt_pages(v).into_iter().map(|p| (p.primary.first().copied(), p.sub_style, Some((p.games, p.wins)), Some(p)))).collect();
         let runes: Vec<_> = all.iter().map(|x| (x.0.unwrap_or(0), x.1)).collect();
         all.into_iter().enumerate().map(|(i, (_, sub, played, page))| {
-            let on = !theirs && match (&v.page, &page) { (None, None) => true, (Some(a), Some(b)) => a.primary.first() == b.primary.first() && a.sub_style == b.sub_style, _ => false };
+            let on = !theirs && match (v.play.page(), &page) { (None, None) => true, (Some(a), Some(b)) => a.primary.first() == b.primary.first() && a.sub_style == b.sub_style, _ => false };
             let end = signs.as_ref().map_or_else(|| pic(s, st.rune_icon(sub), if small { 16.0 } else { 18.0 }, 0.0), |all| item(all[i], if small { 19.0 } else { 27.0 }));
-            one(format!("page-{i}"), name(runes[i].0), styles::meaning(&runes, i), runes[i], played, vec![end], on).on_press(move |s: &mut State| { (s.view.mine, s.view.hand) = (false, None); s.apply_page(page.clone()) })
+            one(format!("page-{i}"), name(runes[i].0), styles::meaning(&runes, i), runes[i], played, vec![end], on).on_press(move |s: &mut State| s.apply_page(page.clone()))
         }).collect()
     };
     let runes = |p: &Page| (p.primary.first().copied().unwrap_or(0), p.sub_style);
-    if let Some(o) = &v.own {
+    if let Some(o) = v.play.own() {
         let say = if o.name.is_empty() { YOURS } else { &o.name };
-        let e = one("own".into(), say, "", runes(&o.page), None, vec![], v.mine && v.hand.is_none()).on_press(|s: &mut State| s.press_own());
+        let e = one("own".into(), say, "", runes(&o.page), None, vec![], v.play.mine() && v.hand.is_none()).on_press(|s: &mut State| s.press_own());
         // They stand on the card and not in it, so that a press on them is only theirs.
         let (tw, th) = if small || tight { (24.0, 22.0) } else { (28.0, 28.0) };
         let tool = |key: &'static str, name: &'static str, i: El| button(row(), key, name).help(name).size(tw, th).radius(if small || tight { 7.0 } else { 9.0 }).center().child(i);
@@ -445,7 +445,7 @@ mod tests {
     fn press(rt: &mut rune::Runtime<State>, key: &str) { assert!(rt.find(key).is_some(), "no {key}"); rt.click(key); rt.frame(0.1); }
     fn hit(rt: &mut rune::Runtime<State>, key: Key) { rt.key(KeyEvent { key, mods: Default::default() }); rt.frame(0.1); }
     fn say(rt: &mut rune::Runtime<State>, t: &str) { for c in t.chars() { hit(rt, Key::Text(c.into())) } }
-    fn own(rt: &rune::Runtime<State>) -> &Own { rt.state.view.own.as_ref().unwrap() }
+    fn own(rt: &rune::Runtime<State>) -> &Own { rt.state.view.play.own().unwrap() }
 
     #[test]
     fn the_pencil_makes_yours_and_a_press_on_a_rune_changes_it() {
@@ -461,7 +461,20 @@ mod tests {
         press(&mut rt, "done");
         assert!(!rt.state.edits() && rt.find("pick-0-1-810012").is_none());
         press(&mut rt, "page-0");
-        assert!(!rt.state.view.mine && rt.state.view.own.is_some() && rt.state.view.shown().unwrap().primary == page().primary, "the usual one is as it was");
+        assert!(matches!(rt.state.view.play, Play::Usual(_, Some(_))) &&rt.state.view.shown().unwrap().primary == page().primary, "the usual one is as it was");
+    }
+
+    #[test]
+    fn a_number_key_does_what_a_press_on_that_card_does() {
+        let mut rt = window();
+        press(&mut rt, "pencil");
+        press(&mut rt, "pick-0-1-810012");
+        press(&mut rt, "done");
+        hit(&mut rt, Key::Text("1".into()));
+        assert_eq!((rt.state.view.play.mine(), rt.state.view.shown().unwrap().primary), (false, page().primary), "the usual one instead of yours");
+        rt.state.view.hand = Some(("Old page".into(), styles::own_page(8200, 8100, &[820001, 820011, 820021, 820031, 810011, 810021, 5008, 5008, 5001]).unwrap()));
+        hit(&mut rt, Key::Text("1".into()));
+        assert!(rt.state.view.hand.is_none(), "and instead of a page selected in League");
     }
 
     #[test]
@@ -493,14 +506,28 @@ mod tests {
         press(&mut rt, "pencil");
         press(&mut rt, "bin");
         press(&mut rt, "bin");
-        assert!(rt.state.sure && rt.state.view.own.is_some(), "too soon to be meant");
+        assert!(rt.state.sure && rt.state.view.play.mine(), "too soon to be meant");
         press(&mut rt, "pick-0-1-810012");
         assert!(!rt.state.sure, "anything else takes the question back");
         press(&mut rt, "bin");
         rt.state.since = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(1)).unwrap();
         press(&mut rt, "bin");
-        assert!(rt.state.view.own.is_none() && !rt.state.view.mine && rt.state.view.shown().unwrap().primary == page().primary);
+        assert!(rt.state.view.play == Play::default() &&rt.state.view.shown().unwrap().primary == page().primary);
         assert!(rt.find("bin").is_none() && rt.find("pencil").is_some());
+    }
+
+    /// Hovering over your own pick again after locking in, and deleting your build there.
+    #[test]
+    fn a_build_deleted_over_the_draft_goes_there_too_until_the_game() {
+        use crate::engine::{Look, Phase};
+        let mut s = window().state;
+        assert!(!s.drops_under(), "there's nothing under it");
+        let under = s.view.clone();
+        (s.view.phase, s.view.look) = (Phase::Idle, Look::Browse);
+        let mut on = |phase, look, champion| { let mut v = View { phase, look, ..under.clone() }; v.pick.champion = champion; s.under = Some(v); (s.drops_under(), under.pick.locked) };
+        assert_eq!(on(Phase::Select, Look::No, 103), (true, true), "locked in as well");
+        assert!(on(Phase::Idle, Look::Lobby, 103).0, "and in the Swiftplay lobby");
+        assert!(!on(Phase::Game, Look::Game, 103).0 && !on(Phase::Select, Look::No, 1).0, "not the one you play, and not another champion's");
     }
 
     #[test]
