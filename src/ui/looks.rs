@@ -61,6 +61,8 @@ pub enum Look {
     Light { curve: Vec<u32>, w: u32, h: u32, line: u32, fade: bool },
     /// Behind the window's own buttons, so they can be read on any art.
     Corner { w: u32, h: u32, page: [u8; 3] },
+    /// Your game over another page: you and the enemy by skin, 0 for nobody, in a window this wide whose buttons take `buttons`.
+    Strip { skins: [i64; 2], w: u32, px: u32, buttons: u32, page: [u8; 3] },
 }
 
 /// The last ones made, the longest unused first. Portraits are large, so together they have a limit.
@@ -71,6 +73,8 @@ pub struct Looks(Vec<(Look, Pixels)>);
 const MOST: u32 = 900_000;
 
 impl Looks {
+    pub fn has(&self, look: &Look) -> bool { self.0.iter().any(|l| l.0 == *look) }
+
     pub fn get(&mut self, look: Look, make: impl FnOnce() -> Option<Picture>) -> Option<Pixels> {
         if let Some(i) = self.0.iter().position(|l| l.0 == look) {
             let l = self.0.remove(i);
@@ -566,6 +570,69 @@ pub fn corner(w: u32, h: u32, page: [u8; 3]) -> Picture {
     paint(w, h, |x, y| { let (x, y) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32); [r, g, b, 217.0 * x * ((1.0 - y) / 0.6).min(1.0)] })
 }
 
+/// How high the strip of your game over another page is, in points. Its picture starts `ABOVE` it, to have more of the art when it moves down,
+/// and ends `BELOW` it, behind the round corners of the page.
+pub const STRIP: f32 = 52.0;
+pub const ABOVE: f32 = 9.0;
+pub const BELOW: f32 = 28.0;
+/// How far down in the strip the eyes are.
+const EYES: f32 = 30.0;
+
+/// Where a skin's face is in its art and how wide: parts of the art's own size. The places are of the champions as they come (tools/faces.js).
+/// Riot centres the art on the champion, so in any other skin it's about where it usually is.
+pub fn face_in(skin: i64) -> [f32; 3] {
+    static ALL: std::sync::OnceLock<std::collections::HashMap<i64, [f32; 3]>> = std::sync::OnceLock::new();
+    const USUAL: [f32; 3] = [0.5, 0.3, 0.17];
+    if skin % 1000 != 0 { return USUAL }
+    ALL.get_or_init(|| serde_json::from_str(include_str!("../../assets/faces.json")).unwrap_or_default()).get(&(skin / 1000)).copied().unwrap_or(USUAL)
+}
+
+/// Where somebody is in a strip `w` wide: how far their face is from their side of the window, and how wide the whole art is drawn, all in points.
+/// Every face is about as large, however large the art has it, and the art always reaches the side of the window.
+pub fn seat(face: [f32; 3], left: bool, w: f32, buttons: f32) -> (f32, f32) {
+    let (art, k) = (w * if w > 1000.0 { 0.34 } else { 0.37 }, 562.0 * (w / 1060.0).max(1.0));
+    // On the right clear of the window's own buttons.
+    let x = if left { art * 0.5 } else { (art * 0.61).max(buttons + w * 0.13) };
+    let out = if left { face[0] } else { 1.0 - face[0] };
+    let wide = (k * 0.17 / face[2]).clamp(k * 0.8, k * 1.35).max(x / out).min(k * 1.5);
+    (x.min(wide * out), wide)
+}
+
+/// How much of each art is seen across the strip, `x` from its side. They run out towards the words, and the right one under the buttons too.
+fn seen(x: f32, left: bool, at: f32, w: f32, buttons: f32) -> f32 {
+    let art = w * if w > 1000.0 { 0.34 } else { 0.37 };
+    if left { stops(x, &[(art * 0.44, 1.0), (art * 0.72, 0.6), (art, 0.2), (art * 1.25, 0.0)]) }
+    else { stops(x, &[(buttons * 0.15, 0.0), (buttons * 0.85, 1.0), (at, 1.0), (at + art * 0.28, 0.6), (at + art * 0.56, 0.2), (at + art * 0.81, 0.0)]) }
+}
+
+/// Both of you from your game's own art, edge to edge, with their eyes in the strip. `px` are the pixels to a point.
+pub fn strip(arts: [Option<(u32, u32, &[u8])>; 2], faces: [[f32; 3]; 2], w: u32, px: f32, buttons: f32, page: [u8; 3]) -> Picture {
+    let (wide, h) = (w as f32 / px, ((ABOVE + STRIP + BELOW) * px).round() as u32);
+    let ground = page.map(f32::from);
+    let mut line = vec![ground; w as usize];
+    let each: Vec<_> = [true, false].into_iter().zip(arts).zip(faces).filter_map(|((left, art), face)| {
+        let (art, (x, all)) = (art?, seat(face, left, wide, buttons));
+        let k = all * px / art.0 as f32;
+        let middle = if left { x } else { wide - x };
+        let x0 = middle * px - face[0] * art.0 as f32 * k;
+        let y0 = ((ABOVE + EYES) * px - face[1] * art.1 as f32 * k).min(0.0);
+        let part: Vec<f32> = (0..w).map(|i| { let at = (i as f32 + 0.5) / px; seen(if left { at } else { wide - at }, left, x, wide, buttons) }).collect();
+        Some((art, k, x0, y0, part))
+    }).collect();
+    let mut rgba = vec![255; (w * h * 4) as usize];
+    for (y, out) in rgba.chunks_exact_mut((w * 4).max(4) as usize).enumerate() {
+        line.fill(ground);
+        for (art, k, x0, y0, part) in &each {
+            for (x, (c, &a)) in line.iter_mut().zip(part).enumerate().filter(|(_, (_, a))| **a > 0.0) {
+                let p = sample(*art, (x as f32 + 0.5 - x0) / k, (y as f32 + 0.5 - y0) / k);
+                for (c, p) in c.iter_mut().zip(p) { *c += (p - *c) * a }
+            }
+        }
+        for (x, (p, c)) in out.chunks_exact_mut(4).zip(&line).enumerate() { p[..3].copy_from_slice(&spread(c.map(|v| v.min(254.9)), x, y)) }
+    }
+    Picture { w, h, rgba }
+}
+
 /// An ability's picture fading out at the rim, a little brighter than it is: light, not a button.
 pub fn soft(icon: (u32, u32, &[u8]), part: crate::play::Part) -> Picture {
     let z = icon.0;
@@ -790,6 +857,40 @@ mod tests {
         assert!((250.0..280.0).contains(&hue) && chroma <= 0.125, "{hue}");
         assert!((250.0..280.0).contains(&of(&[([220, 170, 140], 30), ([40, 90, 230], 10)]).unwrap().1), "skin counts for little");
         assert_eq!((steer(10.0), steer(50.0), steer(150.0), steer(177.0), steer(300.0)), (2.0, 54.0, 126.0, 178.0, 300.0));
+    }
+
+    #[test]
+    fn every_face_is_in_the_strip_clear_of_the_words_and_the_windows_buttons() {
+        let all: std::collections::HashMap<i64, [f32; 3]> = serde_json::from_str(include_str!("../../assets/faces.json")).unwrap();
+        assert!(all.len() > 170);
+        // As wide as a page is, its buttons and the middle of its words, in points.
+        for (w, buttons, words) in [(600.0, 138.0, 0.44), (640.0, 138.0, 0.44), (800.0, 115.0, 0.45), (1000.0, 138.0, 0.45), (1600.0, 115.0, 0.5), (2100.0, 100.0, 0.5)] {
+            for (c, face) in all.iter().map(|(c, f)| (*c, *f)).chain([(0, face_in(1))]) {
+                for left in [true, false] {
+                    let (x, wide) = seat(face, left, w, buttons);
+                    // Large ones are cut off by their hair, so it's what's around the eyes that counts.
+                    let (half, high) = ((face[2] * wide / 2.0).min(38.0), wide * 9.0 / 16.0);
+                    let (from, to) = if left { (x - half, x + half) } else { (w - x - half, w - x + half) };
+                    let middle = w * words;
+                    assert!(if left { from > 0.0 && to < middle - 60.0 } else { to < w - buttons && from > middle + 62.0 }, "{c} at {w}, left {left}: {from} to {to}");
+                    assert!(seen(x, left, x, w, buttons) > 0.85, "{c} at {w}");
+                    let (edge, top) = (if left { x - face[0] * wide } else { x - (1.0 - face[0]) * wide }, ABOVE + EYES - face[1] * high);
+                    assert!(edge <= 0.01 && top <= 0.01 && top + high > ABOVE + STRIP + BELOW, "{c} at {w}: the art reaches every side, {edge} {top}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_strip_has_you_left_and_them_right_on_the_page() {
+        let (red, blue) = ([200u8, 0, 0, 255].repeat(64 * 36), [0u8, 0, 200, 255].repeat(64 * 36));
+        let (on, off) = (Some((64, 36, &red[..])), Some((64, 36, &blue[..])));
+        let p = strip([on, off], [face_in(1), face_in(1)], 800, 1.0, 115.0, [16, 18, 20]);
+        let at = |p: &Picture, x: usize| [p.rgba[(30 * 800 + x) * 4], p.rgba[(30 * 800 + x) * 4 + 2]];
+        assert_eq!((p.h, at(&p, 2), at(&p, 590)), (89, [200, 0], [0, 200]));
+        assert!(at(&p, 798)[1] < 30 && p.rgba.chunks(4).all(|c| c[3] == 255), "dark under the window's buttons, and solid");
+        let alone = strip([on, None], [face_in(1); 2], 800, 1.0, 115.0, [16, 18, 20]);
+        assert_eq!(at(&alone, 590), [16, 20]);
     }
 
     #[test]
