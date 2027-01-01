@@ -48,7 +48,7 @@ impl Engine {
         // League's own pages are always there: an empty list says nothing about what was deleted.
         let Some(now) = lcu.pages().ok().filter(|p| !p.is_empty()) else { return };
 
-        let (mut own, mut pages, mut gone) = (view.own.clone(), vec![], false);
+        let (mut own, mut pages, mut gone) = (view.play.own().cloned(), vec![], false);
         for mut p in std::mem::take(&mut there.pages) {
             let Some(n) = now.iter().find(|n| n.id == p.id) else {
                 gone = true;
@@ -73,15 +73,16 @@ impl Engine {
         // An older one of theirs that came later in the list has made way.
         if let Some(o) = &own { let r = styles::runes(&o.page); pages.retain(|p| p.key != YOURS || lcu::same(&p.perks, &r)) }
 
-        let mut v = View { own: own.clone(), hand: None, ..view.clone() };
-        if v.mine && own.is_none() { (v.mine, v.page, v.style) = (false, None, None) } else if v.mine { v.take_own(&view.advice.styles) }
+        let mut v = View { hand: None, ..view.clone() };
+        v.set_own(own.clone());
+        if v.play.mine() { v.take_own(&view.advice.styles) }
         if let Some(c) = now.iter().find(|n| n.current) {
             let same = |p: &Put| lcu::same(&p.perks, &c.perks);
             let key = pages.iter().find(|p| p.id == c.id && same(p)).map(|p| p.key.clone())
                 .or_else(|| own.as_ref().filter(|o| lcu::same(&styles::runes(&o.page), &c.perks)).map(|_| YOURS.into()));
             match key {
                 Some(k) if k == YOURS => {
-                    if !v.mine { v.take_own(&view.advice.styles) }
+                    if !v.play.mine() { v.take_own(&view.advice.styles) }
                     if !pages.iter().any(|p| p.key == YOURS) { pages.push(Put { id: c.id, key: k, name: c.name.clone(), perks: c.perks.clone() }) }
                 }
                 Some(k) => if v.key() != k && let Some((_, o)) = v.others().into_iter().find(|o| o.1.key() == k) { v = o },
@@ -89,13 +90,13 @@ impl Engine {
             }
         }
 
-        let which = |v: &View| (v.mine, v.style.as_ref().map(|s| s.name), v.page.as_ref().filter(|_| !v.mine).cloned());
-        let (other, new) = (which(&v) != which(&view), own != view.own);
+        let which = |v: &View| { let p = &v.play; (p.mine(), p.style().map(|s| s.name), p.page().filter(|_| !p.mine()).cloned()) };
+        let (other, new) = (which(&v) != which(&view), own.as_ref() != view.play.own());
         there.pages = pages;
         if new { styles::keep(&self.home, at.0, &at.1, own.as_ref()) }
         // League selects something by itself when a page is deleted. That's nobody's choice, unless it was the chosen one that went.
-        if (other || new) && !(gone && !view.mine) {
-            let what = if gone { None } else if v.mine { Some(Chosen::Yours) } else if let Some(s) = &v.style { Some(Chosen::Style(s.name.into())) } else { v.chosen().map(|p| Chosen::Page(p.0, p.1)) };
+        if (other || new) && !(gone && !view.play.mine()) {
+            let what = if gone { None } else if v.play.mine() { Some(Chosen::Yours) } else if let Some(s) = v.play.style() { Some(Chosen::Style(s.name.into())) } else { v.chosen().map(|p| Chosen::Page(p.0, p.1)) };
             styles::choose(&self.home, at.0, &at.1, what);
         }
         // So that the next import knows which page is which, and what on them is Locket's.
@@ -110,7 +111,7 @@ impl Engine {
             i.league = there;
             if told {
                 if other { i.view.swaps.clear() }
-                (i.view.own, i.view.mine, i.view.page, i.view.style, i.view.hand) = (v.own, v.mine, v.page, v.style, v.hand);
+                (i.view.play, i.view.hand) = (v.play, v.hand);
             }
         }
         if !told { return }

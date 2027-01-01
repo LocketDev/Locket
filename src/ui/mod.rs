@@ -18,7 +18,7 @@ mod shelf;
 mod tip;
 
 use crate::counter::Page;
-use crate::engine::{Draft, Engine, KEPT, Look, Phase, Settings, Step, View};
+use crate::engine::{Draft, Engine, KEPT, Look, Phase, Settings, Step, View, Way};
 use crate::styles::Style;
 use crate::update::Update;
 use crate::words::{self, Told, What};
@@ -447,7 +447,7 @@ impl State {
         let about = |s: &State| (s.screen(), s.view.pick.champion, s.enemy());
         let before = about(self);
         let of = (v.pick.champion, v.position.as_str()) == (self.view.pick.champion, self.view.position.as_str());
-        if !of || v.own.is_none() { (self.edit, self.naming, self.sure) = (false, None, false) }
+        if !of || v.play.own().is_none() { (self.edit, self.naming, self.sure) = (false, None, false) }
         let was_locked = self.view.pick.locked;
         let picking = |v: &View| v.phase == Phase::Select && v.mode == "ranked";
         let was = picking(&self.view);
@@ -689,19 +689,29 @@ impl State {
 
     /// Whom a choice of runes is for: this screen, and the draft too when you're looking at the champion you hover there.
     fn choosers(&self) -> Vec<Arc<Engine>> {
-        let (v, b) = (&self.view, self.base());
-        let same = self.under.is_some() && b.phase == Phase::Select && !b.pick.locked && (v.pick.champion, &v.position, &v.mode) == (b.pick.champion, &b.position, &b.mode);
-        self.at().into_iter().chain(self.engine.as_ref().filter(|_| same)).cloned().collect()
+        let too = self.same_under() && self.base().phase == Phase::Select && !self.base().pick.locked;
+        self.at().into_iter().chain(self.engine.as_ref().filter(|_| too)).cloned().collect()
     }
 
+    /// The champion that's looked up is the one under it, in the same lane.
+    fn same_under(&self) -> bool {
+        let (v, b) = (&self.view, self.base());
+        self.under.is_some() && (v.pick.champion, &v.position, &v.mode) == (b.pick.champion, &b.position, &b.mode)
+    }
+
+    /// Whether deleting your build also takes it off what's under this screen: a build that's gone can't stay on there, also once you're locked in. In the game you still play it.
+    fn drops_under(&self) -> bool { let b = self.base(); self.same_under() && (b.phase == Phase::Select || b.look == Look::Lobby) }
+
     fn apply_page(&mut self, page: Option<Page>) {
-        (self.view.page, self.view.style, self.tip, self.edit, self.sure) = (page.clone(), None, None, false, false);
+        self.view.choose(page.clone().map_or(Way::Usual, Way::Page));
+        (self.tip, self.edit, self.sure) = (None, false, false);
         self.news += 1;
         for e in self.choosers() { e.set_page(page.clone()) }
     }
 
     fn apply_style(&mut self, style: Option<Style>) {
-        (self.view.page, self.view.style, self.tip, self.edit, self.sure) = (None, style.clone(), None, false, false);
+        self.view.choose(style.clone().map_or(Way::Usual, Way::Style));
+        (self.tip, self.edit, self.sure) = (None, false, false);
         self.news += 1;
         for e in self.choosers() { e.set_style(style.clone()) }
     }
@@ -1690,7 +1700,7 @@ mod tests {
             primary_style: 8100, sub_style: 8200, spells: vec![4, 14], starter: vec![1056],
             core: vec![3118, 4645, 3157], boots: vec![3020],
             skills: "QWEQQRQEQE".chars().map(String::from).collect(), ..Default::default() }));
-        v.own = Some(crate::styles::Own { name: "Mine".into(), page: Page { primary_style: 8100, sub_style: 8200, primary: vec![8112, 8139, 8137, 8106], secondary: vec![8226, 8210], shards: vec![5008, 5008, 5001], games: 300, wins: 150 }, style: None });
+        v.set_own(Some(crate::styles::Own { name: "Mine".into(), page: Page { primary_style: 8100, sub_style: 8200, primary: vec![8112, 8139, 8137, 8106], secondary: vec![8226, 8210], shards: vec![5008, 5008, 5001], games: 300, wins: 150 }, style: None }));
         Arc::get_mut(&mut v.advice).unwrap().enemies = vec![157, 1];
         s.show(v);
         let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));

@@ -31,10 +31,11 @@ impl Engine {
             (i.old, i.tries, i.landed) = (None, 0, false);
             let ask = i.view.pick.champion > 0 && !i.view.mode.is_empty() && i.view.open();
             let lane = i.lane();
-            i.view = View { build: None, page: None, style: None, own: None, mine: false, hand: None, swaps: vec![], note: None, loading: ask, position: lane.clone(), ..i.view.clone() };
+            i.view = View { build: None, play: Play::default(), hand: None, swaps: vec![], note: None, loading: ask, position: lane.clone(), ..i.view.clone() };
             // Known before anything is imported, also when you lock in without hovering first.
             if ask && i.view.mode == "ranked" {
-                i.view.own = styles::own(&self.home, i.view.pick.champion, &lane);
+                let own = styles::own(&self.home, i.view.pick.champion, &lane);
+                i.view.set_own(own);
                 if styles::chosen(&self.home, i.view.pick.champion, &lane) == Some(Chosen::Yours) { i.view.take_own(&[]) }
             }
             (i.asked, i.view.pick.champion, i.view.mode.clone(), lane, ask)

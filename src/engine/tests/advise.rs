@@ -422,7 +422,7 @@ fn a_style_brings_its_runes_and_items_and_is_there_again_next_game() {
     let e = game();
     e.advise();
     let v = e.lock().view.clone();
-    assert_eq!((v.advice.styles.len(), v.style.is_none(), v.shown().unwrap().core), (2, true, vec![6699, 3071, 6333]), "popular until you choose");
+    assert_eq!((v.advice.styles.len(), v.play.usual(), v.shown().unwrap().core), (2, true, vec![6699, 3071, 6333]), "popular until you choose");
     e.set_style(Some(v.advice.styles[1].clone()));
     let e = game();
     e.advise();
@@ -430,7 +430,7 @@ fn a_style_brings_its_runes_and_items_and_is_there_again_next_game() {
     assert_eq!((b.primary[0], b.core, b.boots, b.spells), (8010, vec![6692, 3071, 6333], vec![3047], vec![4, 11]));
     e.set_style(None);
     e.advise();
-    assert!(e.lock().view.style.is_none(), "back to popular, and it stays that way");
+    assert!(e.lock().view.play.usual(), "back to popular, and it stays that way");
 }
 
 /// Real numbers for Katarina into Ahri: ability power with Electrocute, attack speed with Conqueror.
@@ -455,8 +455,8 @@ fn another_rune_page_brings_the_items_that_go_with_it() {
     assert_eq!(v.slots()[1].iter().map(|x| x.0).collect::<Vec<_>>(), [4645], "the other build's items can't take its place");
     // Her builds have names, and what's offered beside each step belongs to the one chosen.
     let on_hit = v.advice.styles[1].clone();
-    let v = View { style: Some(on_hit), build: Some(Arc::new(Build { starter: vec![1056, 2003], ..v.build.as_deref().unwrap().clone() })), ..v };
-    assert_eq!((v.style.as_ref().unwrap().name, v.shown().unwrap().starter[0]), ("On-hit", 1055), "Doran's Blade with Conqueror");
+    let v = View { play: Play::Usual(Way::Style(on_hit), None), build: Some(Arc::new(Build { starter: vec![1056, 2003], ..v.build.as_deref().unwrap().clone() })), ..v };
+    assert_eq!((v.play.style().unwrap().name, v.shown().unwrap().starter[0]), ("On-hit", 1055), "Doran's Blade with Conqueror");
     assert_eq!(v.slots()[1].iter().map(|x| x.0).collect::<Vec<_>>(), [3153, 3302]);
     e.set_item(4645, 3089);
     e.set_page(Some(pages[1].clone()));

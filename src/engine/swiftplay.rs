@@ -47,14 +47,8 @@ impl Engine {
         let mut v = { let i = self.lock(); View { mode: "ranked".into(), position: lane.into(), pick: Pick { champion, position: lane.into(), ..Default::default() }, build: Some(Arc::new(build)), ..i.view.afresh() } };
         let Some((l, e)) = draft::lane(lane).and_then(|l| Some((l, self.guide(champion, l)?))) else { return v };
         let styles = styles::of(champion, draft::LANES[l], &e.slots, &e.firsts, &e.buys, &e.pages);
-        v.own = styles::own(&self.home, champion, lane);
-        match styles::chosen(&self.home, champion, lane) {
-            Some(Chosen::Yours) => v.take_own(&styles),
-            Some(Chosen::Style(name)) => v.style = styles.iter().find(|s| s.name == name).cloned(),
-            Some(Chosen::Page(key, sub)) if !styles.is_empty() => v.style = styles::with(&styles, key, sub),
-            Some(Chosen::Page(key, sub)) => v.page = e.pages.iter().find(|p| p.primary.first() == Some(&key) && p.sub_style == sub).cloned(),
-            None => {}
-        }
+        v.set_own(styles::own(&self.home, champion, lane));
+        if let Some(last) = styles::chosen(&self.home, champion, lane) { v.recall(&last, &styles, &e.pages) }
         v.advice = Arc::new(Advice { shoes: styles::shoes(&e.buys), pages: e.pages.clone(), slots: e.slots.clone(), styles, ..Default::default() });
         v
     }

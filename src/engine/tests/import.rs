@@ -205,7 +205,7 @@ fn kayns_guide(d: &Home) {
     cache::save(d, &guide_key(141, 64, draft::lane("jungle").unwrap()), "16.24.1", &guide.save());
 }
 fn jungle() -> Pick { Pick { locked: true, position: "jungle".into(), ..pick(141) } }
-fn way(e: &Engine) -> Option<&'static str> { e.lock().view.style.as_ref().map(|s| s.name) }
+fn way(e: &Engine) -> Option<&'static str> { e.lock().view.play.style().map(|s| s.name) }
 
 /// League's client answers nothing while you lock in, and only then the guide comes.
 #[test]
@@ -354,7 +354,7 @@ fn a_retry_with_nothing_left_to_try_clears_the_error() {
     c.lock().unwrap().no_runes = true;
     // Another rune page is chosen, so the runes do have to be written.
     let p = Page { primary_style: 8100, sub_style: 8200, primary: vec![8112, 8139, 8140, 8106], secondary: vec![8210, 8237], shards: vec![5008, 5008, 5001], games: 300, wins: 150 };
-    e.lock().view.page = Some(p.clone());
+    e.lock().view.choose(Way::Page(p.clone()));
     e.import(Import::Runes);
     let failed = e.lock().view.note.clone().unwrap();
     assert!(!failed.0 && failed.1.starts_with("Couldn't import runes"), "{failed:?}");

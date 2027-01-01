@@ -3,7 +3,7 @@
 use super::*;
 use crate::advice::habits;
 use crate::counter::{self, Good, Reason};
-use crate::engine::{Advice, Timers, You};
+use crate::engine::{Advice, Play, Timers, You};
 use super::settings::Part;
 use crate::history::{Beat, Filter, Game};
 use crate::matchup::{Matchup, Versus};
@@ -488,7 +488,8 @@ fn own(s: &mut State, hand: bool) {
     build(s);
     let page = styles::own_page(8100, 8200, &[8112, 8126, 8140, 8106, 8226, 8237, 5008, 5008, 5001]).unwrap();
     let mut v = s.view.clone();
-    (v.own, v.mine, v.page) = (Some(styles::Own { name: "Zed killer".into(), page: page.clone(), style: None }), !hand, Some(page).filter(|_| !hand));
+    v.set_own(Some(styles::Own { name: "Zed killer".into(), page, style: None }));
+    if !hand { v.take_own(&[]) }
     if hand { v.hand = styles::own_page(8200, 8100, &[8229, 8226, 8210, 8237, 8139, 8106, 5008, 5008, 5001]).map(|p| ("My old poke page".into(), p)) }
     show(s, v);
 }
@@ -600,7 +601,7 @@ fn build_styles(s: &mut State) {
     let build = Build { position: "jungle".into(), primary_style: 8100, sub_style: 8300, primary: vec![8128, 8143, 8140, 8105], core: vec![6699, 3071, 6696], boots: vec![3158], spells: vec![4, 11], starter: vec![1102], ..ahri_build() };
     show(s, View {
         phase: Phase::Select, mode: "ranked".into(), position: "jungle".into(), pick: p(141, true, "jungle"),
-        build: Some(Arc::new(build)), style: Some(red.clone()), advice: Arc::new(Advice { styles: vec![blue, red], ..Advice::default() }), statics: Some(statics()), ..View::default()
+        build: Some(Arc::new(build)), play: Play::Usual(Way::Style(red.clone()), None), advice: Arc::new(Advice { styles: vec![blue, red], ..Advice::default() }), statics: Some(statics()), ..View::default()
     });
 }
 
@@ -612,7 +613,7 @@ fn build_items(s: &mut State, ap: bool) {
     let build = Build { position: "top".into(), primary_style: 8000, sub_style: 8400, primary: page.primary, secondary: page.secondary, shards: page.shards, core: vec![3078, 6610, 6333], boots: vec![3047, 3111], late: [vec![3053], vec![3026], vec![]], starter: vec![1055, 2003], ..ahri_build() };
     show(s, View {
         phase: Phase::Select, mode: "ranked".into(), position: "top".into(), pick: p(24, true, "top"),
-        build: Some(Arc::new(build)), style: ap.then(|| magic.clone()), advice: Arc::new(Advice { styles: vec![bruiser, magic], ..Advice::default() }), statics: Some(statics()), ..View::default()
+        build: Some(Arc::new(build)), play: Play::Usual(if ap { Way::Style(magic.clone()) } else { Way::Usual }, None), advice: Arc::new(Advice { styles: vec![bruiser, magic], ..Advice::default() }), statics: Some(statics()), ..View::default()
     });
 }
 
@@ -638,7 +639,7 @@ fn katarina(s: &mut State, chosen: Option<usize>) {
     let buys: Vec<_> = shoes.iter().map(|&(item, games)| counter::Buy { item, games, share: 0.5 }).collect();
     let styles = styles::of(KATARINA, "mid", &slots, &firsts, &buys, &pages);
     let advice = Advice { good: vec![], pages, slots, shoes, styles, ..ahri_advice(vec![DARIUS, 254, AHRI, 51, 267], AHRI) };
-    show(s, View { style: chosen.map(|n| advice.styles[n].clone()), ..select(p(KATARINA, true, "mid"), build, advice) });
+    show(s, View { play: Play::Usual(chosen.map_or(Way::Usual, |n| Way::Style(advice.styles[n].clone())), None), ..select(p(KATARINA, true, "mid"), build, advice) });
 }
 
 fn build_runes(s: &mut State) { katarina(s, None) }
