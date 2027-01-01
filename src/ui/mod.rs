@@ -11,6 +11,7 @@ mod kit;
 mod lane;
 pub mod looks;
 mod past;
+mod player;
 mod runes;
 mod settings;
 mod shelf;
@@ -53,7 +54,7 @@ const FRAMES: [f64; 2] = [24.0, 20.0];
 const ICON_TIME: Duration = Duration::from_millis(8);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Screen { Home, Find, Past, Draft, Build, Settings }
+enum Screen { Home, Find, Past, Draft, Build, Settings, Player }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Delete { #[default] Idle, Confirm, Done(bool) }
@@ -224,6 +225,10 @@ pub struct State {
     /// What's typed to find a champion; `None` while you aren't looking for one. And the lane listed there.
     find: Option<String>,
     find_lane: &'static str,
+    /// The enemy whose scouting shows in the hero while in game; 0 is your own laner.
+    scout_view: i64,
+    /// The Last games filter on a player page: the profile's name and the champion; ("", 0) for none.
+    player_filter: (String, i64),
     /// All your games, while they're open.
     past: Option<past::Past>,
     /// The drawer with everyone else for your lane: open, shut again, or never opened in this draft.
@@ -276,15 +281,17 @@ impl State {
         let (tx, rx) = mpsc::channel();
         State {
             view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), drawing: Cell::default(), turned: Cell::new(u64::MAX), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], artless: vec![], cache: None, waker: None,
-            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), odd_key: false, uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, icon_time: Cell::new(Duration::ZERO), find: None, find_lane: "mid", past: None, drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
+            tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), odd_key: false, uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, icon_time: Cell::new(Duration::ZERO), find: None, find_lane: "mid", scout_view: 0, player_filter: (String::new(), 0), past: None, drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
             duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
     }
 
     fn screen(&self) -> Screen {
-        let v = &self.view;
+        let (v, b) = (&self.view, self.base());
         if self.settings_open { Screen::Settings }
         else if v.statics.is_none() { Screen::Home }
+        // A player page is the first engine's, and on top of a champion that's looked up too.
+        else if b.profile.is_some() || b.profile_loading || b.profile_miss.is_some() { Screen::Player }
         else if self.find.is_some() { Screen::Find }
         else if v.look != Look::No { Screen::Build }
         else if v.phase != Phase::Select { if self.past.is_some() { Screen::Past } else { Screen::Home } }
@@ -423,10 +430,13 @@ impl State {
             if !had && build::went_in(self).is_some() { self.close_hex() }
             return
         }
-        // The rest waits until you're back from the champion you're looking up. Only this is on its screen too.
-        let new = !Arc::ptr_eq(&v.ready, &self.view.ready) || v.advice.bench != self.base().advice.bench;
+        // The rest waits until you're back from the champion you're looking up. Only this is on its screen too, and a player page on top of it.
+        let player = |v: &View| (v.profile.as_ref().map(Arc::as_ptr), v.profile_loading, v.profile_miss.clone(), v.asked.clone());
+        let turned = player(&v) != player(self.base());
+        let new = turned || !Arc::ptr_eq(&v.ready, &self.view.ready) || v.advice.bench != self.base().advice.bench;
         (self.view.ready, self.view.added, self.view.you, self.view.recent) = (v.ready.clone(), v.added, v.you.clone(), v.recent.clone());
         if new { self.news += 1 }
+        if turned { self.tip = None }
         self.under = Some(v);
         self.install();
     }
@@ -447,6 +457,8 @@ impl State {
         if picks { self.was = Rows { theirs: lane::theirs(self), ours: draft::ours(self), ring: lane::ringed(self), fresh } }
         let (could, hovered) = (draft::aim(self), self.view.pick.champion);
         self.view = v;
+        // The scouting view of another enemy lasts only while the game runs.
+        if self.view.phase != Phase::Game { self.scout_view = 0 }
         // A champion looked up is on top of the draft, which is where it was once that's closed.
         if self.view.look == Look::No { self.follow(could, hovered) }
         // League says something about once a second; a card being read stays unless it's about something else now.
@@ -709,6 +721,11 @@ impl State {
         // Whatever this brings back was only just there.
         self.since = Instant::now();
         (self.next, self.news) = (None, self.news + 1);
+        // A player page closes back to what's behind it.
+        if self.screen() == Screen::Player {
+            if let Some(e) = &self.engine { e.close_profile(); }
+            return;
+        }
         if self.screen() == Screen::Draft && self.drawer == Some(true) { self.drawer = Some(false); return }
         if self.settings_open { self.settings_open = false; return }
         let Some(p) = self.trail.pop() else {
@@ -832,7 +849,7 @@ impl State {
 
     /// The skin at the top of this screen, which gives everything on it its colour.
     fn on_top(&self) -> i64 {
-        match self.screen() { Screen::Home => home::on_top(self), Screen::Draft => draft::on_top(self), Screen::Build => self.worn(self.view.pick.champion), Screen::Find | Screen::Settings | Screen::Past => self.yours() }
+        match self.screen() { Screen::Home => home::on_top(self), Screen::Draft => draft::on_top(self), Screen::Build => self.worn(self.view.pick.champion), Screen::Player => player::on_top(self), Screen::Find | Screen::Settings | Screen::Past => self.yours() }
     }
 
     /// A new drawing begins. Looking up one champion after another leaves their small pictures behind: with too many, those the last drawing didn't have go.
@@ -1077,9 +1094,21 @@ fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt { return false }
     let looking = s.screen() == Screen::Find;
     match &ev.key {
-        Key::Escape => { s.back(tx); true }
+        Key::Escape => {
+            // A player page opened over a running game closes back to it.
+            if s.screen() == Screen::Player && s.base().profile.is_some() {
+                if let Some(e) = &s.engine { e.close_profile(); }
+                return true;
+            }
+            // Another enemy was being scouted in the hero: Esc returns to your own laner.
+            if s.screen() == Screen::Build && s.base().phase == Phase::Game && s.scout_view != 0 {
+                (s.scout_view, s.news) = (0, s.news + 1);
+                return true;
+            }
+            s.back(tx); true
+        }
         // A letter looks for a champion from anywhere, as it does in League's own champ select.
-        Key::Text(t) if looking && t.chars().all(|c| !c.is_control()) || s.screen() != Screen::Settings && s.view.statics.is_some() && !t.is_empty() && t.chars().all(char::is_alphabetic) => {
+        Key::Text(t) if looking && t.chars().all(|c| !c.is_control()) || s.screen() != Screen::Settings && s.screen() != Screen::Player && s.view.statics.is_some() && !t.is_empty() && (t.chars().all(char::is_alphabetic) || t == "#") => {
             let mut now = s.find.clone().unwrap_or_default();
             if now.chars().count() < 24 { now += t }
             s.type_in(now);
@@ -1087,8 +1116,14 @@ fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Backspace if looking => { let mut now = s.find.clone().unwrap_or_default(); now.pop(); s.type_in(now); true }
         Key::Enter if s.screen() == Screen::Find && s.find.as_ref().is_some_and(|f| !f.trim().is_empty()) => {
-            let first = s.view.statics.as_ref().and_then(|st| find::list(st, None, "", s.find.as_deref().unwrap_or("")).first().copied());
-            if let Some(c) = first { s.open(c) }
+            let typed = s.find.as_deref().unwrap_or("");
+            // `Name#Tag` looks a player up; anything else finds a champion.
+            if typed.contains('#') {
+                if let Some(e) = &s.engine { e.lookup_player(typed); }
+            } else {
+                let first = s.view.statics.as_ref().and_then(|st| find::list(st, None, "", typed).first().copied());
+                if let Some(c) = first { s.open(c) }
+            }
             true
         }
         Key::Text(t) if s.screen() == Screen::Build => match t.as_str() { "1" => s.choose_slot(0), "2" => s.choose_slot(1), "3" => s.choose_slot(2), _ => false },
@@ -1182,6 +1217,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         (Screen::Settings, _) => settings::view(s, width, inner, high),
         (Screen::Find, Some(st)) => (el(), find::view(s, st, room, inner)),
         (Screen::Past, Some(st)) => (el(), past::view(s, st, room, inner)),
+        (Screen::Player, Some(st)) => player::view(s, st, room, width, inner),
         (Screen::Draft, Some(st)) => { let (top, body, d) = draft::view(s, st, room, width, inner, high); drawer = d; (top, body) }
         (Screen::Build, Some(st)) => build::view(s, st, room, width, inner, lane::tall(room, high)),
         _ => home::view(s, room, width, inner, high, if room == Room::Small { 232.0 } else if room == Room::Half { 236.0 } else { 240.0 }),
@@ -1397,6 +1433,29 @@ mod tests {
         assert_eq!([back(), back()], [(103, 1, true), (103, 0, true)]);
         back();
         assert!(s.screen() == Screen::Home && s.under.is_none() && s.trail.is_empty());
+    }
+
+    #[test]
+    fn a_player_searched_over_a_looked_up_champion_shows_at_once_and_closes_back_to_it() {
+        let mut s = finding();
+        s.find = None;
+        s.browse(103, "mid", 0);
+        see(&mut s, 103, 0);
+        s.type_in("Shadowstep#EUW".into());
+        let (quiet, news) = (s.base().clone(), s.news);
+        s.show(View { profile_loading: true, ..quiet.clone() });
+        assert!(s.screen() == Screen::Player && s.news > news, "it's drawn while it's read");
+        let news = s.news;
+        let who = Arc::new(crate::engine::PlayerProfile { name: "Shadowstep#EUW".into(), ..Default::default() });
+        s.show(View { profile: Some(who), ..quiet.clone() });
+        assert!(s.screen() == Screen::Player && s.news > news, "and again once it's there");
+        let news = s.news;
+        s.show(quiet);
+        assert!(s.screen() == Screen::Find && s.news > news);
+        s.back(&mut Tx::default());
+        assert_eq!((s.screen(), s.view.pick.champion), (Screen::Build, 103));
+        s.back(&mut Tx::default());
+        assert!(s.screen() == Screen::Home, "nothing pops up later");
     }
 
     /// What the second engine says about this champion, alone or against `foe`.

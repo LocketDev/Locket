@@ -27,8 +27,8 @@ pub fn view(s: &State, st: &Statics, room: Room, full: f32, width: f32, tall: f3
     let mut top = col().w_full().gap(gap);
     if v.mode == "ranked" && (s.ask_lane || v.pick.position.is_empty() && v.look == Look::No) { top = top.child(lane_tabs(s, here(v), State::set_lane)) }
     top = top.children(two(s, st)).children(timers(s, width)).children(bench(s, st, room, width));
-    // Until it's clear who's in your lane, the enemies are at the top.
-    let foes = || lane::foes(s, 28.0, 7.0, false).filter(|_| s.enemy() > 0);
+    // Until it's clear who's in your lane, the enemies are at the top. In game, the scouting row beside "Buy in order" takes its place.
+    let foes = || lane::foes(s, 28.0, 7.0, false).filter(|_| s.enemy() > 0 && !(v.phase == Phase::Game && !v.scouts.is_empty()));
     if v.build.is_none() {
         // The page's shape, still, so nothing jumps while a slow connection answers.
         let blank = |w: f32, h: f32| el().w(w).h(h).radius(18.0).fill(card());
@@ -50,7 +50,12 @@ fn rest(s: &State, st: &Statics, b: &Build, room: Room, width: f32, (gap, apart)
     let column = |w: f32, all: Vec<El>| col().w(w).gap(gap).children(all);
     let board = |w: f32, u: f32| s.still("runes", (w, 0.0), || runes::board(s, st, b, w, u));
     // What's bought is the same while the runes light up, so its order is only worked out when it's built anew.
-    let buy = |w: f32| s.still("path", (w, 0.0), || { let order = order(s, v.pick.champion, b); col().w_full().child(heading("Buy in order", None).h(24.0)).child(list(s, st, b, &order, v.pick.champion, room, false, 9)) });
+    let buy = |w: f32| s.still("path", (w, 0.0), || {
+        let order = order(s, v.pick.champion, b);
+        let faces = scout_faces(s, st, room);
+        let high = if faces.is_some() { 32.0 } else { 24.0 };
+        col().w_full().child(heading("Buy in order", faces).h(high)).child(list(s, st, b, &order, v.pick.champion, room, false, 9))
+    });
     let extremes = extremes(s, st, room, width);
     let body = if room == Room::Full {
         let space = width - 2.0 * apart;
@@ -93,8 +98,9 @@ fn head<'a>(s: &State, st: &Statics, b: &dyn Fn() -> Option<&'a Build>, room: Ro
         return s.still("head", (width, tall), || back(lane::hero(s, room, width, tall * 0.62, s.worn(me), st.champion(me), row().items_center().gap(10.0).child(under(format!("{}{won}", mode_name(&v.mode)))).children(imported(s)))));
     }
     let foe = s.enemy();
+    let hero_foe = if v.phase == Phase::Game && s.scout_view > 0 { s.scout_view } else { foe };
     if s.solo() { return s.still("head", (width, tall), || back(lane::study(s, st, room, width, tall, me, top(s, st, b(), room)))) }
-    if foe > 0 { return back(lane::face_off(s, st, room, width, tall, (me, foe), || top(s, st, b(), room))) }
+    if foe > 0 { return back(lane::face_off(s, st, room, width, tall, (me, hero_foe), || top(s, st, b(), room))) }
     s.still("head", (width, tall), || back(lane::alone(s, st, room, width, tall * 0.86, (me, 0), top(s, st, b(), room))))
 }
 
@@ -136,8 +142,85 @@ fn top(s: &State, st: &Statics, b: Option<&Build>, room: Room) -> Top {
             under = under.child(small(format!("{} of {} games", percent(b.rune_games, b.rune_wins), thousands(b.rune_games)), ink())).help("Won with these runes").help_row(if b.rank.is_empty() { "All ranks" } else { &b.rank });
         }
     }
-    let right = versus.map_or_else(el, |e| lane::foe_name(s, st, e.enemy, room));
+    let hero_foe = if v.phase == Phase::Game && s.scout_view > 0 { s.scout_view } else { foe };
+    let right = versus.map_or_else(el, |e| lane::foe_name(s, st, hero_foe, room, scout_pill(s, e.enemy)));
     Top { say, under, left, right, curve, foot: if foe > 0 { None } else if s.solo() { Some(lane::kit(s, st, me, if room == Room::Small { 34.0 } else { 42.0 })) } else if !v.advice.chances.is_empty() { lane::foes(s, if room == Room::Small { 28.0 } else { 32.0 }, 7.0, false) } else if v.advice.partner.is_some() { lane::partner(s, st, "Facing") } else if v.phase == Phase::Select { None } else { if room == Room::Small { lane::hardest(s, me, 28.0, 380.0) } else { lane::hardest(s, me, 34.0, 470.0) } } }
+}
+
+/// While in game, the enemy shown in the hero: a small glass pill with their visible name, opening their page.
+/// Hidden by streamer mode or a bot, it says so and opens nothing.
+fn scout_pill(s: &State, laner: i64) -> Option<El> {
+    let v = &s.view;
+    if v.phase != Phase::Game || v.scouts.is_empty() { return None }
+    let viewed = if s.scout_view > 0 { s.scout_view } else { laner };
+    let e = v.scouts.iter().find(|e| e.champion == viewed).or_else(|| v.scouts.iter().find(|e| e.champion == laner))?;
+    let (champion, puuid, lane) = (e.champion, e.puuid.clone(), e.lane.clone());
+    let visible = e.visible();
+    let mut pill = row().h(22.0).px(9.0).gap(5.0).items_center().radius(11.0).fill(theme().control_off);
+    if visible && !e.rank.is_empty() && e.rank != "Unranked" {
+        let tier = e.rank.split(' ').next().unwrap_or("").to_lowercase();
+        pill = pill.child(mark(s, &format!("rank-{tier}"), 13.0));
+    }
+    pill = pill.child(label(if visible { e.name.clone() } else { "Name hidden".into() }, 12.5, 500.0, if visible { ink() } else { dim() }).max_lines(1));
+    if visible { pill = pill.child(label("›", 13.0, 500.0, dim())) }
+    let pill = if visible {
+        button(pill, "scout-pill", format!("Open {}'s player page", e.name))
+            .on_press(move |s: &mut State| if let Some(engine) = &s.engine { engine.open_profile(&puuid, champion, &lane, true) })
+    } else {
+        pill.opacity(0.7)
+    };
+    let mut r = row().items_center().gap(6.0);
+    if viewed != laner && viewed > 0 {
+        r = r.child(text_button("in-my-lane", "In my lane", move |s, _| if let Some(e) = &s.engine { e.set_lane_opponent(viewed) }));
+    }
+    Some(r.child(pill))
+}
+
+/// The five enemies of the running game, at the right end of "Buy in order": a press shows one in the hero
+/// and smoothly pops open their lane badge beside their face. Your real laner always keeps a small lane badge.
+/// Hovering tells who they are, never their cooldowns; Esc returns to your laner.
+fn scout_faces(s: &State, st: &Statics, room: Room) -> Option<El> {
+    let v = &s.view;
+    if v.phase != Phase::Game || v.scouts.is_empty() { return None }
+    let laner = v.advice.versus.as_ref().map_or(0, |e| e.enemy);
+    let viewed = if s.scout_view > 0 { s.scout_view } else { laner };
+    let anim = rune::Curve::tween(0.18, rune::Easing::EASE_OUT);
+    let small = room == Room::Small;
+    let all = row().items_center().gap(5.0).children(v.scouts.iter().map(|e| {
+        let champion = e.champion;
+        let on = champion == viewed;
+        let is_laner = champion == laner;
+        let lane_word = lane_name(&e.lane);
+        let show_word = on && !small && !lane_word.is_empty();
+        let show_icon = (on || is_laner) && !e.lane.is_empty();
+        let badge_w = if show_word {
+            // Icon + gap + lane name ("Top"/"Mid"/"Bot" are short; "Jungle"/"Support" need a touch more).
+            18.0 + match lane_word { "Jungle" => 44.0, "Support" => 52.0, _ => 28.0 }
+        } else if show_icon {
+            16.0
+        } else {
+            0.0
+        };
+        let mut badge_inner = row().items_center().gap(4.0).pl(3.0);
+        if !e.lane.is_empty() {
+            badge_inner = badge_inner.child(mark(s, &format!("lane-{}", e.lane), 12.0));
+        }
+        if show_word {
+            badge_inner = badge_inner.child(label(lane_word, 11.5, 600.0, ink()).max_lines(1));
+        }
+        let lane_pop = el().key(format!("scout-lane-{champion}")).h(20.0).clip_x().animated_width(badge_w, anim).child(badge_inner);
+        let mut b = button(row(), format!("scout-{champion}"), format!("Scout {}", st.champion(champion)))
+            .px(3.0).py(3.0).gap(1.0).radius(9.0).items_center()
+            .help(if e.visible() { e.name.clone() } else { "Name hidden".into() })
+            .on_press(move |s: &mut State| (s.scout_view, s.news) = (champion, s.news + 1))
+            .child(bare(s, champion, 24.0))
+            .child(lane_pop);
+        for line in [&e.rank, &e.form, &e.fact] {
+            if !line.is_empty() { b = b.help_row(line.clone()) }
+        }
+        if on { b.fill(theme().control_off).outline(1.5, 1.5, accent().alpha(0.8)) } else { b.opacity(if e.visible() { 1.0 } else { 0.45 }) }
+    }).collect::<Vec<_>>());
+    Some(all)
 }
 
 /// What went into League, while that's worth saying.

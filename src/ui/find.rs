@@ -49,7 +49,20 @@ fn grid(s: &State, st: &Statics, room: Room, width: f32, lines: Option<usize>) -
             page = page.child(row().w_full().items_center().gap(8.0).child(title("You play").mr(4.0)).children(yours.into_iter().take(if room == Room::Small { 8 } else { 10 }).map(|c| button(row(), format!("mine-{c}"), st.champion(c)).radius(9.0).hover_brightness(1.2).on_press(move |s: &mut State| s.open_mine(c)).child(face(s, c, 38.0))).collect::<Vec<_>>()));
         }
     }
-    if cells.is_empty() { return page.child(label("No champion by that name", 14.0, 400.0, dim())) }
+    if cells.is_empty() {
+        // No champion fits: offer to look the name up as a player instead.
+        if !typed.is_empty() {
+            let (q, whole) = (typed.to_string(), typed.split_once('#').is_some_and(|(n, t)| !n.trim().is_empty() && !t.trim().is_empty()));
+            let words = if whole { format!("Look up {q}") } else { "Add #tag to look up a player".into() };
+            return page.child(col().w_full().gap(10.0)
+                .children((!typed.contains('#')).then(|| label("No champion by that name", 14.0, 400.0, dim())))
+                .child(button(row(), "find-tag", words.clone())
+                    .w_full().px(12.0).py(10.0).radius(PRESS).fill(card()).hover_fill(theme().control_off)
+                    .on_press(move |s: &mut State| if whole { if let Some(e) = &s.engine { e.lookup_player(&q) } } else if !q.contains('#') { s.type_in(format!("{q}#")) })
+                    .child(label(words, 14.0, 500.0, ink()))));
+        }
+        return page.child(label("No champion by that name", 14.0, 400.0, dim()));
+    }
     page.child(columns(cells, across, 8.0))
 }
 

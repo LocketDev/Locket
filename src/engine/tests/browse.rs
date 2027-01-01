@@ -1,6 +1,62 @@
 use super::*;
 
 #[test]
+fn a_player_searched_with_league_closed_is_looked_up_elsewhere() {
+    let d = home("away-page");
+    let (o, asked) = crate::away::tests::opgg("EUW", "");
+    let e = with(&d, &o.url, false);
+    e.lookup_player("Shadowstep#EUW");
+    until("their page", || e.lock().view.profile.is_some());
+    let v = e.lock().view.clone();
+    let p = v.profile.unwrap();
+    assert_eq!((p.name.as_str(), p.plays[0].games, p.last_games.len(), p.lane.as_str(), &p.habits), ("Shadowstep#EUW", 63, 2, "mid", &crate::advice::habits::Habits::Closed));
+    assert_eq!((v.asked, v.profile_loading), (Some(("Shadowstep#EUW".into(), "EUW")), false));
+    e.lookup_away("Shadowstep#EUW", Some("KR"));
+    until("nobody there", || e.lock().view.profile_miss.is_some());
+    let v = e.lock().view.clone();
+    assert_eq!((v.profile_miss.as_deref(), v.profile.is_none()), (Some("No player Shadowstep#EUW on KR"), true));
+    e.close_profile();
+    assert_eq!(e.lock().view.asked, None, "nothing of it is kept");
+    assert_eq!(*asked.lock().unwrap(), ["EUW", "KR"]);
+}
+
+#[test]
+fn opening_league_completes_the_page() {
+    let d = home("away-opened");
+    let (o, _) = crate::away::tests::opgg("EUW", "");
+    let e = with(&d, &o.url, false);
+    e.lookup_player("Shadowstep#EUW");
+    until("their page", || e.lock().view.profile.is_some());
+    // Not signed in at first: it knows nobody.
+    let tries = Arc::new(AtomicUsize::new(0));
+    let lcu = Lcu::test(crate::lcu::tests::serve_all(move |what, _| match what {
+        w if w.contains("alias/lookup") => if tries.fetch_add(1, SeqCst) < 2 { (404, "", "{}".into()) } else { (200, "", json!({"puuid": "z"}).to_string()) },
+        w if w.contains("summoners-by-puuid-cached") => (200, "", json!({"gameName": "Shadowstep", "tagLine": "EUW", "summonerLevel": 187}).to_string()),
+        _ => (200, "", "{}".into()),
+    }));
+    e.lock().lcu = Some(lcu.clone());
+    e.complete_profile(&lcu);
+    until("the client's own page", || e.lock().view.profile.as_ref().is_some_and(|p| p.level == 187 && p.habits == crate::advice::habits::Habits::Few));
+    assert_eq!(e.lock().view.asked, None);
+}
+
+#[test]
+fn an_answer_to_a_closed_search_brings_no_page_back() {
+    let d = home("closed-search");
+    let e = with(&d, DEAD, false);
+    e.lock().lcu = Some(Lcu::test(crate::lcu::tests::serve_all(|_, _| (404, "", "{}".into()))));
+    e.lookup_player("Shadowstep#EUW");
+    until("nobody", || e.lock().view.profile_miss.is_some());
+    let page = e.lock().page;
+    e.close_profile();
+    // What a search still on its way says when it's closed just before.
+    e.nobody("Shadowstep#EUW", page);
+    e.turn_to("z", 0, "", false, Some(page));
+    let v = e.lock().view.clone();
+    assert!(v.profile.is_none() && !v.profile_loading && v.profile_miss.is_none());
+}
+
+#[test]
 fn a_champion_can_be_looked_up_between_games_and_nothing_is_imported() {
     let d = home("browse");
     save_old(&d, &key(266, "ranked", "top"), "16.24.1", AATROX, 3600);

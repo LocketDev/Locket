@@ -169,13 +169,46 @@ pub struct View {
     /// For a jungler. `None` when there's nothing to say about them.
     pub timers: Option<Timers>,
     pub sent: Option<Sent>,
+    /// The five enemies of a running game, with their visible names and ranks. Empty outside a game.
+    pub scouts: Vec<crate::players::EnemyScout>,
+    /// The player page that's open, with everything worked out from their games. `None` when none is.
+    pub profile: Option<Arc<PlayerProfile>>,
+    /// A player page is being read from the client.
+    pub profile_loading: bool,
+    /// The searched `Name#Tag` that found nobody.
+    pub profile_miss: Option<String>,
+    /// Who was searched for while League is closed, and on which server.
+    pub asked: Option<(String, &'static str)>,
+}
+
+/// A player page as the window shows it: who they are, and what their games say.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlayerProfile {
+    /** "Name#Tag"; empty when hidden. */
+    pub name: String,
+    pub icon: i64,
+    pub level: i64,
+    pub solo: crate::advice::profile::RankSummary,
+    pub flex: crate::advice::profile::RankSummary,
+    /** The split's highest rank, when a full tier above the current. */
+    pub peak: String,
+    /** The champion they're on in this game; 0 from Search. */
+    pub champion: i64,
+    /** That one first, then those they play most. */
+    pub plays: Vec<crate::advice::profile::Plays>,
+    pub last_games: Vec<crate::advice::profile::LastGame>,
+    /** Their lane in this game, or else the one they usually play; empty while nobody knows. The numbers beside their games suit it. */
+    pub lane: String,
+    pub habits: crate::advice::habits::Habits,
+    /** True when this page was opened from a live game, not Search. */
+    pub live: bool,
 }
 
 impl View {
     /// There's a champion's build to work on: in champ select, or opened outside it.
     pub(super) fn open(&self) -> bool { self.phase == Phase::Select || self.look != Look::No }
     /// What stays when a draft begins or ends.
-    pub(super) fn afresh(&self) -> View { View { phase: self.phase, statics: self.statics.clone(), ready: self.ready.clone(), added: self.added, recent: self.recent.clone(), you: self.you.clone(), lanes: self.lanes.clone(), two: self.two.clone(), timers: self.timers, ..View::default() } }
+    pub(super) fn afresh(&self) -> View { View { phase: self.phase, statics: self.statics.clone(), ready: self.ready.clone(), added: self.added, recent: self.recent.clone(), you: self.you.clone(), lanes: self.lanes.clone(), two: self.two.clone(), timers: self.timers, scouts: self.scouts.clone(), ..View::default() } }
 
     /// What a support's World Atlas should become.
     pub fn quest(&self) -> Option<i64> {
