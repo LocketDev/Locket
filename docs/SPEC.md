@@ -147,7 +147,7 @@ The moment: you lock in, the timer is running, and you go into the game with wha
 | 30–99 | Percentage, "Few games", no verdict; a grey percentage in a list of picks |
 | 100 or more | Percentage and verdict. Under 250 the matchup hardly moves it (F4) |
 
-On the cards of the builds the percentage is green from 50%, red below, and grey under 100 games.
+On the cards of the builds the percentage is green from 50%, red below, and grey under 100 games. Against an enemy it's always into that enemy, on the usual runes too, and there's none until his numbers are there.
 
 Your own games have their own rules: a record shows from the first game in a matchup (F10), a ban when they beat you at least twice and more often than not (F9).
 

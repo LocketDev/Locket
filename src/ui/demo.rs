@@ -150,7 +150,7 @@ fn skills() -> Vec<String> { "QEWQQRQEQERWWEE".chars().map(String::from).collect
 fn ahri_build() -> Build {
     Build {
         position: "mid".into(), primary_style: 8100, sub_style: 8200, primary: vec![8112, 8139, 8137, 8106], secondary: vec![8226, 8210],
-        shards: vec![5008, 5008, 5001], rune_games: 2372, rune_wins: 1186, spells: vec![4, 14], starter: vec![1056, 2003, 2003], boots: vec![3020, 3158, 3111],
+        shards: vec![5008, 5008, 5001], rune_games: 48210, rune_wins: 24780, spells: vec![4, 14], starter: vec![1056, 2003, 2003], boots: vec![3020, 3158, 3111],
         core: vec![3118, 4645, 3157], late: [vec![3089, 3135, 4628], vec![3135, 3089], vec![3135]], skills: "WQEQQRQEQEREEWW".chars().map(String::from).collect(), rank: "Emerald+".into(),
         ..Default::default()
     }
@@ -172,6 +172,9 @@ fn ahri_pages() -> Vec<Page> {
     ]
 }
 
+/// The build's own runes into one enemy.
+fn ahri_usual(games: i64, wins: i64) -> Page { let b = ahri_build(); Page { primary_style: b.primary_style, sub_style: b.sub_style, primary: b.primary, secondary: b.secondary, shards: b.shards, games, wins } }
+
 fn ahri_advice(enemies: Vec<i64>, foe: i64) -> Advice {
     Advice {
         versus: Some(Versus {
@@ -181,7 +184,7 @@ fn ahri_advice(enemies: Vec<i64>, foe: i64) -> Advice {
         }),
         team: counter::team(&enemies),
         enemies,
-        pages: ahri_pages(),
+        pages: [ahri_usual(2372, 1186)].into_iter().chain(ahri_pages()).collect(),
         good: vec![Good { item: 3157, games: 5045, reason: Some(Reason::Armour) }],
         compared: true,
         record: Record { wins: 3, losses: 1 },
@@ -633,11 +636,9 @@ fn build_runes(s: &mut State) { katarina(s, None) }
 fn build_other_runes(s: &mut State) { katarina(s, Some(1)) }
 
 fn build_few_games(s: &mut State) {
-    let mut b = ahri_build();
-    b.rune_games = 41;
-    b.rune_wins = 24;
+    let b = ahri_build();
     let mut advice = against_zed();
-    advice.pages.clear();
+    advice.pages = vec![ahri_usual(41, 24)];
     advice.good.clear();
     advice.record = Record::default();
     if let Some(v) = advice.versus.as_mut() { v.matchup = Some(Matchup::new(61, 30, None, None)) }

@@ -347,14 +347,14 @@ pub fn cards(s: &State, st: &Statics, b: &Build, small: bool, down: bool, width:
         }).collect()
     } else {
         let usual = v.build.as_deref().unwrap_or(b);
-        let first = (usual.primary.first().copied(), usual.sub_style, usual.rune_games, usual.rune_wins, None);
+        let first = (usual.primary.first().copied(), usual.sub_style, v.usual_won(), None);
         let signs = v.signs(&[None].into_iter().chain(alt_pages(v).into_iter().map(Some)).collect::<Vec<_>>());
-        let all: Vec<_> = [first].into_iter().chain(alt_pages(v).into_iter().map(|p| (p.primary.first().copied(), p.sub_style, p.games, p.wins, Some(p)))).collect();
+        let all: Vec<_> = [first].into_iter().chain(alt_pages(v).into_iter().map(|p| (p.primary.first().copied(), p.sub_style, Some((p.games, p.wins)), Some(p)))).collect();
         let runes: Vec<_> = all.iter().map(|x| (x.0.unwrap_or(0), x.1)).collect();
-        all.into_iter().enumerate().map(|(i, (_, sub, games, wins, page))| {
+        all.into_iter().enumerate().map(|(i, (_, sub, played, page))| {
             let on = !theirs && match (&v.page, &page) { (None, None) => true, (Some(a), Some(b)) => a.primary.first() == b.primary.first() && a.sub_style == b.sub_style, _ => false };
             let end = signs.as_ref().map_or_else(|| pic(s, st.rune_icon(sub), if small { 16.0 } else { 18.0 }, 0.0), |all| item(all[i], if small { 19.0 } else { 27.0 }));
-            one(format!("page-{i}"), name(runes[i].0), styles::meaning(&runes, i), runes[i], Some((games, wins)), vec![end], on).on_press(move |s: &mut State| { (s.view.mine, s.view.hand) = (false, None); s.apply_page(page.clone()) })
+            one(format!("page-{i}"), name(runes[i].0), styles::meaning(&runes, i), runes[i], played, vec![end], on).on_press(move |s: &mut State| { (s.view.mine, s.view.hand) = (false, None); s.apply_page(page.clone()) })
         }).collect()
     };
     let runes = |p: &Page| (p.primary.first().copied().unwrap_or(0), p.sub_style);
