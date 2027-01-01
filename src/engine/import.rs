@@ -147,7 +147,7 @@ impl Engine {
         let force = by_hand || before.force;
         // A retry puts in only what failed last time.
         let redo = |part: &'static str| what != Import::Retry || before.parts.iter().any(|p| p.0 == part);
-        if self.lock().demo { return self.change(|i| i.view.note = Some((true, "Runes, items and spells imported".into()))) }
+        if self.lock().demo { return self.change(|i| (i.view.note, i.landed) = (Some((true, "Runes, items and spells imported".into())), true)) }
         // A page of the player's own that they selected in League stays selected, beside the build it's played with.
         let hand = view.hand.take().is_some();
         let slots = view.slots();
@@ -251,6 +251,7 @@ impl Engine {
         }
         let note = (!said.is_empty()).then(|| (fine, said.join(". ")));
         self.change(|i| if i.view.pick.champion == view.pick.champion {
+            i.landed |= kept || !undone.done.is_empty();
             i.undone = undone;
             // A retry with nothing left to try clears what failed: nothing is missing any more.
             i.view.note = note.map(|(fine, n)| (fine, match &i.old { Some(old) if fine => format!("{n}. {old}"), _ => n }));

@@ -28,7 +28,7 @@ impl Engine {
         let (asked, champion, mode, lane, ask) = {
             let mut i = self.lock();
             i.asked += 1;
-            (i.old, i.tries) = (None, 0);
+            (i.old, i.tries, i.landed) = (None, 0, false);
             let ask = i.view.pick.champion > 0 && !i.view.mode.is_empty() && i.view.open();
             let lane = i.lane();
             i.view = View { build: None, page: None, style: None, own: None, mine: false, hand: None, swaps: vec![], note: None, loading: ask, position: lane.clone(), ..i.view.clone() };
@@ -91,7 +91,7 @@ impl Engine {
                         // The saved build is up to date after all, so the import's note needn't say it's old.
                         if let (Some(old), Some((true, n))) = (i.old.take(), &mut i.view.note) { *n = n.replace(&format!(". {old}"), "") }
                         if i.view.build.as_deref() == Some(&b) && i.view.position == lane { return }
-                        (i.view.position, i.view.build, i.view.note) = (lane, Some(Arc::new(b)), None);
+                        (i.view.position, i.view.build, i.view.note, i.landed) = (lane, Some(Arc::new(b)), None, false);
                         // Once the game is on nothing goes in any more.
                         import = i.view.pick.locked && i.view.phase == Phase::Select;
                     }
