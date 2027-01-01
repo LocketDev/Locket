@@ -70,7 +70,8 @@ jobs:
           }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: release
+          key: release-crt
+      # crt-static: Microsoft's C++ runtime goes into the exe. A new Windows doesn't have it, and then nothing starts.
       # Smaller and a little faster, but far too slow to do on every local build.
       # Every panic in Rune names its file, about 3,000 times. Without the folders in front that's some 200 KB less;
       # cargo's own trim-paths is nightly only. The last flag that fits a path wins.
@@ -79,11 +80,14 @@ jobs:
           cargo fetch --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cargo = "$env:USERPROFILE\.cargo"
-          $env:RUSTFLAGS = "$env:RUSTFLAGS --remap-path-prefix=$cargo=/cargo".Trim()
+          $env:RUSTFLAGS = "$env:RUSTFLAGS -C target-feature=+crt-static --remap-path-prefix=$cargo=/cargo".Trim()
           Get-ChildItem "$cargo\git\checkouts\rune-*\*" -Directory | ForEach-Object { $env:RUSTFLAGS += " --remap-path-prefix=$($_.FullName)=rune" }
           cargo build --release --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "$((Get-Item target/release/locket.exe).Length) bytes of exe"
+          foreach ($exe in 'locket', 'installer') {
+            if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd/target/release/$exe.exe")) -match '(?i)(vcruntime|msvcp)\d+\w*\.dll') { "$exe.exe needs $($Matches[0]), which a new Windows doesn't have"; exit 1 }
+          }
         env:
           CARGO_PROFILE_RELEASE_LTO: thin
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 4
