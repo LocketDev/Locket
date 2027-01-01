@@ -25,7 +25,7 @@ use crate::words::{self, Told, What};
 use crate::duels::{self, Answer};
 use crate::{panel, play, riot, statics};
 use kit::*;
-use rune::{App, AppSpec, CpuFirst, Cx, El, Image, ImageCache, Key, KeyEvent, Pixels, PointerButton, Titlebar, Tx, WakeKey, Waker, col, el, row};
+use rune::{App, AppSpec, CpuFirst, Cx, El, Image, ImageCache, Key, KeyEvent, LineCap, Pixels, Shape, PointerButton, Titlebar, Tx, WakeKey, Waker, col, el, row};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
@@ -42,6 +42,7 @@ const LANE_WAKE: WakeKey = WakeKey::new(2);
 const BEAT_WAKE: WakeKey = WakeKey::new(3);
 const HANG_WAKE: WakeKey = WakeKey::new(4);
 const ARM_WAKE: WakeKey = WakeKey::new(5);
+const SHEET_WAKE: WakeKey = WakeKey::new(6);
 /// What stayed away can be asked for again after this long, if a screen still wants it.
 const AGAIN_SECS: f64 = 60.0;
 /// The art is most of the screen, and a pick doesn't last much longer than a minute.
@@ -271,6 +272,12 @@ pub struct State {
     /// There's more of it below the window.
     more: bool,
     calm: Cell<bool>,
+    /// While your game runs: whether another page is drawn up over it, as of the last run of the view. `None` without a game.
+    up: Cell<Option<bool>>,
+    /// Since when that page is on its way, the game and the page as they were last built, and whether the mouse is on the strip.
+    slid: Cell<Option<Instant>>,
+    built: Cell<[u64; 2]>,
+    hot: bool,
     /// A made-up draft, and where the next one comes in from its thread.
     pub demo: Option<(Draft, Step)>,
     drawn: (mpsc::Sender<(Draft, Step)>, mpsc::Receiver<(Draft, Step)>),
@@ -282,7 +289,7 @@ impl State {
         State {
             view: View::default(), settings: Settings::load(), engine: None, book: None, under: None, against: 0, next: None, trail: vec![], scrolled: 0.0, tray: None, icons: RefCell::default(), sized: RefCell::default(), shelf: Default::default(), of_now: Cell::default(), wanted: RefCell::default(), art: RefCell::default(), tones: RefCell::default(), hues: RefCell::default(), hex: rune::LiveShape::new(hexagon(CLOSES)), thumbs: RefCell::default(), drawing: Cell::default(), turned: Cell::new(u64::MAX), wanted_thumbs: RefCell::default(), told: RefCell::default(), coming: Arc::default(), came: vec![], waiting: None, slow: Arc::default(), rung: Arc::default(), tip: None, news: 0, retries: HashMap::new(), missing: vec![], artless: vec![], cache: None, waker: None,
             tx, rx, settings_open: false, covered: !rune::is_headless() && crate::overlay::covered(), odd_key: false, uncovered: None, boot: false, part: Default::default(), usual_size: 1.0, update: crate::update::known(&statics::dir()), updating: Update::No, hurry: false, reported: None, delete: Delete::Idle, ask_lane: false, gleam: 0, icon_time: Cell::new(Duration::ZERO), find: None, find_lane: "mid", scout_view: 0, player_filter: (String::new(), 0), past: None, drawer: None, aim: 0, arm: None, until: Instant::now(), edit: false, naming: None, sure: false, since: Instant::now(), wish: 0, missed: None,
-            duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
+            duel: RefCell::new(((0, 0), Arc::new([]))), answer: 0, playing: (None, 0.0), loop_at: None, stage: Cell::default(), moment: None, beat: None, was: Rows::default(), held: false, looks: RefCell::default(), laid: RefCell::default(), px: Cell::new(1.0), buttons: Cell::new(138.0), moved: false, more: false, calm: Cell::new(false), up: Cell::new(None), slid: Cell::new(None), built: Cell::default(), hot: false, zoom: Cell::new(1.0), size: Cell::new((0.0, 0.0)), demo: None, drawn: mpsc::channel(),
         }
     }
 
@@ -302,6 +309,28 @@ impl State {
 
     /// What's going on in League, also while a champion is looked up on top of it.
     fn base(&self) -> &View { self.under.as_ref().unwrap_or(&self.view) }
+
+    /// While your game runs, whether another page is over it. `None` when there's no build of a game to go back to.
+    fn over_game(&self) -> Option<bool> {
+        let b = self.base();
+        (b.phase == Phase::Game && b.look != Look::No && b.pick.champion > 0 && b.statics.is_some()).then(|| self.screen() != Screen::Build || self.under.is_some())
+    }
+
+    /// Whether that page is on its way up or down, also when the view hasn't seen it yet.
+    fn sliding(&self) -> bool { self.slid.get().is_some_and(|t| t.elapsed().as_secs_f32() < SHEET) || matches!((self.up.get(), self.over_game()), (Some(a), Some(b)) if a != b) && !self.calm.get() }
+
+    /// Back to your game at once, from however many pages on top of it.
+    fn to_game(&mut self, tx: &mut Tx) {
+        self.disarm();
+        if let Some(e) = &self.engine { e.close_profile() }
+        // The engine says so too, a moment later.
+        let b = self.under.as_mut().unwrap_or(&mut self.view);
+        (b.profile, b.profile_loading, b.profile_miss, b.asked) = (None, false, None, None);
+        let top = self.trail.first().map(|p| p.top);
+        self.close();
+        (self.settings_open, self.hot, self.tip, self.since, self.news) = (false, false, None, Instant::now(), self.news + 1);
+        if let Some(top) = top { (self.scrolled, self.moved) = (top, top > 8.0); tx.scroll_to_instant(self.page(), 0.0, top) }
+    }
 
     /// The engine this screen is from.
     fn at(&self) -> Option<&Arc<Engine>> { if self.under.is_some() { self.book.as_ref() } else { self.engine.as_ref() } }
@@ -820,7 +849,8 @@ impl State {
         if let Some(a) = self.art.borrow().iter().find(|a| a.0 == skin) { return a.1.clone() }
         let paths = self.paths(skin)?;
         let mut all = self.art.borrow_mut();
-        if all.len() >= 3 { all.remove(0); }
+        // Over a game there are two on the page and two in the strip.
+        if all.len() >= if self.up.get() == Some(true) { 4 } else { 3 } { all.remove(0); }
         if rune::is_headless() { all.push((skin, picture(&paths, ART, statics::saved_icon))); return all.last()?.1.clone() }
         all.push((skin, None));
         let (bring, web) = (self.bring()?, self.web());
@@ -1010,8 +1040,12 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     if s.held && !changed && coming { return false }
     if s.held { s.since = Instant::now() }
     let changed = std::mem::take(&mut s.held) | play(s, clock, tx) | changed;
-    if changed { tx.instant() } // Rune would draw each one for most of a second more, at full speed.
-    changed
+    let sliding = s.sliding();
+    // Once it's there, what was under it goes.
+    let there = !sliding && s.slid.take().is_some();
+    if sliding { tx.wake_at_key(SHEET_WAKE, clock + s.slid.get().map_or(SHEET, |t| (SHEET - t.elapsed().as_secs_f32()).max(0.0)) as f64 + 0.01) }
+    if changed && !sliding { tx.instant() } // Rune would draw each one for most of a second more, at full speed.
+    changed | there
 }
 
 /// Whatever has been left alone for long enough is unknown again, so the next screen that wants it asks for it.
@@ -1060,7 +1094,9 @@ fn play(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let same = now == s.playing.0;
     // The lane waits until the runes are lit, and until they stand there. Somebody else's pick is nothing to it.
     let large = s.beat.is_some_and(|b| b.0 != Moment::Pick);
-    if now.is_some() && (now != s.playing.0 || large) { s.playing = (now, clock + if large { 0.15 } else { 0.0 }) }
+    // Nor while a page slides off it.
+    let sliding = s.sliding();
+    if now.is_some() && (now != s.playing.0 || large || sliding) { s.playing = (now, clock + if large || sliding { 0.15 } else { 0.0 }) }
     let since = clock - s.playing.1;
     let end = now.and_then(|((me, foe), i)| s.answers(me, foe).get(i).map(|a| (PLAY_LOOPS - 1.0 + play::still(a)) * play::SECONDS)).unwrap_or(0.0);
     let moving = !s.calm.get() && tx.window_visible() && since < end as f64;
@@ -1220,8 +1256,17 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     // The top reaches both edges of the window; the rest keeps its margins.
     let st = s.view.statics.as_deref();
     let demo = if s.demo.is_some() { BAR } else { 0.0 };
+    let bar = s.demo.is_some().then(|| demo_bar(s));
+    // Your game stays open behind any other page, which starts under a strip of it. That's where the window's own buttons are then.
+    let over = s.over_game();
+    let up = over == Some(true);
+    if let (Some(was), Some(now), false) = (s.up.replace(over), over, s.calm.get()) && was != now { s.slid.set(Some(Instant::now())) }
+    let buttons = if s.demo.is_some() { 0.0 } else { s.buttons.get() };
+    if up { s.buttons.set(0.0) }
+    let whole = h / k - demo;
+    let tall = whole - if up { looks::STRIP } else { 0.0 };
     let warn = notice(s, inner);
-    let high = h / k - demo - if warn.is_some() { 60.0 } else { 0.0 };
+    let high = tall - if warn.is_some() { 60.0 } else { 0.0 };
     let mut drawer = None;
     let (top, body) = match (screen, st) {
         (Screen::Settings, _) => settings::view(s, width, inner, high),
@@ -1235,10 +1280,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let body = col().w(inner).pt(if matches!(screen, Screen::Find | Screen::Past) && st.is_some() { 7.0 } else if room == Room::Small { 10.0 } else { 14.0 }).pb(14.0).children(warn).child(body);
     // The page ends where the drawer's bar starts.
     let foot = if drawer.is_some() { draft::SHUT } else { 0.0 };
-    let mut page = col().w_full().h_full().pb(foot).fill(theme().bg);
+    let mut page = col().w_full().h(tall).pb(foot).fill(theme().bg);
     // The top line moves the window wherever nothing on the page is to be pressed, also once the page has moved under it.
     if s.demo.is_none() { page = page.child(el().absolute(0.0, 0.0).size(width, BAR).window_drag()) }
-    if s.demo.is_some() { page = page.child(demo_bar(s)) }
     let card = tip::card(s, cx, width, h / k);
     // Contained: else Rune moves the page as one sheet, and then draws every picture on it pixel by pixel instead of copying it.
     let page = page.child(col().key(s.page()).w_full().grow(1.0).min_h(0.0).items_center().paint_contained_self().scroll(Default::default()).on_scroll_offset_state(|s: &mut State, at, tx| { let now = (at.offset[1] > 8.0, at.max[1] - at.offset[1] > 8.0); if now == (s.moved, s.more) { tx.live_only() } (s.moved, s.more, s.scrolled) = (now.0, now.1, at.offset[1]) })
@@ -1246,7 +1290,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Whatever moves under the window's buttons is only darkened behind them, as the art is.
     let page = if s.moved && s.demo.is_none() { page.children(lane::corner(s, width)) } else { page };
     // While there's more below, the page fades out there instead of ending in half a row.
-    let page = if s.more { page.child(el().absolute(0.0, h / k - FADE - foot).size(width, FADE).gradient(theme().bg.alpha(0.0), theme().bg)) } else { page };
+    let page = if s.more { page.child(el().absolute(0.0, tall - FADE - foot).size(width, FADE).gradient(theme().bg.alpha(0.0), theme().bg)) } else { page };
+    let page = if over.is_some() { stacked(s, page, up, width, whole, buttons) } else { page };
+    let page = col().w_full().h_full().fill(theme().bg).children(bar).child(page);
     // It hangs under a gap that shrinks, which Rune does by itself: the page isn't built again for it.
     let page = page.children(drawer.map(|(e, out)| col().absolute(0.0, 0.0).size(width, 2.0 * h / k).child(el().w_full().animated_height(h / k - out, rune::Curve::tween(SLIDE, rune::Easing::EASE_OUT))).child(e)));
     let page = page.on_button(|s: &mut State, button: PointerButton, tx: &mut Tx| { let back = button == PointerButton::Back; if back { s.back(tx) } back });
@@ -1255,6 +1301,60 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 /// How many seconds the drawer takes.
 const SLIDE: f32 = 0.22;
+/// The same for a page over your game, and how it moves. And how far it gives way under the mouse.
+const SHEET: f32 = 0.44;
+const SHEET_EASE: rune::Easing = rune::Easing::cubic(0.36, 0.04, 0.12, 1.0);
+const DIP_EASE: rune::Easing = rune::Easing::cubic(0.2, 0.8, 0.2, 1.0);
+const DIP: f32 = 12.0;
+const SHEET_ROUND: f32 = 16.0;
+
+/// Your game and the page over it, one of which is `live`: the game, or with `up` the other. The one that's being left is shown as it last was until they've moved,
+/// and then it's gone: at rest there's only the one page, and the strip.
+fn stacked(s: &State, live: El, up: bool, width: f32, whole: f32, buttons: f32) -> El {
+    let sliding = s.sliding();
+    let mut built = s.built.get();
+    built[up as usize] += 1;
+    s.built.set(built);
+    let mut live = Some(live);
+    let mut page = |n: usize, name: &'static str| {
+        let here = n == up as usize;
+        let held = live.take_if(|_| here);
+        (here || sliding).then(|| { let e = el().key(name).transition(rune::Transition::none()).w_full().child(rune::memo::memo_unverified(name, built[n], || held.unwrap_or_else(el))); if here { e } else { e.inert() } })
+    };
+    let (game, sheet) = (page(0, "game"), page(1, "sheet"));
+    let high = whole - looks::STRIP;
+    // It hangs under a gap that changes, like the drawer. Its shadow falls on the strip.
+    let far = if up { looks::STRIP + if s.hot { DIP } else { 0.0 } } else { whole + 40.0 };
+    let (secs, ease) = if sliding { (SHEET, SHEET_EASE) } else { (SLIDE, DIP_EASE) };
+    let sheet = sheet.map(|e| el().size(width, high)
+        .child(el().absolute(0.0, -26.0).size(width, 26.0 + SHEET_ROUND).gradient(rune::Color::BLACK.alpha(0.0), rune::Color::BLACK.alpha(0.55)))
+        .child(e.h(high).clip_corners([SHEET_ROUND, SHEET_ROUND, 0.0, 0.0]))
+        .child(el().absolute(SHEET_ROUND, 0.0).size(width - 2.0 * SHEET_ROUND, 1.0).fill(rune::Color::WHITE.alpha(0.12))));
+    // It comes once the page is nearly there, for the game's own top to be covered by then, and goes at once.
+    let fade = rune::Transition::opacity().springs(rune::SpringPair::new(rune::Spring::new(0.2, 0.0), rune::Spring::new(0.11, 0.0)));
+    el().size(width, whole).children(game)
+        .children(up.then(|| strip(s, width, buttons).absolute(0.0, 0.0).transition(fade).enter_delay(if sliding { 0.22 } else { 0.0 })))
+        .child(col().key("over").absolute(0.0, 0.0).size(width, 2.0 * whole).child(el().key("gap").w_full().animated_height(far, rune::Curve::tween(secs, ease))).children(sheet))
+}
+
+/// While your game runs every other page is a sheet drawn up over it. A strip of the game's own art shows at the top, and a press anywhere on it lets the sheet down.
+fn strip(s: &State, width: f32, buttons: f32) -> El {
+    use looks::{ABOVE, STRIP};
+    let b = s.base();
+    let foe = b.advice.versus.as_ref().filter(|_| b.mode == "ranked").map_or(0, |v| v.enemy * 1000);
+    let you = if b.pick.skin / 1000 == b.pick.champion { b.pick.skin } else { s.worn(b.pick.champion) };
+    let dip = rune::Curve::tween(SLIDE, DIP_EASE);
+    let down = |far: f32| if s.hot { far } else { 0.0 };
+    let middle = width * if width > 1000.0 { 0.5 } else if width < 760.0 { 0.44 } else { 0.45 };
+    let arrow = Shape::new().line([3.5, 6.0], [8.0, 10.5], 2.2, LineCap::Round, ink()).line([8.0, 10.5], [12.5, 6.0], 2.2, LineCap::Round, ink());
+    let bg = theme().bg;
+    let words = row().absolute(middle - 100.0, 0.0).size(200.0, STRIP).center().gap(7.0).offset(0.0, down(4.0)).offset_motion(dip)
+        .child(label("Back to game", 17.0, 600.0, ink()).max_lines(1).text_shadow(0.0, 0.0, 14.0, bg).text_shadow(0.0, 1.0, 6.0, bg))
+        .child(el().size(16.0, 16.0).offset(0.0, down(3.0)).offset_motion(dip).shape(arrow));
+    button(el(), "to-game", "Back to game").size(width, STRIP).hover_brightness(1.16).on_hover_change(|s: &mut State, on, _| s.hot = on && !s.calm.get()).on_press(|s: &mut State, tx: &mut Tx| s.to_game(tx))
+        .children(lane::strip(s, [you, foe], width, buttons).map(|p| p.absolute(0.0, -ABOVE).offset(0.0, down(ABOVE)).offset_motion(dip)))
+        .child(words)
+}
 
 /// How high the fade at the bottom is.
 const FADE: f32 = 36.0;
@@ -1798,6 +1898,69 @@ mod tests {
         rt.frame(0.0);
         rt.update(|s, tx| { s.moved = true; tx.instant() });
         rt.frame(0.0);
+    }
+
+    #[test]
+    fn the_strip_is_only_there_during_a_game_and_one_press_goes_back_to_it_from_anywhere() {
+        let mut s = finding();
+        s.find = None;
+        let v = drafting(&s, true, 1);
+        s.show(v.clone());
+        s.settings_open = true;
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(rt.find("to-game").is_none(), "not in champ select");
+        rt.update(move |s, _| { s.settings_open = false; s.show(View { phase: Phase::Game, look: Look::Game, ..v.clone() }) });
+        rt.frame(0.1);
+        assert!(rt.find("to-game").is_none(), "nor on the game itself");
+        let who = Arc::new(crate::engine::PlayerProfile { name: "Shadowstep#EUW".into(), ..Default::default() });
+        let player = { let who = who.clone(); move |s: &mut State| { let v = View { profile: Some(who.clone()), ..s.base().clone() }; s.show(v) } };
+        let opens: [(&str, Box<dyn Fn(&mut State)>); 5] = [
+            ("settings", Box::new(|s| s.open_settings())), ("search", Box::new(|s| s.type_in("a".into()))), ("a player", Box::new(player.clone())),
+            ("a champion and then another", Box::new(|s| { s.browse(1, "mid", 0); see(s, 1, 0); s.browse(103, "mid", 1); see(s, 103, 1) })),
+            ("a player over a champion that was searched", Box::new(move |s| { s.type_in("a".into()); s.open(1); see(s, 1, 0); player(s) })),
+        ];
+        for (name, open) in opens {
+            rt.update(move |s, _| open(s));
+            rt.frame(0.2);
+            assert!(rt.state.over_game() == Some(true) && rt.find("to-game").is_some(), "{name}");
+            rt.click("to-game");
+            rt.frame(0.3);
+            rt.frame(0.4);
+            let s = &rt.state;
+            assert_eq!((s.over_game(), s.screen(), s.trail.len(), s.view.pick.champion), (Some(false), Screen::Build, 0, 103), "{name}");
+            assert!(s.slid.get().is_some(), "it slides off");
+            s.slid.set(None);
+        }
+        // The game ends under it.
+        rt.update(|s, _| { s.open_settings(); let v = View { phase: Phase::Idle, look: Look::No, ..s.view.clone() }; s.show(v) });
+        rt.frame(0.5);
+        assert!(rt.find("to-game").is_none());
+    }
+
+    #[test]
+    fn what_slides_off_is_as_it_was_and_gone_once_its_there() {
+        let mut s = finding();
+        s.find = None;
+        let v = View { phase: Phase::Game, look: Look::Game, ..drafting(&s, true, 1) };
+        s.show(v);
+        let mut rt = rune::Runtime::new(s, view, (960.0, 1000.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(rt.find("foe").is_some() && rt.state.slid.get().is_none(), "nothing moves as it opens");
+        rt.update(|s, _| s.open_settings());
+        rt.frame(0.1);
+        assert!(rt.find("foe").is_some() && rt.find("quit").is_some(), "both while it slides");
+        rt.state.slid.set(None);
+        rt.update(|s, _| s.news += 1);
+        rt.frame(0.2);
+        assert!(rt.find("foe").is_none() && rt.find("quit").is_some(), "the game isn't drawn under it");
+        rt.click("to-game");
+        rt.frame(0.3);
+        assert!(rt.find("foe").is_some() && rt.find("quit").is_some());
+        rt.state.slid.set(None);
+        rt.update(|s, _| s.news += 1);
+        rt.frame(0.4);
+        assert!(rt.find("quit").is_none());
     }
 
     #[test]

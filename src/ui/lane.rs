@@ -223,8 +223,22 @@ pub fn halo(s: &State, z: f32, colour: Color) -> Option<El> {
 }
 pub const RIM: f32 = 20.0;
 
-/// Darkens what's behind the window's buttons.
+/// Your game's own art, for the strip of it over another page, `width` wide. Whoever's art isn't there yet is left out until it is.
+pub fn strip(s: &State, skins: [i64; 2], width: f32, buttons: f32) -> Option<El> {
+    let (px, page, w) = (s.px.get(), bytes(theme().bg), (width * s.px.get()).round().max(1.0) as u32);
+    let look = |skins| Pic::Strip { skins, w, px: px.to_bits(), buttons: buttons.to_bits(), page };
+    // Once it's made the arts can go.
+    let have = s.looks.borrow().has(&look(skins));
+    let arts = if have { [None, None] } else { skins.map(|k| if k > 0 { s.art(k) } else { None }) };
+    let here = if have { skins } else { std::array::from_fn(|i| if arts[i].is_some() { skins[i] } else { 0 }) };
+    let all = arts.each_ref().map(|a| a.as_ref().and_then(|p| raw(p, |(w, h, p)| (w, h, p.to_vec()))));
+    let p = made(s, look(here), || Some(looks::strip(all.each_ref().map(|a| a.as_ref().map(|(w, h, p)| (*w, *h, &p[..]))), here.map(looks::face_in), w, px, buttons, page)))?;
+    Some(el().size(w as f32 / px, ((looks::ABOVE + looks::STRIP + looks::BELOW) * px).round() / px).pixels(&p))
+}
+
+/// Darkens what's behind the window's buttons. Over a game those are on the strip.
 pub fn corner(s: &State, width: f32) -> Option<El> {
+    if s.up.get() == Some(true) { return None }
     let (px, page) = (s.px.get(), bytes(theme().bg));
     let (w, h) = ((210.0 * px).round() as u32, (super::BAR * px).round() as u32);
     let p = s.looks.borrow_mut().get(Pic::Corner { w, h, page }, || Some(looks::corner(w, h, page)))?;

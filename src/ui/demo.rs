@@ -125,6 +125,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("swiftplay", swiftplay),
     ("swiftplay-home", |s| { ready(s); s.view.two = vec![(254, "jungle".into()), (AHRI, "mid".into())] }),
     ("player-live", player_live),
+    ("over", over),
+    ("over-champion", over_champion),
+    ("over-champion-hover", |s| { over_champion(s); s.hot = true }),
+    ("over-player", |s| { over(s); let v = View { profile: Some(Arc::new(sample_profile(true))), scouts: sample_scouts(), ..s.view.clone() }; show(s, v) }),
+    ("over-find", |s| { over(s); s.find = Some(String::new()) }),
+    ("over-settings", |s| { over(s); s.settings_open = true }),
     ("player-search", player_search),
     ("player-top", |s| player_as(s, DARIUS, habits::sample("top", [62, 44, 71, -12]))),
     ("player-jungle", |s| player_as(s, 254, habits::sample("jungle", [66, 38, 57, -49]))),
@@ -767,6 +773,23 @@ fn no_lane(s: &mut State) {
 
 fn first_run(s: &mut State) {
     show(s, View { phase: Phase::Idle, statics: Some(statics()), lanes: lanes(), ..View::default() });
+}
+
+/// A running game for the strip over another page, of any two: `LOCKET_OVER=222-51` is Jinx into Caitlyn. `103027-238` has you in a skin.
+fn over(s: &mut State) {
+    let want = std::env::var("LOCKET_OVER").unwrap_or_else(|_| "103027-238".into());
+    let (you, foe) = want.split_once('-').and_then(|(a, b)| Some((a.parse::<i64>().ok()?, b.parse().ok()?))).unwrap_or((103_027, ZED));
+    let (champion, skin) = if you > 1999 { (you / 1000, you) } else { (you, you * 1000) };
+    build(s);
+    let v = View { phase: Phase::Game, look: Look::Game, pick: Pick { skin, ..p(champion, true, "mid") }, advice: Arc::new(ahri_advice(vec![foe, 254, 51], foe)), ..s.view.clone() };
+    show(s, v);
+}
+/// Lissandra looked up during it.
+fn over_champion(s: &mut State) {
+    over(s);
+    let advice = Advice { pages: ahri_pages(), slots: slots(), shoes: vec![(3020, 4000), (3158, 700), (3111, 500)], tables: tables(), ..Advice::default() };
+    let v = View { pick: p(LISSANDRA, false, "mid"), advice: Arc::new(advice), ..s.view.clone() };
+    look(s, v);
 }
 
 /// A player page opened from a live enemy during a game.
