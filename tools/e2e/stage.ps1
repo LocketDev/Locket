@@ -1,8 +1,9 @@
 # A stand-in for League's game on the hidden desktop, and the eyes of the tests there. Reads a line at a time:
 # open W H | front | title [Tab] | shot <file.png> [background.png] | click X Y | type TEXT | key CODE | order. Answers each with one line.
+# Or find NAME: the middle of that button in Locket's window, where click takes it, or null while it isn't there.
 # And for the installer's window: say (its title, its main button and its switch, or null) | press ID (1 is the main button, 2 closes, 3 is the switch).
 Add-Type -AssemblyName System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public class Stage {
   delegate IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l); delegate bool Each(IntPtr h, IntPtr l);
@@ -26,6 +27,19 @@ public class Stage {
   [DllImport("user32.dll")] static extern int PeekMessageW(out Msg m, IntPtr h, uint a, uint b, uint r);
   [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Msg m);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint f);
+  struct Spot { public int x, y; }
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref Spot p);
+  /// Asked of Windows, as a screen reader does.
+  static string Find(string name) {
+    foreach (var w in All()) if (w.Value == "RuneWindow") {
+      var e = System.Windows.Automation.AutomationElement.FromHandle(w.Key).FindFirst(System.Windows.Automation.TreeScope.Descendants, new System.Windows.Automation.AndCondition(
+        new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.Button), new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.NameProperty, name)));
+      if (e == null) return "null";
+      var r = e.Current.BoundingRectangle; if (r.IsEmpty) return "null";
+      var p = new Spot { x = (int)(r.X + r.Width / 2), y = (int)(r.Y + r.Height / 2) }; ScreenToClient(w.Key, ref p); return "[" + p.x + "," + p.y + "]";
+    }
+    return "null";
+  }
   static Proc keep; static IntPtr game; static int W = 1920, H = 1080;
   static string Name(IntPtr h) { var b = new StringBuilder(99); GetClassNameW(h, b, 99); return b.ToString(); }
   /// Locket's visible windows and the stand-in, the one on top first.
@@ -81,6 +95,7 @@ public class Stage {
       case "title": SetWindowTextW(game, c.Length > 1 ? c[1] : ""); return "\"ok\"";
       case "shot": return Shot(c[1], c.Length > 2 ? c[2] : null);
       case "order": return "[" + string.Join(",", All().ConvertAll(w => "\"" + w.Value + "\"")) + "]";
+      case "find": return Find(c[1]);
       case "click": foreach (var w in All()) if (w.Value == "RuneWindow") { var at = (IntPtr)(int.Parse(c[2]) << 16 | int.Parse(c[1])); PostMessageW(w.Key, 0x200, IntPtr.Zero, at); Thread.Sleep(80); PostMessageW(w.Key, 0x201, (IntPtr)1, at); Thread.Sleep(80); PostMessageW(w.Key, 0x202, IntPtr.Zero, at); return "\"ok\""; } return "\"no window\"";
       case "type": case "key": foreach (var w in All()) if (w.Value == "RuneWindow") { if (c[0] == "key") { var k = (IntPtr)int.Parse(c[1]); PostMessageW(w.Key, 0x100, k, (IntPtr)1); PostMessageW(w.Key, 0x101, k, (IntPtr)0xC0000001L); } else foreach (var x in c[1]) PostMessageW(w.Key, 0x102, (IntPtr)x, (IntPtr)1); return "\"ok\""; } return "\"no window\"";
       case "say": { var w = Installer(); return w == IntPtr.Zero ? "null" : "[" + Said(w) + "," + Said(GetDlgItem(w, 1)) + "," + Said(GetDlgItem(w, 3)) + "]"; }
