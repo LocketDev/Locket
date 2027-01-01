@@ -4,7 +4,7 @@
 //!
 //!   locket.exe [/S [/OPEN]] [/D=folder]    /S asks nothing: 0 done, 2 failed, 3 a newer one is there already.
 //!                                          With /OPEN Locket opens after it: that's how the app updates itself
-//!   Uninstall.exe [/S]                     /S keeps the settings
+//!   Uninstall.exe [/S]                     /S keeps the settings, and ends once Locket is off: 0 done, 2 failed
 //!
 //! It never stops programs by name: it's called locket.exe itself. LOCKET_TEST gives it other names throughout, as in win.rs.
 
@@ -139,13 +139,14 @@ pub fn remove(dir: &Path, keep: bool) -> Result<bool, &'static str> {
     close()?;
     let out = forget(dir);
     // Only ever our own files: the folder may be one the player picked.
-    for file in ["locket.exe", "Uninstall.exe", "locket.new"].map(|n| dir.join(n)).into_iter().chain([home().join("locket-update.exe")]) {
-        patiently(|| std::fs::remove_file(&file).is_ok() || !file.exists()).then_some(()).ok_or("Windows still holds Locket")?;
-    }
+    let off = |file: PathBuf| patiently(|| std::fs::remove_file(&file).is_ok() || !file.exists()).then_some(()).ok_or("Windows still holds Locket");
+    for file in [dir.join("locket.exe"), dir.join("locket.new"), home().join("locket-update.exe")] { off(file)? }
     sys::erase(RUN, app());
     if let Some(to) = shortcut() { let _ = std::fs::remove_file(to); }
     sys::erase_key(&own_key());
     sys::erase_key(&list_key());
+    // Last: with /S it runs until the entry above is gone.
+    off(dir.join("Uninstall.exe"))?;
     if !keep { let _ = std::fs::remove_dir_all(home()); }
     let _ = std::fs::remove_dir(dir); // Only goes when it's empty.
     Ok(out)
@@ -190,7 +191,12 @@ fn main() {
         let copied = std::fs::copy(&me, &copy);
         let _held = delete_after(&copy);
         let went = copied.and_then(|_| std::process::Command::new(&copy).arg("--remove").arg(dir).args(silent.then_some("/S")).current_dir(&temp).spawn());
-        end(went.map(|_| ()).map_err(|_| ""))
+        let Ok(mut p) = went else { std::process::exit(2) };
+        // winget looks whether Locket is gone as soon as this ends. Not until the copy ends: that one waits for this file.
+        while silent && sys::read(&list_key(), "DisplayVersion").is_some() {
+            match p.try_wait() { Ok(None) => std::thread::sleep(Duration::from_millis(15)), Ok(Some(code)) => std::process::exit(code.code().unwrap_or(2)), Err(_) => std::process::exit(2) }
+        }
+        end(Ok(()))
     } else { std::process::exit(2) } // Straight from the build, with nothing behind it.
 }
 
