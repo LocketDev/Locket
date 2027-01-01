@@ -32,6 +32,10 @@ All commands isolate settings, League, OP.GG, and Windows startup entries (`Soft
 ./x.cmd use chaos off
 ./x.cmd use stop
 
+# Ten bad moments by themselves, about a minute: what the player sees and what League gets (tools/use/chaos-scenarios.ts)
+./x.cmd use chaos-sweep
+./x.cmd use chaos-sweep --filter opgg-slow --stay   # stays open where it failed or ended; then look, and stop
+
 # 4. In-game overlay session (F16 marks over stand-in game)
 ./x.cmd use start --mode game
 ./x.cmd use lcu ten

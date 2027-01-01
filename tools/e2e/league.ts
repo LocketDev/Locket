@@ -50,6 +50,23 @@ export function resolveSeedDir(here: string): string {
   return local;
 }
 
+// Riot's names, into Locket's folder. For when there's no seed, as on GitHub after a patch: else the app downloads them in the
+// middle of the first checks.
+export async function fetchNames(home: string, files = ['champion.json', 'summoner.json', 'runesReforged.json']): Promise<void> {
+  const cdn = 'https://ddragon.leagueoflegends.com';
+  const get = async (p: string) => (await fetch(cdn + p, { signal: AbortSignal.timeout(20000) })).text();
+  const v = JSON.parse(await get('/api/versions.json'))[0] as string;
+  fs.mkdirSync(path.join(home, v), { recursive: true });
+  await Promise.all(
+    files.map(async (f) => {
+      const b = await get(`/cdn/${v}/data/en_US/${f}`);
+      JSON.parse(b);
+      fs.writeFileSync(path.join(home, v, f), b);
+    }),
+  );
+  fs.writeFileSync(path.join(home, 'patch.txt'), v);
+}
+
 // What League's files say for one setting, as overlay.rs reads it: `Name=value` on a line,
 // or "name": {… "value": "…"} in PersistedSettings.json.
 function setting(file: string | undefined, name: string): string | undefined {
