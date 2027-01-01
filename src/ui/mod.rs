@@ -1244,7 +1244,7 @@ fn notice(s: &State, width: f32) -> Option<El> {
         _ if let Some(w) = &missed => w.clone(),
         _ if let Some(w) = &going => w.clone(),
         // An old build says so by itself, under your champion's name.
-        Some((false, n)) if v.build.is_none() || build::old_age(n).is_none() => n.replace("OP.GG", "The build server"),
+        Some((false, n)) if v.build.is_none() || build::old_age(n).is_none() => unnamed(n),
         // The rest that went well is a tick under your champion's name.
         Some((true, n)) if kept(s) && n.contains(KEPT) => KEPT.into(),
         _ if v.phase == Phase::Select && v.mode.is_empty() => "No builds for this game mode".into(),
@@ -1268,6 +1268,11 @@ fn notice(s: &State, width: f32) -> Option<El> {
     let far = far.map(|far| el().absolute(ROUND, 44.0).size(far, 2.0).linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, colour.alpha(0.0)), (1.0, colour)]));
     Some(note(w, colour, el().size(8.0, 8.0).radius(4.0).fill(colour).shadow(0.0, 10.0, colour), label(words, 14.0, 500.0, ink()).wrap().max_lines(3).grow(1.0).min_w(0.0)).mb(14.0).children(far)
         .children((ask && ours).then(use_borderless)).children(update.then(|| text_button("update", if back { "Go back" } else { "Update" }, |s, _| s.get_update()))).children(failed.then(|| text_button("website", "Open website", |_, tx| open(tx, "")))).children(again.then(|| text_button("again", "Import again", |s, _| if let Some(e) = &s.engine { e.import_again() }))))
+}
+
+/// The same without the name of OP.GG, which says nothing to a player: "The build server" where a sentence starts, else with a small t.
+fn unnamed(note: &str) -> String {
+    note.split(". ").map(|s| s.strip_prefix("OP.GG").map_or_else(|| s.into(), |rest| format!("The build server{rest}")).replace("OP.GG", "the build server")).collect::<Vec<_>>().join(". ")
 }
 
 /// Whether a newer Locket could help with what went wrong. Full rune pages are for the player to sort out.
@@ -1743,6 +1748,11 @@ mod tests {
             assert_eq!(rt.state.screen(), Screen::Build);
             s = rt.state;
         }
+    }
+
+    #[test]
+    fn the_build_server_has_a_capital_only_where_a_sentence_starts() {
+        for (note, said) in [("OP.GG is busy", "The build server is busy"), ("Couldn't reach OP.GG", "Couldn't reach the build server"), ("Runes imported. OP.GG is busy. Couldn't reach OP.GG", "Runes imported. The build server is busy. Couldn't reach the build server"), ("Spells imported", "Spells imported")] { assert_eq!(unnamed(note), said) }
     }
 
     #[test]
