@@ -1,6 +1,6 @@
 [package]
 name = "locket"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 default-run = "locket"
 description = "A light League of Legends companion for Windows. No ads, no account, no browser running behind your game."
