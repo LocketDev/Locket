@@ -155,7 +155,10 @@ fn ask(client: &Client, st: &Statics, found: &Found, home: &Path, marks: &std::t
             }
             at = Instant::now();
         }
-        let Some(n) = client.now(st) else {
+        let sp = crate::otel::span("overlay.ask");
+        let n = client.now(st);
+        drop(sp);
+        let Some(n) = n else {
             // One missed answer is no reason to blink.
             last = None;
             sleep(Duration::from_millis(500));
@@ -187,6 +190,8 @@ fn look_up(st: &Statics, found: &Found, plan: &Plan, fresh: bool, home: &Path) {
     let lane = !matches!(plan.lane.as_str(), "" | "support");
     if lane { *lock(&found.usual) = usual(&history::load(home), plan.champion, &plan.lane) }
     let Some(lcu) = Lcu::find(&install_dir()) else { return };
+    let mut sp = crate::otel::span("overlay.look_up");
+    sp.set("waits", true);
     if fresh && lock(&WANT).marks[0] {
         // The client can be a moment behind when a game starts.
         for _ in 0..5 {
@@ -285,7 +290,7 @@ fn draw(st: &Statics, mut plan: Plan, mut screen: Screen, fresh: bool, found: &F
                 if w.0.dragging() { dragging = true; continue; }
             }
             let new = Some((p, from));
-            if w.1 != new { let p = &new.as_ref().unwrap().0; w.0.show(&brush.draw(p, &bytes), from.0 + p.x, from.1 + p.y); w.1 = new }
+            if w.1 != new { let _sp = crate::otel::span("overlay.mark"); let p = &new.as_ref().unwrap().0; w.0.show(&brush.draw(p, &bytes), from.0 + p.x, from.1 + p.y); w.1 = new }
         }
         Panel::pump();
         // An answer wakes this, and so do the scoreboard's key, whose marks should come up with League's own, and League coming or going.

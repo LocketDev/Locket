@@ -131,6 +131,8 @@ impl Engine {
     pub(super) fn import(&self, what: Import) {
         let by_hand = matches!(what, Import::Runes | Import::Style);
         let _one = self.importing.lock().unwrap_or_else(|p| p.into_inner());
+        let mut sp = span("engine.import");
+        sp.set("what", match what { Import::Auto => "auto", Import::Runes => "runes", Import::Items => "items", Import::Style => "style", Import::Retry => "retry" });
         let (lcu, mut view, settings, map, spelled, asked, before) = {
             let mut i = self.lock();
             // A retry that won't write the runes leaves a pending edit alone; the others always settle it.

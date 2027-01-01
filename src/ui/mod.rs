@@ -19,6 +19,7 @@ mod tip;
 
 use crate::counter::Page;
 use crate::engine::{Draft, Engine, KEPT, Look, Phase, Settings, Step, View, Way};
+use crate::otel::span;
 use crate::styles::Style;
 use crate::update::Update;
 use crate::words::{self, Told, What};
@@ -309,6 +310,7 @@ impl State {
     /// News from the engine. True when there's nothing to draw for it now: it isn't about what's shown, or it's drawn
     /// in a moment, together with its art. Reading that takes 15 ms, and without it the whole window would be drawn twice.
     pub fn told_of(&mut self, v: View) -> bool {
+        let _sp = span("ui.told_of");
         let news = self.news;
         self.show(v);
         self.news == news || self.waits_for_art()
@@ -785,7 +787,9 @@ impl State {
         let key = (path, px);
         let stamp = self.drawing.get();
         if let Some(p) = self.sized.borrow_mut().get_mut(&key) { p.1 = stamp; return Some(p.0.clone()) }
+        let _sp = span("ui.new_icon");
         let kept = if rune::is_headless() { None } else { self.shelf.get_or_init(|| {
+            let _sp = span("ui.load_icons");
             self.of_now.set(self.view.statics.as_ref().is_some_and(|s| statics::icons_are_of(&s.version)));
             shelf::Shelf::load(&statics::dir().join(SHELF))
         }).get(&(statics::icon_name(&key.0), px)) };
@@ -811,6 +815,7 @@ impl State {
 
     /// The icons of this window for the next one. The ones in the exe can change with it, so they stay out.
     fn keep_icons(&self) {
+        let _sp = span("ui.keep_icons");
         let used: HashMap<_, _> = self.sized.borrow().iter().filter(|(k, _)| !k.0.starts_with("riot/")).map(|(k, (p, _))| ((statics::icon_name(&k.0), k.1), p.clone())).collect();
         if let Some(s) = self.shelf.get().filter(|_| self.of_now.get()) { s.save(&statics::dir().join(SHELF), &used) }
     }
@@ -838,6 +843,7 @@ impl State {
         if skin <= 0 { return None }
         if let Some(t) = self.tones.borrow().get(&skin) { return Some(*t) }
         let art = self.art.borrow().iter().find(|a| a.0 == skin)?.1.clone()?;
+        let _sp = span("ui.tones");
         let t = lane::raw(&art, looks::tones)?;
         self.tones.borrow_mut().insert(skin, t);
         Some(t)
@@ -852,6 +858,7 @@ impl State {
             let art = self.art.borrow().iter().find(|a| a.0 == skin).and_then(|a| a.1.clone());
             art.or_else(|| { let t = self.thumbs.borrow(); [true, false].iter().find_map(|l| t.get(&(skin, *l))?.0.clone()) })?
         };
+        let _sp = span("ui.hue");
         let h = lane::raw(&from, looks::accent)?.map(|(chroma, hue)| rune::oklch(0.76, chroma, hue));
         self.hues.borrow_mut().insert(key, h);
         h
@@ -957,6 +964,7 @@ fn icon_size(path: &str) -> f32 { if path.contains("perk-images") { 44.0 } else 
 
 /// An art read at this size: the first of these that's there.
 fn picture(paths: &[String; 2], (w, h): (i32, i32), get: impl Fn(&str) -> Option<Vec<u8>>) -> Option<Pixels> {
+    let _sp = span("ui.picture");
     let one = |p: &String| crate::panel::art(&get(p)?, w, h).map(|p| Pixels::from_rgba(w as u32, h as u32, p));
     one(&paths[0]).or_else(|| (paths[0] != paths[1]).then(|| one(&paths[1])).flatten())
 }
@@ -966,6 +974,7 @@ fn ours(path: &str) -> Option<Option<Vec<u8>>> { path.strip_prefix("riot/").map(
 
 /// An icon that's ready to draw.
 fn decode(cache: &ImageCache, path: &str, bytes: Option<Vec<u8>>) -> Option<Image> {
+    let _sp = span("ui.decode");
     let i = cache.load_scaled(bytes?, icon_size(path), 2.0);
     let _ = i.wait();
     Some(i)
@@ -978,6 +987,7 @@ fn alt_pages(v: &View) -> Vec<Page> { v.alt_pages() }
 fn setup(s: &mut State, waker: Waker) { (s.cache, s.waker) = (Some(Arc::new(ImageCache::new(Arc::new(|| {})))), Some(waker)) }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let _sp = span("ui.poll");
     let mut changed = s.tire(clock, tx);
     // They're shown now, so whatever comes from here on rings again. Before looking what came: then none is missed.
     if s.waiting.is_none_or(|w| clock >= w + s.patience()) { s.rung.store(false, SeqCst) }
@@ -1192,6 +1202,8 @@ pub fn app() -> App<State> {
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let mut sp = span("ui.view");
+    sp.set("screen", match s.screen() { Screen::Home => "home", Screen::Find => "find", Screen::Past => "past", Screen::Draft => "draft", Screen::Build => "build", Screen::Settings => "settings", Screen::Player => "player" });
     // Each drawing gets its own short while for icons read at once.
     s.icon_time.set(Duration::ZERO);
     // Only advance the picture clock when news changed, so hover/scroll frames don't age out memoised screens' pictures.

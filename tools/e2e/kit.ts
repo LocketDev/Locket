@@ -11,6 +11,8 @@ import type { FakeState, StageWindow } from './types.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const from = path.resolve(process.argv[2]!);
+// Where its Lockets write how long each part takes (trace.ts reads it), from where the command was given.
+if (process.env.LOCKET_OTEL_FILE) process.env.LOCKET_OTEL_FILE = path.resolve(process.env.LOCKET_OTEL_FILE);
 process.chdir(HERE);
 
 export interface Kit {

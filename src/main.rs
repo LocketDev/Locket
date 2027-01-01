@@ -13,6 +13,7 @@ mod league { pub mod ahead; pub mod away; pub mod cache; pub mod lcu; pub mod me
 /// The marks over the game.
 mod game { pub mod hud; pub mod live; pub mod overlay; pub mod panel; }
 mod engine;
+mod otel;
 mod report;
 mod signed;
 mod ui;
@@ -98,6 +99,7 @@ fn watcher(mode: &str) {
     let tries = if mode == "--tray" { 1 } else { 50 };
     let Some(show) = (0..tries).find_map(|n| { if n > 0 { std::thread::sleep(std::time::Duration::from_millis(200)) } win::ShowSignal::create() }) else { return };
     win::eco(true);
+    otel::mode("tray");
     report::start("in the tray", come_back(false));
     let mut settings = Settings::load();
     settings.popup &= mode != ALONE;
@@ -114,10 +116,12 @@ fn watcher(mode: &str) {
     });
     let wanted = show.wait();
     drop(icon);
+    otel::flush();
     if wanted && !QUIT.load(SeqCst) { start("--open") }
 }
 
 fn window() {
+    otel::mode("window");
     rune::set_app_icon_resource(1);
     let app = ui::app();
     if !rune::is_headless() && !rune::single_instance(win::id()) { return }
@@ -172,7 +176,7 @@ fn window() {
 /// The window goes, one way or another: keep what the next one opens with, once.
 fn leave(s: &ui::State) {
     static LEFT: AtomicBool = AtomicBool::new(false);
-    if !LEFT.swap(true, SeqCst) { ui::leave(s) }
+    if !LEFT.swap(true, SeqCst) { ui::leave(s); otel::flush() }
 }
 
 /// Every screen with a random but usual matchup, without League. It imports nothing, keeps its files

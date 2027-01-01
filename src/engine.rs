@@ -33,6 +33,7 @@ use crate::players;
 use crate::me::{self, Me};
 use crate::matchup::{self, Matchup, Versus};
 use crate::opgg::{Build, Fail, OpGg, TIER};
+use crate::otel::span;
 use crate::picks::{self, Ban, Blind, Choice, Odds, Tables};
 use crate::pool;
 use crate::statics::{self, Statics};
@@ -236,6 +237,7 @@ impl Engine {
             let running = || crate::lcu::lockfile(&dir);
             let client = running();
             if let Some(lcu) = Lcu::find(&dir) && let Ok(mut events) = lcu.listen() {
+                let sp = span("engine.connect");
                 // Opened during a game: say so at once.
                 let flow = lcu.get("/lol-gameflow/v1/gameflow-phase");
                 let first = match &flow { Ok(Value::String(p)) if in_game(p) => Phase::Game, Ok(Value::String(p)) if p == "None" && self.playing() => Phase::Game, _ => Phase::Idle };
@@ -249,6 +251,7 @@ impl Engine {
                 if let Ok(Value::String(p)) = flow { self.phase(&lcu, &p) }
                 if let Ok(l) = lcu.get("/lol-lobby/v2/lobby") { self.lobby(&l) }
                 self.get_ready(Duration::from_secs(5));
+                drop(sp);
                 let mut cut = false;
                 loop {
                     while let Some((uri, data)) = events.next() {
@@ -278,6 +281,7 @@ impl Engine {
 
     /// What happened while nobody listened.
     fn catch_up(self: &Arc<Self>, lcu: &Lcu) {
+        let _sp = span("engine.catch_up");
         let Ok(Value::String(p)) = lcu.get("/lol-gameflow/v1/gameflow-phase") else { return };
         self.phase(lcu, &p);
         if let Ok(l) = lcu.get("/lol-lobby/v2/lobby") { self.lobby(&l) }
@@ -311,6 +315,8 @@ impl Engine {
     }
 
     fn phase(self: &Arc<Self>, lcu: &Lcu, phase: &str) {
+        let mut sp = span("engine.phase");
+        sp.set("to", match phase { "ChampSelect" => "champ select", p if in_game(p) => "game", "EndOfGame" => "end of game", _ => "between games" });
         self.lock().flow = phase.into();
         if phase == "ReadyCheck" { self.found(lcu) }
         if phase == "None" {
@@ -413,6 +419,7 @@ impl Engine {
     fn session(self: &Arc<Self>, s: &Value) {
         // Swiftplay has one too, for a second.
         if self.lock().view.phase != Phase::Select { return }
+        let _sp = span("engine.session");
         if let Some(p) = Pick::from_session(s) { self.picked(p); self.drafted(draft::enemies(s), draft::board(s)) }
     }
 
@@ -480,6 +487,7 @@ impl Engine {
 
     /// The game is over: keep the result, on this PC only.
     fn result(&self, lcu: &Lcu) {
+        let _sp = span("engine.result");
         let last: Value = std::fs::read_to_string(self.home.join("playing.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         // The numbers can come a moment after the screen does.
         for _ in 0..3 {

@@ -1,6 +1,7 @@
 //! The League client's local API: finding it, calling it, and listening to it.
 //! Listening blocks on a socket, so waiting costs no CPU.
 
+use crate::otel::span;
 use serde_json::{Value, json};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -82,14 +83,19 @@ impl Lcu {
         Some(Lcu { agent, base: format!("https://127.0.0.1:{port}"), port, auth })
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+    fn send(&self, method: &'static str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+        let mut sp = span("lcu.send");
+        if sp.on() { sp.set("http.request.method", method); sp.set("http.route", route(path)) }
         let req = ureq::http::Request::builder().method(method).uri(format!("{}{path}", self.base))
             .header("authorization", &self.auth).header("content-type", "application/json")
             .body(body.map(Value::to_string).unwrap_or_default()).map_err(|e| e.to_string())?;
-        let mut res = self.agent.run(req).map_err(|e| format!("League client: {e}"))?;
+        let mut res = self.agent.run(req).map_err(|e| { sp.fail("no answer"); format!("League client: {e}") })?;
+        sp.set("http.response.status_code", res.status().as_u16() as i64);
         let text = res.body_mut().read_to_string().unwrap_or_default();
+        sp.set("bytes", text.len());
         let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         if res.status().is_success() { return Ok(v) }
+        sp.fail("refused");
         Err(format!("League client: {}", v["message"].as_str().filter(|m| !m.is_empty()).unwrap_or(res.status().as_str())))
     }
 
@@ -119,6 +125,7 @@ impl Lcu {
     /// Whether League really has this page selected and can play with it: saying "imported" when it hasn't costs a game.
     /// Only what League says outright counts, so a client that leaves these out changes nothing.
     fn took(&self, id: i64) -> Result<(), String> {
+        let _sp = span("lcu.took");
         for n in 0..3 {
             let Ok(pages) = self.get("/lol-perks/v1/pages") else { return Ok(()) };
             let Some(p) = pages.as_array().into_iter().flatten().find(|p| p["id"].as_i64() == Some(id)) else { return Err("League didn't keep the page".into()) };
@@ -135,6 +142,7 @@ impl Lcu {
     /// The old page goes last, so a failure never leaves the player without one, and only pages this app or Blitz made are touched.
     /// Those named in `spare` are for `set_spares`, and one of them stays selected if the player chose it in League.
     pub fn set_runes(&self, name: &str, primary: i64, sub: i64, perks: &[i64], ours: Option<&[i64]>, spare: &[String]) -> Result<Option<Vec<i64>>, String> {
+        let _sp = span("lcu.set_runes");
         let pages = self.get("/lol-perks/v1/pages")?;
         let mine: Vec<(i64, &Value)> = pages.as_array().into_iter().flatten()
             .filter(|p| (made_here(&p["name"]) || left_by_blitz(&p["name"])) && p["isDeletable"] != false)
@@ -166,6 +174,7 @@ impl Lcu {
     /// The champion's other builds, as pages beside `main` for as many as there's room. What was selected stays selected, and a
     /// page the player changed since stays as it is. Gives what's on the pages this app wrote.
     pub fn set_spares(&self, main: &str, want: &[Spare]) -> Result<Vec<(String, Vec<i64>)>, String> {
+        let _sp = span("lcu.set_spares");
         let pages = self.get("/lol-perks/v1/pages")?;
         let all: Vec<&Value> = pages.as_array().into_iter().flatten().collect();
         let Some(first) = all.iter().find(|p| p["name"] == main).and_then(|p| p["id"].as_i64()) else { return Ok(vec![]) };
@@ -197,6 +206,7 @@ impl Lcu {
     /// Put runes and spells into the Swiftplay champions they're for, and read back what's there now.
     /// Nobody may change these any more once the queue has started.
     pub fn fill_slots(&self, want: &[Fill]) -> Result<Vec<Slot>, String> {
+        let _sp = span("lcu.fill_slots");
         const AT: &str = "/lol-lobby/v1/lobby/members/localMember/player-slots";
         if self.get("/lol-gameflow/v1/gameflow-phase")? != "Lobby" { return Err("you're already in the queue".into()) }
         let before = self.get(AT)?;
@@ -219,6 +229,7 @@ impl Lcu {
     /// Put `sets` in the in-game shop, next to the player's own. League takes 64 KB in all: for a player with many of
     /// their own, the last of ours stay out, and the first is the build you play.
     pub fn set_items(&self, mut sets: Vec<Value>) -> Result<(), String> {
+        let _sp = span("lcu.set_items");
         let me = self.get("/lol-summoner/v1/current-summoner")?["summonerId"].as_i64().ok_or("League client: not signed in")?;
         let path = format!("/lol-item-sets/v1/item-sets/{me}/sets");
         let theirs = with_sets(self.get(&path)?, vec![]).ok_or("League client: couldn't read your item sets, so left them alone")?;
@@ -238,6 +249,7 @@ impl Lcu {
 
     pub fn set_spells(&self, spells: &[i64], current: (i64, i64)) -> Result<(), String> {
         let &[a, b] = spells else { return Ok(()) };
+        let _sp = span("lcu.set_spells");
         let (d, f) = keep_flash((a, b), current);
         self.send("PATCH", "/lol-champ-select/v1/session/my-selection", Some(&json!({"spell1Id": d, "spell2Id": f}))).map(|_| ())
     }
@@ -282,6 +294,7 @@ impl Lcu {
 
     /// Subscribe to the lobby, champ select, rune page and game phase changes, and nothing else.
     pub fn listen(&self) -> Result<Events, String> {
+        let _sp = span("lcu.listen");
         let e = |e: &dyn std::fmt::Display| format!("League client: {e}");
         let mut req = format!("wss://127.0.0.1:{}/", self.port).into_client_request().map_err(|x| e(&x))?;
         req.headers_mut().insert("authorization", self.auth.parse().map_err(|x| e(&x))?);
@@ -323,6 +336,24 @@ impl Events {
 }
 
 pub fn ids(v: &Value) -> Vec<i64> { v.as_array().into_iter().flatten().filter_map(Value::as_i64).collect() }
+
+/// What a span calls a path: one of these, with `*` for whatever is about somebody or something, so that never gets in.
+const ROUTES: [&str; 29] = [
+    "/lol-champ-select/v1/pickable-champion-ids", "/lol-champ-select/v1/session", "/lol-champ-select/v1/session/actions/*", "/lol-champ-select/v1/session/my-selection",
+    "/lol-champion-mastery/v1/local-player/champion-mastery", "/lol-end-of-game/v1/eog-stats-block", "/lol-game-data/assets/v1/champions/*", SETTINGS,
+    "/lol-gameflow/v1/gameflow-phase", "/lol-gameflow/v1/session", "/lol-inventory/v2/inventory/CHAMPION_SKIN", "/lol-item-sets/v1/item-sets/*/sets",
+    "/lol-lobby/v1/lobby/members/localMember/player-slots", "/lol-lobby/v2/lobby", "/lol-match-history/v1/game-timelines/*", "/lol-match-history/v1/games/*",
+    "/lol-match-history/v1/products/lol/current-summoner/matches", "/lol-match-history/v1/products/lol/*/matches", "/lol-matchmaking/v1/ready-check", "/lol-matchmaking/v1/ready-check/accept",
+    "/lol-perks/v1/currentpage", "/lol-perks/v1/inventory", "/lol-perks/v1/pages", "/lol-perks/v1/pages/*",
+    "/lol-ranked/v1/current-ranked-stats", "/lol-ranked/v1/ranked-stats/*", "/lol-summoner/v1/alias/lookup", "/lol-summoner/v1/current-summoner",
+    "/lol-summoner/v1/summoners-by-puuid-cached/*",
+];
+
+fn route(path: &str) -> &'static str {
+    let path = path.split('?').next().unwrap_or("");
+    let fits = |r: &str| r.split('/').count() == path.split('/').count() && r.split('/').zip(path.split('/')).all(|(r, p)| r == "*" || r == p);
+    ROUTES.into_iter().find(|r| fits(r)).unwrap_or("other")
+}
 
 /// The same runes; the client may list them in another order.
 pub fn same(a: &[i64], b: &[i64]) -> bool {
@@ -443,6 +474,16 @@ pub mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_span_never_names_who_a_path_is_about() {
+        for (path, is) in [
+            ("/lol-perks/v1/pages", "/lol-perks/v1/pages"), ("/lol-perks/v1/pages/1234", "/lol-perks/v1/pages/*"), ("/lol-item-sets/v1/item-sets/987654321/sets", "/lol-item-sets/v1/item-sets/*/sets"),
+            ("/lol-ranked/v1/ranked-stats/2f1c9a64-5d0b-4b6e-9d1c-0a1b2c3d4e5f", "/lol-ranked/v1/ranked-stats/*"), ("/lol-summoner/v1/alias/lookup?name=Some%20One&tag=EUW", "/lol-summoner/v1/alias/lookup"),
+            ("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19", "/lol-match-history/v1/products/lol/current-summoner/matches"),
+            ("/lol-match-history/v1/products/lol/someone/matches?begIndex=0", "/lol-match-history/v1/products/lol/*/matches"), ("/lol-summoner/v1/by-name/Someone", "other"),
+        ] { assert_eq!(route(path), is) }
+    }
 
     #[test]
     fn riots_record_of_where_league_is_is_read_again_only_when_it_changes() {

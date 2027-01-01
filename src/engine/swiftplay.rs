@@ -131,6 +131,8 @@ impl Engine {
 
     /// Which of the two champions it is, and against whom, from the game that's loading.
     pub(super) fn dealt(self: &Arc<Self>, lcu: &Lcu) {
+        let mut sp = span("engine.dealt");
+        sp.set("waits", true);
         let me = browse::puuid(lcu);
         for _ in 0..15 {
             let found = lcu.get("/lol-gameflow/v1/session").ok().and_then(|f| players::dealt(&f, &me)).filter(|d| !d.1.is_empty());

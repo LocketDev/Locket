@@ -1,6 +1,6 @@
 //! Champion, item and rune names and icons from Riot's Data Dragon, kept on disk per patch.
 
-use crate::cache;
+use crate::{cache, otel::span};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -54,6 +54,7 @@ fn file(agent: &ureq::Agent, version: &str, name: &str) -> Result<Value, String>
 }
 
 pub fn fetch(agent: &ureq::Agent, version: &str, name: &str) -> Result<Value, String> {
+    let _sp = span("statics.fetch");
     let t = text(agent, &format!("{CDN}/cdn/{version}/data/en_US/{name}"), WHOLE.as_secs())?;
     let mut v: Value = serde_json::from_str(&t).map_err(|e| format!("Bad game data: {e}"))?;
     // Two thirds of the download is this file, and half of it is never used.
@@ -72,6 +73,7 @@ fn is_patch(v: &str) -> bool { v.starts_with(|c: char| c.is_ascii_digit()) && v.
 impl Statics {
     /// The last patch saved in full, without touching the network.
     pub fn saved(home: &Path) -> Option<Statics> {
+        let _sp = span("statics.saved");
         let version = std::fs::read_to_string(home.join("patch.txt")).ok().filter(|v| is_patch(v))?;
         let short = home.join(&version).join("names.json");
         if let Some(s) = std::fs::read_to_string(&short).ok().and_then(|t| Statics::unpack(&version, &t)) { return Some(s) }
@@ -113,6 +115,7 @@ impl Statics {
 
     /// The newest patch, downloaded, unless it's the one we `have`. It only counts as saved once `load_items` has the rest of it.
     pub fn newer(agent: &ureq::Agent, have: &str) -> Result<Option<Statics>, String> {
+        let _sp = span("statics.newer");
         let list: Vec<String> = serde_json::from_str(&text(agent, &format!("{CDN}/api/versions.json"), 5)?).unwrap_or_default();
         let version = list.into_iter().next().filter(|v| is_patch(v)).ok_or("Riot sent no patch version")?;
         if version == have { return Ok(None) }
@@ -173,6 +176,7 @@ impl Statics {
 
     fn take_items(&self, agent: &ureq::Agent) -> bool {
         if self.items.get().is_some() { return true }
+        let _sp = span("statics.take_items");
         let started = self.items_inflight.lock().unwrap_or_else(|p| p.into_inner()).take();
         let v = match started { Some(h) => h.join().ok().and_then(|r| r.ok()), None => file(agent, &self.version, "item.json").ok() };
         if let Some(v) = v { self.set_items(&v) }
@@ -241,6 +245,7 @@ fn icons() -> PathBuf { dir().join("icons") }
 
 /// An icon that's already on disk.
 pub fn saved_icon(path: &str) -> Option<Vec<u8>> {
+    let _sp = span("statics.saved_icon");
     let file = icons().join(icon_name(path));
     // One from before they lost their patch gets its new name on the way; the second read only when the rename brought it.
     std::fs::read(&file).ok().or_else(|| {
@@ -308,6 +313,7 @@ fn from_us(agent: &ureq::Agent, url: &str) -> Option<Vec<u8>> {
 }
 
 fn download(agent: &ureq::Agent, path: &str) -> Result<Option<Vec<u8>>, ()> {
+    let _sp = span("statics.download");
     if let Some(b) = small(path).and_then(|url| from_us(agent, &url)) {
         let _ = cache::write(&icons().join(icon_name(path)), &b);
         return Ok(Some(b))
