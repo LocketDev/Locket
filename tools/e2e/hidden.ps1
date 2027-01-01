@@ -1,5 +1,8 @@
 # Runs a command on a desktop of its own that nobody sees: no window pops up, nothing takes the keyboard.
 # Everything it starts ends with it. powershell -File hidden.ps1 node tools\e2e\run.js <exe>
+# After five minutes it's stopped, or after LOCKET_HIDDEN_MS.
+$ms = 300000
+if ($env:LOCKET_HIDDEN_MS) { if ($env:LOCKET_HIDDEN_MS -notmatch '^\d{4,7}$' -or [int]$env:LOCKET_HIDDEN_MS -gt 7200000) { Write-Output 'LOCKET_HIDDEN_MS goes from 1000 to 7200000'; exit 2 }; $ms = [int]$env:LOCKET_HIDDEN_MS }
 $line = ($args | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' '
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
@@ -17,7 +20,7 @@ public class Hidden {
   [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr job, uint code);
   [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
   [DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr h, int mask, int flags);
-  public static int Run(string line, string dir) {
+  public static int Run(string line, string dir, uint ms) {
     if (CreateDesktopW("locket-test", IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero) == IntPtr.Zero) return 90;
     var job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero); var limits = new byte[IntPtr.Size == 8 ? 144 : 112];
     BitConverter.GetBytes(0x2000).CopyTo(limits, 16); // End with the job.
@@ -27,9 +30,9 @@ public class Hidden {
     Info i; if (!CreateProcessW(null, new System.Text.StringBuilder(line), IntPtr.Zero, IntPtr.Zero, true, 0x08000004, IntPtr.Zero, dir, ref s, out i)) return 92;
     if (!AssignProcessToJobObject(job, i.process)) { TerminateJobObject(job, 1); return 93; }
     ResumeThread(i.thread); int code = 94;
-    if (WaitForSingleObject(i.process, 300000) == 0) GetExitCodeProcess(i.process, out code);
+    if (WaitForSingleObject(i.process, ms) == 0) GetExitCodeProcess(i.process, out code);
     TerminateJobObject(job, 1); return code;
   }
 }
 '@
-exit [Hidden]::Run($line, (Get-Location).Path)
+exit [Hidden]::Run($line, (Get-Location).Path, $ms)
