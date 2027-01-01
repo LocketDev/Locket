@@ -32,9 +32,9 @@ const copies = () => fs.readdirSync(os.tmpdir()).filter(f => f.startsWith(`${APP
 /** The League client of tools/e2e, with a rune page and an item set of ours beside the player's own. */
 const league = async () => {
   fs.mkdirSync(path.join(out, 'League'), { recursive: true });
-  // Its own certificate, as in tools/e2e/kit.js: that one isn't in git, so GitHub doesn't have it.
+  // Its own certificate, as in tools/e2e/kit.ts: that one isn't in git, so GitHub doesn't have it.
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=127.0.0.1', '-keyout', 'key.pem', '-out', 'cert.pem'], { cwd: out, stdio: 'ignore', env: { ...process.env, MSYS_NO_PATHCONV: '1', PATH: `${process.env.PATH};C:\\Program Files\\Git\\usr\\bin;C:\\Program Files\\Git\\mingw64\\bin` } });
-  const p = spawn(process.execPath, [path.resolve('tools/e2e/fake.js')], { cwd: out, stdio: 'ignore' }), at = path.join(out, 'League/lockfile');
+  const p = spawn(process.execPath, [path.resolve('tools/e2e/fake.ts')], { cwd: out, stdio: 'ignore' }), at = path.join(out, 'League/lockfile');
   await until(() => fs.existsSync(at));
   const [, , port, pass] = fs.readFileSync(at, 'utf8').split(':');
   const ask = (method, url, body) => new Promise((ok, no) => { const q = https.request({ host: '127.0.0.1', port, path: url, method, rejectUnauthorized: false, auth: `riot:${pass}`, timeout: 15000 }, r => { let b = ''; r.on('data', d => b += d).on('end', () => ok(b && JSON.parse(b))) }); q.on('timeout', () => q.destroy(Error('timeout'))); q.on('error', no); q.end(body && JSON.stringify(body)) });

@@ -76,7 +76,7 @@ public class Stage {
   }
   static string Do(string[] c) {
     switch (c[0]) {
-      case "open": W = int.Parse(c[1]); H = int.Parse(c[2]); game = CreateWindowExW(0, "RiotWindowClass", "", 0x90000000, 0, 0, W, H, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); return game != IntPtr.Zero ? "\"ok\"" : "\"failed\"";
+      case "open": W = int.Parse(c[1]); H = int.Parse(c[2]); if (game != IntPtr.Zero) { SetWindowPos(game, IntPtr.Zero, 0, 0, W, H, 0x14); return "\"ok\""; } game = CreateWindowExW(0, "RiotWindowClass", "", 0x90000000, 0, 0, W, H, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); return game != IntPtr.Zero ? "\"ok\"" : "\"failed\"";
       case "front": foreach (var after in new[] { -1, -2 }) SetWindowPos(game, (IntPtr)after, 0, 0, 0, 0, 0x13); return "\"ok\"";
       case "title": SetWindowTextW(game, c.Length > 1 ? c[1] : ""); return "\"ok\"";
       case "shot": return Shot(c[1], c.Length > 2 ? c[2] : null);

@@ -31,11 +31,18 @@ Move right only when the step before is settled. The left side costs nothing, so
 | Parsing, matchups, saved data | `test` |
 | Importing, tray and window switching | `test`, then `e2e` |
 | The marks over the game | `test` (pictures in `target/x/panel/`), then `game`, and look at `target/x/game-*.png` |
-| A new patch | `live` for OP.GG and Riot's data, and `node tools/e2e/patch-check.js` for champions, items and runes our code names that are gone. It also asks for the monsters' times: compare them with the LoL Wiki's pit pages, then set `CHECKED` in `src/game/live.rs`. The daily check fails until that's done, and a new season hides them in the app. With the League client open, `node tools/e2e/drift.js` says which fields our fake League has that the real one doesn't. With `watch` it follows along until the client closes |
+| A new patch | `live` for OP.GG and Riot's data, and `node tools/e2e/patch-check.ts` for champions, items and runes our code names that are gone. It also asks for the monsters' times: compare them with the LoL Wiki's pit pages, then set `CHECKED` in `src/game/live.rs`. The daily check fails until that's done, and a new season hides them in the app. With the League client open, `node tools/e2e/drift.ts` says which fields our fake League has that the real one doesn't. With `watch` it follows along until the client closes |
 | Speed or memory | `release` and `e2e`, which prints both |
 | Website | `node site/check.js`, and `node site/download-test.mjs` for `download.js` |
 | Installer | `design/installer.html`, then `release` and `tools/installer-test.js`, with `--window` on the hidden desktop |
+| The e2e tools themselves | `node --test tools/e2e/e2e-tools.test.ts` |
 | Docs | Nothing |
+
+## Real-game tapes and HUD calibration
+
+- **Record a real game as a tape:** `node tools/e2e/record-game.ts` sits read-only beside a real game (Practice Tool or Custom). Every player name, Riot ID, PUUID and token becomes a stable pseudonym before a byte reaches disk. A tape has not yet been verified against a real game — treat it as sensitive until one has been checked. Flags: `--out`, `--league-dir`, `--game-url`, `--poll-ms`, `--live-ms`, `--duration`.
+- **Replay a tape in the fake client:** `node tools/e2e/fake.ts --tape <file.jsonl> --speed 1|10` (add `--paused` to start paused). Once up, `GET /_do/tape?file=<path>&speed=<n>` loads another, and `GET /_do/replay?action=pause|resume|restart|stop|step|clear&speed=<n>` drives it. `./x.cmd e2e` and `./x.cmd game` are unchanged when no tape is loaded.
+- **Calibrate the F16 marks against real League:** with a real League game open (Practice Tool or Custom), `node tools/e2e/calibrate-hud.ts capture <scene>` grabs the game window; `tag <scene> <image.png>` files an existing PNG. Scenes: `loading`, `playing`, `tab`, `late`, `late-tab`. They land in `tools/e2e/seed/hud/<WxH>@<scale>/` across resolutions and `GlobalScale` values (`0.0`, `0.5`, `0.6732`, `1.0`). `list` shows what's saved, `matrix` what's missing, `config` what the real League Config says. `./x.cmd game` picks these up automatically alongside the default `1920x1080` @ `0.6732` pass.
 
 ## Worktrees
 

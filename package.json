@@ -1,0 +1,12 @@
+{
+  "name": "locket-tools",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test:tools": "node --test tools/e2e/e2e-tools.test.ts tools/use/check.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

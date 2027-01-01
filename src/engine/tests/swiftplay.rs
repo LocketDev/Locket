@@ -1,7 +1,7 @@
 use super::*;
 
 /// Between games, with Aatrox top and jungle saved, and a Swiftplay lobby with him in both.
-fn swift(home: &std::path::Path, lcu: &Lcu) -> Arc<Engine> {
+fn swift(home: &Home, lcu: &Lcu) -> Arc<Engine> {
     for lane in ["top", "jungle"] { save_old(home, &key(266, "ranked", lane), "16.24.1", AATROX, 60) }
     let e = with(home, DEAD, false);
     { let mut i = e.lock(); i.lcu = Some(lcu.clone()); i.flow = "Lobby".into(); i.view.phase = Phase::Idle; i.settings = Settings { runes: true, items: true, spells: true, ..i.settings } }

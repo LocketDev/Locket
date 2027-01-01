@@ -1,0 +1,102 @@
+[
+  {
+    "kind": "pop-in",
+    "pathIncludes": "rune-frame/#0/#2",
+    "reason": "Known bottom scroll-edge fade mounts when scroll overflow is first measured"
+  },
+  {
+    "kind": "pop-out",
+    "pathIncludes": "rune-frame/#0/#2",
+    "reason": "Known bottom scroll-edge fade unmounts when leaving a scrolled page"
+  },
+  {
+    "kind": "fade-snap",
+    "scene": "locking-play",
+    "pathIncludes": "runes/#2/",
+    "reason": "Intended discrete-beat rune light-up cascade on lock-in"
+  },
+  {
+    "kind": "jump",
+    "scene": "locking-play",
+    "pathIncludes": "runes/#2/",
+    "reason": "Intended discrete-beat rune pop-scale and halo grow on lock-in"
+  },
+  {
+    "kind": "overshoot",
+    "scene": "locking-play",
+    "pathIncludes": "runes/#2/",
+    "reason": "Intended discrete-beat rune pop-scale settles back to resting size"
+  },
+  {
+    "kind": "pop-in",
+    "scene": "locking-play",
+    "pathIncludes": "runes/#2/",
+    "reason": "Intended rune tree connector and keystone halo appear as runes light up"
+  },
+  {
+    "kind": "pop-out",
+    "scene": "locking-play",
+    "pathIncludes": "runes/#2/",
+    "reason": "Intended rune tree connector swaps as secondary tree lights up"
+  },
+  {
+    "kind": "never-settles",
+    "scene": "locking-play",
+    "pathIncludes": "runes/#2/",
+    "reason": "Intended last shard pop settles right at the end of the lock-in clip"
+  },
+  {
+    "kind": "flash",
+    "scene": "arriving-play",
+    "pathIncludes": "body-0-Build/#1/#0/",
+    "reason": "Intended stepped 24fps enemy splash art crossfade on arrival"
+  },
+  {
+    "kind": "jump",
+    "scene": "arriving-play",
+    "pathIncludes": "body-0-Build/#1/#0/",
+    "reason": "Intended stepped 24fps enemy splash art slide on arrival"
+  },
+  {
+    "kind": "pop-in",
+    "scene": "arriving-play",
+    "pathIncludes": "body-0-Build/#1/#0/",
+    "reason": "Intended enemy arrival light bloom mounts mid-entrance"
+  },
+  {
+    "kind": "pop-out",
+    "scene": "arriving-play",
+    "pathIncludes": "body-0-Build/#1/#0/",
+    "reason": "Intended enemy arrival light bloom unmounts after entrance"
+  },
+  {
+    "kind": "reversal",
+    "scene": "arriving-play",
+    "pathIncludes": "body-0-Build/#1/#0/",
+    "reason": "Intended enemy splash art framing settles after light bloom"
+  },
+  {
+    "kind": "jump",
+    "scene": "arriving-play",
+    "pathIncludes": "body-0-Build/#1/top/#0/",
+    "reason": "Intended stepped left-to-right power curve draw-in on enemy arrival"
+  },
+  {
+    "kind": "pop-in",
+    "scene": "arriving-play",
+    "pathIncludes": "body-0-Build/#1/top/#0/",
+    "reason": "Intended power curve slices mount progressively during draw-in"
+  },
+  {
+    "kind": "pop-out",
+    "scene": "arriving-play",
+    "pathIncludes": "body-0-Build/#1/top/#0/",
+    "reason": "Intended temporary power curve reveal slices unmount once draw-in completes"
+  },
+  {
+    "kind": "transient-dwell",
+    "scene": "arriving-play",
+    "pathIncludes": "body-0-Build/#1/top/#0/",
+    "reason": "Intended brief curve reveal slice during enemy arrival draw-in"
+  }
+]

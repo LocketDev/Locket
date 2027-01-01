@@ -21,8 +21,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("few-games", few_games),
     ("locking", |s| locking(s, 0.05)),
     ("locking-runes", |s| locking(s, 0.5)),
+    ("locking-play", locking_play),
     ("arriving", |s| arriving(s, 0.12)),
     ("arrived", |s| arriving(s, 0.42)),
+    ("arriving-play", arriving_play),
     ("find", find),
     ("typed", typed),
     ("past", past_games),
@@ -342,6 +344,8 @@ fn few_games(s: &mut State) {
 /// So many seconds into locking in, and into the enemy showing up.
 fn locking(s: &mut State, at: f32) { build_first(s); s.beat = Some((Moment::Lock, at)) }
 fn arriving(s: &mut State, at: f32) { build(s); (s.loop_at, s.beat) = (Some(0.0), Some((Moment::Foe, at))) }
+fn locking_play(s: &mut State) { build_first(s); s.moment = Some(Happening { what: Moment::Lock, asked: None, began: None }) }
+fn arriving_play(s: &mut State) { build(s); s.loop_at = Some(0.0); s.moment = Some(Happening { what: Moment::Foe, asked: None, began: None }) }
 
 fn waiting(s: &mut State) {
     show(s, View { phase: Phase::NoClient, ..View::default() });

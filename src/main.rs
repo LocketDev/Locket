@@ -185,7 +185,8 @@ fn demo() {
         let (feed, more) = (handle.clone(), handle.clone());
         let engine = Engine::demo(move |v| { feed.update(move |s, _| s.show(v)); });
         let book = engine.book(ui::gather(move |v| { more.update(move |s, tx| if s.read(v) { tx.live_only() }); }));
-        handle.update(move |s, _| { s.engine = Some(engine); s.book = Some(book); s.draw(engine::Step::Locked) });
+        let step = std::env::var("LOCKET_DEMO_STEP").ok().and_then(|s| engine::Step::parse(&s)).unwrap_or(engine::Step::Locked);
+        handle.update(move |s, _| { s.engine = Some(engine); s.book = Some(book); s.draw(step) });
     }).run();
 }
 

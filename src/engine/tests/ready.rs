@@ -141,7 +141,7 @@ fn todays_file_leaves_nothing_to_ask_about_your_champions_builds() {
 }
 
 /// Between games, with these champions played today.
-fn idle(home: &std::path::Path, url: &str, played: &[(i64, &str)]) -> Arc<Engine> {
+fn idle(home: &Home, url: &str, played: &[(i64, &str)]) -> Arc<Engine> {
     for (n, (c, lane)) in played.iter().enumerate() { pool::add(home, *c, lane, cache::now() - n as u64 * 3600) }
     // These fake champions are mainly played where the test takes them.
     let mut lanes = crate::draft::Lanes::default();

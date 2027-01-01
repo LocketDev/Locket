@@ -1,7 +1,7 @@
 # The only way to build or test Locket on this PC: one heavy job at a time, at low priority,
 # and only when there is room for it. See AGENTS.md.
-#   ./x.cmd status | test [filter] | snap [scene] [WxH] | demo | game | release | e2e | live
-param([Parameter(Position = 0)][string]$Task = 'status', [Parameter(Position = 1)][string]$Arg = '', [Parameter(Position = 2)][string]$Size = '')
+#   ./x.cmd status | test [filter] | snap [scene] [WxH] | demo | game | release | e2e | live | use <cmd> [args...]
+param([Parameter(Position = 0)][string]$Task = 'status', [Parameter(Position = 1)][string]$Arg = '', [Parameter(Position = 2)][string]$Size = '', [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @())
 
 $root = Split-Path $PSScriptRoot
 $out = Join-Path $root 'target\x'
@@ -14,7 +14,7 @@ $warm = Test-Path (Join-Path $root "target\$(if ($release) { 'release' } else { 
 # A new worktree takes Rune, already built, from another one with the same libraries and flags: seconds instead of 13 minutes.
 $debug = Join-Path $root 'target\debug'
 function Get-Libraries([string]$r) { ('Cargo.lock', 'Cargo.toml', 'tools\light.toml' | ForEach-Object { (Get-FileHash (Join-Path $r $_) -ErrorAction SilentlyContinue).Hash }) -join ' ' }
-$donor = if (-not $warm -and $Task -in 'test', 'snap', 'demo', 'game', 'e2e', 'live') {
+$donor = if (-not $warm -and $Task -in 'test', 'snap', 'demo', 'game', 'e2e', 'live', 'use') {
     $same = Get-Libraries $root
     git -C $root worktree list --porcelain | Where-Object { $_ -like 'worktree *' } | ForEach-Object { $_.Substring(9).Replace('/', '\') } |
         Where-Object { (Test-Path (Join-Path $_ "target\debug\$rune")) -and (Get-Libraries $_) -eq $same } | Select-Object -First 1
@@ -59,6 +59,27 @@ if ($Task -eq 'status') {
     exit 0
 }
 
+$useArgs = @()
+if ($Arg) { $useArgs += $Arg }
+if ($Size) { $useArgs += $Size }
+if ($Rest) { $useArgs += $Rest }
+
+# Interactive `use` calls talk to an already-running session without touching the build mutex.
+if ($Task -eq 'use') {
+    $sub = if ($useArgs.Count) { $useArgs[0] } else { 'help' }
+    $debugExe = Get-Item (Join-Path $root 'target\debug\locket.exe') -ErrorAction SilentlyContinue
+    $newestSrc = (Get-ChildItem (Join-Path $root 'src'), (Join-Path $root 'assets') -Recurse -File | Sort-Object LastWriteTime | Select-Object -Last 1).LastWriteTime
+    $forceBuild = $useArgs -contains '--build'
+    $needsBuild = ($sub -in 'start', 'sweep', 'film') -and ($forceBuild -or -not $debugExe -or $debugExe.LastWriteTime -lt $newestSrc)
+    if (-not $needsBuild) {
+        $fwd = @($useArgs | Where-Object { $_ -ne '--build' })
+        & node (Join-Path $root 'tools\use\cli.ts') @fwd
+        exit $LASTEXITCODE
+    }
+    $warm = Test-Path (Join-Path $root "target\debug\$rune")
+    if (-not $warm -and $donor) { $warm = $true }
+}
+
 # Every debug build uses the same flags. Different ones make cargo keep another full copy of Rune.
 # One job, so Rune's big crates never compile side by side: from nothing that's 13 minutes, so with room to spare it gets all six. After an edit six save 1 s.
 if (-not $release -and ($warm -or $ram -lt 6)) { $jobs = 1 }
@@ -92,11 +113,12 @@ $cmd = switch ($Task) {
     'demo' { "cargo build $dev" }   # then started by itself, below
     'live' { "cargo test $dev live -- --ignored --nocapture" }
     'release' { "cargo build --release --offline --locked -j $jobs" }
+    'use' { "cargo build $dev" }
     # On a hidden desktop with a copy of the exe: nothing pops up, and an open Locket isn't touched.
-    { $_ -in 'e2e', 'game' } { "$build$hidden node tools\e2e\$(if ($Task -eq 'game') { 'game' } else { 'run' }).js target\$kind\locket.exe" }
-    default { Stop-Here 2 "unknown task '$Task'. Use status, test, snap, demo, game, release, e2e or live" }
+    { $_ -in 'e2e', 'game' } { "$build$hidden node tools\e2e\$(if ($Task -eq 'game') { 'game' } else { 'run' }).ts target\$kind\locket.exe" }
+    default { Stop-Here 2 "unknown task '$Task'. Use status, test, snap, demo, game, release, e2e, live or use" }
 }
-if ($Arg -and $Arg -notmatch '^[\w:-]+$') { Stop-Here 2 'that filter has characters that are not allowed' }
+if ($Task -ne 'use' -and $Arg -and $Arg -notmatch '^[\w:-]+$') { Stop-Here 2 'that filter has characters that are not allowed' }
 
 if ($game) { Stop-Here 75 'a League game is running. Do not build now; carry on with work that needs no build. If the user asked for this build, leave a background watcher that runs it when the game ends; do not ask them to say go' }
 if ($app -and $Task -eq 'release') { Stop-Here 75 'Locket is open and this would replace it. If the user asked for this build, quit it through the event Local\locket-quit (rule 4 in AGENTS.md); never kill it' }
@@ -161,6 +183,11 @@ try {
     }
     if ($Task -eq 'snap' -and $code -eq 0) { foreach ($n in @($name)) { Write-Output "image: $out\$n.png" } }
     if ($Task -eq 'demo' -and $code -eq 0) { Start-Process (Join-Path $root 'target\debug\locket.exe') -ArgumentList '--demo' }
+    if ($Task -eq 'use' -and $code -eq 0) {
+        $fwd = @($useArgs | Where-Object { $_ -ne '--build' })
+        & node (Join-Path $root 'tools\use\cli.ts') @fwd
+        exit $LASTEXITCODE
+    }
     Write-Output "x: $Task $(if ($code) { 'FAILED' } else { 'ok' }) in $([int]$clock.Elapsed.TotalSeconds) s, lowest free RAM $low GB, log target\x\$Task.log"
     exit $code
 }

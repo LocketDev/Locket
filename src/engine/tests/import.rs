@@ -122,7 +122,7 @@ fn pages_that_come_during_the_import_go_in_after_it() {
 }
 
 /// Locked in on Aatrox with a fresh saved build, so no OP.GG is needed.
-fn lock_in(home: &std::path::Path, lcu: &Lcu) -> (Arc<Engine>, View) {
+fn lock_in(home: &Home, lcu: &Lcu) -> (Arc<Engine>, View) {
     save_old(home, &key(266, "ranked", "top"), "16.24.1", AATROX, 60);
     let e = engine(home, DEAD);
     { let mut i = e.lock(); i.lcu = Some(lcu.clone()); i.settings = Settings { runes: true, items: true, spells: true, popup: false, show: false, ..Settings::default() } }

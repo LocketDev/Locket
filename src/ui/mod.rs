@@ -476,7 +476,7 @@ impl State {
 
     /// Download it, away from the window. What's here already goes in now, whatever League is doing.
     fn get_update(&mut self) {
-        if self.demo.is_some() { return }
+        if self.demo.is_some() || crate::win::test() { return }
         if matches!(self.updating, Update::Ready(_)) { self.hurry = true; return self.install() }
         let Some(waker) = self.waker.clone() else { return };
         (self.updating, self.hurry, self.news) = (Update::Getting(0), self.base().phase == Phase::Select, self.news + 1);
@@ -652,6 +652,7 @@ impl State {
 
     /// Copy what's needed to find a problem and open the page to paste it in. The player reads it before it goes anywhere.
     fn report(&mut self, tx: &mut Tx) {
+        if crate::win::test() { self.reported = Some(true); return }
         tx.copy_then(crate::report::text(self.base(),&self.settings, self.update.as_deref()), |s: &mut State, done, _| s.reported = Some(done.is_ok()));
         open(tx, "report");
     }
@@ -1019,7 +1020,13 @@ fn evict<K: Eq + std::hash::Hash, V>(all: &mut HashMap<K, (V, u64)>, cap: usize,
 
 /// Plays the lane a few times when it's a new one or another answer is pressed, and stops at the frame that says most.
 fn play(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    if rune::is_headless() { return false } // A snapshot is of the moment its scene set.
+    // A static snapshot stays at the instant its scene set; a scene with `moment` plays it through.
+    if rune::is_headless() {
+        if s.moment.is_none() { return false }
+        let beat = std::mem::replace(&mut s.beat, None);
+        s.beat = moment(s, clock, tx);
+        return beat != s.beat
+    }
     let beat = std::mem::replace(&mut s.beat, None);
     s.beat = moment(s, clock, tx);
     let now = s.lane().map(|l| (l, s.answer));
@@ -1044,7 +1051,7 @@ fn play(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 /// How far the moment that's going on is, in steps like the lane. An enemy comes in once their art is there, or after a second.
 fn moment(s: &mut State, clock: f64, tx: &mut Tx) -> Option<(Moment, f32)> {
     let foe = s.enemy() * 1000;
-    let here = s.art.get_mut().iter().any(|a| a.0 == foe && a.1.is_some());
+    let here = rune::is_headless() || s.art.get_mut().iter().any(|a| a.0 == foe && a.1.is_some());
     let each = FRAMES[s.large() as usize];
     let m = s.moment.as_mut().filter(|_| !s.calm.get() && tx.window_visible())?;
     let asked = *m.asked.get_or_insert(clock);
@@ -1211,7 +1218,7 @@ const SWITCH: &str = "Locket can't show over full-screen League";
 const SWITCHED: &str = "League will use Borderless from your next game";
 
 /// A page of our website, in the browser.
-fn open(tx: &mut Tx, page: &str) { let _ = tx.open_url(&format!("{}{page}", crate::update::SITE)); }
+fn open(tx: &mut Tx, page: &str) { if !crate::win::test() { let _ = tx.open_url(&format!("{}{page}", crate::update::SITE)); } }
 
 fn use_borderless() -> El { text_button("borderless", "Use Borderless", |s, _| s.uncover()) }
 

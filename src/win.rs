@@ -120,16 +120,18 @@ unsafe extern "system" {
 
 const USER: isize = 0x8000_0001_u32 as i32 as isize; // HKEY_CURRENT_USER
 const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+/// Test runs keep their startup flag under their own key so they never touch Windows' Run list.
+fn run_key() -> &'static str { if test() { "Software\\locket-test" } else { RUN } }
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
 /// Whether Windows starts this exe, and not one that has since moved.
-pub fn starts_with_windows() -> bool { command().is_some_and(|c| started(RUN, "locket").as_deref() == Some(c.as_str())) }
+pub fn starts_with_windows() -> bool { command().is_some_and(|c| started(run_key(), id()).as_deref() == Some(c.as_str())) }
 
 /// Start in the tray when the user logs in, or no longer.
-pub fn start_with_windows(on: bool) -> bool { let c = command(); if on { c.is_some_and(|c| start(RUN, "locket", Some(&c))) } else { start(RUN, "locket", None) } }
+pub fn start_with_windows(on: bool) -> bool { let c = command(); if on { c.is_some_and(|c| start(run_key(), id(), Some(&c))) } else { start(run_key(), id(), None) } }
 
 /// After an update the new file is often somewhere else. Windows then starts the one opened last, not the old one.
-pub fn keep_starting() { if !test() && !cfg!(debug_assertions) && started(RUN, "locket").is_some() && !starts_with_windows() { start_with_windows(true); } }
+pub fn keep_starting() { if !test() && !cfg!(debug_assertions) && started(RUN, id()).is_some() && !starts_with_windows() { start_with_windows(true); } }
 
 fn command() -> Option<String> { Some(format!("\"{}\" --tray", std::env::current_exe().ok()?.display())) }
 
@@ -188,6 +190,7 @@ mod tests {
         assert_eq!(started(key, name).as_deref(), Some("\"C:\\Program Files\\locket.exe\" --tray"));
         assert!(start(key, name, None) && start(key, name, None), "off twice is fine");
         assert_eq!(started(key, name), None);
+        assert_eq!(run_key(), if test() { "Software\\locket-test" } else { RUN });
         assert!(version().starts_with("10.0."), "{}", version());
         assert!(screen().is_none_or(|(w, h)| w > 300.0 && h > 300.0), "{:?}", screen());
     }
