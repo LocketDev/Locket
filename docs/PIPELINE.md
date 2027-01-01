@@ -112,6 +112,7 @@ When somebody sends a picture or says how a game went, check it against this lis
   It's stored under its checksum, and the site's checksum file says which one is out, so the program and what the app checks it with change in the same moment. Older ones stay in storage.
   `tools/release.js` refuses anything over 200 MB, which would be a build gone wrong.
 - **Players download `locket.exe`, and it is an installer**, 9.6 MB: the small program in `src/installer/` with the app behind it, put there by `tools/pack.ps1`. What it does is in F11 of the spec.
+  Microsoft's C++ runtime is built into both, by `release.yml` only, as a new Windows doesn't have it. A build from this PC needs it installed.
   If Locket is open it asks, then has it quit through the event `Local\locket-quit`. It never stops programs by name: it's called `locket.exe` itself.
   `tools/installer-test.js` installs, updates and removes it for real, as `locket-test`. Run it after `./x.cmd release` when you change `src/installer/`; how is at the top of the file.
 - **winget** has Locket as `LocketDev.Locket`, and doesn't hear of a new version by itself. Once one is published, run `wingetcreate update LocketDev.Locket -v 0.2.0 -u <its locket.exe on GitHub> --submit`.
