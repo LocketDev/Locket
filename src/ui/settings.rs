@@ -169,7 +169,7 @@ fn about(s: &State) -> Vec<El> {
         Delete::Done(_) => results,
     };
     let version = row().w_full().px(12.0).py(10.0).gap(12.0).items_center().child(mark(s, "logo", 34.0)).child(words(concat!("Locket ", env!("CARGO_PKG_VERSION")), "Closing the window keeps it in the tray"));
-    let links = row().gap(16.0).child(link("op.gg", "Builds by OP.GG", |tx| { let _ = tx.open_url("https://op.gg"); })).child(link("privacy", "Privacy", |tx| open(tx, "privacy"))).child(link("licences", "Licences", licences));
+    let links = row().gap(16.0).child(link("op.gg", "Builds by OP.GG", |tx| { if !crate::win::test() { let _ = tx.open_url("https://op.gg"); } })).child(link("privacy", "Privacy", |tx| open(tx, "privacy"))).child(link("licences", "Licences", licences));
     vec![rows(vec![version, line("Something wrong?", said).child(text_button("report", "Report a problem", |s, tx| s.report(tx))), results]),
         col().w_full().gap(8.0).child(links).child(label(LEGAL, 12.0, 400.0, dim()).wrap().w_full())]
 }
@@ -181,7 +181,7 @@ fn link(key: &'static str, name: &'static str, press: fn(&mut Tx)) -> El {
 /// The licences come with the exe, as they ask, and are read in whatever opens text files.
 fn licences(tx: &mut Tx) {
     let file = crate::statics::dir().join("THIRD_PARTY_NOTICES.txt");
-    if crate::cache::write(&file, include_str!("../../assets/THIRD_PARTY_NOTICES.txt")).is_ok() { let _ = tx.open_path(&file); }
+    if crate::cache::write(&file, include_str!("../../assets/THIRD_PARTY_NOTICES.txt")).is_ok() && !crate::win::test() { let _ = tx.open_path(&file); }
 }
 
 fn rows(all: Vec<El>) -> El {

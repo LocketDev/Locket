@@ -6,7 +6,7 @@ const SPARE: &str = "Locket: Champ 266 Arcane Comet";
 fn comet() -> Page { Page { games: 300, wins: 150, ..styles::own_page(8200, 8100, &COMET).unwrap() } }
 
 /// Locked in on Aatrox top, with Conqueror as the usual build and Comet beside it, both in League next to a page of the player's own.
-fn locked(name: &str) -> (Arc<Engine>, Lcu, Arc<Mutex<Client>>, PathBuf) {
+fn locked(name: &str) -> (Arc<Engine>, Lcu, Arc<Mutex<Client>>, Home) {
     let d = home(name);
     let (lcu, c) = Client::start(vec![json!({"id": 1, "name": "Mine", "primaryStyleId": 8000, "subStyleId": 8400, "selectedPerkIds": [8005, 9111, 9105, 8299, 8453, 8473, 5008, 5008, 5001]})], 6);
     let e = again(&d, &lcu);
@@ -14,7 +14,7 @@ fn locked(name: &str) -> (Arc<Engine>, Lcu, Arc<Mutex<Client>>, PathBuf) {
 }
 
 /// The same champion in another game, by a Locket that was just started.
-fn again(d: &Path, lcu: &Lcu) -> Arc<Engine> {
+fn again(d: &Home, lcu: &Lcu) -> Arc<Engine> {
     save_old(d, &key(266, "ranked", "top"), "16.24.1", AATROX, 60);
     // Without looking into matchups, so that the pages below stay.
     let e = with(d, DEAD, false);

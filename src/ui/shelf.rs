@@ -59,7 +59,8 @@ mod tests {
 
     #[test]
     fn icons_come_back_as_they_were_and_a_damaged_file_is_left() {
-        let file = crate::cache::tests::home("shelf").join("icons.bin");
+        let d = crate::cache::tests::home("shelf");
+        let file = d.join("icons.bin");
         let icon = |v: u8, z: u32| Pixels::from_rgba(z, z, vec![v; (z * z * 4) as usize]);
         Shelf::load(&file).save(&file, &HashMap::from([(("a".into(), 20), icon(1, 20)), (("a".into(), 0), icon(2, 64))]));
         let s = Shelf::load(&file);

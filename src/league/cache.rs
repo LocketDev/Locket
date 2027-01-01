@@ -117,11 +117,63 @@ pub fn ago(secs: u64) -> String {
 pub mod tests {
     use super::*;
 
+    /// All folders created by `home` in this test process, so any whose `Engine` still has a
+    /// detached background thread at process exit are still removed.
+    static CREATED: LazyLock<Mutex<Vec<PathBuf>>> = LazyLock::new(|| {
+        unsafe extern "C" { fn atexit(f: extern "C" fn()) -> i32; }
+        extern "C" fn sweep() {
+            if let Ok(paths) = CREATED.try_lock() {
+                for p in paths.iter() { let _ = std::fs::remove_dir_all(p); }
+            }
+        }
+        // SAFETY: `sweep` is a plain `extern "C" fn()` registered once for process exit.
+        unsafe { atexit(sweep); }
+        Mutex::new(Vec::new())
+    });
+
+    /// An empty folder of its own for one test, removed automatically when the last handle drops.
+    #[derive(Clone)]
+    pub struct Home(std::sync::Arc<TempDir>);
+
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+            if !self.0.exists() && let Ok(mut paths) = CREATED.lock() { paths.retain(|p| p != &self.0); }
+        }
+    }
+
+    impl std::ops::Deref for Home {
+        type Target = Path;
+        fn deref(&self) -> &Path { &self.0.0 }
+    }
+
+    impl AsRef<Path> for Home {
+        fn as_ref(&self) -> &Path { &self.0.0 }
+    }
+
+    impl From<&Home> for PathBuf {
+        fn from(h: &Home) -> PathBuf { h.0.0.clone() }
+    }
+
     /// An empty folder of its own for one test.
-    pub fn home(name: &str) -> PathBuf {
+    pub fn home(name: &str) -> Home {
         let d = std::env::temp_dir().join(format!("locket-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        d
+        CREATED.lock().unwrap_or_else(|p| p.into_inner()).push(d.clone());
+        Home(std::sync::Arc::new(TempDir(d)))
+    }
+
+    #[test]
+    fn temp_home_cleans_up_on_drop() {
+        let path = {
+            let d = home("drop-guard");
+            save(&d, "a", "16.24.1", "ok");
+            assert!(d.is_dir());
+            d.to_path_buf()
+        };
+        assert!(!path.exists(), "temp test folder should be removed on drop");
     }
 
     #[test]

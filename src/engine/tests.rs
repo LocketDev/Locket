@@ -3,7 +3,7 @@
 use super::*;
 use super::builds::*;
 use super::ready::*;
-use crate::cache::tests::{home, save_old};
+use crate::cache::tests::{Home, home, save_old};
 use crate::opgg::tests::AATROX;
 use crate::lcu::tests::{Client, page, serve};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -32,16 +32,17 @@ fn fake(answer: impl Fn(usize) -> (u16, &'static str, String) + Send + 'static) 
 }
 
 /// In champ select, with Aatrox and nine others known.
-fn engine(home: &std::path::Path, url: &str) -> Arc<Engine> { with(home, url, true) }
+fn engine(home: &Home, url: &str) -> Arc<Engine> { with(home, url, true) }
 
-fn with(home: &std::path::Path, url: &str, matchups: bool) -> Arc<Engine> {
+fn with(home: &Home, url: &str, matchups: bool) -> Arc<Engine> {
     with_limit(home, url, matchups, Duration::from_millis(1500))
 }
 
-fn with_limit(home: &std::path::Path, url: &str, matchups: bool, limit: Duration) -> Arc<Engine> {
+fn with_limit(home: &Home, url: &str, matchups: bool, limit: Duration) -> Arc<Engine> {
     let off = Settings { runes: false, items: false, spells: false, popup: false, show: false, ..Settings::default() };
     let web = statics::web();
     let mut e = Engine::new(off,OpGg { agent: web.clone(), url: url.into(), limit, shared: String::new(), resting: Default::default() }, web, home.into(), matchups, Box::new(|_| {}));
+    e._keep = Some(home.clone());
     // Not the game this PC may be running.
     (e.game, e.there) = (live::Client::at(DEAD.into()), || false);
     let champions = (266..276).map(|c| (c, (format!("Champ {c}"), String::new()))).collect();
@@ -50,7 +51,7 @@ fn with_limit(home: &std::path::Path, url: &str, matchups: bool, limit: Duration
 }
 
 /// For tests that only wait for a timeout, not for a retry to fit.
-fn quick(home: &std::path::Path, url: &str) -> Arc<Engine> { with_limit(home, url, true, Duration::from_millis(150)) }
+fn quick(home: &Home, url: &str) -> Arc<Engine> { with_limit(home, url, true, Duration::from_millis(150)) }
 
 fn pick(champion: i64) -> Pick { Pick { champion, position: "top".into(), ..Default::default() } }
 
@@ -84,7 +85,7 @@ fn opponents() -> (String, Arc<Mutex<Vec<&'static str>>>) {
     (url, log)
 }
 
-fn against(home: &std::path::Path, url: &str) -> Arc<Engine> {
+fn against(home: &Home, url: &str) -> Arc<Engine> {
     let e = engine(home, url);
     let st = Statics { version: "16.24.1".into(), champions: [(266, "Champ 266"), (238, "Zed"), (103, "Ahri")].map(|(c, n)| (c, (n.to_string(), String::new()))).into(), ..Default::default() };
     e.lock().view.statics = Some(Arc::new(st));
@@ -120,7 +121,7 @@ const GALIO: i64 = 3;
 const KATARINA: i64 = 55;
 
 /// Ahri and Yasuo are this player's mids, and today's lanes are saved.
-fn mids(home: &std::path::Path, url: &str) -> Arc<Engine> {
+fn mids(home: &Home, url: &str) -> Arc<Engine> {
     let v: Value = serde_json::from_str(include_str!("../../tests/drafts.json")).unwrap();
     save_old(home, "lanes", "16.24.1", &v["lanes"].to_string(), 60);
     for c in [AHRI, YASUO] { save_old(home, &key(c, "ranked", "mid"), "16.24.1", AATROX, 60) }
