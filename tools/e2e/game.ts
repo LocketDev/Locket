@@ -38,6 +38,23 @@ await t.run(async () => {
     return l;
   };
 
+  /** Presses a button once it's there and has stopped moving: the profile and art push things down as they come. */
+  const press = async (name: string, picture = '') => {
+    const from = Date.now();
+    let last = '';
+    while (Date.now() - from < 10000) {
+      const at = (await stage('find', name)) as unknown as [number, number] | null;
+      if (at && String(at) === last) {
+        if (picture) await stage('shot', path.join(out, picture));
+        await stage('click', ...at);
+        return true;
+      }
+      last = String(at);
+      await sleep(400);
+    }
+    return false;
+  };
+
   // Before any game: the first start takes League out of full screen by itself, and the second leaves what the player chose.
   start([]);
   await until((s) => s.clients === 1);
@@ -72,11 +89,9 @@ await t.run(async () => {
   // The first screen offers to take League out of full screen.
   start([]);
   await until((s) => s.clients === 1);
-  await sleep(2500); /* the profile and art push the button down once they're there */
-  await stage('shot', path.join(out, 'game-full-screen.png'));
-  await stage('click', 886, 292);
+  const pressed = await press('Use Borderless', 'game-full-screen.png');
   for (let i = 0; i < 40 && mode() !== '2'; i++) await sleep(50);
-  check("Use Borderless changes League's setting", mode() === '2', mode());
+  check("Use Borderless changes League's setting", pressed && mode() === '2', [pressed, mode()]);
   await stage('shot', path.join(out, 'game-switched.png'));
   await t.stop();
   cfg(0);
@@ -221,13 +236,16 @@ await t.run(async () => {
 
   // The sliders at the top, then the red button at the bottom left of Settings.
   await step('lobby');
-  await sleep(1500);
-  await stage('click', 820, 26);
-  await sleep(1500);
+  const gear = await press('Settings');
+  let quit: unknown = null;
+  for (let i = 0; i < 20 && !quit; i++) {
+    quit = await stage('find', 'Quit Locket');
+    await sleep(200);
+  }
   await stage('shot', path.join(out, 'game-settings.png'));
   p = await ps();
-  check('Settings is open, Locket runs', p.length === 1, p);
-  await stage('click', 110, 821);
+  check('Settings is open, Locket runs', gear && quit && p.length === 1, [gear, quit, p]);
+  await press('Quit Locket');
   p = await untilPs((p) => !p.length);
   check('Quit ends it, tray and all', !p.length, p);
 });
