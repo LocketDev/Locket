@@ -24,6 +24,7 @@ impl Engine {
 
     /// After an import: which page is which build, with the runes Locket put there. What the player changed meanwhile, or while Locket wasn't there, differs from those.
     pub(super) fn note_pages(&self, lcu: &Lcu, at: (i64, String), want: &[(String, String)]) {
+        let _sp = span("engine.note_pages");
         let Ok(now) = lcu.pages() else { return };
         let wrote: Value = std::fs::read_to_string(self.home.join("page.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let perks = |p: &lcu::RunePage| Some(lcu::ids(if wrote["title"] == p.name.as_str() { &wrote["perks"] } else { &wrote["spares"][&p.name] })).filter(|w| !w.is_empty()).unwrap_or_else(|| p.perks.clone());
@@ -42,6 +43,7 @@ impl Engine {
     pub(super) fn follow(self: &Arc<Self>, last: bool) {
         // An import that's still going on isn't worth holding up a game for.
         let _one = if last { match self.importing.try_lock() { Ok(l) => l, Err(_) => return } } else { self.importing.lock().unwrap_or_else(|p| p.into_inner()) };
+        let _sp = span("engine.follow");
         let (lcu, view, mut there) = { let i = self.lock(); if i.tuning { return } (i.lcu.clone(), i.view.clone(), i.league.clone()) };
         let at = (view.pick.champion, view.position.clone());
         let Some(lcu) = lcu.filter(|_| view.phase == Phase::Select && view.mode == "ranked" && there.at == at && !there.pages.is_empty()) else { return };

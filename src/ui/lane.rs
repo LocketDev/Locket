@@ -10,6 +10,7 @@ use crate::cards;
 use crate::duels::{self, Answer, Tone};
 use crate::engine::Look;
 use crate::matchup::{Matchup, Verdict};
+use crate::otel::span;
 use crate::play::{self, Mark, Part, Who};
 use crate::power::{self, Curve, Power, Spike};
 use crate::statics::Statics;
@@ -412,7 +413,7 @@ fn behind(s: &State, at: &Place, me: i64, foe: i64, marks: &[Mark], come: Option
     out
 }
 
-pub fn made(s: &State, look: Pic, make: impl FnOnce() -> Option<looks::Picture>) -> Option<Pixels> { s.looks.borrow_mut().get(look, make) }
+pub fn made(s: &State, look: Pic, make: impl FnOnce() -> Option<looks::Picture>) -> Option<Pixels> { s.looks.borrow_mut().get(look, || { let _sp = span("ui.look"); make() }) }
 
 /// Reads a picture without copying it, where Rune still has it as it was given.
 pub fn raw<R>(p: &Pixels, f: impl Fn((u32, u32, &[u8])) -> R) -> Option<R> { p.with_rgba(|w, h, p| f((w, h, p))).or_else(|| p.to_rgba().map(|(w, h, p)| f((w, h, &p)))) }

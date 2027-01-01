@@ -318,10 +318,41 @@ const ahead = async () => {
   }
 };
 
+// One game as a player has it, and one Locket throughout: for LOCKET_OTEL_FILE, as the other parts start it again and again. Only with ONLY=round.
+const round = async () => {
+  await halt();
+  fs.writeFileSync('data/locket/settings.json', '{"show":true}');
+  await step('lobby');
+  start();
+  await until((s) => s.clients === 1);
+  await sleep(10000);
+  await step('select');
+  await untilPs((p) => p.length === 1 && p[0]!.mode === '--open');
+  await until((s) => s.clients === 1);
+  for (const c of [86, 22, 266]) {
+    await step('hover?c=' + c);
+    await sleep(2000);
+  }
+  await step('lock');
+  await until((s) => mine(s).length > 0);
+  await sleep(1500);
+  await step('foe?c=122');
+  const s = await until((s) => mine(s).length === 2, 12000);
+  check('one game: both builds are in', mine(s).length === 2, s.pages);
+  await sleep(3000);
+  await step('game');
+  await sleep(10000);
+  await step('over');
+  await sleep(5000);
+  await step('lobby');
+  await sleep(5000);
+  await halt();
+};
+
 await t.run(async () => {
   // ONLY=core skips ahead/launch/menu/own/act; ONLY=launch,menu,own,act (or any comma-separated subset) runs just those.
   const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
-  const parts: Record<string, () => Promise<void>> = { ahead, launch, menu, own, act };
+  const parts: Record<string, () => Promise<void>> = { ahead, launch, menu, own, act, round };
   if (only && !only.includes('core')) {
     for (const k of only) if (parts[k]) await parts[k]!();
     return;

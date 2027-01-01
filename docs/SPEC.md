@@ -527,6 +527,7 @@ Two processes, one exe: the window, and a tray without a window or the GPU. JSON
 | `ui/home.rs`, `past.rs`, `find.rs`, `draft.rs`, `build.rs`, `settings.rs` | One file per screen. `lane.rs` has the face-off and curve, `looks.rs` its pictures, `runes.rs` the rune board, `tip.rs` the hover card, `kit.rs` shared parts, `demo.rs` the scenes |
 | `installer/` | A small program of its own, without Rune: what players download, and the uninstaller |
 | `report.rs`, `update.rs`, `signed.rs`, `win.rs` | The log and report, getting the newest version, whether it's really ours, and Windows itself |
+| `otel.rs` | How long each part takes, in the file `LOCKET_OTEL_FILE` names and nowhere else. Off without it. Only numbers and words from our own code, so no name or id can get in |
 
 ## 11. Sources
 

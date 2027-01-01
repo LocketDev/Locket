@@ -3,6 +3,7 @@
 
 use crate::lcu::ids;
 use crate::matchup::Guide;
+use crate::otel::span;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -116,28 +117,38 @@ impl OpGg {
     fn saved(&self, path: &str, most: Duration, until: Instant) -> Option<String> {
         let resting = || self.resting.lock().unwrap_or_else(|p| p.into_inner());
         if self.shared.is_empty() || resting().is_some_and(|t| Instant::now() < t) { return None }
+        let mut sp = span("opgg.our_cache");
         let left = until.saturating_duration_since(Instant::now()).min(most).max(Duration::from_millis(1));
         let answer = self.agent.get(format!("{}/v1/{path}", self.shared)).config().timeout_global(Some(left)).timeout_connect(Some(left.min(SHARED_LIMIT))).http_status_as_error(false).build()
             .header("user-agent", concat!("locket/", env!("CARGO_PKG_VERSION"))).call();
         match answer {
             Ok(mut r) if r.status() == 200 => r.body_mut().read_to_string().ok(),
             // It knows nothing about this one, or couldn't reach OP.GG, but it works.
-            Ok(r) if matches!(r.status().as_u16(), 404 | 503) => None,
+            Ok(r) if matches!(r.status().as_u16(), 404 | 503) => { sp.set("missing", true); None }
             // Slow for a matchup is OP.GG's doing. What the cache has is still there at once.
-            Err(ureq::Error::Timeout(t)) if most == GUIDE_LIMIT && t != ureq::Timeout::Connect => None,
-            _ => { *resting() = Some(Instant::now() + REST); None }
+            Err(ureq::Error::Timeout(t)) if most == GUIDE_LIMIT && t != ureq::Timeout::Connect => { sp.fail("slow"); None }
+            _ => { sp.fail("no answer"); *resting() = Some(Instant::now() + REST); None }
         }
     }
 
     /// Open the connection, so that the first pick doesn't wait for it: 0.2 instead of 0.5 s.
     pub fn warm(&self) {
+        let _sp = span("opgg.warm");
         if self.saved("lanes", SHARED_LIMIT, Instant::now() + self.limit).is_some() { return }
         let _ = self.agent.post(&self.url).config().timeout_global(Some(self.limit)).http_status_as_error(false).build()
             .header("accept", "application/json, text/event-stream")
             .send_json(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"})).map(|mut r| r.body_mut().read_to_string());
     }
 
-    fn call(&self, tool: &str, mut args: Value, until: Instant) -> Result<String, Fail> {
+    fn call(&self, tool: &'static str, args: Value, until: Instant) -> Result<String, Fail> {
+        let mut sp = span("opgg.call");
+        sp.set("tool", tool);
+        let got = self.ask(tool, args, until);
+        match &got { Ok(t) => sp.set("bytes", t.len()), Err(Fail::Later(..)) => sp.fail("no answer"), Err(Fail::Never(_)) => sp.fail("refused") }
+        got
+    }
+
+    fn ask(&self, tool: &str, mut args: Value, until: Instant) -> Result<String, Fail> {
         let later = |e: String| Fail::Later(e, None);
         let left = until.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
         args["client_app"] = concat!("locket/", env!("CARGO_PKG_VERSION")).into();
@@ -189,7 +200,7 @@ impl OpGg {
 
     /// Somebody's profile and last games on one server, and `None` when nobody there is called that. Never through our cache: whom a player looks up is their own business.
     pub fn player(&self, name: &str, tag: &str, server: &str, until: Instant) -> Result<Option<(Value, Value)>, Fail> {
-        let ask = |tool: &str, more: Value| {
+        let ask = |tool: &'static str, more: Value| {
             let mut args = json!({"game_name": name, "tag_line": tag, "region": server});
             args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
             self.call(tool, args, until)
@@ -283,6 +294,7 @@ fn from_value(v: &Value) -> Option<Build> {
 
 /// The constructor notation as JSON: each call becomes an object with its class's field names.
 pub fn parse(text: &str) -> Result<Value, String> {
+    let _sp = span("opgg.parse");
     let mut classes: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut expr = "";
     let mut rest = text;

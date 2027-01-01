@@ -14,6 +14,7 @@ impl Engine {
         let (Some(lcu), me) = (self.lock().lcu.clone(), self.clone()) else { return };
         if self.lock().view.phase != Phase::Game { return }
         std::thread::spawn(move || {
+            let _sp = span("engine.scouts");
             let puuid = my_puuid(&lcu);
             let mut all = players::enemies(&lcu, &puuid);
             if all.is_empty() { return }

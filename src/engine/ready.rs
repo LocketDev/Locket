@@ -8,6 +8,7 @@ const MEETS: usize = 8;
 impl Engine {
     /// The player's champions for this champ select, from the last look at them or else from the client.
     pub(super) fn know_pool(self: &Arc<Self>, lcu: &Lcu) {
+        let _sp = span("engine.know_pool");
         let mut pool = self.saved_pool();
         let mastery = mastery(lcu);
         let lanes = self.known_lanes().map(|l| l.0);
@@ -25,6 +26,7 @@ impl Engine {
     /// The player's last games from the client's own list, also those from before Locket or while it wasn't running.
     /// The list doesn't say who the enemy was, so each new game is asked for once.
     pub(super) fn learn_games(&self, lcu: &Lcu, idle: &dyn Fn() -> bool) {
+        let _sp = span("engine.learn_games");
         let Ok(list) = lcu.get("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19") else { return };
         let (picks, lanes) = (pool::load(&self.home), self.known_lanes().map(|l| l.0).unwrap_or_default());
         let mut all = vec![];
@@ -77,6 +79,7 @@ impl Engine {
 
     /// The champions for the Ready screen, each judged as an early pick in its own lane.
     pub(super) fn list_ready(&self) {
+        let _sp = span("engine.list_ready");
         let lanes = self.known_lanes();
         let added = pool::own(&self.home).iter().filter(|o| o.2).count();
         let list: Vec<(i64, String, Option<Blind>)> = self.yours(self.saved_pool()).into_iter().map(|(c, lane)| {
@@ -120,6 +123,9 @@ impl Engine {
             let go = || -> Result<(), String> {
                 std::thread::sleep(pause); // The client is busy just after it starts and after a game.
                 if !idle() { return Ok(()) }
+                // Pauses between what it asks, so most of it is waiting.
+                let mut sp = span("engine.get_ready");
+                sp.set("waits", true);
                 let statics = me.statics()?; // Decides which patch counts as current.
                 // First, as it saves most of the questions below.
                 me.get_everything();

@@ -25,6 +25,7 @@ impl Engine {
 
     /// Show the saved build at once, then ask OP.GG if it is missing or old.
     pub(super) fn fetch(self: &Arc<Self>) {
+        let _sp = span("engine.fetch");
         let (asked, champion, mode, lane, ask) = {
             let mut i = self.lock();
             i.asked += 1;
@@ -143,6 +144,7 @@ impl Engine {
 
     /// The same, and whether asking again later could help.
     fn ask_build(&self, champion: i64, mode: &str, lane: &str, wanted: &dyn Fn() -> bool) -> Result<(String, Build), Fail> {
+        let _sp = span("engine.ask_build");
         let later = |e: String| Fail::Later(e, None);
         let mut statics = self.statics().map_err(later)?;
         if statics.champion(champion).is_empty() { statics = self.newer_statics().map_err(later)?.unwrap_or(statics) }

@@ -34,6 +34,7 @@ Move right only when the step before is settled. The left side costs nothing, so
 | The marks over the game | `test` (pictures in `target/x/panel/`), then `game`, and look at `target/x/game-*.png` |
 | A new patch | `live` for OP.GG and Riot's data, and `node tools/e2e/patch-check.ts` for champions, items and runes our code names that are gone. It also asks for the monsters' times: compare them with the LoL Wiki's pit pages, then set `CHECKED` in `src/game/live.rs`. The daily check fails until that's done, and a new season hides them in the app. With the League client open, `node tools/e2e/drift.ts` says which fields our fake League has that the real one doesn't. With `watch` it follows along until the client closes |
 | Speed or memory | `release` and `e2e`, which prints both |
+| Which part is slow | `e2e` with `LOCKET_OTEL_FILE=target/x/trace.jsonl` (a new file, as it's added to), then `node tools/e2e/trace.ts target/x/trace.jsonl`. `ONLY=round` with it is one game as a player has it |
 | Website | `node site/check.js`, and `node site/download-test.mjs` for `download.js` |
 | Installer | `design/installer.html`, then `release` and `tools/installer-test.js`, with `--window` on the hidden desktop |
 | The e2e tools themselves | `npm run test:tools` |

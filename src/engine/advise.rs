@@ -143,6 +143,7 @@ impl Engine {
     /// Work out the lane opponent from what's saved, and with `ask` have the worker get the rest.
     pub(super) fn face(self: &Arc<Self>, ask: bool) {
         if !self.matchups { return }
+        let _sp = span("engine.face");
         let (champion, lane, enemies, chosen, lanes, on, patch) = {
             let i = self.lock();
             (i.view.pick.champion, draft::lane(&i.view.position), i.enemies.clone(), i.chosen_enemy, i.lanes.clone(),
@@ -253,6 +254,7 @@ impl Engine {
     /// Put together what's saved about this draft. Asks nothing, so it's quick enough for every change.
     pub(super) fn advise(self: &Arc<Self>) {
         if !self.matchups { return }
+        let _sp = span("advice.advise");
         let (view, versus, partner, chances, enemies, board, pool, pickable, lanes, played) = { let i = self.lock();
             (i.view.clone(), i.versus.clone(), i.partner, i.chances.clone(), i.enemies.clone(), i.board.clone(), i.pool.clone(), i.pickable.clone(), i.lanes.clone(), i.played.clone()) };
         let me = view.pick.champion;
@@ -284,6 +286,7 @@ impl Engine {
                 // what teammates want. Only in champ select, and not while banning.
                 let mut odds = Vec::new();
                 if view.phase == Phase::Select && !board.banning {
+                    let _sp = span("advice.odds");
                     let total: i64 = lanes.0.values().map(|l| l[lane].0).sum();
                     let mut candidates: Vec<i64> = lanes.0.keys().copied().filter(|&c| total > 0 && lanes.0[&c][lane].0 * 200 >= total && can(&c)).collect();
                     for &c in pool.iter().chain(&[me]) { if !candidates.contains(&c) { candidates.push(c) } }
@@ -417,6 +420,7 @@ impl Engine {
 
     /// Ask OP.GG for whatever `face` was missing. A failure stays quiet: the build matters more, and it's asked for `again`.
     pub(super) fn study(self: &Arc<Self>) {
+        let _sp = span("engine.study");
         // Its build comes along, so a swap shows it at once.
         if let Some(c) = self.unknown_on_bench() {
             if self.refresh(c, "aram", "", &|| self.bench().contains(&c)).is_ok() { self.face(true) }
