@@ -169,6 +169,33 @@ fn looking_someone_up_leaves_the_draft_as_it_is() {
     assert!(v.mode == "aram" && v.build.is_some() && v.advice.versus.is_none() && v.advice.enemies.is_empty());
 }
 
+/// A champion looked up with the build you made on, left for another screen and gone back to.
+#[test]
+fn a_build_deleted_on_another_screen_is_not_on_any_more_when_you_go_back() {
+    let d = home("own-gone");
+    let e = mids(&d, DEAD);
+    { let mut i = e.lock();
+        (i.view.look, i.view.mode, i.view.position) = (Look::Browse, "ranked".into(), "mid".into());
+        i.view.pick = at_mid(KATARINA);
+        i.view.build = Some(Arc::new(Build { primary: vec![8112], core: vec![3100, 4645, 3157], ..Default::default() })); }
+    let page = styles::own_page(8200, 8100, &[8229, 8226, 8210, 8237, 8139, 8106, 5008, 5008, 5001]).unwrap();
+    e.change_own(Own { name: "Poke".into(), page, style: None });
+    e.set_item(4645, 3089);
+    let left = e.lock().view.clone();
+    assert!(left.play.mine() && left.shown().unwrap().primary[0] == 8229);
+    e.drop_own();
+    e.reopen(left.clone(), 0);
+    e.advise();
+    let v = e.lock().view.clone();
+    let b = v.shown().unwrap();
+    assert_eq!((v.play, b.primary[0], b.core), (Play::default(), 8112, vec![3100, 4645, 3157]), "the usual one is, with its own items");
+    // In the game you do play it, whatever became of it since.
+    e.reopen(View { look: Look::Game, ..left }, 0);
+    e.advise();
+    let v = e.lock().view.clone();
+    assert_eq!((v.play.mine(), v.shown().unwrap().primary[0]), (true, 8229));
+}
+
 #[test]
 fn opened_during_a_game_without_a_known_opponent_nobody_is_named() {
     let d = home("resume-unclear");
