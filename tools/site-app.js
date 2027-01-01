@@ -2,9 +2,9 @@
 const fs = require('fs'), path = require('path'), from = path.join(__dirname, '../design'), to = path.join(__dirname, '../site/public/locket/app');
 const img = path.join(__dirname, '../site/public/locket/img');
 const read = f => fs.readFileSync(path.join(from, f), 'utf8').replace(/\r\n/g, '\n');
-const page = read('ui.html'), scripts = [...page.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).filter(f => f != 'overlay.js'); // The marks over the game aren't on the website.
+const page = read('ui.html'), scripts = [...page.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).filter(f => !['overlay.js', 'ui-faces.js'].includes(f)); // No game runs on the website: no marks, and no strip of it.
 // Where the copy differs from the app, or leads to a screen the website doesn't have.
-const fix = { 'ui.js': [["skin:'yours'", "skin:'plain'"], ['mine().some(m=>m[0]==c)?art(c):', ''], ['data:`data-open="${k}"`,', ''], ["location.replace('#'+[s.screen,s.size,s.champ,s.seen,s.at].join(','))", '']] };
+const fix = { 'ui.js': [["skin:'yours'", "skin:'plain'"], ['mine().some(m=>m[0]==c)?art(c):', ''], ['data:`data-open="${k}"`,', ''], ['!k&&FACES[c]||', ''], ["location.replace('#'+[s.screen,s.size,s.champ,s.seen,s.at].join(','))", '']] };
 fs.rmSync(to, { recursive: true, force: true });
 fs.mkdirSync(to, { recursive: true });
 for (const f of scripts) {

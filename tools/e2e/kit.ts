@@ -6,7 +6,7 @@ import https from 'node:https';
 import readline from 'node:readline';
 import { spawn, execSync, execFileSync, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolveSeedDir } from './league.ts';
+import { fetchNames, resolveSeedDir } from './league.ts';
 import type { FakeState, StageWindow } from './types.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -106,23 +106,6 @@ export default function kit(data: string, keep: boolean): Kit {
   const opgg = spawn('node', ['opgg.ts'], { stdio: 'inherit' });
   const opggUrl = () => 'http://127.0.0.1:' + fs.readFileSync('opgg-port.txt', 'utf8').trim();
 
-  // Without a seed, as on GitHub: Riot's names first, else the app downloads them in the middle of the first checks.
-  const names = async () => {
-    const cdn = 'https://ddragon.leagueoflegends.com';
-    const get = async (p: string) => (await fetch(cdn + p, { signal: AbortSignal.timeout(20000) })).text();
-    const v = JSON.parse(await get('/api/versions.json'))[0];
-    const dir = data + '/locket/';
-    fs.mkdirSync(dir + v, { recursive: true });
-    await Promise.all(
-      ['champion.json', 'summoner.json', 'runesReforged.json'].map(async (f) => {
-        const b = await get(`/cdn/${v}/data/en_US/${f}`);
-        JSON.parse(b);
-        fs.writeFileSync(dir + v + '/' + f, b);
-      }),
-    );
-    fs.writeFileSync(dir + 'patch.txt', v);
-  };
-
   const fake = spawn('node', ['fake.ts'], { stdio: 'inherit' });
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -199,7 +182,7 @@ export default function kit(data: string, keep: boolean): Kit {
         for (let i = 0; i < 200 && !(up('port.txt') && up('opgg-port.txt')); i++) await sleep(100);
         env.LOCKET_GAME_URL = 'https://127.0.0.1:' + fs.readFileSync('port.txt', 'utf8').trim();
         env.LOCKET_OPGG_URL = opggUrl();
-        if (!fs.existsSync(data + '/locket/patch.txt')) await names();
+        if (!fs.existsSync(data + '/locket/patch.txt')) await fetchNames(data + '/locket');
         await f();
         const { unknown } = await t.opgg();
         t.check('OP.GG is asked the way the saved answers were (else run it once with RECORD=1)', !unknown.length, unknown);

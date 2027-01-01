@@ -66,7 +66,6 @@ let wanted = 0;
 let banned: number[] = [];
 let acts: [string, number, boolean][] = [];
 let ready: { state: string; playerResponse: string } | null = null;
-let timeLeft: number | null = null;
 // Tape replay: the loaded tape (null when off), and the REST and live snapshots its entries have applied so far.
 let tape: Tape | null = null;
 let tapeRest = new Map<string, { status: number; data: unknown }>();
@@ -141,7 +140,7 @@ const everyone = () =>
 
 const session = (): ChampSelectSession => ({
   localPlayerCellId: 1,
-  timer: { phase: turn === 'declare' ? 'PLANNING' : 'BAN_PICK', ...(timeLeft != null ? { adjustedTimeLeftInPhase: timeLeft } : {}) },
+  timer: { phase: turn === 'declare' ? 'PLANNING' : 'BAN_PICK' },
   bans: { myTeamBans: banned, theirTeamBans: [] },
   theirTeam: foes.map((c, i) => ({ cellId: 5 + i, championId: c, summonerName: 'Someone ' + i })),
   myTeam: [
@@ -362,7 +361,6 @@ const steps: Record<string, StepFn> = {
     turn = '';
     wanted = 0;
     banned = [];
-    timeLeft = null;
     phase = 'ChampSelect';
     emit('/lol-gameflow/v1/gameflow-phase', phase);
     emit('/lol-champ-select/v1/session', session());
@@ -373,10 +371,6 @@ const steps: Record<string, StepFn> = {
   },
   swap(q) {
     pos = q.get('pos') || pos;
-    emit('/lol-champ-select/v1/session', session());
-  },
-  timer(q) {
-    timeLeft = q.has('ms') ? +q.get('ms')! : null;
     emit('/lol-champ-select/v1/session', session());
   },
   turn(q) {
@@ -498,6 +492,41 @@ const steps: Record<string, StepFn> = {
   launch() {
     lock();
   },
+  // As when it had just started, for a Locket that starts anew. Everything the other steps change is here.
+  reset() {
+    tapeHalt();
+    steps.cut!({} as URLSearchParams);
+    phase = 'None';
+    log = [];
+    nextId = 100;
+    pages = [{ id: 1, name: 'My own page', isDeletable: true, selectedPerkIds: [] }];
+    sets = { accountId: 7, timestamp: 0, itemSets: [{ title: 'My own set', uid: 'x' }] };
+    champ = 0;
+    done = false;
+    pos = 'top';
+    spells = [4, 14];
+    mode = 'CLASSIC';
+    owned = 3;
+    norunes = false;
+    foes = [];
+    mates = [];
+    banning = false;
+    gameId = 500;
+    turn = '';
+    wanted = 0;
+    banned = [];
+    acts = [];
+    ready = null;
+    tape = null;
+    tapeRest = new Map();
+    tapeLive = new Map();
+    two = null;
+    ten = false;
+    began = 0;
+    jungle = false;
+    late = false;
+    if (!fs.existsSync(DIR + '/League/lockfile')) lock();
+  },
 };
 
 let pid = 0;
@@ -573,7 +602,9 @@ const srv = https.createServer(
         return J(state());
       }
       if (u.pathname.startsWith('/_do/')) {
-        steps[u.pathname.slice(5)]!(u.searchParams);
+        const step = steps[u.pathname.slice(5)];
+        if (!step) return J({ error: 'no such step' }, 404);
+        step(u.searchParams);
         return J(state());
       }
       // Tape replay: Riot's in-game API answers from the tape's live snapshots.

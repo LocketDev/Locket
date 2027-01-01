@@ -281,6 +281,15 @@ impl View {
         self.advice.pages.iter().filter(|p| { let k = key(&p.primary, p.sub_style); let new = !seen.contains(&k); seen.push(k); new }).take(2).cloned().collect()
     }
 
+    /// Games and wins with the build's own runes: into this enemy once there is one, like those of the other pages, else into everyone.
+    /// `None` until this enemy's are there, no games when hardly anyone plays them into him.
+    pub fn usual_won(&self) -> Option<(i64, i64)> {
+        let b = self.build.as_deref()?;
+        if self.advice.versus.is_none() { return Some((b.rune_games, b.rune_wins)) }
+        if self.advice.pages.is_empty() { return None }
+        Some(self.advice.pages.iter().find(|p| p.primary.first() == b.primary.first() && p.sub_style == b.sub_style).map_or((0, 0), |p| (p.games, p.wins)))
+    }
+
     /// Choose the build you made, with the items it belongs to among `styles`.
     pub fn take_own(&mut self, styles: &[Style]) {
         let Some(o) = self.play.own().cloned() else { return };

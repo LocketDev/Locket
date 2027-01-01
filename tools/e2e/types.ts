@@ -149,7 +149,7 @@ export interface ChampSelectAction {
 
 export interface ChampSelectSession {
   localPlayerCellId: number;
-  timer: { phase: string; adjustedTimeLeftInPhase?: number };
+  timer: { phase: string };
   bans: { myTeamBans: number[]; theirTeamBans: number[] };
   theirTeam: ChampSelectPlayer[];
   myTeam: ChampSelectPlayer[];
@@ -265,6 +265,40 @@ export interface StageWindow {
 export interface ChaosConfig {
   delay: number;
   fail: number;
+}
+
+/** The builds Locket has from before: none, of a minute ago, or three days old. */
+export type SavedMode = 'none' | 'fresh' | 'old';
+
+export type ChaosStep =
+  | { lcu: string; waitMs?: number }
+  | { opgg: string }
+  | { see: string; within?: number }
+  | { gone: string; within?: number }
+  | { loadingCards: true; within?: number }
+  | { league: (s: FakeState) => boolean; why: string; within?: number }
+  | { look: string; sizes?: string[] };
+
+export interface ChaosScenario {
+  name: string;
+  /** When a player would be in it, and what they'd care about then. */
+  moment: string;
+  saved: SavedMode;
+  steps: ChaosStep[];
+}
+
+export interface ChaosStepFailure {
+  scenario: string;
+  step: number;
+  what: string;
+  found: string;
+  picture: string | null;
+}
+
+export interface ChaosScenarioResult {
+  name: string;
+  secs: number;
+  failure: ChaosStepFailure | null;
 }
 
 // ---------------------------------------------------------------------------

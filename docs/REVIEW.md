@@ -27,11 +27,14 @@ All commands isolate settings, League, OP.GG, and Windows startup entries (`Soft
 ./x.cmd use start --mode lcu --size 960x1000
 ./x.cmd use lcu select?pos=middle
 ./x.cmd use lcu hover?c=103
-./x.cmd use lcu timer?ms=12000
 ./x.cmd use chaos delay=3000
 ./x.cmd use lcu lock
 ./x.cmd use chaos off
 ./x.cmd use stop
+
+# Ten bad moments by themselves, about a minute: what the player sees and what League gets (tools/use/chaos-scenarios.ts)
+./x.cmd use chaos-sweep
+./x.cmd use chaos-sweep --filter opgg-slow --stay   # stays open where it failed or ended; then look, and stop
 
 # 4. In-game overlay session (F16 marks over stand-in game)
 ./x.cmd use start --mode game
@@ -64,7 +67,7 @@ Every `look`, `click`, `hover`, `key`, `resize`, and `appearance` automatically 
 Pick the journey closest to your change, play it start to finish, and always `stop` when done.
 
 1. **First run & cold icons:** `start --mode lcu --fresh --size 960x1000`. Check placeholders before art arrives, search by typing a champion name directly, open a champion, press mouse `back`, resize across `640x720`, `960x1000`, `1920x1040`.
-2. **Frantic 30 s draft:** `start --mode lcu`. Run `select?ban`, `turn?for=declare`, `timer?ms=15000`, hover, `swap?pos=mid`, `turn?for=ban`, arm ban + cancel + confirm, `turn?for=lock`, ban your hover mid-confirm (`gone?c=...`), then lock another and bring in enemies (`foe?c=...`). Verify calm motion, clear status, and no stale prompts.
+2. **Frantic 30 s draft:** `start --mode lcu`. Run `select?ban`, `turn?for=declare`, hover, `swap?pos=mid`, `turn?for=ban`, arm ban + cancel + confirm, `turn?for=lock`, ban your hover mid-confirm (`gone?c=...`), then lock another and bring in enemies (`foe?c=...`). Verify calm motion, clear status, and no stale prompts.
 3. **Custom rune page:** lock in a champion, click `pencil`, toggle runes & trees, click `own` to name it (`type` + `Backspace` + `Enter`), test `1`/`2`/`3` build-slot shortcuts, click `bin` once (verify confirm, not instant delete).
 4. **OP.GG slow or down:** run `chaos delay=3000` and `chaos fail=503` mid-draft. Verify loading states, stale cached builds, lane/enemy switches stay responsive, and no raw error codes or stuck spinners appear.
 5. **Keyboard, themes & accessibility:** navigate Home -> Find -> Champion -> Settings -> About using only `type`, `Tab`, `Enter`, `Escape`, and `back`. Test `appearance --reduce-motion true --text-scale 1.25` and `sweep --all-themes`.

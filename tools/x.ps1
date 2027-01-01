@@ -70,7 +70,10 @@ if ($Task -eq 'use') {
     $debugExe = Get-Item (Join-Path $root 'target\debug\locket.exe') -ErrorAction SilentlyContinue
     $newestSrc = (Get-ChildItem (Join-Path $root 'src'), (Join-Path $root 'assets') -Recurse -File | Sort-Object LastWriteTime | Select-Object -Last 1).LastWriteTime
     $forceBuild = $useArgs -contains '--build'
-    $needsBuild = ($sub -in 'start', 'sweep', 'film') -and ($forceBuild -or -not $debugExe -or $debugExe.LastWriteTime -lt $newestSrc)
+    $opens = $sub -in 'start', 'sweep', 'film', 'chaos-sweep'
+    if ($game -and $opens) { Stop-Here 75 'a League game is running. Do not start Locket now; carry on with work that needs no window' }
+    # It waits for its turn like e2e: Windows knows all Lockets for tests by one name, so only one can be open.
+    $needsBuild = $sub -eq 'chaos-sweep' -or ($opens -and ($forceBuild -or -not $debugExe -or $debugExe.LastWriteTime -lt $newestSrc))
     if (-not $needsBuild) {
         $fwd = @($useArgs | Where-Object { $_ -ne '--build' })
         & node (Join-Path $root 'tools\use\cli.ts') @fwd

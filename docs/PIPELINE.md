@@ -30,6 +30,7 @@ Move right only when the step before is settled. The left side costs nothing, so
 | Look or layout | `design/ui.html`, then `snap` at three window sizes once ported, then `demo` |
 | Parsing, matchups, saved data | `test` |
 | Importing, tray and window switching | `test`, then `e2e` |
+| What the player sees when OP.GG or League fails, or a pick changes late | `use chaos-sweep` |
 | The marks over the game | `test` (pictures in `target/x/panel/`), then `game`, and look at `target/x/game-*.png` |
 | A new patch | `live` for OP.GG and Riot's data, and `node tools/e2e/patch-check.ts` for champions, items and runes our code names that are gone. It also asks for the monsters' times: compare them with the LoL Wiki's pit pages, then set `CHECKED` in `src/game/live.rs`. The daily check fails until that's done, and a new season hides them in the app. With the League client open, `node tools/e2e/drift.ts` says which fields our fake League has that the real one doesn't. With `watch` it follows along until the client closes |
 | Speed or memory | `release` and `e2e`, which prints both |
@@ -55,6 +56,7 @@ Each agent works in a git worktree of its own, not the shared checkout. Changes 
 |---|---|
 | The design page's in-game screen only follows a mid player and a jungler | `design/ui.js` |
 | A maximised window (1920x1040) with its icons saved took 82 MB instead of 72 in 2 of 7 runs, over the 80 MB limit. Why isn't known | `src/ui/` |
+| A debug build stops itself in about 1 of 5 runs when the window changes size while icons still download: `dead slot … has non-empty topo`, a check of Rune's that the release build doesn't have. Whether anything shows there isn't known. `chaos-sweep` lets the icons come first | Rune's `topo.rs` |
 | Icons on disk are never deleted (spec section 6), nor is `hud/` with League's fonts (0.3 MB) | `src/league/statics.rs` |
 | `drift.js` has only run against stand-ins. Run it with `watch` beside a real client and correct `fake.js` where the real one differs | `tools/e2e/fake.js` |
 | Every test run leaves about 30 small folders (`locket-test-…`) in Windows' Temp. The tests should delete their own | `src/league/cache.rs` |
@@ -83,7 +85,7 @@ When somebody sends a picture or says how a game went, check it against this lis
 
 | Stage | Workflow | Does |
 |---|---|---|
-| Push to `master` or a PR that touches what `cargo test` sees | `ci.yml` | `cargo test --locked` on Windows, the installer's test, `e2e`, and a site check |
+| Push to `master` or a PR that touches what `cargo test` sees | `ci.yml` | `cargo test` on Windows with the demo screens (`--features dev`), the installer's test, `e2e` and `chaos-sweep` with that build, and a site check |
 | A PR touching `site/`, `api/`, `tools/release.*` or a workflow | `web.yml` | Checks the site, the download and the shared cache |
 | By hand | `ci.yml` | The same, and `cargo clippy` |
 | Push of a `v*` tag | `release.yml` | Tests, clean release build, the installer's test and `e2e` with that build, signed checksums, draft release. By hand on a branch: the same without the release |

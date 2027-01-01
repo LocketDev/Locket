@@ -125,6 +125,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("swiftplay", swiftplay),
     ("swiftplay-home", |s| { ready(s); s.view.two = vec![(254, "jungle".into()), (AHRI, "mid".into())] }),
     ("player-live", player_live),
+    ("over", over),
+    ("over-champion", over_champion),
+    ("over-champion-hover", |s| { over_champion(s); s.hot = true }),
+    ("over-player", |s| { over(s); let v = View { profile: Some(Arc::new(sample_profile(true))), scouts: sample_scouts(), ..s.view.clone() }; show(s, v) }),
+    ("over-find", |s| { over(s); s.find = Some(String::new()) }),
+    ("over-settings", |s| { over(s); s.settings_open = true }),
     ("player-search", player_search),
     ("player-top", |s| player_as(s, DARIUS, habits::sample("top", [62, 44, 71, -12]))),
     ("player-jungle", |s| player_as(s, 254, habits::sample("jungle", [66, 38, 57, -49]))),
@@ -162,7 +168,7 @@ fn skills() -> Vec<String> { "QEWQQRQEQERWWEE".chars().map(String::from).collect
 fn ahri_build() -> Build {
     Build {
         position: "mid".into(), primary_style: 8100, sub_style: 8200, primary: vec![8112, 8139, 8137, 8106], secondary: vec![8226, 8210],
-        shards: vec![5008, 5008, 5001], rune_games: 2372, rune_wins: 1186, spells: vec![4, 14], starter: vec![1056, 2003, 2003], boots: vec![3020, 3158, 3111],
+        shards: vec![5008, 5008, 5001], rune_games: 48210, rune_wins: 24780, spells: vec![4, 14], starter: vec![1056, 2003, 2003], boots: vec![3020, 3158, 3111],
         core: vec![3118, 4645, 3157], late: [vec![3089, 3135, 4628], vec![3135, 3089], vec![3135]], skills: "WQEQQRQEQEREEWW".chars().map(String::from).collect(), rank: "Emerald+".into(),
         ..Default::default()
     }
@@ -184,6 +190,9 @@ fn ahri_pages() -> Vec<Page> {
     ]
 }
 
+/// The build's own runes into one enemy.
+fn ahri_usual(games: i64, wins: i64) -> Page { let b = ahri_build(); Page { primary_style: b.primary_style, sub_style: b.sub_style, primary: b.primary, secondary: b.secondary, shards: b.shards, games, wins } }
+
 fn ahri_advice(enemies: Vec<i64>, foe: i64) -> Advice {
     Advice {
         versus: Some(Versus {
@@ -193,7 +202,7 @@ fn ahri_advice(enemies: Vec<i64>, foe: i64) -> Advice {
         }),
         team: counter::team(&enemies),
         enemies,
-        pages: ahri_pages(),
+        pages: [ahri_usual(2372, 1186)].into_iter().chain(ahri_pages()).collect(),
         good: vec![Good { item: 3157, games: 5045, reason: Some(Reason::Armour) }],
         compared: true,
         record: Record { wins: 3, losses: 1 },
@@ -646,11 +655,9 @@ fn build_runes(s: &mut State) { katarina(s, None) }
 fn build_other_runes(s: &mut State) { katarina(s, Some(1)) }
 
 fn build_few_games(s: &mut State) {
-    let mut b = ahri_build();
-    b.rune_games = 41;
-    b.rune_wins = 24;
+    let b = ahri_build();
     let mut advice = against_zed();
-    advice.pages.clear();
+    advice.pages = vec![ahri_usual(41, 24)];
     advice.good.clear();
     advice.record = Record::default();
     if let Some(v) = advice.versus.as_mut() { v.matchup = Some(Matchup::new(61, 30, None, None)) }
@@ -767,6 +774,23 @@ fn no_lane(s: &mut State) {
 
 fn first_run(s: &mut State) {
     show(s, View { phase: Phase::Idle, statics: Some(statics()), lanes: lanes(), ..View::default() });
+}
+
+/// A running game for the strip over another page, of any two: `LOCKET_OVER=222-51` is Jinx into Caitlyn. `103027-238` has you in a skin.
+fn over(s: &mut State) {
+    let want = std::env::var("LOCKET_OVER").unwrap_or_else(|_| "103027-238".into());
+    let (you, foe) = want.split_once('-').and_then(|(a, b)| Some((a.parse::<i64>().ok()?, b.parse().ok()?))).unwrap_or((103_027, ZED));
+    let (champion, skin) = if you > 1999 { (you / 1000, you) } else { (you, you * 1000) };
+    build(s);
+    let v = View { phase: Phase::Game, look: Look::Game, pick: Pick { skin, ..p(champion, true, "mid") }, advice: Arc::new(ahri_advice(vec![foe, 254, 51], foe)), ..s.view.clone() };
+    show(s, v);
+}
+/// Lissandra looked up during it.
+fn over_champion(s: &mut State) {
+    over(s);
+    let advice = Advice { pages: ahri_pages(), slots: slots(), shoes: vec![(3020, 4000), (3158, 700), (3111, 500)], tables: tables(), ..Advice::default() };
+    let v = View { pick: p(LISSANDRA, false, "mid"), advice: Arc::new(advice), ..s.view.clone() };
+    look(s, v);
 }
 
 /// A player page opened from a live enemy during a game.

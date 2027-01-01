@@ -48,9 +48,9 @@ const league = async () => {
 };
 
 const signal = `Local\\${APP}-quit`;
-/** Locket, or something that waits for the same event. Comes back once it's there. */
+/** Locket, or without `exe` or the real one something that waits for the same event. Comes back once it's there. */
 const start = async (exe, how = '--tray') => {
-  const p = real ? spawn(exe, [how], { env, stdio: 'ignore' })
+  const p = real && exe ? spawn(exe, [how], { env, stdio: 'ignore' })
     : spawn('powershell', ['-NoProfile', '-Command', `$e=New-Object Threading.EventWaitHandle($false,'ManualReset','${signal}');[void]$e.WaitOne(60000)`], { stdio: 'ignore' });
   execFileSync('powershell', ['-NoProfile', '-Command', `$e=$null;foreach($i in 1..100){if([Threading.EventWaitHandle]::TryOpenExisting('${signal}',[ref]$e)){exit 0};Start-Sleep -Milliseconds 100};exit 1`]);
   p.on('exit', () => p.gone = true);
@@ -66,7 +66,7 @@ const hand = async (now, old, running) => {
   const eyes = async (...c) => { await ready; const v = next(); p.stdin.write(c.join('|') + '\n'); return v };
   /** What the window says, once its main button starts with this. */
   const says = async (go, ms = 20000) => { const from = Date.now(); let s; do { s = await eyes('say'); if (s?.[1].startsWith(go)) return s; await sleep(100) } while (Date.now() - from < ms); return s };
-  const show = (file, ...a) => { const w = spawn(file, a, { env, stdio: 'ignore' }); w.on('exit', c => { w.gone = true; w.code = c }); running.push(w); return w };
+  const show = (file, ...a) => { const w = spawn(file, a, { env, stdio: ['ignore', 'pipe', 'ignore'] }); w.said = ''; w.stdout.on('data', d => w.said += d); w.on('exit', c => { w.gone = true; w.code = c }); running.push(w); return w };
   const at = path.join(out, 'by hand'), exe = path.join(at, 'locket.exe'), whole = () => fs.existsSync(exe) && fs.readFileSync(exe).equals(fs.readFileSync(payload));
 
   let w = show(now, `/D=${at}`), s = await says('Open Locket');
@@ -83,6 +83,33 @@ const hand = async (now, old, running) => {
   check('window: an older one asks', s?.[1] == 'Go back, Go back to 0.9.0?, You have a newer one, 0.10.0', s);
   await eyes('press', 2);
   check('window: and closed, changes nothing', await until(() => w.gone, 8000) && value(LIST, 'DisplayVersion') == '0.10.0' && whole() && !fs.existsSync(path.join(at, 'locket.new')), [w.gone, value(LIST, 'DisplayVersion')]);
+
+  // An update that fails. In Locket's place is a copy of cmd, which writes its folder each time it's opened, and something holds the file.
+  const opened = w => w.said.split(`${at}>`).length - 1, asked = async (file, ...a) => { const w = show(file, ...a); await says('Update,'); return w };
+  const stuck = async () => { const app = await start(null); running.push(app); return app };
+  fs.copyFileSync(path.join(process.env.SystemRoot, 'System32/cmd.exe'), exe);
+  const held = spawn('powershell', ['-NoProfile', '-Command', `$f=[IO.File]::Open($env:HELD,'Open','Read','ReadWrite');'held';[void][Console]::In.ReadLine()`], { env: { ...process.env, HELD: exe }, stdio: ['pipe', 'pipe', 'ignore'] });
+  held.on('exit', () => held.gone = true); running.push(held);
+  await new Promise(r => held.stdout.once('data', r));
+
+  let was = await stuck();
+  w = await asked(now); await eyes('press', 1); s = await says('Try again,');
+  check('window: an update that fails says so, and opens nothing yet', s?.[1] == 'Try again, Update to 0.10.0, Windows still holds the old one' && was.gone && !opened(w), [s, was.gone, w.said]);
+  await eyes('press', 2); await until(() => w.gone, 8000); await sleep(1000);
+  check('window: closed after that, it opens the Locket it closed, once', w.gone && w.code === 0 && opened(w) == 1 && !fs.existsSync(path.join(at, 'locket.new')), [w.gone, w.code, w.said]);
+
+  was = await stuck();
+  w = await asked(now); await eyes('press', 1); await says('Try again,');
+  await eyes('press', 1); await says('Updating,'); await eyes('press', 2);
+  await until(() => w.gone, 15000); await sleep(1000);
+  check('window: also when closed during another try', w.gone && was.gone && opened(w) == 1, [w.gone, was.gone, w.said]);
+
+  was = await stuck();
+  w = await asked(path.join(out, 'half.exe')); await eyes('press', 1); s = await says('Try again,');
+  await eyes('press', 2); await until(() => w.gone, 8000); await sleep(1000);
+  check("window: a Locket it didn't close isn't opened again", s?.[1].startsWith('Try again,') && w.gone && !was.gone && !opened(w), [s, w.gone, was.gone, w.said]);
+  was.kill(); held.stdin.end(); await until(() => was.gone && held.gone, 5000);
+  fs.copyFileSync(payload, exe);
 
   const app = await start(exe); running.push(app);
   w = show(now); s = await says('Update,'); await sleep(500);
