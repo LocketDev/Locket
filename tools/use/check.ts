@@ -106,8 +106,9 @@ export function auditTree(tree: TreePayload, a11y: A11yAudit | null, opts: Audit
 
   // Index clipping ancestors that stay inside the horizontal viewport so decorative clipped
   // children (sliding gleams, scaled hero posters inside clip_rounded cards) don't false-positive.
+  // One as wide as the window, such as the scrolling page, cuts off what the window's edge does.
   const clippedInsideX = els.filter(
-    (e) => !e.exiting && e.clips && Array.isArray(e.rect) && e.rect[2]! > 0 && e.rect[0]! >= -1.5 && e.rect[0]! + e.rect[2]! <= vw! + 1.5,
+    (e) => !e.exiting && e.clips && Array.isArray(e.rect) && e.rect[2]! > 0 && e.rect[2]! < vw! - 3 && e.rect[0]! >= -1.5 && e.rect[0]! + e.rect[2]! <= vw! + 1.5,
   );
   const clippedByAncestor = (path: string) => clippedInsideX.some((c) => path !== c.path && path.startsWith(c.path + '/'));
 

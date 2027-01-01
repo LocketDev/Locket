@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test:tools": "node --test tools/e2e/e2e-tools.test.ts tools/use/check.test.ts"
+    "test:tools": "node --test tools/e2e/e2e-tools.test.ts tools/use/check.test.ts tools/use/chaos.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

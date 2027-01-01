@@ -48,6 +48,7 @@ const srv = http.createServer((q, r) => {
   let b = '';
   q.on('data', (d) => (b += d)).on('end', async () => {
     const J = (o: unknown, c = 200) => {
+      if (r.destroyed || r.writableEnded) return; // Whoever asked gave up while this waited.
       r.writeHead(c, { 'content-type': 'application/json' });
       r.end(JSON.stringify(o));
     };

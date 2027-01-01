@@ -2,67 +2,13 @@
 // Talks to a persistent `daemon.ts` session on the hidden desktop so each action takes ~0.2-0.4 s.
 import fs from 'node:fs';
 import path from 'node:path';
-import http from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { formatAudit, filterMotionFindings } from './check.ts';
+import { ROOT, SESSION, USE_DIR, post, readSession, running, startSession } from './session.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, '../..');
 const E2E = path.join(ROOT, 'tools', 'e2e');
-const USE_DIR = path.join(ROOT, 'target', 'x', 'use');
-const SESSION = path.join(USE_DIR, 'session.json');
-
-interface Session {
-  port: number;
-  daemonPid: number;
-  appPid: number;
-  mode: string;
-  size: string;
-  lcuPort: number | null;
-  opggPort: number;
-  startedAt: number;
-}
-
-function readSession(): Session | null {
-  try {
-    return JSON.parse(fs.readFileSync(SESSION, 'utf8'));
-  } catch {
-    return null;
-  }
-}
-
-function post(port: number, endpoint: string, payload: Record<string, unknown> = {}, timeoutMs = 25000): Promise<{ status: number; json: Record<string, unknown> }> {
-  return new Promise((resolve, reject) => {
-    const data = JSON.stringify(payload);
-    const req = http.request(
-      {
-        host: '127.0.0.1',
-        port,
-        path: endpoint,
-        method: endpoint === '/status' ? 'GET' : 'POST',
-        headers: endpoint === '/status' ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) },
-      },
-      (res) => {
-        let body = '';
-        res.on('data', (d) => (body += d));
-        res.on('end', () => {
-          let json: Record<string, unknown>;
-          try {
-            json = JSON.parse(body || '{}');
-          } catch {
-            json = { raw: body };
-          }
-          resolve({ status: res.statusCode ?? 0, json });
-        });
-      },
-    );
-    req.on('error', reject);
-    req.setTimeout(timeoutMs, () => req.destroy(new Error('session request timed out')));
-    if (endpoint !== '/status') req.write(data);
-    req.end();
-  });
-}
 
 function printResult(res: Record<string, unknown>, opts: { json?: boolean; showControls?: boolean } = {}) {
   if (opts.json) {
@@ -119,50 +65,19 @@ function printResult(res: Record<string, unknown>, opts: { json?: boolean; showC
 }
 
 async function cmdStart(args: string[]) {
-  const existing = readSession();
-  if (existing) {
-    try {
-      const st = await post(existing.port, '/status', {}, 1500);
-      if (st.status === 200) {
-        console.log(`use: session already running (mode=${st.json.mode}, pid=${st.json.pid}, ram=${st.json.ramMb} MB). Run "./x.cmd use stop" first.`);
-        return;
-      }
-    } catch {
-      fs.rmSync(SESSION, { force: true });
-    }
+  const up = await running();
+  if (up) {
+    console.log(`use: session already running (mode=${up.mode}, pid=${up.pid}, ram=${up.ramMb} MB). Run "./x.cmd use stop" first.`);
+    return;
   }
-
-  fs.mkdirSync(USE_DIR, { recursive: true });
-  const daemonLog = path.join(USE_DIR, 'daemon.log');
-  fs.writeFileSync(daemonLog, '');
   const exe = path.join(ROOT, 'target', 'debug', 'locket.exe');
   if (!fs.existsSync(exe)) {
     console.error(`use: ${exe} not found. Run "./x.cmd use start" via x.cmd (or build first).`);
     process.exit(2);
   }
-
-  const daemonArgs = [path.join(HERE, 'daemon.ts'), '--exe', exe, '--session', SESSION, ...args];
-  execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'launch.ps1'), 'node', ...daemonArgs], { cwd: ROOT, stdio: 'ignore' });
-
-  const deadline = Date.now() + 25000;
-  while (Date.now() < deadline) {
-    const s = readSession();
-    if (s?.port) {
-      try {
-        const st = await post(s.port, '/status', {}, 2000);
-        if (st.status === 200) {
-          console.log(`use: started mode=${st.json.mode} size=${st.json.size} pid=${st.json.pid} ram=${st.json.ramMb ?? '?'} MB (port ${s.port})`);
-          return;
-        }
-      } catch {}
-    }
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  console.error('use: timed out starting session. See', daemonLog);
-  try {
-    console.error(fs.readFileSync(daemonLog, 'utf8').slice(-800));
-  } catch {}
-  process.exit(1);
+  // Half an hour: an agent looks at it for longer than a test runs.
+  const st = await startSession({ exe, args, ms: 1800000 });
+  console.log(`use: started mode=${st.mode} size=${st.size} pid=${st.pid} ram=${st.ramMb ?? '?'} MB (port ${readSession()?.port})`);
 }
 
 async function cmdFilm(args: string[]) {
@@ -237,12 +152,13 @@ function printHelp() {
   scroll <dy> [--snap name]
   resize <WxH> [--snap name]
   appearance [--reduce-motion true|false] [--text-scale 1.25] [--snap name]
-  lcu <step>              (fake.ts /_do/<step>, e.g. select, hover?c=103, foe?c=238, lock, swap?pos=mid, timer?ms=15000)
+  lcu <step>              (fake.ts /_do/<step>, e.g. select, hover?c=103, foe?c=238, lock, swap?pos=mid, reset)
   chaos <query>           (opgg.ts /_chaos?<query>, e.g. delay=3000, fail=503, off)
   overlay <cmd> [args]    (game mode: open W H | scale 0.6732 | window-mode 0|2 | tab on|off | front | order | shot name [bg])
   save-repro [name]       (saves a Rune .runecap rewind capture)
   film <scene> [--script file.json] [--size 960x1000] [--frames 72] [--fps 60] [--every 6] [--cols 6]
   sweep [--filter pat] [--sizes 640x720,960x1000,1920x1040] [--all-themes] [--reduced-motion] [--motion]
+  chaos-sweep [--filter pat] [--stay] [--json] [--sizes 960x1000,640x720,1920x1040]   (bad moments, from OP.GG down to League restarting)
   stop`);
 }
 
@@ -251,8 +167,8 @@ async function main() {
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') return printHelp();
   if (cmd === 'start') return cmdStart(rest);
   if (cmd === 'film') return cmdFilm(rest);
-  if (cmd === 'sweep') {
-    const r = spawn('node', [path.join(HERE, 'sweep.ts'), ...rest], { stdio: 'inherit' });
+  if (cmd === 'sweep' || cmd === 'chaos-sweep') {
+    const r = spawn('node', [path.join(HERE, `${cmd}.ts`), ...rest], { stdio: 'inherit' });
     return process.exit(await new Promise<number | null>((ok) => r.on('close', ok)) ?? 0);
   }
 

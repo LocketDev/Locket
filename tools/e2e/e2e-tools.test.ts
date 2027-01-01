@@ -866,19 +866,46 @@ describe('fake.ts standard mode', () => {
     assert.equal(r.json, 'InProgress');
   });
 
-  test('/_do/swap?pos= and /_do/timer?ms= adjust champ select state', async () => {
+  test('/_do/reset brings back everything the other steps change', async () => {
+    const auth = { authorization: FAKE_AUTH };
+    const get = async (p: string) => (await httpsReq(port, 'GET', p, undefined, auth)).json;
+    // What a Locket that connects gets to know, besides what the steps themselves answer.
+    const all = async () => {
+      const { log: _, ...state } = (await httpsReq(port, 'GET', '/_do/state')).json!;
+      const seen = [state, await get('/lol-perks/v1/inventory'), await get('/lol-gameflow/v1/session')];
+      await httpsReq(port, 'GET', '/_do/select');
+      seen.push((await get('/lol-champ-select/v1/session'))!);
+      await httpsReq(port, 'GET', '/_do/game');
+      seen.push((await httpsReq(port, 'GET', '/liveclientdata/allgamedata')).json!);
+      return seen;
+    };
+    await httpsReq(port, 'GET', '/_do/reset');
+    const before = await all();
+    await httpsReq(port, 'POST', '/_do/tape', { lines: [{ t: 0, kind: 'rest', path: '/lol-ranked/v1/current-ranked-stats', status: 200, data: 'tape' }] });
+    await httpsReq(port, 'POST', '/lol-perks/v1/pages', { name: 'Another', selectedPerkIds: [1], current: true }, auth);
+    await httpsReq(port, 'PUT', '/lol-item-sets/v1/item-sets/42/sets', { itemSets: [] }, auth);
+    await httpsReq(port, 'PATCH', '/lol-champ-select/v1/session/my-selection', { spell1Id: 1, spell2Id: 2 }, auth);
+    for (const s of ['swift', 'select?mode=ARAM&pos=middle&ban', 'hover?c=145', 'foe?c=222', 'mates?c=64,51', 'turn?for=ban', 'wants?c=64', 'gone?c=1', 'lock', 'found?said=Declined', 'full', 'norunes', 'ten', 'start?lane=jungle&late', 'close'])
+      await httpsReq(port, 'GET', '/_do/' + s);
+    await httpsReq(port, 'PATCH', '/lol-champ-select/v1/session/actions/2', { championId: 1, completed: true }, auth);
+    const lockfile = path.join(dir, 'League', 'lockfile');
+    assert.ok(!fs.existsSync(lockfile), 'League is closed');
+    const r = await httpsReq(port, 'GET', '/_do/reset');
+    assert.ok(fs.existsSync(lockfile), 'League is open again');
+    assert.deepEqual(r.json!.log, []);
+    assert.notEqual(await get('/lol-ranked/v1/current-ranked-stats'), 'tape');
+    assert.equal((await httpsReq(port, 'POST', '/lol-perks/v1/pages', { name: 'In again', selectedPerkIds: [] }, auth)).status, 200, 'runes are taken again');
+    await httpsReq(port, 'GET', '/_do/reset');
+    assert.deepEqual(await all(), before);
+    await httpsReq(port, 'GET', '/_do/reset');
+  });
+
+  test('/_do/swap?pos= changes your lane', async () => {
     await httpsReq(port, 'GET', '/_do/select?pos=top');
     let r = await httpsReq(port, 'GET', '/_do/swap?pos=middle');
     assert.equal(r.status, 200);
     r = await httpsReq(port, 'GET', '/lol-champ-select/v1/session', undefined, { authorization: FAKE_AUTH });
     assert.equal((r.json!.myTeam as { assignedPosition: string }[])[0]!.assignedPosition, 'middle');
-    r = await httpsReq(port, 'GET', '/_do/timer?ms=15000');
-    assert.equal(r.status, 200);
-    r = await httpsReq(port, 'GET', '/lol-champ-select/v1/session', undefined, { authorization: FAKE_AUTH });
-    assert.equal((r.json!.timer as { adjustedTimeLeftInPhase: number }).adjustedTimeLeftInPhase, 15000);
-    r = await httpsReq(port, 'GET', '/_do/timer');
-    r = await httpsReq(port, 'GET', '/lol-champ-select/v1/session', undefined, { authorization: FAKE_AUTH });
-    assert.equal((r.json!.timer as Record<string, unknown>).adjustedTimeLeftInPhase, undefined);
   });
 
   test('/liveclientdata/allgamedata and /liveclientdata/activeplayer answer in game', async () => {
