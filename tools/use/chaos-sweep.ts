@@ -151,6 +151,32 @@ async function play(step: ChaosStep, tag: string, sizes: string[]) {
   }
 }
 
+/**
+ * The icons of whom the scenarios play come first, as a player who uses Locket has them. Without saved ones, as on GitHub after a
+ * patch, a debug build of Rune now and then stops itself when the window changes size while they're still coming in.
+ */
+async function icons() {
+  await ask('/restart', { saved: 'none', size: HOME });
+  for (const [step, item] of [['select?pos=top'], ['hover?c=266', 'Eclipse'], ['hover?c=145', 'Muramana'], ['swap?pos=bottom', 'Kraken Slayer'], ['lock', 'Imported']]) {
+    await ask('/lcu', { step, waitMs: 50 });
+    if (item) await onScreen(20000, (t) => treeHas(t, item));
+  }
+  let [had, since] = [-1, Date.now()];
+  for (const end = Date.now() + 60000; Date.now() < end && Date.now() - since < 2000; await pause(200)) {
+    const now = (await running())?.icons as number;
+    if (now !== had) [had, since] = [now, Date.now()];
+  }
+}
+
+/** A crashed Locket writes how it got there to the log first, which takes some seconds. */
+async function ended() {
+  for (let i = 0; i < 100; i++) {
+    const s = await running();
+    if (!s || s.exited) return;
+    await pause(200);
+  }
+}
+
 async function run(s: ChaosScenario, sizes: string[]): Promise<ChaosScenarioResult> {
   const from = Date.now();
   let [at, what] = [0, 'start'];
@@ -162,7 +188,10 @@ async function run(s: ChaosScenario, sizes: string[]): Promise<ChaosScenarioResu
       await play(step, s.name, sizes);
     }
   } catch (e) {
-    failure = { scenario: s.name, step: at, what, found: (e as Error).message, picture: (e as Failed).picture ?? (await picture(`${s.name}-${at}`)) };
+    const found = (e as Error).message;
+    const crash = found.startsWith('Locket crashed');
+    if (crash) await ended();
+    failure = { scenario: s.name, step: at, what, found: crash ? `${found} (the rest is in ${DAEMON_LOG})` : found, picture: crash ? null : (e as Failed).picture ?? (await picture(`${s.name}-${at}`)) };
   }
   return { name: s.name, secs: (Date.now() - from) / 1000, failure };
 }
@@ -186,6 +215,7 @@ async function main(): Promise<number> {
   let unknown: string[] = [];
   try {
     await startSession({ exe: opts.exe, args: ['--mode', 'lcu', '--size', HOME], ms: opts.stay ? 1800000 : 600000, hidden: opts.hidden });
+    await icons();
     for (const s of chosen) {
       const r = await run(s, opts.sizes);
       results.push(r);

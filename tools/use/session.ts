@@ -98,14 +98,12 @@ export async function startSession(o: { exe: string; args: string[]; ms: number;
     });
 
   const deadline = Date.now() + 25000;
-  while (Date.now() < deadline) {
+  while (true) {
     const st = await running();
     if (st) return st;
+    const log = fs.readFileSync(DAEMON_LOG, 'utf8').slice(-800);
+    if (log.includes('daemon fatal')) throw new Error(`could not start a session. ${log}`);
+    if (Date.now() > deadline) throw new Error(`timed out starting session. See ${DAEMON_LOG}\n${log}`);
     await new Promise((r) => setTimeout(r, 200));
   }
-  let log = '';
-  try {
-    log = fs.readFileSync(DAEMON_LOG, 'utf8').slice(-800);
-  } catch {}
-  throw new Error(`timed out starting session. See ${DAEMON_LOG}\n${log}`);
 }

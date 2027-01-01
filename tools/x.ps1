@@ -72,7 +72,8 @@ if ($Task -eq 'use') {
     $forceBuild = $useArgs -contains '--build'
     $opens = $sub -in 'start', 'sweep', 'film', 'chaos-sweep'
     if ($game -and $opens) { Stop-Here 75 'a League game is running. Do not start Locket now; carry on with work that needs no window' }
-    $needsBuild = $opens -and ($forceBuild -or -not $debugExe -or $debugExe.LastWriteTime -lt $newestSrc)
+    # It waits for its turn like e2e: Windows knows all Lockets for tests by one name, so only one can be open.
+    $needsBuild = $sub -eq 'chaos-sweep' -or ($opens -and ($forceBuild -or -not $debugExe -or $debugExe.LastWriteTime -lt $newestSrc))
     if (-not $needsBuild) {
         $fwd = @($useArgs | Where-Object { $_ -ne '--build' })
         & node (Join-Path $root 'tools\use\cli.ts') @fwd

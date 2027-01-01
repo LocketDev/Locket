@@ -9,6 +9,7 @@ import readline from 'node:readline';
 import { spawn, execFile, execSync, execFileSync, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { auditTree, summarizeDiff } from './check.ts';
+import { fetchNames } from '../e2e/league.ts';
 import type { FakeState, SavedMode, StageWindow, TreeElement, TreePayload } from '../e2e/types.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -361,6 +362,8 @@ async function main() {
       },
     });
   }
+  // The items too: what to buy is among the first things looked at.
+  if (opts.mode !== 'demo' && !fs.existsSync(path.join(locketHome, 'patch.txt'))) await fetchNames(locketHome, ['champion.json', 'summoner.json', 'runesReforged.json', 'item.json']);
   // Demo mode stores its files under data/locket/demo; copy seed patch/icons there too if present.
   if (opts.mode === 'demo' && fs.existsSync(path.join(locketHome, 'patch.txt'))) {
     const demoDir = path.join(locketHome, 'demo');
@@ -396,9 +399,22 @@ async function main() {
   } catch {
     fs.copyFileSync(opts.exe, exeCopy);
   }
+  // With its symbols beside it, a crash says where. Without them, as on GitHub, only how.
+  try {
+    fs.linkSync(opts.exe.replace(/\.exe$/, '.pdb'), path.join(runDir, 'locket.pdb'));
+  } catch {}
 
   const children: ChildProcess[] = [];
+  let appExited: { code: number | null; sig: string | null } | null = null;
+  // After a crash Locket starts itself again, which is none of our children, and its tray may open a window meanwhile. Only what runs from this session's own copy is ended.
+  const endReturned = () => {
+    if (!appExited?.code) return;
+    try {
+      execFileSync('powershell', ['-NoProfile', '-Command', 'while ($p = Get-Process | Where-Object Path -eq $env:LOCKET_COPY) { $p | ForEach-Object { Stop-Process -Id $_.Id -Force }; Start-Sleep -Milliseconds 200 }'], { env: { ...process.env, LOCKET_COPY: exeCopy }, stdio: 'ignore', timeout: 10000 });
+    } catch {}
+  };
   const killChildren = () => {
+    endReturned();
     for (const c of children) {
       try {
         c.kill();
@@ -432,6 +448,7 @@ async function main() {
   const env = {
     ...process.env,
     LOCKET_TEST: '1',
+    RUST_BACKTRACE: 'full',
     LOCALAPPDATA: dataDir,
     LOCKET_LEAGUE_DIR: leagueDir,
     LOCKET_OPGG_URL: `http://127.0.0.1:${opggPort}`,
@@ -449,16 +466,19 @@ async function main() {
 
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   let rpcId = 0;
-  let appExited: { code: number | null; sig: string | null } | null = null;
 
   function spawnApp() {
     const p = spawn(exeCopy, locketArgs, { cwd: USE_DIR, env, stdio: ['pipe', 'pipe', 'pipe'] });
     children.push(p);
     const lines: string[] = [];
+    let crashed = false;
     [appProc, appExited, stderrLines, stderrCursor, logOffset] = [p, null, lines, 0, 0];
 
     readline.createInterface({ input: p.stderr! }).on('line', (line) => {
       if (!line.trim()) return;
+      // A crash goes into the log whole, with how it got there.
+      crashed ||= /panicked/i.test(line);
+      if (crashed) fs.appendFileSync(path.join(USE_DIR, 'daemon.log'), line + '\n');
       lines.push(line);
       if (lines.length > 500) {
         lines.shift();
@@ -526,7 +546,8 @@ async function main() {
         newLogs = buf.toString('utf8').split(/\r?\n/).filter(Boolean);
       }
     } catch {}
-    const perfWarnings = newStderr.filter((l) => l.startsWith('rune:') || /panicked/i.test(l));
+    // What went wrong is on the lines after the one that says where.
+    const perfWarnings = newStderr.flatMap((l, i) => (/panicked/i.test(l) ? [newStderr.slice(i, i + 4).join(' ')] : l.startsWith('rune:') ? [l] : []));
     return { stderr: newStderr, perfWarnings, log: newLogs, ramMb: ram ? readRamMb(appProc.pid) : null };
   }
 
@@ -537,7 +558,12 @@ async function main() {
   /** Starts Locket, with a handshake and a wait for its first presented frame. */
   async function startApp() {
     spawnApp();
-    hello = (await rpc('hello')) as { protocol?: string };
+    try {
+      hello = (await rpc('hello')) as { protocol?: string };
+    } catch (e) {
+      // That's how a second one ends.
+      throw appExited?.code === 0 ? new Error('another Locket for tests is open, maybe from another worktree') : e;
+    }
     const [width, height] = parseSize(opts.size);
     windowSize = [width, height];
     try {
@@ -559,13 +585,15 @@ async function main() {
 
   /** Quits Locket as the player does, and waits until it's gone. */
   async function stopApp() {
-    if (appExited) return;
-    const p = appProc;
-    const gone = new Promise((r) => p.once('exit', r));
-    rpc('quit', { confirm: true }, 2000).catch(() => {});
-    const late = setTimeout(() => p.kill(), 3000);
-    await gone;
-    clearTimeout(late);
+    if (!appExited) {
+      const p = appProc;
+      const gone = new Promise((r) => p.once('exit', r));
+      rpc('quit', { confirm: true }, 2000).catch(() => {});
+      const late = setTimeout(() => p.kill(), 3000);
+      await gone;
+      clearTimeout(late);
+    }
+    endReturned();
   }
 
   /** Until Locket listens to the fake client and knows who the player is. */
@@ -687,6 +715,7 @@ async function main() {
             lcuPort,
             opggPort,
             stderrCount: stderrLines.length,
+            icons: fs.existsSync(path.join(locketHome, 'icons')) ? fs.readdirSync(path.join(locketHome, 'icons')).length : 0,
             exited: appExited,
             protocol: hello?.protocol || 'rune-inspect',
           });

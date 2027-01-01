@@ -54,8 +54,9 @@ jobs:
           }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: ci-debug
-      - run: cargo test --locked
+          shared-key: ci-debug-dev
+      # With the demo screens, as ./x.cmd test does. In build it also lets chaos-sweep look inside the window.
+      - run: cargo test --locked --features dev
 
   build:
     runs-on: blacksmith-4vcpu-windows-2025
@@ -79,8 +80,8 @@ jobs:
           }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: ci-debug
-      - run: cargo build --locked
+          shared-key: ci-debug-dev
+      - run: cargo build --locked --features dev
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ci-bins
@@ -194,6 +195,42 @@ jobs:
           ONLY: act
         timeout-minutes: 10
 
+  e2e-chaos:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.18"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ci-bins
+          path: target/debug
+      - id: ddragon
+        shell: pwsh
+        run: |
+          try { $v = (Invoke-RestMethod -Uri https://ddragon.leagueoflegends.com/api/versions.json -TimeoutSec 10)[0] } catch { $v = 'fallback' }
+          "patch=$v" >> $env:GITHUB_OUTPUT
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/e2e/seed
+          key: e2e-seed-${{ steps.ddragon.outputs.patch }}-${{ hashFiles('tests/opgg/e2e.json') }}
+      # The largest window it looks at is 1920x1040.
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        shell: powershell
+      # Bad moments: OP.GG down or slow, a last-second pick, lane swaps, League refusing, hanging up or restarting.
+      - run: node tools/use/chaos-sweep.ts --exe target/debug/locket.exe --no-hidden
+        timeout-minutes: 10
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: chaos
+          path: |
+            target/x/chaos/
+            target/x/use/daemon.log
+          retention-days: 3
+
   checks:
     runs-on: ubuntu-latest
     steps:
@@ -231,7 +268,7 @@ jobs:
 
   check:
     if: ${{ always() }}
-    needs: [unit, installer, e2e-core, e2e-ui, e2e-act, checks]
+    needs: [unit, installer, e2e-core, e2e-ui, e2e-act, e2e-chaos, checks]
     runs-on: ubuntu-latest
     steps:
       - name: Require every CI job to pass
