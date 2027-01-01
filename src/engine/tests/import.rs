@@ -239,6 +239,24 @@ fn what_you_chose_last_time_still_counts_after_opgg_was_down() {
     until("its runes are in", || c.lock().unwrap().pages.iter().any(|p| p["current"] == true && p["selectedPerkIds"][0] == 8128));
 }
 
+/// The guide comes while the popular build is still on its way into a slow client.
+#[test]
+fn what_you_chose_last_time_goes_in_when_it_is_known_during_the_import() {
+    let (d, (lcu, c)) = (home("recall-during"), Client::start(vec![], 5));
+    save_old(&d, &key(141, "ranked", "jungle"), "16.24.1", AATROX, 60);
+    let (e, name) = kayn(&d, DEAD, lcu);
+    let slow = c.lock().unwrap();
+    e.picked(jungle());
+    until("it's going in", || e.importing.try_lock().is_err());
+    std::thread::sleep(Duration::from_millis(100));
+    kayns_guide(&d);
+    e.advise();
+    assert_eq!(way(&e), Some(name));
+    drop(slow);
+    until("its runes are in", || c.lock().unwrap().pages.iter().any(|p| p["current"] == true && p["selectedPerkIds"][0] == 8128));
+    assert_eq!(way(&e), Some(name));
+}
+
 /// The popular build is in: the runes you have on never change by themselves.
 #[test]
 fn what_went_in_stays_when_the_guide_comes_later() {

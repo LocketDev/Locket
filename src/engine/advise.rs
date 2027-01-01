@@ -387,7 +387,11 @@ impl Engine {
             if *i.view.advice == a { (recalled || made, false, recalled) } else { i.view.advice = Arc::new(a); (true, items, recalled) }
         };
         // Items for this enemy are worked out beside the build that is there now.
-        if recalled { self.advise() }
+        if recalled {
+            self.advise();
+            // An import that began before this puts the usual runes in: these go in after it.
+            if { let i = self.lock(); i.view.pick.locked && i.view.phase == Phase::Select } { self.import_later(Import::Auto) }
+        }
         if told { self.change(|_| {}) }
         if items { self.import_later(Import::Items) }
     }
