@@ -1,6 +1,7 @@
 //! Every state of the window as a named scene: `./x.cmd snap <scene> [size]`.
 
 use super::*;
+use crate::advice::habits;
 use crate::counter::{self, Good, Reason};
 use crate::engine::{Advice, Timers, You};
 use super::settings::Part;
@@ -123,6 +124,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("autofill-bans", autofill_bans),
     ("swiftplay", swiftplay),
     ("swiftplay-home", |s| { ready(s); s.view.two = vec![(254, "jungle".into()), (AHRI, "mid".into())] }),
+    ("player-live", player_live),
+    ("player-search", player_search),
+    ("player-top", |s| player_as(s, DARIUS, habits::sample("top", [62, 44, 71, -12]))),
+    ("player-jungle", |s| player_as(s, 254, habits::sample("jungle", [66, 38, 57, -49]))),
+    ("player-bot", |s| player_as(s, 222, habits::sample("adc", [-64, 22, 58, 35]))),
+    ("player-support", |s| player_as(s, SORAKA, habits::sample("support", [73, 52, -10, 46]))),
+    ("player-reading", |s| player_as(s, ZED, habits::Habits::Reading)),
+    ("player-few", |s| player_as(s, ZED, habits::Habits::Few)),
+    ("player-closed", player_closed),
+    ("player-nobody", player_nobody),
+    ("build-game-scouting", build_game_scouting),
 ];
 
 const AHRI: i64 = 103;
@@ -754,4 +766,106 @@ fn no_lane(s: &mut State) {
 
 fn first_run(s: &mut State) {
     show(s, View { phase: Phase::Idle, statics: Some(statics()), lanes: lanes(), ..View::default() });
+}
+
+/// A player page opened from a live enemy during a game.
+fn player_live(s: &mut State) {
+    game(s);
+    let profile = sample_profile(true);
+    let scouts = sample_scouts();
+    let v = View { profile: Some(Arc::new(profile)), scouts, ..s.view.clone() };
+    show(s, v);
+}
+
+/// The same for somebody else of the five, or before their games have been read.
+fn player_as(s: &mut State, champion: i64, habits: habits::Habits) {
+    player_live(s);
+    let mut p = sample_profile(true);
+    if let habits::Habits::Known(lane, _) = habits { p.lane = lane.into() }
+    if champion != p.champion { p.plays.insert(0, crate::advice::profile::Plays { champion, games: 0, wins: 0, kda: 0.0 }); p.plays.truncate(4) }
+    (p.champion, p.habits) = (champion, habits);
+    if let Some(e) = s.view.scouts.iter_mut().find(|e| e.champion == champion) { e.name.clone_from(&p.name) }
+    let v = View { profile: Some(Arc::new(p)), ..s.view.clone() };
+    show(s, v);
+}
+
+/// A player page opened from Search with `Name#Tag`.
+fn player_search(s: &mut State) {
+    ready(s);
+    let profile = sample_profile(false);
+    let v = View { profile: Some(Arc::new(profile)), ..s.view.clone() };
+    show(s, v);
+}
+
+/// The same while League is closed: everything but how they play.
+fn player_closed(s: &mut State) {
+    ready(s);
+    let mut p = sample_profile(false);
+    p.habits = habits::Habits::Closed;
+    let v = View { phase: Phase::NoClient, profile: Some(Arc::new(p)), asked: Some(("Shadowstep#EUW".into(), "EUW")), ..s.view.clone() };
+    show(s, v);
+}
+fn player_nobody(s: &mut State) {
+    ready(s);
+    let v = View { phase: Phase::NoClient, profile_miss: Some("No player Shadowstep#123 on EUNE".into()), asked: Some(("Shadowstep#123".into(), "EUNE")), ..s.view.clone() };
+    show(s, v);
+}
+
+/// The build screen during a game, with the enemy scouting row under Buy in order.
+fn build_game_scouting(s: &mut State) {
+    game(s);
+    let v = View { scouts: sample_scouts(), ..s.view.clone() };
+    show(s, v);
+}
+
+/// A realistic sample profile for the demo scenes.
+fn sample_profile(live: bool) -> crate::engine::PlayerProfile {
+    use crate::advice::profile as agg;
+    #[allow(clippy::too_many_arguments)]
+    let game = |champion: i64, won: bool, queue: i64, mode: &str, seconds: f64, age: u64, score: [i64; 3], cs: f64, damage: i64, gold: i64, wards: i64, vision: f64, items: [i64; 6]| agg::RawGame {
+        champion, won, queue, game_mode: mode.into(), seconds, score, cs, control_wards: wards, damage, gold, vision, items, spells: [4, 14], keystone: 8112, age, ..Default::default()
+    };
+    let zed = [3078, 3026, 3031, 3033, 3072, 3111];
+    let yasuo = [3078, 3031, 3026, 3033, 3072, 3111];
+    let kayn = [3074, 3071, 3033, 3026, 3072, 3111];
+    let games = vec![
+        game(ZED, true, 420, "CLASSIC", 1740.0, 3600, [9, 2, 4], 224.0, 24300, 13200, 1, 28.0, zed),
+        game(ZED, true, 420, "CLASSIC", 1860.0, 7900, [7, 3, 5], 211.0, 21800, 12600, 2, 31.0, zed),
+        game(ZED, false, 420, "CLASSIC", 1620.0, 12400, [4, 6, 3], 197.0, 17400, 11400, 0, 24.0, [3078, 3026, 3031, 0, 0, 3111]),
+        game(ZED, true, 420, "CLASSIC", 1980.0, 17000, [12, 4, 6], 237.0, 28900, 14100, 1, 35.0, zed),
+        game(ZED, false, 420, "CLASSIC", 1500.0, 21500, [2, 7, 4], 183.0, 12100, 10200, 1, 19.0, [3078, 3026, 0, 0, 0, 3111]),
+        game(YASUO, true, 420, "CLASSIC", 1680.0, 26000, [8, 2, 3], 219.0, 22600, 12900, 0, 26.0, yasuo),
+        game(YASUO, false, 420, "CLASSIC", 1920.0, 30500, [5, 5, 2], 204.0, 19800, 12200, 1, 29.0, yasuo),
+        game(YASUO, true, 440, "CLASSIC", 1560.0, 35000, [6, 1, 4], 228.0, 20400, 12800, 2, 27.0, yasuo),
+        game(141, true, 420, "CLASSIC", 1440.0, 39500, [7, 3, 9], 152.0, 18200, 11600, 1, 42.0, kayn),
+        game(141, false, 420, "CLASSIC", 1700.0, 44000, [3, 6, 7], 138.0, 14900, 10800, 0, 36.0, [3074, 3071, 0, 0, 0, 3111]),
+        game(AHRI, true, 480, "SWIFTPLAY", 900.0, 48000, [8, 2, 6], 121.0, 15600, 9800, 0, 21.0, [3078, 3026, 3089, 0, 0, 3111]),
+        game(AHRI, false, 420, "CLASSIC", 1800.0, 52000, [4, 4, 5], 208.0, 17200, 11900, 1, 25.0, [3078, 3026, 3089, 0, 0, 3111]),
+    ];
+
+    crate::engine::PlayerProfile {
+        name: "Shadowstep#EUW".into(), icon: 4568, level: 186,
+        solo: agg::RankSummary { name: "Emerald IV".into(), points: 42, wins: 180, losses: 131 },
+        flex: agg::RankSummary { name: "Gold I".into(), points: 10, wins: 20, losses: 10 },
+        peak: "Diamond II".into(),
+        champion: if live { ZED } else { 0 },
+        plays: agg::plays(&games, if live { ZED } else { 0 }, 4),
+        last_games: agg::last_games(&games, 20),
+        lane: "mid".into(),
+        habits: habits::sample("mid", [56, 40, 68, 24]),
+        live,
+    }
+}
+
+/// Five enemies with visible names, one hidden and one a bot, for the demo scenes.
+/// The first is the laner the design build faces, so the hero's scouting pill has someone to show.
+fn sample_scouts() -> Vec<crate::players::EnemyScout> {
+    use crate::players::EnemyScout;
+    vec![
+        EnemyScout { champion: DARIUS, puuid: "a".into(), name: "TopLane#EUW".into(), lane: "top".into(), rank: "Gold II".into(), form: "Won 52% of 200".into(), fact: String::new(), bot: false },
+        EnemyScout { champion: 254, puuid: "b".into(), name: "Jungler#EUW".into(), lane: "jungle".into(), rank: "Platinum IV".into(), form: "Won 49% of 150".into(), fact: String::new(), bot: false },
+        EnemyScout { champion: ZED, puuid: "c".into(), name: "Shadowstep#EUW".into(), lane: "mid".into(), rank: "Emerald IV".into(), form: "Won 58% of 311".into(), fact: "Zed main".into(), bot: false },
+        EnemyScout { champion: 222, puuid: "d".into(), name: String::new(), lane: "adc".into(), rank: String::new(), form: String::new(), fact: String::new(), bot: false },
+        EnemyScout { champion: SORAKA, puuid: String::new(), name: String::new(), lane: "support".into(), rank: String::new(), form: String::new(), fact: String::new(), bot: true },
+    ]
 }

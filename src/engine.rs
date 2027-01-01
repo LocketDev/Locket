@@ -8,6 +8,7 @@ mod builds;
 mod demo;
 mod import;
 mod ready;
+mod scout;
 mod swiftplay;
 mod sync;
 #[cfg(test)]
@@ -129,6 +130,9 @@ struct Inner {
     demo: bool,
     /// Which moment of a made-up draft this is, counted up.
     turn: u64,
+    /// Counts the player pages asked for; an answer for an older one is dropped. And the games read for them, by account, in memory only.
+    page: u64,
+    tracks: HashMap<String, Vec<crate::advice::habits::Track>>,
     /// Somebody is finding out who's in this game, and somebody waits for its window to close.
     meeting: bool,
     holding: bool,
@@ -208,7 +212,7 @@ impl Engine {
     }
 
     fn new(settings: Settings, opgg: OpGg, web: ureq::Agent, home: PathBuf, matchups: bool, tell: Box<dyn Fn(View) + Send + Sync>) -> Engine {
-        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, practice: false, chosen: None, asked: 0, undone: Undone::default(), league: Default::default(), looking: false, tuned: 0, tuning: false, spelled: String::new(), working: false, studying: false, last_ask: None, tries: 0, old: None, next_check: None, next_ready: Some(Instant::now()),
+        let inner = Inner { view: View::default(), settings, lcu: None, map: 11, practice: false, chosen: None, asked: 0, page: 0, tracks: HashMap::new(), undone: Undone::default(), league: Default::default(), looking: false, tuned: 0, tuning: false, spelled: String::new(), working: false, studying: false, last_ask: None, tries: 0, old: None, next_check: None, next_ready: Some(Instant::now()),
             board: Board::default(), pool: vec![], played: HashMap::new(), pickable: None, tier: None, skin: 0, arts: HashMap::new(), enemies: vec![], chosen_enemy: None, lanes: None, versus: None, partner: None, chances: vec![], slots: vec![], flow: String::new(), found: 0, curious: false, again: None, never: HashSet::new(), retrying: false, demo: false, turn: 0, meeting: false, holding: false };
         Engine { inner: Mutex::new(inner), loading: Mutex::new(None), parsed: Mutex::new(Parsed::default()), everything: Mutex::new(None), importing: Mutex::new(()), web, opgg, home, #[cfg(test)] _keep: None, matchups, game: live::Client::new(), there: crate::panel::running, tell }
     }
@@ -238,6 +242,7 @@ impl Engine {
                 // Not in champ select: there the build comes first, and nothing shows this.
                 if first == Phase::Idle && !matches!(&flow, Ok(Value::String(p)) if p == "ChampSelect") { self.know(|m| m.meet(&lcu, rank)) }
                 self.list_ready();
+                self.complete_profile(&lcu);
                 if first == Phase::Game && self.lock().view.look != Look::Game { self.resume(true) }
                 if let Ok(Value::String(p)) = flow { self.phase(&lcu, &p) }
                 if let Ok(l) = lcu.get("/lol-lobby/v2/lobby") { self.lobby(&l) }
@@ -281,7 +286,7 @@ impl Engine {
     fn playing(&self) -> bool { self.lock().view.phase == Phase::Game && (self.there)() }
 
     /// League is closed, and no game of it is left either.
-    fn gone(&self) { self.change(|i| { (i.lcu, i.slots) = (None, vec![]); i.asked += 1; i.view = View { phase: Phase::NoClient, two: vec![], timers: None, ..i.view.afresh() } }) }
+    fn gone(&self) { self.change(|i| { (i.lcu, i.slots) = (None, vec![]); i.asked += 1; i.page += 1; i.tracks.clear(); i.view = View { phase: Phase::NoClient, two: vec![], timers: None, scouts: vec![], ..i.view.afresh() } }) }
 
     /// League's client can close, or crash, while its game goes on. Looked at every few seconds, and only while it isn't there.
     fn without_client(self: &Arc<Self>) {
@@ -329,7 +334,9 @@ impl Engine {
                 // The build of the draft that just ended stays up for its game, and goes when that ends.
                 played = next == Phase::Game && (i.view.phase == Phase::Select || i.view.look == Look::Lobby) && i.view.pick.champion > 0;
                 // The game the two champions were for is over.
-                if i.view.phase == Phase::Game { i.slots.clear(); i.view.two.clear() }
+                if i.view.phase == Phase::Game { i.slots.clear(); i.view.two.clear(); }
+                // Leaving a game: the enemy roster and any open player page go too.
+                if i.view.phase == Phase::Game && next != Phase::Game { i.view.scouts.clear(); i.tracks.clear(); i.page += 1; i.view.profile = None; i.view.profile_loading = false; i.view.profile_miss = None; i.view.asked = None; }
                 i.view.phase = next;
                 // What didn't go in can't any more.
                 if played && matches!(&i.view.note, Some((false, n)) if n.contains("Couldn't import")) { i.view.note = None }
@@ -341,8 +348,9 @@ impl Engine {
                 // Picked in the last second: its build hadn't come yet.
                 if self.lock().view.build.is_none() { self.fetch() }
                 self.face(true);
-                self.meet()
-            } else { self.resume(false) }
+                self.meet();
+                self.refresh_scouts();
+            } else { self.resume(false); if next == Phase::Game { self.refresh_scouts(); } }
             return
         }
         let flow = lcu.get("/lol-gameflow/v1/session").unwrap_or_default();

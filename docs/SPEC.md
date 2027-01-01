@@ -34,7 +34,7 @@ It's for a player with a small champion pool, on a low-end machine, in any lane.
 - Matchups for your own rank, if OP.GG ever offers them (F13).
 
 **Turned down, don't propose again:** "Safe early / Better late" labels on the first screen, typing your own matchup notes, a post-game screen, an "offline mode",
-real ability footage or abilities drawn by us, augment win rates, timers on enemy abilities or spells, live fight or buy commands, picking or banning by itself, player profiles, accounts, telemetry, ads.
+real ability footage or abilities drawn by us, augment win rates, timers on enemy abilities or spells, live fight or buy commands, picking or banning by itself, accounts, telemetry, ads.
 
 **Nobody has checked yet:** a good player hasn't looked at the 173 champion cards, the answers made from them (F8), the strength table (F17) or the combos (F18). What needs a real game is in `docs/PIPELINE.md`.
 
@@ -51,7 +51,7 @@ A game counts for half after a month, and your top champion's mastery for two an
 - **Your lane:** when League assigns none, the one you usually play that champion in, else OP.GG's most popular one. Your games count beside how often it's played in each lane (OP.GG's lane list, else counted games): its main lane counts as 1.2 recent games, so one stray game can't move a champion and two can. A lane at least a sixth of its main gets its own place in your pool from the first game, any other from the second.
 - The first screen is yours: your icon, level and rank, the champion you play most in the skin you last wore, or else the newest one you own for it, with your mastery and last seven games, then your other champions with one card each, who beats you and your last games: five, or up to ten where the window has room. In a full screen who beats you stands beside the games. Until somebody has beaten you twice, whom your champion does worst against stands there. Before there are games it shows them too, and in a full screen the best champions of a lane too. Press a champion to look it up; nothing is imported.
 - **A champion you look up** stands alone, its art over half the window: when it's strong, how much it wins in that lane and how much you do, your mastery, and its abilities. Below that its runes, items, skills and combos (F18), then whom it does best and worst against. Press one of those to see that lane face to face; there a press on the enemy's name opens them. Rows that name an enemy, such as who beats you, open the matchup straight away.
-- **Finding one:** a letter typed on any screen but Settings starts the search, and players' short names work too (MF, TF, J4). A typed name opens the lane you play the champion in, else its main one; a lane tab opens that lane. Draft, build and game go on meanwhile.
+- **Finding one:** a letter typed on any screen but Settings starts the search, and players' short names work too (MF, TF, J4). A typed name opens the lane you play the champion in, else its main one; a lane tab opens that lane. Typing `#` (`Name#Tag`, up to 24 characters, with paste supported) switches Search to looking up a player through the running League client on Enter — without `#`, champion search stays instant and League is never asked. If no champion fits, a row offers to add `#tag`. No recent searched players are kept. Draft, build and game go on meanwhile.
 - **Back** (Esc, the arrow or the mouse's back button) returns to the screen before as it was left: what was typed, the drawer, how far down. A new screen starts at its top.
 
 ### Banning and picking
@@ -80,7 +80,15 @@ Your champion stands alone at the top, with how likely you win with it: this scr
 
 ### In game: marks beside League's own HUD
 
-The window stays behind the game with the build and the lane, for a second screen or a look with Alt+Tab, in efficiency mode. A few marks stand in the gaps of League's HUD, each where your eyes already go.
+The window stays behind the game with the build and the lane, for a second screen or a look with Alt+Tab, in efficiency mode.
+
+- **Enemy scouting in the window:** while in game, the five enemies of the running game are read from the client's own session, with their visible Riot IDs, ranks and form. The enemy shown in the hero has a small glass pill under their champion (`[crest] Name ›`); a press opens their player page. When streamer mode hides a name (or for a bot), the pill says "Name hidden" and opens nothing; a searched player is never linked to a hidden enemy. The five faces stand at the right end of "Buy in order": hovering tells name, rank, form and one fact (never cooldowns), a press shows that enemy in the hero without changing your build or marks, your real laner keeps a small lane badge, and while another enemy is viewed an "In my lane" button makes them your laner (Esc returns to your own). Pressing an enemy's face on the player page switches to their page.
+- **Player page:** shared between live opponents and Search (`Name#Tag`). Read in memory from the local League client (custom and bot games filtered out; Swiftplay listed without entering averages), never saved to disk or logged. At the top their champion's art, the five enemies to switch between, their icon, name and rank, and in the middle **how they play their lane**: a headline and four sliders with their champion's face on them. Top: farms or fights, stays back or pushes up, joins fights or splits alone, hard or easy to gank. Jungle: farms or ganks, ganks bot or top, own jungle or invades, skips or fights for dragon. Mid: farms or fights, stays back or pushes up, stays in lane or roams, dragon. Bot: farms or fights, stays back or pushes up, hard or easy to catch, stays bot or moves mid. Support: stays bot or roams, quiet or fights early, few or many wards, dragon.
+- **Searching while League is closed** asks OP.GG for that name: rank, season champions and up to 20 games, as last refreshed there. It has no timelines, so "Open League to see how they play" stands in place of the sliders, with the servers under it to look elsewhere; opening League fills them in by itself. The server is the one their tag names (`#EUW`, `#KR1`), then the one League was last set to. An account with nothing on it counts as not found there. Only a name the player typed is ever sent, never someone from a game, and it isn't saved.
+- **What the sliders say** comes from League's timelines of their last 12 games on the Rift, asked for when the page opens; who they are is there first. The middle is whoever stood in the same lane against them in those same games, as League gives no usual. Lanes are read from where everyone stood, because League's own word for them is mostly wrong. With fewer than three games in the live lane it shows the lane they do play and says so. The headline is the two sliders furthest out (at least 15 of 100).
+- Below: the **champions they play**, the current one first, where a press leaves only its games, and their **last games** under one line of headings. The three numbers suit the lane: damage, gold and CS a minute; vision instead of gold for a jungler; damage, vision and control wards for a support. Smaller windows keep only the last of the three, the items and K/D/A.
+
+A few marks stand in the gaps of League's HUD, each where your eyes already go.
 
 | Moment | Your question | What you see, and where |
 |---|---|---|
@@ -369,7 +377,7 @@ The moment: you're locked in with a champion you haven't played for a while, or 
 | League client (local) | Draft, imports, mastery, results | **Use.** Not officially supported by Riot, so expect changes. Every call is in [SHARING.md](SHARING.md) |
 | Our shared cache (`api/`) | OP.GG's answers, saved for everyone | **Asked first,** 2 s at most, then OP.GG itself. Left alone for 5 minutes after trouble. One address gets 60 new questions a minute, then only saved answers |
 | The daily file (`/locket/v1/all`) | Every ranked build and win-rate table for Emerald+, and the lane list | **Fetched ahead,** about 110 KB once a day. `api/all.mjs` makes it from about 530 OP.GG answers, for everyone at once |
-| OP.GG MCP | Builds, matchups, tips, lane list | **Main source.** Public, no key, and made for apps to call |
+| OP.GG MCP | Builds, matchups, tips, lane list, and a player searched while League is closed | **Main source.** Public, no key, and made for apps to call |
 | Riot Data Dragon | Names, icons, item types, art of skins | **Use** |
 | Our own site (`/locket/art/`) | Everyone's art, made smaller by `tools/site-art.js` at each deploy | **Asked first,** then Riot |
 | CommunityDragon | League's fonts and where its HUD has things, for the marks over the game (F16) | **Fonts once,** places once per patch, then from disk |
@@ -487,7 +495,7 @@ From Riot's developer policies, read 23 December 2026. Riot says it will rewrite
 |---|---|
 | Don't dictate decisions; offer several choices | Always shows alternatives; never picks or bans without the player's press |
 | No "taking actions on your behalf" (Riot support) | "Accept matches for me" does, for those who turn it on. The user decided to have it; Riot names no such feature, so say so when registering |
-| Don't identify hidden players | Never shows or looks up names. Ranks only once the game loads, when League itself shows who's playing |
+| Don't identify hidden players | Never looks up or shows names in champ select, or when streamer mode hides them, and never links a searched player to a hidden enemy. Live opponent profiles and `Name#Tag` lookup via the local client, or OP.GG while League is closed (in memory only, never saved, custom games excluded) are a user decision to declare when registering |
 | Don't track enemy cooldowns | Never shown or estimated in game. A base cooldown on hover before it is static data |
 | Overlays may show "static data that is available prior to the game" | The lane tip and the curve are, and the objectives' spawn times. The rest isn't: the gold to your next item, minions, gold leads from the scoreboard, and what the game's own events say has been taken. The user decided to have them (F16); say so when registering |
 | No "drawing conclusions for you during gameplay" (Riot support) | Marks show numbers and the plan made before the game, not what to do about the enemy |

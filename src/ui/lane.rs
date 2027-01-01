@@ -158,6 +158,13 @@ fn stand(s: &State, skin: i64, width: f32, w: f32, h: f32, left: bool) -> El {
     el().absolute(0.0, 0.0).size(width, h).children(glow(s, &g)).children(portrait(s, skin, x, w, h, left, false, Mood { hit, ..PLAIN }, &g).map(|p| p.absolute(x, 0.0)))
 }
 
+/// A champion's seamless right-side splash art and ambient glow for full-bleed headers (such as a player page).
+pub fn right_hero(s: &State, skin: i64, width: f32, high: f32) -> El {
+    if skin <= 0 { return el().size(width, high) }
+    let w = width * if width > 1000.0 { 0.46 } else { 0.56 };
+    stand(s, skin, width, w, high, false)
+}
+
 /// A champion as a small picture on a card. `None` until its art is there.
 pub fn poster(s: &State, skin: i64, cut: looks::Cut, w: f32, h: f32, lights: &[Light]) -> Option<El> { poster_on(s, skin, cut, w, h, card(), lights) }
 
@@ -484,10 +491,11 @@ pub fn hero(s: &State, room: Room, width: f32, high: f32, skin: i64, say: &str, 
 }
 
 /// The enemy laner's name, which opens them, and who comes with them.
-pub fn foe_name(s: &State, st: &Statics, enemy: i64, room: Room) -> El {
+/// `under` stands in the partner's place under the name: the scouting pill while in game.
+pub fn foe_name(s: &State, st: &Statics, enemy: i64, room: Room, under: Option<El>) -> El {
     let lane = draft::here(&s.view).to_string();
     let name = button(row(), "foe", st.champion(enemy)).on_press(move |s: &mut State| s.browse(enemy, &lane, 0)).child(label(st.champion(enemy), name_size(room), 600.0, ink()).max_lines(1).group_color(accent()));
-    col().items_end().gap(0.0).child(name).child(partner(s, st, "With").unwrap_or_else(|| el().h(17.0)))
+    col().items_end().gap(0.0).child(name).child(under.unwrap_or_else(|| partner(s, st, "With").unwrap_or_else(|| el().h(17.0))))
 }
 
 /// The other one you face in a bot lane, once that's clear.
