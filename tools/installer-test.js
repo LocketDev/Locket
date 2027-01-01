@@ -25,8 +25,12 @@ const payload = real || path.join(process.env.SystemRoot, 'System32/whoami.exe')
 const pack = (v, to = path.join(out, v, 'locket.exe')) => new Promise((ok, no) => execFile('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tools/pack.ps1', stub, payload, v, to], (e, said, err) => e ? no(Error(said + err)) : ok(to)));
 // stdio: 'ignore' so a child launched by /OPEN (or the uninstaller's Temp copy) doesn't hold stdout/stderr pipes open until timeout.
 const run = (exe, to, ...more) => spawnSync(exe, ['/S', ...more, ...(to ? [`/D=${to}`] : [])], { env, stdio: 'ignore', timeout: 60000 }).status;
-// The uninstaller goes on from a copy in Temp, so its end is when its entry is gone.
-const remove = async from => { spawnSync(path.join(from, 'Uninstall.exe'), ['/S'], { env, stdio: 'ignore', timeout: 60000 }); return until(() => reg('query', LIST).status != 0 && !fs.existsSync(path.join(from, 'Uninstall.exe'))) };
+// winget looks for the entry as soon as the uninstaller ends, so it's gone by then. Its own file goes a moment later, by the copy in Temp.
+const remove = async from => {
+  const { status } = spawnSync(path.join(from, 'Uninstall.exe'), ['/S'], { env, stdio: 'ignore', timeout: 60000 }), listed = reg('query', LIST).status == 0;
+  check('the uninstaller ends once Locket is off the apps list', status === 0 && !listed, [status, listed]);
+  return until(() => !fs.existsSync(path.join(from, 'Uninstall.exe')));
+};
 
 const copies = () => fs.readdirSync(os.tmpdir()).filter(f => f.startsWith(`${APP}-uninstall-`));
 /** The League client of tools/e2e, with a rune page and an item set of ours beside the player's own. */
